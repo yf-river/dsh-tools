@@ -170,3 +170,40 @@ const list = Array.isArray(d.myNewList) ? d.myNewList : []
 ```
 
 读取端用 `?? []`，写入端用 `Array.isArray()` 守卫。升 `persist` 键会让用户丢掉所有现有设置，宁可写兼容代码也不要升版本。
+
+## 十、复用宿主 HoverCard 的两个坑
+
+给自定义行加「悬浮显示详情」时，直接复用 `primitives.HoverCard` + 宿主现成的卡片内容组件最省事，但它会引入两个只在真实渲染里才暴露的问题。
+
+**坑一：HoverCard 会插入一层包裹元素，打断直接子选择器。**
+
+行的宽度通常靠父容器的直接子选择器撑开：
+
+```css
+.psb-grouped-row > .psb-row { flex: 1; min-width: 0 }
+```
+
+套上 HoverCard 后，DOM 变成 `父容器 > span(HoverCard) > .psb-row`，选择器不再命中，行宽会塌成文字宽度（实测 250px → 102px），用户看到的是「选中范围变短了」。修法是让包裹层继承槽位：
+
+```css
+.psb-grouped-row > * { flex: 1; min-width: 0; display: flex }
+```
+
+排查方法：量宽度，不要用眼睛判断。
+
+```js
+document.querySelector('.psb-row').getBoundingClientRect().width
+```
+
+**坑二：宿主卡片组件对缺失字段不判空。**
+
+`SessionHoverContent` 里的 `node.runningSubagentCount === 0 ? void 0 : {...}` 只处理了等于 0 的情况。字段为 `undefined` 时会走进渲染分支，把字面量 `undefined` 打印到界面上（实测出现「undefined subagents running」）。
+
+**给自己构造行对象时，必须补齐卡片会读的每一个字段**：`title`、`cwd`、`updatedAt`、`runningSubagentCount`、`pendingInteraction`。缺一个就是一个可见的渲染缺陷，而且静态读代码很难发现——`undefined === 0` 是 `false`，看起来像「有值」。
+
+顺带一条：`useSessions((state) => state)` 会把整个列表订阅进来，任何无关变化都重渲染看板。只选真正要用的字段，再用 `useMemo` 组装。
+
+```js
+const projectionsBySession = useSessions((s) => s.projectionsBySession)
+const list = useMemo(() => ({ projectionsBySession, byId }), [projectionsBySession, byId])
+```
