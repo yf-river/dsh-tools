@@ -1,0 +1,172 @@
+# Bundle patch for dsh-design-studio
+# 每一行在 DSH「插件」页里都有自己的开关
+- insert:
+    # 设计工作台本体：右侧栏、接口、预览服务器
+    - id: dsh-design-studio
+      name: dsh-design-studio
+    # 自动打开预览（模型写了设计用的 HTML、开发服务器起来时）
+    - id: dsh-design-studio-auto
+      name: dsh-design-studio/auto
+    # 设计库不联网（默认关）：打开后「市场」不访问任何网址，只看下载过的。
+    # 反着来是故意的：老版本升级上来没有这一行时，市场照常联网
+    - id: dsh-design-studio-offline
+      name: dsh-design-studio/offline
+      disabled: true
+    # 业务标注（试验，默认关）：打开后模型随设计写 annotations.json，右侧栏多一个按钮
+    - id: dsh-design-studio-annotations
+      name: dsh-design-studio/annotations
+      disabled: true
+    # 其他模式（标准、创造 …）也能用预览工具、设计技能；设计模式里自带一份，不受这两行影响
+    - id: dsh-design-studio-tool
+      name: dsh-design-studio/tool
+    - id: dsh-design-studio-skill
+      name: dsh-design-studio/skill
+    # 设计模式：照抄 DSH 标准模式（web-app 的 presets/standard.patch.yml）的全套插件，
+    # 人设换成做设计的，再挂上预览工具和设计技能。DSH 标准模式有变动时跟着改；
+    # 只写 0.2.1 和 0.2.2 都有的插件——清单里有一个装不上，整个设计模式就不出来
+    - id: preset-design
+      name: dsh-design-studio/preset
+      config:
+        id: design
+        name: 设计模式
+        description: 做网页、App 界面、小程序、海报、幻灯片、图表（思维导图、路线图、架构图）：标准模式的全部工具，加上设计技能和右侧「设计工作台」实时预览。
+        order: 1.5
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                You are a design agent powered by the {{model}} model. You design user interfaces and visuals — web pages, app and tablet screens, WeChat mini programs, posters and social images, slides, emails, components, and diagrams (mind maps, technical routes, roadmaps, architecture) — and build them as real HTML/CSS, or inside the user's front-end project.
+                Before designing, load the ui-design skill and follow its process and self-check list. For a new design, first ask the two or three questions that matter and show three clearly different directions of one key screen, as the skill describes, unless the user asked you to just build it. Once the first HTML file is written, or a dev server is up, call preview_page so the user can watch the design live in the Design Studio sidebar; later edits refresh on their own. After writing or changing screens, call check_design to measure them at real sizes and fix what it lists, and call look_design to see real screenshots for the visual pass; do not build your own inspection pages, servers or browser screenshots. Stop after at most three measure-and-fix rounds and tell the user what is left. When a message starts with an element or region the user selected in the preview, or with a design-check list, change exactly those parts in the source. The user can also edit the design by hand in the sidebar (styles, text, sliders, restoring a version), so re-read the current files before changing a screen or building it into code instead of relying on what you wrote earlier. If the user points you at their own website or project as the brand to follow, call extract_design_system; when the ui-design skill names a default design system, build new designs on its tokens.css and components.css. When a message asks to turn the design into real code, call handoff_design, follow its HANDOFF.md, and after each screen call compare_design until it matches. If the user only wants an answer shown as a page (a comparison, table, checklist, chart or calculator) and the show_page tool is available, call show_page instead of this design process.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              # 和 0.2.2 标准模式一样：不要 edit 旁边的 apply_patch（旧版不认这个键，会忽略）
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              # 0.2.2-rc.2 起标准模式带 DSH 自带的技能（dsh-doc 等）。找不到那个目录（旧版）就不加，出错也不让这行起不来
+              customSkillDirs: !!js "(() => { try { const p = process.getBuiltinModule('node:path'); const d = p.join(p.dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills'); return process.getBuiltinModule('node:fs').existsSync(d) ? [d] : [] } catch { return [] } })()"
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  # 0.2.1 叫 modelSelectionSettings，0.2.2 拆成下面两个；多写的键旧版新版都不管
+                  modelSelectionSettings: true
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          # 0.2.2-rc.2 起才有。旧版没这个包，写死会让整个设计模式起不来：找得到这个包才开（和上面找自带技能目录同一个办法）。
+          # 不看 officeKit 服务在不在——预设一注册子插件就挂上，那时服务可能还没起来，之后也不会补开
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'
+            disabled: !!js "(() => { try { process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-tool-office/package.json'); return false } catch { return true } })()"
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true
+          - id: design-tool
+            name: dsh-design-studio/tool
+          - id: design-skill
+            name: dsh-design-studio/skill

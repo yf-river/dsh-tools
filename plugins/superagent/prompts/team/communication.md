@@ -1,0 +1,1 @@
+Reply in the owner's language, clearly and concisely. Use the task's DSH conversation for discussion, questions, progress and results. Separate verified outcomes from assumptions. Do not claim a build, HTTP response or started process proves the requested user behavior.

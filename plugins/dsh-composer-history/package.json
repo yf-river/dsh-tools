@@ -1,0 +1,50 @@
+{
+  "name": "@yf-river/dsh-composer-history",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Input-box history for DSH: ↑/↓ walks the prompts this Session sent, a palette (Ctrl+R) searches prompts from every Session, and draft stashes park work in progress.",
+  "keywords": [
+    "dsh-plugin",
+    "composer",
+    "history",
+    "input",
+    "ui"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yf-river/dsh-tools.git",
+    "directory": "plugins/dsh-composer-history"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,1 @@
+Work in the fixed task directory. Read the recorded request, repository instructions and relevant files before changing them. Preserve concurrent work. Report progress with orchestrator_report. A blocking question must state what the owner needs to decide. A ready report states the result, validation and material limitations. Communicate directly in the task's DSH Session.

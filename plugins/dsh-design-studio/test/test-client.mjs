@@ -1,0 +1,1101 @@
+/**
+ * 客户端冒烟测试（不用开 DSH）：
+ *   node test/test-client.mjs
+ *
+ * 用假的 __ModuleLoader__ / react / ctx 把 lib/client.js 跑一遍：标签页类型、标签页内容、标题栏按钮都注册上；
+ * 自动弹出只在这个会话正显示时生效；选中内容整理成的文字格式对。
+ */
+import fs from 'node:fs'
+
+const src = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+
+let keptRefs = null // 要跨两次渲染记住 useRef 的测试：置成 [] 再按顺序取
+let keptAt = 0
+const react = {
+  createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+  useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+  useEffect: () => {},
+  useRef: (v = null) => {
+    if (!keptRefs) return { current: v }
+    if (keptAt >= keptRefs.length) keptRefs.push({ current: v })
+    return keptRefs[keptAt++]
+  },
+  useCallback: (fn) => fn,
+  useMemo: (fn) => fn(),
+  useLayoutEffect: () => {},
+}
+let mod
+globalThis.window = { __ModuleLoader__: { load: ({ factory }) => { mod = factory((name) => (name === 'react' ? react : null)) } } }
+new Function(src)()
+
+let pass = 0
+let fail = 0
+function check(name, ok, extra = '') {
+  if (ok) { pass++; console.log(`✓ ${name}`) } else { fail++; console.log(`✗ ${name} ${extra}`) }
+}
+
+// ── 样式表结构：花括号配对、普通规则里不再套规则（漏一个 } 后面几百条样式全被吞掉，界面整个走样） ──
+{
+  const css = mod._test.STYLE
+  const bad = []
+  const stack = []
+  let pre = ''
+  let line = 1
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i]
+    if (c === '\n') line++
+    if (c === '/' && css[i + 1] === '*') { const j = css.indexOf('*/', i + 2); if (j < 0) { bad.push(`第 ${line} 行注释没关`); break } line += (css.slice(i, j).match(/\n/g) || []).length; i = j + 1; continue }
+    if (c === '"' || c === "'") { const j = css.indexOf(c, i + 1); pre += css.slice(i, j + 1); i = j; continue }
+    if (c === '{') {
+      const p = pre.trim()
+      const top = stack[stack.length - 1]
+      if (top && !top.at) bad.push(`样式第 ${line} 行「${p.slice(-50)}」套在「${top.p.slice(0, 40)}」里（前面漏了 }？）`)
+      stack.push({ at: p.startsWith('@') && !/^@(font-face|page)\b/.test(p), p })
+      pre = ''
+    } else if (c === '}') {
+      if (!stack.length) bad.push(`样式第 ${line} 行多了一个 }`)
+      stack.pop()
+      pre = ''
+    } else if (c === ';') pre = ''
+    else pre += c
+  }
+  if (stack.length) bad.push(`样式结尾还有 ${stack.length} 个 { 没关`)
+  check('样式表花括号配对、规则里没有误套规则', !bad.length, bad.slice(0, 5).join(' / '))
+}
+
+check('inject 写的是客户端短服务名', JSON.stringify(mod.inject) === JSON.stringify(['slots', 'locale', 'sidebarRight', 'sidebarRightTabs']))
+
+// ── 注册 ──
+const tabs = []
+const slots = []
+const opened = []
+let onScreen = 'sA'
+const ctx = {
+  effect: (fn) => fn(),
+  locale: { register: () => {}, t: () => '' },
+  sidebarRightTabs: { register: (o) => { tabs.push(o); return () => {} } },
+  sidebarRight: { mounted: { getSnapshot: () => onScreen }, openTab: (kind) => opened.push(kind) },
+  slots: {
+    inject: (name, fn) => fn(),
+    register: (opts, comp) => { slots.push({ opts, comp }); return () => {} },
+  },
+  // DSH 0.2.1 起的服务：点选标签用（来源、会话、消息里的规则）
+  inject: (deps, fn) => fn({ ...svc, effect: (f) => f() }),
+}
+const sources = []
+const cmds = []
+const rules = []
+const bails = []
+const svc = {
+  inputTriggers: { registerSource: (src) => { sources.push(src); return () => {} } },
+  sessions: { binding: (sid) => (sid === 'sA' ? { ctx: { bail: (self, name, req) => { bails.push({ name, req }); return true } } } : undefined) },
+  uiConversation: { userText: { register: (r) => { rules.push(r); return () => {} } } },
+  commandUi: { register: (c) => { cmds.push(c); return () => {} } },
+}
+mod.apply(ctx)
+
+check('注册了一种右侧栏标签页', tabs.length === 1 && tabs[0].kind === 'design-studio' && tabs[0].keepMounted === true)
+check('「+」菜单里有入口', Array.isArray(tabs[0].guide) && tabs[0].guide.length === 1 && typeof tabs[0].guide[0].icon === 'function')
+const names = slots.map((s) => s.opts.name)
+check('标签页内容 + 标题栏按钮两个槽', names.includes('sidebar.right.pane.tab') && names.includes('conversation.session.header.utilities'), names.join(','))
+const body = slots.find((s) => s.opts.name === 'sidebar.right.pane.tab')
+check('标签页内容按 key 对上标签页 id', body.opts.key === tabs[0].id)
+const head = slots.find((s) => s.opts.name === 'conversation.session.header.utilities')
+check('标题栏按钮有 id 和顺序', head.opts.id === 'dsh-design-studio' && typeof head.opts.order === 'number')
+
+const { open } = head.opts.inject('sA')
+open('sB')
+check('别的会话开了新页面 → 不弹（不抢当前会话的右侧栏）', opened.length === 0)
+open('sA')
+check('当前会话开了新页面 → 弹出预览', opened.length === 1 && opened[0] === 'design-studio')
+open('sB', true)
+check('点按钮 → 总是打开', opened.length === 2)
+
+// ── 空状态 ──
+function text(el) {
+  if (el == null || el === false) return ''
+  if (typeof el === 'string' || typeof el === 'number') return String(el)
+  if (Array.isArray(el)) return el.map(text).join('')
+  if (typeof el.type === 'function') return text(el.type(el.props))
+  return text(el.props && el.props.children) + (el.children || []).map(text).join('')
+}
+const loading = text(body.comp({ ...body.opts.inject('sEmpty') }))
+check('还没拿到状态（DSH 刚启动）：先空着，不闪空状态', !loading.includes('想做点什么'), loading)
+mod._test.poller('sEmpty').state = { url: '' }
+const emptyView = body.comp({ ...body.opts.inject('sEmpty') })
+const emptyText = text(emptyView)
+check('首页：一句问话 + 大输入框（参考图、风格）+ 类型 + 收起的「打开 HTML」', emptyText.includes('想做点什么') && emptyText.includes('参考图') && emptyText.includes('风格：自动') && emptyText.includes('小程序') && emptyText.includes('打开 HTML'), emptyText)
+check('空状态：网页版（没有桌面版的桥）不显示「浏览…」，提示照旧', !emptyText.includes('浏览…') && emptyText.includes('输入文件路径，或本地端口'), emptyText)
+globalThis.__DSH_HOST_PATHS__ = { pathFor: (f) => '/Users/me/site/' + f.name }
+const deskText = text(body.comp({ ...body.opts.inject('sEmpty') }))
+check('空状态：桌面版有「浏览…」，提示说能选、能拖', deskText.includes('浏览…') && deskText.includes('直接拖进来'), deskText)
+// 按钮本身：找树里 className 是 ddp-browse 的按钮（不光看字）
+function findEl(el, ok) {
+  if (el == null || el === false || typeof el !== 'object') return null
+  if (Array.isArray(el)) { for (const x of el) { const r = findEl(x, ok); if (r) return r } return null }
+  if (typeof el.type === 'function') return findEl(el.type(el.props), ok)
+  if (ok(el)) return el
+  return findEl(el.props && el.props.children, ok) || findEl(el.children || [], ok)
+}
+const isBrowse = (el) => el.type === 'button' && el.props && el.props.className === 'ddp-browse'
+const deskBtn = findEl(body.comp({ ...body.opts.inject('sEmpty') }), isBrowse)
+check('空状态：桌面版真有「浏览…」按钮、点得动', !!deskBtn && typeof deskBtn.props.onClick === 'function' && deskBtn.props.type === 'button')
+// 排在哪：顶条（开始 / 市场 / 我的作品 / 灵感）→ 问话 → 大输入框 → 接着做 → 模板 → 收起的「打开 HTML」（地址框在里面）
+const homeView = body.comp({ ...body.opts.inject('sEmpty') })
+const bar = findEl(homeView, (el) => el.props && el.props.className === 'ddp-homebar')
+const barTabs = []
+findEl(bar, (el) => { if (el.type === 'button' && el.props && el.props.role === 'tab') barTabs.push(el); return false })
+check('首页：顶上四个页签，「开始」选中', barTabs.length === 4 && barTabs[0].props['aria-selected'] === true && text(barTabs[0]) === '开始', barTabs.map(text).join(','))
+const startBox = findEl(homeView, (el) => el.props && el.props.className === 'ddp-start')
+const kids = startBox ? [].concat(startBox.children || startBox.props.children || []).flat() : []
+const at = (cls) => kids.findIndex((k) => k && typeof k === 'object' && ((k.props && k.props.className === cls) || (typeof k.type === 'function' && k.type.name === cls)))
+const order = ['ddp-hero', 'HomeAsk', 'HomeWorks', 'TplStart', 'ddp-ways'].map(at)
+const ways = kids.find((k) => k && k.props && k.props.className === 'ddp-ways')
+check('首页：问话 → 大输入框 → 接着做 → 模板 → 收起的地址框', order.every((x, i) => x >= 0 && (i === 0 || x > order[i - 1])) && ways.type === 'details' && !!findEl(ways, (el) => el.props && el.props.className === 'ddp-form'), JSON.stringify(order))
+// 大输入框发出去：放进 DSH 输入框（带类型）再直接发；旧版 DSH 没有 submit 就只放进去
+function findComp(el, name) {
+  if (el == null || el === false || typeof el !== 'object') return null
+  if (Array.isArray(el)) { for (const x of el) { const r = findComp(x, name); if (r) return r } return null }
+  if (typeof el.type === 'function') return el.type.name === name ? el : findComp(el.type(el.props), name)
+  return findComp(el.props && el.props.children, name) || findComp(el.children || [], name)
+}
+// 假的 DSH 输入框：空的（一个空段落）
+const emptyEd = { querySelector: () => null, children: [{ textContent: '' }] }
+globalThis.document = { querySelectorAll: () => [emptyEd] }
+const sent = []
+const iaNew = { captureInsertion: () => ({ start: 0, end: 0 }), insertText: (x) => { sent.push(x); return true }, submit: () => sent.push('<submit>') }
+const homeAsk = findComp(body.comp({ ...body.opts.inject('sEmpty'), inputActions: iaNew }), 'HomeAsk')
+check('首页：有大输入框，「+」里两项（打开 HTML…、品牌…；设计库就是头顶的页签）', !!homeAsk && homeAsk.props.plus.length === 2 && /打开 HTML/.test(homeAsk.props.plus[0][2]) && /品牌/.test(homeAsk.props.plus[1][2]))
+homeAsk.props.onSend({ text: '做个面馆点单', kind: 'miniprogram', style: null })
+await new Promise((r) => setTimeout(r, 150))
+check('首页：发出去 = 放进输入框（带类型）+ 自动挑的风格卡 + 直接发', sent.length === 3 && sent[0].includes('做个面馆点单') && sent[0].includes('类型：小程序') && /^〔风格〕/.test(sent[1]) && /自动挑的/.test(sent[1]) && sent[2] === '<submit>', JSON.stringify(sent))
+// 输入框里本来就有引用标签（读不出纯文字）/ 分屏有两个输入框：只放进去，不替用户发
+for (const [name, eds] of [['有引用标签', [{ querySelector: () => ({}), children: [] }]], ['分屏两个输入框', [emptyEd, emptyEd]], ['找不到输入框', []]]) {
+  globalThis.document = { querySelectorAll: () => eds }
+  const got = []
+  const ia = { captureInsertion: () => ({ start: 0, end: 0 }), insertText: (x) => { got.push(x); return true }, submit: () => got.push('<submit>') }
+  findComp(body.comp({ ...body.opts.inject('sEmpty'), inputActions: ia }), 'HomeAsk').props.onSend({ text: '做个海报', kind: '', style: null })
+  await new Promise((r) => setTimeout(r, 150))
+  check('首页：' + name + ' → 只放进去，不直接发，也不自动挑风格（可能已有风格卡 / 参考图）', got.length === 1 && !got.includes('<submit>'), JSON.stringify(got))
+}
+globalThis.document = { querySelectorAll: () => [emptyEd] }
+const sentOld = []
+const iaOld = { captureInsertion: () => ({ start: 0, end: 0 }), insertText: (x) => { sentOld.push(x); return true } }
+findComp(body.comp({ ...body.opts.inject('sEmpty'), inputActions: iaOld }), 'HomeAsk').props.onSend({ text: '做个海报', kind: '', style: null })
+await new Promise((r) => setTimeout(r, 150))
+check('首页：旧版 DSH（没有 submit）只放进输入框，不带类型行', sentOld.length === 2 && !sentOld[0].includes('类型'), JSON.stringify(sentOld))
+delete globalThis.document
+delete globalThis.__DSH_HOST_PATHS__
+check('空状态：网页版树里没有「浏览…」按钮', !findEl(body.comp({ ...body.opts.inject('sEmpty') }), isBrowse))
+
+// ── 选中内容 → 文字 ──
+const { formatPick, whereOf } = mod._test
+const fileSt = { target: { kind: 'file', file: '/Users/me/我的 站/index.html', root: '/Users/me/我的 站' } }
+const proxySt = { target: { kind: 'proxy', port: 5173, path: '/' } }
+
+check('whereOf：本地文件给磁盘路径', whereOf('http://127.0.0.1:9/index.html', fileSt) === '文件：/Users/me/我的 站/index.html')
+check('whereOf：子页面按目录拼（中文编码解开）', whereOf('http://127.0.0.1:9/%E5%85%B3%E4%BA%8E.html', fileSt) === '文件：/Users/me/我的 站/关于.html')
+const winSt = { target: { kind: 'file', file: 'C:\\Users\\me\\我的 站\\index.html', root: 'C:\\Users\\me\\我的 站' } }
+check('whereOf：Windows 路径用反斜杠拼', whereOf('http://127.0.0.1:9/%E5%85%B3%E4%BA%8E.html', winSt) === '文件：C:\\Users\\me\\我的 站\\关于.html'
+  && whereOf('http://127.0.0.1:9/sub/a.html', winSt) === '文件：C:\\Users\\me\\我的 站\\sub\\a.html' && whereOf('http://127.0.0.1:9/', winSt) === '文件：C:\\Users\\me\\我的 站\\index.html', whereOf('http://127.0.0.1:9/sub/a.html', winSt))
+check('whereOf：开发服务器给 localhost 地址', whereOf('http://127.0.0.1:9/about?x=1', proxySt) === '页面：http://localhost:5173/about?x=1')
+
+const el = {
+  kind: 'element',
+  name: 'a.btn-order',
+  selector: 'section.hero > div.actions > a.btn-order',
+  text: '立即点单 →',
+  html: '<a class="btn-order" href="#menu">立即点单 →</a>',
+  rect: { x: 48, y: 537, w: 165, h: 56 },
+  styles: { display: 'flex', color: 'rgb(255, 255, 255)', 'background-image': 'linear-gradient(red, blue)', 'font-size': '17px', 'font-weight': '700', padding: '16px 36px', 'border-radius': '999px', gap: '10px' },
+  source: null,
+  href: 'http://127.0.0.1:9/index.html',
+}
+let out = formatPick(el, fileSt)
+const lines = out.trim().split('\n')
+check('元素：第一行是标记 + 名字 + 文字', lines[0] === '〔选中元素〕a.btn-order「立即点单 →」', lines[0])
+check('元素：带文件、位置、HTML', lines[1].startsWith('文件：') && lines[2] === '位置：section.hero > div.actions > a.btn-order' && lines[3].startsWith('HTML：<a'))
+const styleLine = lines.find((l) => l.startsWith('样式：'))
+check('元素：样式带尺寸、最多 6 项、按常用顺序', styleLine.startsWith('样式：165×56 · color:') && styleLine.split(' · ').length === 7 && !styleLine.includes('gap'), styleLine)
+check('元素：没有组件信息就不写那行', !out.includes('组件：'))
+
+out = formatPick({ ...el, text: '一'.repeat(40), source: { component: 'OrderButton', file: 'src/Hero.tsx:42', framework: 'React' } }, proxySt)
+check('元素：长文字截到 24 个字', out.split('\n')[0].includes('「' + '一'.repeat(24) + '…」'))
+check('元素：有组件就带上组件和源码位置', out.includes('组件：OrderButton（src/Hero.tsx:42） · React'))
+check('元素：开发服务器写页面地址', out.includes('页面：http://localhost:5173/index.html'))
+
+out = formatPick({
+  kind: 'region',
+  rect: { x: 0, y: 600, w: 1024, h: 420 },
+  href: 'http://127.0.0.1:9/index.html',
+  elements: [
+    { selector: 'section.cards > div.card:nth-of-type(1)', text: '手冲单品' },
+    { selector: 'section.cards > div.card:nth-of-type(2)', text: '', source: { component: 'Card', file: 'src/Card.vue' } },
+  ],
+}, fileSt)
+check('区域：标记 + 位置大小', out.startsWith('〔选中区域〕页面上 (0, 600) 起 1024×420 的一块\n文件：'))
+check('区域：列出包含的元素', out.includes('包含：\n- section.cards > div.card:nth-of-type(1)「手冲单品」\n- section.cards > div.card:nth-of-type(2)　[Card src/Card.vue]'), out)
+check('结尾留一个换行（光标落在下一行，接着打字）', out.endsWith('\n') && !out.endsWith('\n\n'))
+
+// ── 类型、画布排版 ──
+const { parseMeta, sizeOf, layoutGrid, fitCam, nearestLive, LIVE_MAX } = mod._test
+{
+  // 屏多的时候只挂离镜头近的（#12）
+  const ids = Array.from({ length: 30 }, (_, i) => `s${i}`)
+  const pos = ids.map((_, i) => ({ x: i * 100, y: 0 }))
+  const near = nearestLive(ids, pos, 50, 50, 25, 25, '', 24)
+  check('画布：只挂最近的 24 屏', near.size === 24 && near.has('s0') && near.has('s23') && !near.has('s24') && LIVE_MAX === 24)
+  const withSel = nearestLive(ids, pos, 50, 50, 25, 25, 's29', 24)
+  const sticky = nearestLive(ids, pos, 50, 50, 125, 25, '', 24, near)
+  check('画布：镜头挪一点，挂着的不换', [...near].every((id) => sticky.has(id)))
+  check('画布：选中的那屏再远也挂着', withSel.size === 24 && withSel.has('s29') && !withSel.has('s23'))
+}
+{
+  const { precheckOf: pc, fitCanvas: fc, layoutOk: lo, fitHOk: fo } = mod._test
+  const M = (o) => ({ w: 1280, h: 720, pageW: 1280, pageH: 720, natural: null, dead: 0, ...o })
+  const j = (x) => JSON.stringify(x)
+  check('预检：刚好装下什么都不报', j(pc([M()], 'slides', 0)) === j({ over: 0, long: 0, moved: 0, dead: 0, fail: 0, ai: 0, who: { over: [], long: [], moved: [] } }))
+  check('预检：量不到的屏单独算，不当通过', j(pc([{ failed: true }, M()], 'slides', 0)) === j({ over: 0, long: 0, moved: 0, dead: 0, fail: 1, ai: 0, who: { over: [], long: [], moved: [] } }))
+  check('预检：幻灯片比画幅高算「会被裁」，整页取景就不算', pc([M({ pageH: 1500 })], 'slides', 0).over === 1 && pc([M({ pageH: 1500 })], 'slides', Infinity).over === 0)
+  check('预检：比画幅宽，整页取景也会被裁', pc([M({ pageW: 1600 })], 'web', Infinity).over === 1)
+  check('预检：网页长页算「长页」，整页取景不算，指定高度按高度算', pc([M({ pageH: 1500 })], 'web', 0).long === 1 && pc([M({ pageH: 1500 })], 'web', Infinity).long === 0 && pc([M({ pageH: 1500 })], 'web', 1600).long === 0 && pc([M({ pageH: 1500 })], 'web', 1000).long === 1)
+  check('预检：差两像素以内不报；死链接累加', j(pc([M({ pageH: 722, pageW: 1282, dead: [1, 2] }), M({ dead: [3, 4, 5] })], 'web', 0)) === j({ over: 0, long: 0, moved: 0, dead: 5, fail: 0, ai: 0, who: { over: [], long: [], moved: [] } }))
+  check('预检：长页滚过了，照实说不在页顶，不说只截首屏；整页取景不算', ((r) => r.moved === 1 && r.long === 0)(pc([M({ pageH: 1500, sy: 300 })], 'web', 0)) && pc([M({ pageH: 1500, sy: 1 })], 'web', 0).long === 1 && pc([M({ pageH: 1500, sy: 300 })], 'web', Infinity).moved === 0)
+  check('预检：AI 示意图按文件名去重计数，不算问题', pc([M({ aiPhotos: ['ai-photo-a.jpg', 'ai-photo-b.jpg'] }), M({ aiPhotos: ['ai-photo-a.jpg'] })], 'web', 0).ai === 2 && pc([M({ aiPhotos: ['ai-photo-a.jpg'] })], 'web', 0).over === 0)
+  check('预检：记下是第几个页面被裁（面板里写出屏名）', j(pc([M(), M({ pageH: 1500 }), { failed: true }, M({ pageW: 1600 }), M({ pageH: 1500, sy: 300 })], 'web', 0).who) === j({ over: [3], long: [1], moved: [4] }))
+  check('预检：导出范围外的死链接不报', pc([M({ pageH: 3000, dead: [100, 800] })], 'web', 0).dead === 1 && pc([M({ pageH: 3000, dead: [100, 800] })], 'web', Infinity).dead === 2 && pc([M({ pageH: 3000, dead: [100, 800] })], 'web', 500).dead === 1 && pc([M({ pageH: 3000, sy: 700, dead: [100, 800] })], 'web', 0).dead === 1)
+  check('按内容改画幅：幻灯片按量到的版面', fc([M({ natural: [1500, 800] }), M({ natural: [1440, 900] })], 'slides', [1280, 720]) === '1500x900')
+  check('按内容改画幅：竖着堆的不改高；没有要改的不给按钮', fc([M({ natural: 0, pageH: 1440 })], 'slides', [1280, 720]) === '' && fc([M()], 'slides', [1280, 720]) === '')
+  check('按内容改画幅：网页只加宽；超过上限不给', fc([M({ pageW: 1600, pageH: 3000 })], 'web', [1280, 720]) === '1600x720' && fc([M({ pageW: 9000 })], 'web', [1280, 720]) === '')
+  check('导出选项：自定义版面、指定高度的校验', lo('1920x1080') && lo('1920×1080') && !lo('19x10') && !lo('abc') && !lo('9000x900') && fo('1200') && !fo('100') && !fo('x') && !fo('40000'))
+}
+check('画幅探测：和 look.js 一样的规则', mod._test.autoSize([[1440, 810], null], 'slides') === '1440x810' && mod._test.autoSize([[1280, 720]], 'slides') === '' && mod._test.autoSize([[1440, 2430]], 'slides') === '' && mod._test.autoSize([[1440, 810]], 'web') === '' && mod._test.autoSize([null, [1440, 650]], 'slides') === '1440x720' && mod._test.autoSize([[1440, 650]], 'slides') === '1440x650')
+check('首页风格面板不被下面的「接着做」盖住（入场动画留下的 transform 让每块自成一层）', src.includes('.ddp-home .ddp-start>.ddp-askwrap{position:relative;z-index:5}'))
+check('页面 meta：类型 + 尺寸', JSON.stringify(parseMeta('poster 1080x1920')) === JSON.stringify({ kind: 'poster', size: '1080x1920', os: '' }))
+check('页面 meta：别名、乱写', parseMeta('mobile').kind === 'app' && parseMeta('hello').kind === '' && parseMeta('').size === '')
+check('尺寸：没给就按类型默认', sizeOf('', 'app').join('x') === '390x844' && sizeOf('1080x1920', 'poster').join('x') === '1080x1920' && sizeOf('9x9', 'web').join('x') === '1280x800')
+let L = layoutGrid(4, 412, 866, 880, 570)
+check('四屏手机在宽舞台上排成一行', L.cols === 4 && L.rows === 1, JSON.stringify({ cols: L.cols, z: L.z }))
+L = layoutGrid(4, 1280, 834, 450, 570)
+check('四屏网页在窄舞台上排成两行两列', L.cols === 2 && L.rows === 2, JSON.stringify({ cols: L.cols, z: L.z }))
+const rowGap = (L.pos[2].y - 834) * L.z
+check('两行之间留够标题的位置（不压到上一行）', rowGap >= 34, String(rowGap))
+{
+  const a = layoutGrid(6, 390, 844, 575, 740)
+  const b = layoutGrid(6, 390, 844, 800, 740)
+  const c = layoutGrid(6, 390, 844, 1100, 740)
+  check('六屏手机：右侧栏拉宽，一行多排（3 → 4 → 6），屏不变小', a.cols === 3 && b.cols === 4 && c.cols === 6 && b.z >= a.z - 1e-9 && c.z >= b.z - 1e-9, [a, b, c].map((x) => `${x.cols}@${x.z.toFixed(3)}`).join(' '))
+  check('多排时不让最后一行只剩一屏（四屏是 2+2，不是 3+1）', layoutGrid(4, 390, 844, 650, 740).cols === 2 && layoutGrid(5, 390, 844, 900, 740).cols === 3)
+}
+const cam = fitCam(L, 450, 570)
+check('摆好后整块在舞台里', cam.x >= 0 && cam.y >= 0 && cam.x + L.bw * cam.z <= 450 + 0.5 && cam.y + L.bh * cam.z <= 570 + 0.5, JSON.stringify(cam))
+
+// ── 设计变量 ──
+const { tokenKind, formatToken } = mod._test
+const kindOf = (name, value) => tokenKind({ name, value })
+check('变量分组：颜色', kindOf('--primary', 'oklch(0.62 0.17 45)') === 'color' && kindOf('--bg', '#fff') === 'color' && kindOf('--line', 'rgb(0 0 0 / .1)') === 'color')
+check('变量分组：字体', kindOf('--font-sans', '"PingFang SC", system-ui') === 'font' && kindOf('--font-weight', '600') !== 'font')
+check('变量分组：字号 vs 间距', kindOf('--text-lg', '20px') === 'size' && kindOf('--space-4', '16px') === 'space' && kindOf('--gap', '1rem') === 'space')
+check('变量分组：圆角、阴影、其他', kindOf('--radius-md', '12px') === 'radius' && kindOf('--shadow-1', '0 1px 2px rgba(0,0,0,.1)') === 'shadow' && kindOf('--ease', 'cubic-bezier(.2,.8,.2,1)') === 'other')
+out = formatToken({ name: '--primary', value: '#c2410c', href: 'http://127.0.0.1:9/tokens.css' }, fileSt)
+check('点变量 → 输入框文字带名字、值、文件', out === '〔设计变量〕--primary: #c2410c（文件：/Users/me/我的 站/tokens.css）\n', out)
+out = formatToken({ name: '--shadow', value: '0 1px 2px #0001,\n    0 4px 8px #0002', href: 'http://127.0.0.1:9/tokens.css' }, fileSt)
+check('点变量：分几行写的值合成一行', out === '〔设计变量〕--shadow: 0 1px 2px #0001, 0 4px 8px #0002（文件：/Users/me/我的 站/tokens.css）\n', out)
+
+// ── 导出、版本 ──
+const { splitTitles, pickColors, hhmm } = mod._test
+let sp = splitTitles(['登录 · 八克咖啡', '首页 · 八克咖啡', '商品详情 · 八克咖啡'])
+check('合成大图：几屏标题的共同品牌拿出来当大标题', sp.brand === '八克咖啡' && sp.labels.join(',') === '登录,首页,商品详情', JSON.stringify(sp))
+sp = splitTitles(['八克 | 登录', '八克 | 首页'])
+check('合成大图：品牌在前面也认', sp.brand === '八克' && sp.labels.join(',') === '登录,首页')
+sp = splitTitles(['登录', '首页'])
+check('合成大图：没有共同部分 → 原样', sp.brand === '' && sp.labels.join(',') === '登录,首页')
+{
+  // 1.0.2 转成代码的步骤条：拿不准就第 1 步（和 1.0.1 一样）
+  const { hoStepOf } = mod._test
+  const im = { 'a.html': { pct: 3.2, when: 200 }, 'gone.html': { pct: 1, when: 300 } }
+  const S = (ho, x = {}) => hoStepOf({ st: { ho, ...x }, root: '/d', impl: im, keys: ['a.html', 'b.html'], busy: !!x.turn })
+  check('步骤条：交接包写好、那轮在跑 → 模型在做；在问用户问题 → 第 1 步', S({ root: '/d', at: 100, end: null }, { turn: true }) === 1 && S({ root: '/d', at: 100, end: null }, { turn: true, asking: true }) === 0 && S({ root: '/d', at: 100, end: null }) === 0)
+  check('步骤条：交接那轮做完、有交接以后的比对 → 逐屏比；比对比交接早 / 只剩删掉的屏 → 第 1 步', S({ root: '/d', at: 100, end: 'completed' }) === 2 && S({ root: '/d', at: 250, end: 'completed' }) === 0 && hoStepOf({ st: { ho: { root: '/d', at: 100, end: 'completed' } }, root: '/d', impl: { 'gone.html': { pct: 1, when: 300 } }, keys: ['a.html'] }) === 0)
+  check('步骤条：被停 / 出错 / 老版 DSH 没说怎么结束的（done）、没交接过（DSH 重启过）、换了设计目录 → 第 1 步', S({ root: '/d', at: 100, end: 'aborted' }) === 0 && S({ root: '/d', at: 100, end: 'done' }) === 0 && S({ root: '/d', at: 100, end: 'error' }) === 0 && S(null) === 0 && S({ root: '/other', at: 100, end: 'completed' }) === 0 && hoStepOf({ st: null }) === 0)
+}
+const pc = pickColors([
+  { name: '--color-primary-ink', value: '#fff' },
+  { name: '--color-primary', value: '#1f4d3a' },
+  { name: '--color-text', value: '#222' },
+  { name: '--color-bg', value: '#f7f2ea' },
+  { name: '--space-4', value: '16px' },
+])
+check('合成大图：从设计变量取背景和主色（不拿 primary-ink 这类）', pc.bg === '#f7f2ea' && pc.accent === '#1f4d3a', JSON.stringify(pc))
+check('合成大图：没有变量 → 空（用默认）', pickColors([]).bg === '' && pickColors(null).accent === '')
+const today = new Date()
+today.setHours(9, 5, 0, 0)
+check('版本时间：今天只写时分', hhmm(today.getTime()) === '09:05')
+check('版本时间：以前的带月日', /^\d+\/\d+ \d\d:\d\d$/.test(hhmm(Date.now() - 3 * 86400000)))
+
+// ── 原型：跳转连线 ──
+const { keyOfPath, flowsOf, flowLines, flowMarks } = mod._test
+check('跳转路径 → 屏：本地文件', keyOfPath('/detail.html', true) === 'detail.html' && keyOfPath('/', true) === 'index.html' && keyOfPath('/shop/', true) === 'shop/index.html')
+check('跳转路径 → 屏：旧版本的前缀去掉', keyOfPath('/__dsh_design__/v/3/login.html', true) === 'login.html')
+check('跳转路径 → 屏：开发服务器是路由', keyOfPath('/cart', false) === '/cart')
+const scr = [{ key: 'home.html' }, { key: 'detail.html' }, { key: 'cart.html' }]
+const lk = {
+  'home.html': [{ path: '/detail.html', x: 20, y: 300, w: 160, h: 200 }, { path: '/detail.html', x: 200, y: 300, w: 160, h: 200 }, { path: '/nope.html', x: 0, y: 0, w: 10, h: 10 }, { path: '/home.html', x: 0, y: 0, w: 9, h: 9 }],
+  'detail.html': [{ path: '/home.html', x: 10, y: 50, w: 40, h: 40 }, { path: '/cart.html', x: 200, y: 780, w: 170, h: 48 }],
+}
+const fl = flowsOf(scr, (sc) => lk[sc.key], true)
+check('连线：同一对只留一条（按钮都记着）、跳到不存在的屏 / 自己的不画', fl.length === 3 && fl.map((x) => x.from + '>' + x.to).join(',') === 'home.html>detail.html,detail.html>home.html,detail.html>cart.html' && fl[0].hots.length === 2, JSON.stringify(fl))
+const pos = [{ x: 0, y: 0 }, { x: 600, y: 0 }, { x: 1200, y: 0 }]
+const K3 = scr.map((x) => x.key)
+const ln = flowLines(fl, K3, pos, 'app', [390, 844])
+const fwd = ln.find((x) => x.from === 'home.html')
+check('连线：挨着的一条直线，从离得近的那个按钮右边出发、落到目标屏左边', fwd.pts.length === 2 && fwd.sx === 11 + 360 && fwd.ex === 600 && fwd.ux === 1 && fwd.sy === 11 + 400 && fwd.ey === fwd.sy && fwd.hot.x === 11 + 200 && !/Q/.test(fwd.d), JSON.stringify(fwd))
+const bk = ln.find((x) => x.to === 'home.html')
+check('连线：往回的落到目标屏右边、箭头朝左', bk.ex === 412 && bk.ux === -1, JSON.stringify(bk))
+const low = flowLines([{ from: 'home.html', to: 'detail.html', hots: [{ x: 0, y: 5000, w: 10, h: 10 }] }], ['home.html', 'detail.html'], pos, 'app', [390, 844])[0]
+check('连线：按钮在屏幕外面（往下滚才看得到）→ 从屏幕底边出发、画虚线', low.off && !low.hot && low.sy === 11 + 844, JSON.stringify(low))
+check('连线：位置缺了的屏不画', flowLines(fl, K3, [pos[0]], 'app', [390, 844]).length === 0)
+
+// 拐点连成的线有没有穿过别的屏（含标题那一条）；出发那屏和目标屏不算
+const sample = (pts) => pts.slice(1).flatMap((p, i) => Array.from({ length: 20 }, (_, k) => [pts[i][0] + (p[0] - pts[i][0]) * (k + 1) / 20, pts[i][1] + (p[1] - pts[i][1]) * (k + 1) / 20]))
+const through = (pts, ps, skip, lift = 34) => ps.some((p, i) => !skip.includes(i) && sample(pts).some(([x, y]) => x > p.x && x < p.x + 412 && y > p.y - lift && y < p.y + 866))
+const hv = (pts) => pts.slice(1).every((p, i) => Math.abs(p[0] - pts[i][0]) < 0.01 || Math.abs(p[1] - pts[i][1]) < 0.01)
+const far = flowLines([{ from: 'cart.html', to: 'home.html', x: 10, y: 50, w: 40, h: 40 }, { from: 'home.html', to: 'cart.html', x: 300, y: 300, w: 60, h: 40 }], K3, pos, 'app', [390, 844], { lift: 34 })
+check('连线：隔着一屏的走缝、横平竖直带圆角，不穿过中间那屏', far.length === 2 && far.every((x) => hv(x.pts) && !through(x.pts, pos, [0, 2]) && /Q/.test(x.d)), far.map((x) => JSON.stringify(x.pts)).join(' | '))
+const g3 = [0, 1, 2, 3, 4, 5].map((i) => ({ x: (i % 3) * 520, y: Math.floor(i / 3) * 1000 }))
+const k6 = ['a', 'b', 'c', 'd', 'e', 'f']
+const skip6 = (x) => k6.map((k, i) => (k === x.from || k === x.to ? i : -1)).filter((i) => i >= 0)
+const dn = [['b', 'c'], ['a', 'c'], ['c', 'b'], ['d', 'a'], ['f', 'a'], ['a', 'f'], ['e', 'b'], ['c', 'a'], ['c', 'd'], ['a', 'e']]
+  .flatMap(([from, to], i) => flowLines([{ from, to, x: 10 + (i % 3) * 120, y: 200 + i * 50, w: 40, h: 40 }], k6, g3, 'app', [390, 844], { lift: 34, z: 0.4 }))
+check('连线：换排 / 上下同一列 / 隔屏的都不穿过别的屏', dn.length === 10 && dn.every((x) => hv(x.pts) && !through(x.pts, g3, skip6(x))), dn.filter((x) => through(x.pts, g3, skip6(x))).map((x) => x.from + '>' + x.to + JSON.stringify(x.pts)).join(' | '))
+
+// 选中一屏、它通往好几屏：各走各的道（不叠在一起）、互不交叉
+const segsOf = (pts) => pts.slice(1).map((p, i) => [pts[i], p])
+const crossN = (A, B) => {
+  let n = 0
+  for (const [a, b] of segsOf(A)) for (const [c, d] of segsOf(B)) {
+    const av = Math.abs(a[0] - b[0]) < 0.01
+    if (av === (Math.abs(c[0] - d[0]) < 0.01)) continue
+    const [v0, v1, h0, h1] = av ? [a, b, c, d] : [c, d, a, b]
+    if (h0[1] > Math.min(v0[1], v1[1]) + 0.01 && h0[1] < Math.max(v0[1], v1[1]) - 0.01 && v0[0] > Math.min(h0[0], h1[0]) + 0.01 && v0[0] < Math.max(h0[0], h1[0]) - 0.01) n++
+  }
+  return n
+}
+const lapN = (A, B) => {
+  let n = 0
+  for (const [a, b] of segsOf(A)) for (const [c, d] of segsOf(B)) {
+    const v = Math.abs(a[0] - b[0]) < 0.01
+    if (v !== (Math.abs(c[0] - d[0]) < 0.01)) continue
+    const j = v ? 1 : 0
+    if (Math.abs(a[1 - j] - c[1 - j]) > 0.01) continue
+    n += Math.max(0, Math.min(Math.max(a[j], b[j]), Math.max(c[j], d[j])) - Math.max(Math.min(a[j], b[j]), Math.min(c[j], d[j])))
+  }
+  return n
+}
+const many = flowLines(['a', 'b', 'd', 'e', 'f'].map((to, i) => ({ from: 'c', to, x: 20, y: 120 + i * 110, w: 350, h: 60 })), k6, g3, 'app', [390, 844], { lift: 34, z: 0.35 })
+let tangle = 0
+for (let i = 0; i < many.length; i++) for (let j = i + 1; j < many.length; j++) tangle += crossN(many[i].pts, many[j].pts) + (lapN(many[i].pts, many[j].pts) > 1 ? 1 : 0)
+const mix = flowLines([{ from: 'c', to: 'a', hots: [{ x: 284, y: 312, w: 47, h: 40 }] }, { from: 'c', to: 'b', hots: [{ x: 266, y: 70, w: 48, h: 40 }] }, { from: 'c', to: 'e', hots: [{ x: 21, y: 278, w: 53, h: 40 }] }], k6, g3, 'app', [390, 844], { lift: 34, z: 0.35 })
+let mixN = 0
+for (let i = 0; i < mix.length; i++) for (let j = i + 1; j < mix.length; j++) mixN += crossN(mix[i].pts, mix[j].pts)
+check('连线：同走一道缝的几条排好里外，不交叉', mix.length === 3 && mixN === 0, mix.map((x) => x.to + JSON.stringify(x.pts)).join(' | '))
+check('连线：一屏通往五屏，各走各的道、互不交叉、不穿过别的屏', many.length === 5 && tangle === 0 && many.every((x) => !through(x.pts, g3, skip6(x))), many.map((x) => x.to + JSON.stringify(x.pts)).join(' | '))
+
+// 底栏 / 返回：好几屏同一个位置都跳同一屏 → 只描框不画线
+const nav = (k) => [{ path: '/a.html', x: 10, y: 790, w: 74, h: 45 }, { path: '/c.html', x: 84, y: 790, w: 74, h: 45 }, { path: '/d.html', x: 158, y: 790, w: 74, h: 45 }, ...(k === 'a.html' ? [{ path: '/b.html', x: 120, y: 700, w: 150, h: 60 }] : [])]
+const sc4 = ['a.html', 'b.html', 'c.html', 'd.html'].map((key) => ({ key }))
+const nf = flowsOf(sc4, (sc) => nav(sc.key), true)
+const fa = nf.filter((x) => x.from === 'a.html')
+check('连线：每屏同一处都有的（底栏）认成导航', fa.find((x) => x.to === 'c.html').hots[0].nav === true && fa.find((x) => x.to === 'b.html').hots[0].nav === false && nf.filter((x) => x.from === 'b.html' && x.to === 'a.html')[0].hots[0].nav, JSON.stringify(nf))
+const p4 = [0, 1, 2, 3].map((i) => ({ x: Math.floor(i / 2) * 520, y: (i % 2) * 1000 }))
+const nl = flowLines(fa, sc4.map((x) => x.key), p4, 'app', [390, 844], { lift: 34, z: 0.4 })
+const drawn = nl.filter((x) => !x.nav)
+check('连线：导航只描框、真跳转才画线', nl.some((x) => x.nav && x.to === 'c.html' && x.hot && !x.d) && drawn.length === 1 && drawn[0].to === 'b.html', JSON.stringify(nl.map((x) => [x.to, !!x.nav])))
+const navR = nl.filter((x) => x.nav).map((x) => x.hot)
+const inS = drawn[0].pts.slice(0, 2)
+check('连线：从按钮出来那一小段不压到底栏', !navR.some((r) => Math.min(inS[0][0], inS[1][0]) < r.x + r.w && Math.max(inS[0][0], inS[1][0]) > r.x && Math.min(inS[0][1], inS[1][1]) < r.y + r.h && Math.max(inS[0][1], inS[1][1]) > r.y), JSON.stringify(drawn[0].pts))
+check('连线：导航按钮滚出去看不见 → 什么都不画', flowLines(nf.filter((x) => x.from === 'b.html'), sc4.map((x) => x.key), p4, 'app', [390, 300], { lift: 34 }).length === 0)
+
+// 画出来：粗细跟着缩放走（屏幕上看着一样粗）
+const mk = flowMarks(drawn.concat(nl.filter((x) => x.nav)), 0.5)
+const tags = mk.map(([t, a]) => t + '.' + a.className)
+check('连线：画出按钮框、衬底、线、箭头、起点圆点；导航是虚线框', ['rect.hot', 'path.halo', 'path.ln', 'path.hd', 'circle.dot', 'rect.hot nav'].every((t) => tags.includes(t)) && mk.find(([t]) => t === 'path')[1].strokeWidth === 11 && mk.find(([, a]) => a.className === 'ln')[1].strokeWidth === 3.5 && mk.find(([, a]) => a.className === 'hot nav')[1].strokeDasharray, tags.join(','))
+check('连线：看不见的按钮那条是虚线', flowMarks([low], 1).find(([, a]) => a.className === 'ln off')[1].strokeDasharray)
+
+// ── 多尺寸并排 ──
+check('小程序：meta 认 miniprogram / 小程序，默认 375×812；外框是手机 + 胶囊，矮屏没灵动岛但胶囊还在', mod._test.parseMeta('miniprogram').kind === 'miniprogram' && mod._test.parseMeta('小程序').kind === 'miniprogram' && mod._test.sizeOf('', 'miniprogram').join('x') === '375x812' && mod._test.frameOf('miniprogram', 375, 812).island > 0 && mod._test.frameOf('miniprogram', 375, 812).capsule && mod._test.frameOf('miniprogram', 375, 667).island === 0 && mod._test.frameOf('miniprogram', 375, 667).capsule)
+check('桌面软件：meta 认 desktop / 桌面软件 / windows，windows 记成 win、默认 Mac；1280×800，外框是带窗口按钮的窗口', mod._test.parseMeta('desktop').kind === 'desktop' && mod._test.parseMeta('desktop').os === '' && mod._test.parseMeta('desktop windows 1440x900').os === 'win' && mod._test.parseMeta('desktop windows 1440x900').size === '1440x900' && mod._test.parseMeta('windows').kind === 'desktop' && mod._test.parseMeta('桌面软件').kind === 'desktop' && mod._test.parseMeta('app').os === '' && mod._test.sizeOf('', 'desktop').join('x') === '1280x800' && mod._test.frameOf('desktop', 1280, 800).win && !mod._test.frameOf('desktop', 1280, 800).island && mod._test.frameOf('desktop', 1280, 800).pad === 0)
+check('图表：meta 认 diagram / 思维导图 / mindmap，默认 1600×1000；外框是卡片；没写画幅、图比默认大就跟图走', mod._test.parseMeta('diagram 1400x1800').kind === 'diagram' && mod._test.parseMeta('diagram 1400x1800').size === '1400x1800' && mod._test.parseMeta('思维导图').kind === 'diagram' && mod._test.parseMeta('mindmap').kind === 'diagram' && mod._test.sizeOf('', 'diagram').join('x') === '1600x1000' && mod._test.frameOf('diagram', 1600, 1000).pad === 0 && !mod._test.frameOf('diagram', 1600, 1000).top && !mod._test.frameOf('diagram', 1600, 1000).win)
+check('外框：标准手机有灵动岛，SE 那种矮屏没有', mod._test.frameOf('app', 393, 852).island > 0 && mod._test.frameOf('app', 375, 667).island === 0 && mod._test.frameOf('tablet', 744, 1133).pad === 14)
+const { layoutRow } = mod._test
+const row = layoutRow([[390, 844], [848, 1208], [1440, 934]], 700, 600)
+check('多尺寸：一行排开、顶端对齐、互不重叠', row.pos.length === 3 && row.pos.every((p) => p.y === 0) && row.pos[1].x > 390 && row.pos[2].x > row.pos[1].x + 848, JSON.stringify(row.pos))
+check('多尺寸：整块宽 = 最右一块的右边、高 = 最高的一块', row.bw === row.pos[2].x + 1440 && row.bh === 1208)
+check('多尺寸：缩放放得进舞台', row.z > 0 && row.bw * row.z <= 700 && row.bh * row.z <= 600)
+
+// ── 参考图取色 ──
+const { paletteOf, formatRef } = mod._test
+const px = (list) => {
+  const out = []
+  for (const [hex, n] of list) {
+    const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+    for (let i = 0; i < n; i++) out.push(v[0], v[1], v[2], 255)
+  }
+  return new Uint8ClampedArray(out)
+}
+let pal = paletteOf(px([['#F4EDE4', 700], ['#F1E9DF', 60], ['#2B1D16', 160], ['#C9B8A6', 70], ['#E8572A', 10]]))
+check('取色：占比最大的是底色，相近的并在一起', /^#F[34]E[89A-D]E[34]$/.test(pal.colors[0].hex) && Math.abs(pal.colors[0].share - 0.76) < 0.03 && pal.colors.length === 4, JSON.stringify(pal))
+check('取色：少见但鲜艳的点缀色补上', pal.colors.some((c) => c.accent && c.hex === '#E8572A'), JSON.stringify(pal))
+check('取色：整体偏浅', pal.light === true)
+check('取色：深色图', paletteOf(px([['#101014', 900], ['#F5F5F5', 100]])).light === false)
+check('取色：透明的不算、空图不炸', paletteOf(new Uint8ClampedArray([255, 0, 0, 0])).colors.length === 0)
+const tz = (k, v = {}) => ({ refText: '〔参考图〕{path}（{w}×{h}，{tone}）\n主要颜色：{colors}\n{ask}\n', refLight: '整体偏浅', refDark: '整体偏深', refAccent: '（点缀）', refJoin: '、', refAsk: '改现在的', refAskNew: '新做', refAskDg: '照着画', refAskDgRe: '照着重画' }[k] || k).replace(/\{(\w+)\}/g, (_, x) => v[x])
+const txt = formatRef(tz, { path: '/d/refs/a.png', w: 1280, h: 800, palette: { light: true, colors: [{ hex: '#F4EDE4', share: 0.7 }, { hex: '#E8572A', share: 0.004, accent: true }] }, hasDesign: true })
+check('参考图文字：路径、尺寸、颜色、怎么用', txt === '〔参考图〕/d/refs/a.png（1280×800，整体偏浅）\n主要颜色：#F4EDE4 70%、#E8572A 1%（点缀）\n改现在的\n', JSON.stringify(txt))
+{
+  const p0 = { path: '/d/refs/a.png', w: 1279, h: 1554, palette: { light: true, colors: [] } }
+  const ask = (o) => formatRef(tz, { ...p0, ...o }).split('\n')[2]
+  check('参考图文字：图表照版式和画法画（新做 / 重画），别的类型照旧只照风格', ask({ kind: 'diagram', hasDesign: false }) === '照着画' && ask({ kind: 'diagram', hasDesign: true }) === '照着重画' && ask({ kind: 'web', hasDesign: true }) === '改现在的' && ask({ hasDesign: false }) === '新做', JSON.stringify([ask({ kind: 'diagram', hasDesign: false }), ask({ kind: 'diagram', hasDesign: true })]))
+}
+
+// ── check_design：体检结果交回给模型的那段字 ──
+const { formatCheckTool } = mod._test
+const tk = (k, v = {}) => ({ ckToolHead: '量了 {s} 屏，发现 {n} 个问题：', ckToolOk: '量了 {s} 屏（{labels}），没发现问题。', ckToolErr: '{label}：没量成（{msg}）', ckScreen: '{label}（{where}）', ckItem: '{i}. {type}：{where}{text} — {detail}', ckQuote: '「{text}」', ck_tap: '点击区太小', cd_tap: '{w}×{h}' }[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '')
+const ckSt = { target: { kind: 'file', file: '/d/home.html', root: '/d' } }
+const ok = formatCheckTool(tk, [{ label: 'home', url: 'http://127.0.0.1:9/home.html', issues: [] }, { label: 'menu', url: 'http://127.0.0.1:9/menu.html', issues: [] }], ckSt)
+check('check_design：没问题就一句话，带量了哪几屏', ok === '量了 2 屏（home / menu），没发现问题。', ok)
+const bad = formatCheckTool(tk, [
+  { label: 'home', url: 'http://127.0.0.1:9/home.html', issues: [{ type: 'tap', sel: 'button.go', text: '搜', w: 26, h: 26 }] },
+  { label: 'cart', url: 'http://127.0.0.1:9/cart.html', issues: [], error: '页面没加载出来' },
+], ckSt)
+check('check_design：有问题按屏列出文件、选择器、数字', bad.startsWith('量了 2 屏，发现 1 个问题：') && bad.includes('home（文件：/d/home.html）') && bad.includes('1. 点击区太小：button.go「搜」 — 26×26'), bad)
+check('check_design：没量成的屏也说一声', bad.includes('cart：没量成（页面没加载出来）'), bad)
+
+// ── 同一屏的几个版本：画布上「就要这个」 ──
+const { takesOf } = mod._test
+const dirs = ['home-a.html', 'home-b.html', 'home-c.html', 'menu.html']
+check('三个方向：选 B，其他两个是同组', JSON.stringify(takesOf(dirs, 'home-b.html')) === JSON.stringify({ stem: 'home', letter: 'b', others: ['home-a.html', 'home-c.html'] }), JSON.stringify(takesOf(dirs, 'home-b.html')))
+check('不是版本的屏没有这个按钮', takesOf(dirs, 'menu.html') === null && takesOf(['menu-a.html', 'home.html'], 'menu-a.html') === null)
+const takes = ['login.html', 'login-b.html', 'login-c.html']
+check('「再出两版」：选新版，原版也挪走', JSON.stringify(takesOf(takes, 'login-c.html').others) === JSON.stringify(['login.html', 'login-b.html']) && takesOf(takes, 'login-c.html').stem === 'login')
+check('「再出两版」：留原版', takesOf(takes, 'login.html').letter === '' && takesOf(takes, 'login.html').others.length === 2)
+check('开发服务器的路由不算', takesOf(['/a', '/a-b'], '/a-b') === null)
+
+// ── 调样式：面板上的数、交给模型的那段字 ──
+const { pxOf, styleChanges, formatStyleAsk } = mod._test
+const toks = [{ name: '--r-md', value: '12px' }, { name: '--fs-lg', value: '1.25rem' }]
+check('调样式：px / rem / 设计变量都换成像素', pxOf('17px') === 17 && pxOf('var(--fs-lg)', toks) === 20 && pxOf(' var( --r-md ) ', toks) === 12 && pxOf('auto') === null && pxOf('var(--nope)', toks) === null)
+const ts = (k, v = {}) => ({ styleArrow: '{prop} {from} → {to}', styleFont: '字号', stylePadY: '上下内边距', styleRadius: '圆角', styleJoin: '；',
+  styleAskText: '〔调样式〕{name}（{sel}）：{list}。改进样式表。\n{where}\n' }[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '')
+const sty = { name: 'button.go', selector: 'main > button.go', url: 'http://127.0.0.1:9/home.html', base: { 'font-size': '15px', 'padding-top': '10px', 'padding-bottom': '10px', 'border-radius': '8px' },
+  live: { 'font-size': '17px', 'padding-top': '14px', 'padding-bottom': '14px', 'border-radius': 'var(--r-md)' } }
+check('调样式：改了的几项，上下内边距只说一次', JSON.stringify(styleChanges(ts, sty)) === JSON.stringify(['字号 15px → 17px', '上下内边距 10px → 14px', '圆角 8px → var(--r-md)']), JSON.stringify(styleChanges(ts, sty)))
+const tsBg = (k, v) => ts(k === 'styleBg' ? '背景' : k === 'styleClear' ? '透明' : k, v)
+check('调样式：没设背景（透明）说透明，不说成 #000000', JSON.stringify(styleChanges(tsBg, { base: { background: 'rgba(0, 0, 0, 0)' }, live: { background: 'var(--brand)' } })) === JSON.stringify(['背景 透明 → var(--brand)']),
+  JSON.stringify(styleChanges(tsBg, { base: { background: 'rgba(0, 0, 0, 0)' }, live: { background: 'var(--brand)' } })))
+{
+  const { pageOf } = mod._test
+  const sc = { key: 'a.html', url: 'http://127.0.0.1:9/a.html' }
+  check('调样式 / 改字：预览里跳到 b.html 再改 → 写 b.html（不写原来那屏）', JSON.stringify(pageOf(sc, 'http://127.0.0.1:9/b.html#top')) === JSON.stringify({ key: 'b.html', url: 'http://127.0.0.1:9/b.html' }))
+  check('调样式 / 改字：别的源、旧版本、不是 .html、没带地址 → 还是这一屏', ['http://evil.test/b.html', 'http://127.0.0.1:9/__dsh_design__/v/3/b.html', 'http://127.0.0.1:9/data.json', undefined].every((h) => pageOf(sc, h).key === 'a.html'))
+  check('调样式 / 改字：中文文件名解码', pageOf(sc, 'http://127.0.0.1:9/%E8%AF%A6%E6%83%85.html').key === '详情.html')
+}
+const ask = formatStyleAsk(ts, sty, { target: { kind: 'file', file: '/d/home.html', root: '/d' } })
+check('调样式：交给模型的字带元素、选择器、改动和文件', ask.startsWith('〔调样式〕button.go（main > button.go）：字号 15px → 17px；上下内边距 10px → 14px；圆角 8px → var(--r-md)。') && ask.includes('/d/home.html'), ask)
+{
+  const own = { ruleFrom: '- {props}：现在由 {sel} 决定（{at}）', ruleInline: '- {props}：现在写在元素的行内 style 上{over}', ruleOver: '，盖过了 {sel}（{at}）', ruleAt: '{file} 第 {line} 行',
+    styleAskText: '〔调样式〕{name}（{sel}）：{list}。{rules}改进样式表。\n{where}\n' }
+  const tr = (k, v = {}) => (k in own ? own[k].replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '') : ts(k, v))
+  const H = 'http://127.0.0.1:9/'
+  const withRules = { ...sty, rules: {
+    'font-size': { sel: '.btn', href: H + 'app.css', n: 0 }, 'padding-top': { sel: '.btn', href: H + 'app.css', n: 0 }, 'padding-bottom': { sel: '.btn', href: H + 'app.css', n: 0 },
+    'border-radius': { inline: true, sel: 'main .go', href: H + 'home.html', n: 1 }, color: { sel: '.x', href: H + 'x.css', n: 0 },
+  } }
+  const located = new Map([[`${H}app.css|.btn|0`, { file: 'css/app.css', line: 42 }], [`${H}home.html|main .go|1`, null]])
+  const a2 = formatStyleAsk(tr, withRules, { target: { kind: 'file', file: '/d/home.html', root: '/d' } }, located)
+  check('调样式：同一条规则决定的几项合成一行，带文件和行号', a2.includes('\n- 字号、上下内边距：现在由 .btn 决定（css/app.css 第 42 行）'), a2)
+  check('调样式：行内 style 盖过规则的说清楚；没找到行号只写文件名', a2.includes('- 圆角：现在写在元素的行内 style 上，盖过了 main .go（home.html）'), a2)
+  check('调样式：没改的项（颜色）不列', !a2.includes('.x'), a2)
+  check('调样式：没有规则信息时和以前一样', formatStyleAsk(tr, sty, {}).includes('var(--r-md)。改进样式表'), formatStyleAsk(tr, sty, {}))
+}
+
+// ── 导出全部屏（#29）：照服务端给的那份，挂着的屏用右侧栏自己的 ──
+{
+  const { everyOf } = mod._test
+  const shown = [{ key: 'c.html', id: 'live-c' }, { key: 'old.html', id: 'live-old' }]
+  const list = [{ key: 'a.html' }, { key: 'c.html' }, { key: 'new.html' }]
+  const e = everyOf(shown, list)
+  check('导出全部屏：照服务端的顺序；挂着的用右侧栏的、刚加的用服务端的、服务端没有的（删了）不要', e.map((x) => x.key).join() === 'a.html,c.html,new.html' && e[1].id === 'live-c', JSON.stringify(e))
+  check('导出全部屏：服务端说没收起来的 → 就是显示的这些', everyOf(shown, []) === shown)
+}
+
+// ── 各屏一起改默认勾不勾（#28）：页面上同一种 + 服务端核对过各屏才勾 ──
+{
+  const { shareOn } = mod._test
+  const rule = { sel: '.pill', href: 'http://127.0.0.1:1/app.css', n: 0, cls: 'pill', uni: true, sig: 'A|pill' }
+  const sty = (extra) => ({ live: { background: '#fff' }, rules: { background: rule }, ...extra })
+  check('各屏一起改：还没核对完 → 不勾', shareOn(sty({ shareSeen: {} })) === false && shareOn(sty({})) === false)
+  check('各屏一起改：核对过各屏都同一种 → 勾；有不一样的 → 不勾', shareOn(sty({ shareSeen: { pill: true } })) === true && shareOn(sty({ shareSeen: { pill: false } })) === false)
+  check('各屏一起改：页面上就不是同一种 → 不勾；用户自己点过的照用户的', shareOn({ ...sty({ shareSeen: { pill: true } }), rules: { background: { ...rule, uni: false } } }) === false && shareOn(sty({ shared: true })) === true && shareOn(sty({ shared: false, shareSeen: { pill: true } })) === false)
+}
+
+// ── 风格卡：配色都过对比度，交给模型的字带全套 ──
+const { STYLES, formatStyle, accentUse } = mod._test
+{
+  const clientSrc = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+  const server = await import('../lib/styles.js')
+  check('风格卡：服务端（pick_style）那份和右侧栏一字不差', JSON.stringify(server.STYLES) === JSON.stringify(STYLES))
+  check('自动风格：服务端的题材规则和右侧栏一样', server.AUTO_STYLE.every(([k, re]) => clientSrc.includes(`['${k}', /${re.source}/`)) && [server.SAID_STYLE, server.NOT_STYLE_FENG, server.PROPOSAL, server.DIAGRAM_WORD].every((re) => clientSrc.includes(re.source)))
+  check('自动风格：服务端的兜底和右侧栏一样', clientSrc.includes(`const AUTO_SPREAD = ${JSON.stringify(server.AUTO_SPREAD).replace(/"/g, "'").replace(/,/g, ', ')}`) && Object.entries(server.AUTO_BY_KIND).every(([k, v]) => new RegExp(`const AUTO_BY_KIND = \\{[^}]*\\b${k}: '${v}'`).test(clientSrc)))
+}
+{
+  const { autoStyle, makeT, ZH } = mod._test
+  const id = (text, kind) => (autoStyle(text, kind) || { id: null }).id
+  check('自动风格：按题材挑卡', id('做一个城市民宿预订 App：首页推荐、房源详情、下单确认，三屏', 'app') === 'fresh' && id('奶茶店点单小程序：菜单、购物车、取餐码', 'miniprogram') === 'playful' && id('A landing page for an AI meeting-notes SaaS called Murmur', 'web') === 'tech' && id('A habit tracker app for runners: today, weekly stats, profile', 'app') === 'sport' && id('社区咖啡馆小程序', 'miniprogram') === 'retro',
+    [id('做一个城市民宿预订 App', 'app'), id('奶茶店点单小程序', 'miniprogram'), id('SaaS', 'web'), id('runners', 'app'), id('社区咖啡馆小程序', 'miniprogram')].join())
+  check('自动风格：用户说了风格就不挑', id('周末城市音乐节海报，霓虹夜色风', 'poster') === null && id('健身 App，配色用蓝白', 'app') === null && id('跑步 App，赛博朋克', 'app') === null && id('A fitness app in a dark luxury style', 'app') === null)
+  check('自动风格：像申报书那种图（图表或没选类型）首页不附卡，别的类型照挑', id('帮我画课题申报书的技术路线图，课题是《三环联动社区阅读推广模式研究》', 'diagram') === null && id('帮我画课题申报书的技术路线图，课题是《三环联动社区阅读推广模式研究》', '') === null && id('结题报告里的研究框架图', undefined) === null && id('A research proposal framework diagram', 'diagram') === null && id('做一张零基础学 Python 的思维导图', 'diagram') === 'tech' && id('社区读书会的海报', 'poster') === 'editorial' && id('课题申报管理系统后台', 'web') === 'tech' && id('课题组周会幻灯片', 'slides') !== null && id('课题组招新海报', 'poster') !== null,
+    [id('帮我画课题申报书的技术路线图，课题是《三环联动社区阅读推广模式研究》', 'diagram'), id('帮我画课题申报书的技术路线图，课题是《三环联动社区阅读推广模式研究》', ''), id('结题报告里的研究框架图', undefined), id('A research proposal framework diagram', 'diagram'), id('做一张零基础学 Python 的思维导图', 'diagram'), id('社区读书会的海报', 'poster'), id('课题申报管理系统后台', 'web'), id('课题组周会幻灯片', 'slides'), id('课题组招新海报', 'poster')].join())
+  check('自动风格：「风景」「通风」不算说了风格', id('风景摄影分享 App', 'app') !== null && id('新风系统控制面板', 'desktop') !== null)
+  check('自动风格：审查 A 的误判都改了', id('A Black Friday sale landing page', 'web') === 'sale' && id('智能家居面板：支持照明、通风、安防', 'app') !== null && id('健身 App，风格你定', 'app') === null && id('跑步 App，用北欧风：首页、训练、我的', 'app') === null && id('北欧风的界面，做个记账 App', 'app') === null && id('I run a coffee shop', 'web') === 'retro' && id('waterpark tickets', 'web') !== 'tech' && id('A fitness app, any style', 'app') === null,
+    [id('A Black Friday sale landing page', 'web'), id('智能家居面板：支持照明、通风、安防', 'app'), id('健身 App，风格你定', 'app'), id('跑步 App，用北欧风：首页、训练、我的', 'app'), id('北欧风的界面，做个记账 App', 'app'), id('I run a coffee shop', 'web'), id('waterpark tickets', 'web'), id('A fitness app, any style', 'app')].join())
+  check('自动风格：审查 B 的误判都改了', id('健身 App，配色定为蓝白', 'app') === null && id('跑步 App，清新风：首页、训练、我的', 'app') === null && id('A theme park booking app', 'app') !== null && id('A color picker app', 'app') !== null && id('金融风控管理系统', 'web') === 'tech' && id('健身 App，风格：你定', 'app') === null && id('I run a coffee shop, watch our intro video', 'web') === 'retro' && id('新风系统控制面板', 'desktop') !== null,
+    [id('健身 App，配色定为蓝白', 'app'), id('跑步 App，清新风：首页、训练、我的', 'app'), id('A theme park booking app', 'app'), id('A color picker app', 'app'), id('金融风控管理系统', 'web'), id('健身 App，风格：你定', 'app'), id('I run a coffee shop, watch our intro video', 'web')].join())
+  { const t0 = Date.now(); autoStyle('健身 App，风格' + ' '.repeat(5000) + 'x', 'app'); autoStyle('配色' + '：'.repeat(3000) + ' '.repeat(3000), 'app'); autoStyle('风格' + ' '.repeat(40000) + 'x', 'app'); check('自动风格：长空白不卡（< 50ms）', Date.now() - t0 < 50, Date.now() - t0) }
+  {
+    const { recStyles } = mod._test
+    const ids = (text, kind) => recStyles(text, kind).map((x) => x.id)
+    const food = ids('巷口面馆 点单 购物车 订单', 'app')
+    const run = ids('跑步打卡 今日 训练 我的', 'app')
+    const none = ids('', 'slides')
+    check('外观换风格的推荐：五张不重样；吃的先给暖调、复古，跑步先给运动，没认出按类型再按常用补满',
+      [food, run, none].every((x) => x.length === 5 && new Set(x).size === 5) && food[0] === 'warm' && food.includes('retro') && run[0] === 'sport' && none[0] === 'swiss',
+      [food, run, none].map((x) => x.join(' ')).join(' | '))
+  }
+  check('自动风格：兜底不给米色系的卡', ['做一张招聘海报|poster', '帮我做个记账 App|app', '做个工具网站|web', '会员月报邮件|email'].every((x) => { const [a, k] = x.split('|'); return !['warm', 'cream', 'japandi', 'ink', 'retro'].includes(id(a, k)) }))
+  check('自动风格：没认出题材按类型给，App 不给米色系', id('一份 5 页的季度业务复盘幻灯片', 'slides') === 'swiss' && !['warm', 'cream', 'japandi', 'ink'].includes(id('帮我做个记账 App', 'app')) && id('', 'app') === null)
+  const tz = makeT({ locale: { t: (k) => k } })
+  const msg = formatStyle((k, v) => { let x = ZH[k] || k; for (const [a, b] of Object.entries(v || {})) x = x.split(`{${a}}`).join(b); return x }, STYLES.find((x) => x.id === 'sport'), false, true)
+  check('自动风格：交给模型的字说明是自动挑的、可被用户的话覆盖', /〔风格〕运动能量/.test(msg) && /自动挑的/.test(msg) && /以那个为准/.test(msg), msg.slice(0, 200))
+  void tz
+}
+const lum = (hex) => { const v = hex.slice(1).match(/../g).map((x) => parseInt(x, 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] }
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+const lowC = STYLES.flatMap((x) => [['text', x.c.text, x.c.bg], ['muted', x.c.muted, x.c.bg], ['muted', x.c.muted, x.c.surface], ['on', x.c.on, x.c.primary], ['link', x.c.link, x.c.bg], ['link', x.c.link, x.c.surface]]
+  .filter(([, a, b]) => ratio(a, b) < 4.5).map(([k, a, b]) => `${x.id}.${k} ${ratio(a, b).toFixed(2)}`))
+check('风格卡：二十种、不重名，正文 / 次要文字 / 主色按钮上的字 / 链接色都 ≥ 4.5:1', STYLES.length === 20 && new Set(STYLES.map((x) => x.id)).size === 20 && !lowC.length, lowC.join(', '))
+// 点缀色怎么用由对比度定：说能写大字的 ≥ 3:1；只做色块的，色块上的正文色 ≥ 4.5:1
+const accBad = STYLES.flatMap((x) => {
+  const u = accentUse(x.c)
+  if (u === 'accBig') return Math.min(ratio(x.c.accent, x.c.bg), ratio(x.c.accent, x.c.surface)) >= 3 ? [] : [`${x.id} 大字`]
+  if (u === 'accBlock') return ratio(x.c.text, x.c.accent) >= 4.5 ? [] : [`${x.id} 色块上的字`]
+  return u === 'accShape' ? [] : [`${x.id} ${u}`]
+})
+const uses = Object.fromEntries(['guochao', 'cute', 'retro', 'sale', 'fresh', 'soft', 'dark'].map((id) => [id, accentUse(STYLES.find((x) => x.id === id).c)]))
+check('风格卡：点缀色按对比度说用法——国潮、可爱、复古、促销、清新只做色块，柔和立体只做图形，深色能写大字', !accBad.length && JSON.stringify(uses) === JSON.stringify({ guochao: 'accBlock', cute: 'accBlock', retro: 'accBlock', sale: 'accBlock', fresh: 'accBlock', soft: 'accShape', dark: 'accBig' }), accBad.join(', ') + ' ' + JSON.stringify(uses))
+const tz3 = (k, v = {}) => ({ lang: 'zh', styleText: '{colors}', styleColors: '点缀 {accent}（{accUse}）', accBig: '图形、大字', accBlock: '只做色块；色块上的字用 {text}', accShape: '只做图形' }[k] ?? '').replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '')
+check('风格卡：交给模型的字里，可爱的点缀色写明只做色块、上面的字用正文色', formatStyle(tz3, STYLES.find((x) => x.id === 'cute'), false) === '点缀 #FFC93C（只做色块；色块上的字用 #3A2540）' && formatStyle(tz3, STYLES.find((x) => x.id === 'dark'), false).endsWith('（图形、大字）'), formatStyle(tz3, STYLES.find((x) => x.id === 'cute'), false))
+const tz2 = (k, v = {}) => ({ lang: 'zh', styleText: '〔风格〕{name}——{desc}\n配色：{colors}\n字体：{fonts}\n形状：{shape}\n要点：{notes}\n{ask}', styleColors: '底色 {bg}，主色 {primary}{bgImage}', styleBgImage: '；叠 {v}',
+  styleFonts: '标题 {head}；正文 {body}', styleShape: '圆角 {r}px；阴影 {s}', styleStart: '照这个风格来做：', styleRestyle: '把现在的设计换成这个风格。\n' }[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '')
+const warm = formatStyle(tz2, STYLES.find((x) => x.id === 'warm'), false)
+check('风格卡：开局的字带名字、配色、字体、圆角、要点，最后让模型照着做', warm.startsWith('〔风格〕温暖手作——纸感底色') && warm.includes('底色 #F6EFE6，主色 #A9542A') && warm.includes('Songti SC') && warm.includes('圆角 16px') && warm.endsWith('照这个风格来做：'), warm)
+check('风格卡：换风格的字 + 玻璃的底色光斑', formatStyle(tz2, STYLES.find((x) => x.id === 'glass'), true).includes('；叠 radial-gradient') && formatStyle(tz2, STYLES[0], true).endsWith('把现在的设计换成这个风格。\n'))
+// 样板上的小标签照点缀色的用法上色：能写字就写点缀色，色块就配正文色，只做图形的换主色
+const { styleLook } = mod._test
+const chipBad = STYLES.flatMap((x) => {
+  const k = styleLook(x).chip
+  const fg = k.color
+  const bg = k.background || x.c.surface
+  // 描边的小标签写在卡片上（杂志风格的卡片是透明的，写在底色上），两种都量
+  const r = k.background ? ratio(fg, bg) : Math.min(ratio(fg, x.c.surface), ratio(fg, x.c.bg))
+  return r >= 4.5 ? [] : [`${x.id} ${r.toFixed(2)}`]
+})
+check('风格卡样板：小标签是小字，都 ≥ 4.5:1', !chipBad.length, chipBad.join(', '))
+check('风格卡样板：招牌细节——粗野主义 3px 黑框、运动标题斜体、没写的用风格自己的阴影', styleLook(STYLES.find((x) => x.id === 'brutal')).card.border === '3px solid #000000' && styleLook(STYLES.find((x) => x.id === 'sport')).head.fontStyle === 'italic' && styleLook(STYLES.find((x) => x.id === 'warm')).card.boxShadow === STYLES.find((x) => x.id === 'warm').shadow)
+
+// ── 插进输入框：前后怎么接，光标落在哪 ──
+const { padInsert } = mod._test
+const pk = '〔选中元素〕h1\n样式：…\n'
+const pi = (...a) => JSON.stringify(padInsert(...a))
+check('插入：空输入框，点选的字末尾留空行、光标退回空行上', pi(pk, '', '', 0, true) === JSON.stringify({ text: pk + '\n', back: 1 }), pi(pk, '', '', 0, true))
+check('插入：前面有字不在行首 → 先换行', padInsert(pk, '这里改一下', '', 5, true).text === '\n' + pk + '\n')
+check('插入：上一次插的停在空行上 → 不再换行、也不再多留空行', pi(pk, 'a\n', '\n', 2, true) === JSON.stringify({ text: pk, back: 0 }), pi(pk, 'a\n', '\n', 2, true))
+check('插入：读不到输入框 → 照旧先换行', padInsert(pk, null, null, 3, true).text === '\n' + pk + '\n')
+check('插入：「照这个风格来做：」不加空行，光标跟在后面', pi('照这个风格来做：', '', '', 0, true) === JSON.stringify({ text: '照这个风格来做：', back: 0 }))
+check('插入：直接发的字不加空行', pi('〔选定方向〕…\n', '', '', 0, false) === JSON.stringify({ text: '〔选定方向〕…\n', back: 0 }))
+
+// ── 点选标签（DSH 0.2.1 起：输入框里一个短标签，悬停看详情，发出去是整段） ──
+const { pickInfo, pickLabel, pickRule } = mod._test
+const src0 = sources[0]
+check('标签：每种图标注册一个 @ 的来源，不出候选、不占菜单标题', sources.length === 12 && src0.name === 'dsh-design-studio' && sources.every((x) => x.name.startsWith('dsh-design-studio') && x.trigger === '@' && x.showGroupTitle === false) && new Set(sources.map((x) => x.name)).size === 12 && (await src0.candidates()).length === 0, sources.map((x) => x.name).join(','))
+check('点选标签：复制出来、发给模型都是整段，前后空一行', src0.codec.clipboardText('〔选中元素〕a') === '\n\n〔选中元素〕a\n\n' && (await src0.codec.serialize('〔选中元素〕a')) === '\n\n〔选中元素〕a\n\n')
+check('点选标签：消息里的规则和标签都注册了', rules.length === 1 && rules[0].id === 'ddp-pick' && slots.some((s) => s.opts.name === 'conversation.user.text.node' && s.opts.key === 'ddp-pick'))
+const PK = formatPick(el, fileSt).trim()
+const inf = pickInfo(PK)
+check('点选标签：读出元素名、字、大小、文件', inf.kind === 'el' && inf.name === el.name && inf.text && pickLabel(inf, (k) => k) === 'chipOne' && /^\d+×\d+$/.test(inf.size) && inf.file === 'index.html', JSON.stringify(inf))
+const AREA = '〔选中区域〕页面上 (0, 0) 起 300×200 的一块\n文件：/a/b.html\n包含：\n- a.go「去点单」\n- h1'
+const ai = pickInfo(AREA)
+check('点选标签：区域写几个元素', ai.kind === 'area' && ai.n === 2 && ai.size === '300×200' && pickLabel(ai, (k, v) => k + (v ? v.n : '')) === 'pickElems2', JSON.stringify(ai))
+const MSG = '改成绿色\n\n' + PK + '\n\n再大一点'
+const nodes = []
+for (let at = 0, n; (n = pickRule.match(MSG, at)); at = n.end) nodes.push(n)
+const pkN = nodes.find((n) => n.id === 'ddp-pick')
+check('点选标签：发出去的消息里整块认成一个标签，前后空行显示成空格', nodes.length === 3 && pkN && MSG.slice(pkN.start, pkN.end) === PK && nodes[0].data.display === ' ' && nodes[2].data.display === ' ' && nodes[0].end === pkN.start && nodes[2].start === pkN.end, JSON.stringify(nodes.map((n) => [n.id, n.start, n.end])))
+check('点选标签：用户自己打的字不认', !pickRule.match('〔选中元素〕是什么意思？\n- 请解释格式', 0) && !pickRule.match('〔选中元素〕是什么意思？', 0) && !pickRule.match('〔选中元素〕是什么意思？\n位置：在工具栏里\n- 请解释格式', 0) && !pickRule.match('〔选中区域〕是啥\n文件：a.html', 0) && !pickRule.match('〔选中元素〕请解释这个格式\n位置：顶上\nHTML：一段代码\n样式：随便\n- 列表', 0) && !pickRule.match('随便说说', 0))
+check('点选标签：页面地址带 ?参数 也读出文件名', pickInfo('〔选中元素〕a\n页面：http://localhost:3000/index.html?theme=dark#top\n位置：a').file === 'index.html')
+const pill = slots.find((s) => s.opts.name === 'conversation.user.text.node').comp({ node: { data: { text: PK } } })
+check('点选标签：消息里显示成标签（固定写「1 个元素」）', pill.props.className === 'ddp-pickpill' && /^(1 个元素|1 element)$/.test(text(pill)) && pill.props['data-i'] === 'pick', text(pill))
+
+// ── 别的整段（标注、调样式、风格、体检…）也做成标签：中英文模板都认，消息里整段收成一个标签 ──
+const { chipOf, makeT, ZH: LZ, EN: LE, formatCheck, formatTweaks, formatTpl, formatPrep } = mod._test
+{
+  // 设计类型：右侧栏那份和服务端（lib/kinds.js）一样，每个类型在各张表里都有（加类型漏一处直接红）
+  const T = mod._test
+  const kinds = await import('../lib/kinds.js')
+  check('设计类型：右侧栏和服务端的类型、画幅、别名一样', JSON.stringify(T.KIND_LIST) === JSON.stringify(kinds.KINDS) && JSON.stringify(T.KIND_SIZE) === JSON.stringify(kinds.KIND_SIZE) && JSON.stringify(T.META_ALIAS) === JSON.stringify(kinds.META_ALIAS))
+  const lack = T.KIND_LIST.flatMap((k) => [['KIND_KEY', T.KIND_KEY], ['FRAME', T.FRAME], ['SHOW_COLS', T.SHOW_COLS], ['ASK_EX', T.ASK_EX], ['图标', T.KIND_ICON]].filter(([, m]) => !m[k]).map(([n]) => `${n} 缺 ${k}`))
+  if (T.ASK_KINDS.slice().sort().join() !== T.KIND_LIST.slice().sort().join()) lack.push('ASK_KINDS 和 KIND_LIST 不一样')
+  for (const k of Object.keys(T.FIXED)) if (!T.KIND_LIST.includes(k)) lack.push('FIXED 里有不认识的 ' + k)
+  const LZk = makeT({})
+  for (const k of T.KIND_LIST) if (LZk(T.KIND_KEY[k]) === T.KIND_KEY[k]) lack.push('没有文案 ' + T.KIND_KEY[k])
+  check('设计类型：每张表都有每个类型', !lack.length, lack.join('\n'))
+}
+{
+  const { pollGap, webFitOf } = mod._test
+  check('问后台状态的间隔：在跑 0.7 秒、有设计或开着面板 1.5 秒、只挂着按钮 5 秒', pollGap({ state: { turn: 1 } }) === 700 && pollGap({ heavy: 1, state: {} }) === 1500 && pollGap({ state: { target: 'x' } }) === 1500 && pollGap({ state: { screens: [1] } }) === 1500 && pollGap({ state: { screens: [] } }) === 5000 && pollGap({}) === 5000)
+  check('网页按画幅显示：切过听用户的，没切过看写没写画幅，别的类型不管', webFitOf('web', '', true) && !webFitOf('web', '', false) && webFitOf('web', 'fit', false) && !webFitOf('web', 'fill', true) && !webFitOf('app', 'fit', true))
+}
+{
+  // 演示跳屏（makeDemoNav）：前进压栈、点回上一屏算返回、返回 / 从头来、页面自己改地址只改记下的那屏
+  let d = { stack: [{ key: 'a.html', state: '' }], layers: [{ id: 1, key: 'a.html', state: '', dir: 0, shown: true }] }
+  const seq = { current: 1 }
+  const nav = mod._test.makeDemoNav({ setDemo: (f) => { d = typeof f === 'function' ? f(d) : f }, demoSeq: seq, fileTarget: true })
+  const path = () => d.stack.map((x) => x.key + (x.state ? '?' + x.state : '')).join()
+  nav.demoTo('b.html')
+  const fwd = path() === 'a.html,b.html' && d.layers.length === 2 && d.layers[1].dir === 1 && d.layers[1].id === 2
+  nav.demoShown(2)
+  nav.demoTo('c.html'); nav.demoTo('b.html')
+  const back = path() === 'a.html,b.html' && d.layers[1].dir === -1
+  nav.demoBack()
+  const back2 = path() === 'a.html' && d.layers[1].key === 'a.html'
+  nav.demoTo('b.html'); nav.demoTo('c.html'); nav.demoRestart()
+  const restart = path() === 'a.html' && d.layers[1].dir === -1
+  const top = d.layers[d.layers.length - 1].id
+  nav.demoHref(top, 'http://127.0.0.1:1/x.html')
+  const href = d.stack[d.stack.length - 1].key === 'x.html' && d.layers[d.layers.length - 1].key === 'x.html'
+  check('演示跳屏：前进、点回上一屏算返回、返回、从头来、页面自己跳了只改记下的那屏', fwd && back && back2 && restart && href, JSON.stringify(d))
+  // 一页多状态（#30）：同一屏换个状态也算往前走一步；回到上一步那个状态算返回；data-back 按走过的路退，没得退才去写的地方
+  d = { stack: [{ key: 'o.html', state: '' }], layers: [{ id: 50, key: 'o.html', state: '', dir: 0, shown: true }] }
+  nav.demoGo('/o.html', 'paid')
+  const stFwd = path() === 'o.html,o.html?paid' && d.layers[1].state === 'paid' && d.layers[1].dir === 1
+  nav.demoGo('/o.html', '')
+  const stBack = path() === 'o.html' && d.layers[1].dir === -1
+  nav.demoGo('/o.html', 'paid'); nav.demoGo('/list.html', '')
+  nav.demoGo('/home.html', '', true)
+  const bk = path() === 'o.html,o.html?paid' && d.layers[1].key === 'o.html' && d.layers[1].state === 'paid' && d.layers[1].dir === -1
+  d = { stack: [{ key: 'o.html', state: '' }], layers: [{ id: 60, key: 'o.html', state: '', dir: 0, shown: true }] }
+  nav.demoGo('/home.html', '', true)
+  const bkNone = path() === 'o.html,home.html'
+  nav.demoGo('', '', true); nav.demoGo('', '', true)
+  const bkEmpty = path() === 'o.html'
+  nav.demoHref(d.layers[d.layers.length - 1].id, 'http://127.0.0.1:1/o.html?state=empty', 'default, empty')
+  const hrefSt = d.stack[0].state === 'empty' && d.layers[d.layers.length - 1].state === 'empty'
+  check('演示跳屏（#30）：换状态算一步、退回原状态算返回、data-back 按走过的路退 / 没得退去 href / 什么都没写不动、页面自己换状态记下', stFwd && stBack && bk && bkNone && bkEmpty && hrefSt, JSON.stringify({ stFwd, stBack, bk, bkNone, bkEmpty, hrefSt, d }))
+  // 老页面自己拿 ?state= 当参数（没写 dsh-states）：页面自己跳了不记状态（不然地址一变又重载、别的参数丢了）；写了的默认状态记成默认
+  d = { stack: [{ key: 'list.html', state: '' }], layers: [{ id: 70, key: 'list.html', state: '', dir: 0, shown: true }] }
+  const was = d
+  nav.demoHref(70, 'http://127.0.0.1:1/list.html?state=CA&page=2', '')
+  const oldSame = d === was
+  d = { stack: [{ key: 'o.html', state: 'paid' }], layers: [{ id: 71, key: 'o.html', state: 'paid', dir: 0, shown: true }] }
+  nav.demoHref(71, 'http://127.0.0.1:1/o.html?state=default', 'default, paid')
+  const defRec = d.stack[0].state === '' && d.layers[0].state === ''
+  const was2 = d
+  nav.demoHref(71, 'http://127.0.0.1:1/o.html?state=default', 'default, paid')
+  const defSame = d === was2
+  check('演示跳屏（#30）：老页面的 ?state= 不记、写了的默认状态记成默认', oldSame && defRec && defSame, JSON.stringify({ oldSame, defRec, defSame, d }))
+  // 状态跟着模拟数据走的页（页面报的状态那段前面有「#mock」）：点名第一个状态要记下（不带 = 数据里那个，不一样）
+  d = { stack: [{ key: 'o.html', state: '' }], layers: [{ id: 73, key: 'o.html', state: '', dir: 0, shown: true }] }
+  nav.demoHref(73, 'http://127.0.0.1:1/o.html?state=default', '#mock\ndefault, paid')
+  const folRec = d.stack[0].state === 'default' && d.layers[0].state === 'default'
+  check('演示跳屏（#30）：状态跟着数据走的页，点名第一个状态记下来（不当成没写）', folRec, JSON.stringify(d))
+  // 跨页链接带的 ?state= 那页没写（老设计）：页面报的还是这层载的地址 → 不改、不再载一遍
+  d = { stack: [{ key: 'home.html', state: '' }, { key: 'result.html', state: 'success' }], layers: [{ id: 72, key: 'result.html', state: 'success', dir: 1, shown: true }] }
+  const was3 = d
+  nav.demoHref(72, 'http://127.0.0.1:1/result.html?state=success', '')
+  const crossSame0 = d === was3
+  nav.demoHref(72, 'http://127.0.0.1:1/result.html?state=fail', '')
+  const crossSame = crossSame0 && d === was3
+  // 链接带锚点：放在这一层的地址上，不算进走过的路
+  d = { stack: [{ key: 'home.html', state: '' }], layers: [{ id: 73, key: 'home.html', state: '', dir: 0, shown: true }] }
+  nav.demoGo('/o.html', 'paid', false, '#receipt')
+  const hashLay = d.layers[1].hash === '#receipt' && d.stack[1].hash === undefined && path() === 'home.html,o.html?paid'
+  nav.demoGo('/x.html', '', false, 'javascript:1')
+  const hashBad = !d.layers[1].hash
+  check('演示跳屏（#30）：跨页带的没写的状态不再载一遍；锚点只放在这一层地址上', crossSame && hashLay && hashBad, JSON.stringify({ crossSame, hashLay, hashBad, d }))
+  // 回默认状态写 order.html 和 ?state=default 是一回事：都算退回上一步，返回的路一样
+  const navD = mod._test.makeDemoNav({ setDemo: (f) => { d = typeof f === 'function' ? f(d) : f }, demoSeq: seq, fileTarget: true, defOf: (k) => (k === 'o.html' ? 'default' : '') })
+  const trip = (back) => {
+    d = { stack: [{ key: 'home.html', state: '' }, { key: 'o.html', state: '' }], layers: [{ id: 80, key: 'o.html', state: '', dir: 0, shown: true }] }
+    navD.demoGo('/o.html', 'paid')
+    navD.demoGo('/o.html', back)
+    const a = path()
+    navD.demoGo('', '', true)
+    return a + ' | ' + path()
+  }
+  d = { stack: [{ key: 'o.html', state: '' }, { key: 'o.html', state: 'paid' }], layers: [{ id: 81, key: 'o.html', state: 'paid', dir: 1, shown: true }] }
+  navD.demoGo('/o.html', 'default', false, '#receipt')
+  const popHash = d.stack.length === 1 && d.layers[1].hash === '#receipt' && d.layers[1].dir === -1
+  check('演示跳屏（#30）：点回上一步的链接带锚点（?state=default#receipt）→ 退回去也滚到锚点', popHash, JSON.stringify(d))
+  const t1 = trip('')
+  const t2 = trip('default')
+  check('演示跳屏（#30）：order.html 和 ?state=default 回默认，返回的路一样', t1 === t2 && t1 === 'home.html,o.html | home.html', JSON.stringify({ t1, t2 }))
+  // 单看换状态（#30）：顶栏记着的就是要的（去了别的页又回来，页面显示的不是顶栏那个）→ 重新载这屏；不然交给顶栏换。锚点 3 秒内带上一次
+  {
+    const plan = mod._test.stateGoPlan
+    const hn = mod._test.withHashNext
+    const O = 'http://127.0.0.1:5/o.html'
+    const okPlan = plan(O + '?state=paid', { state: 'paid' }) === 'reload' && plan(O, { state: 'default', def: true }) === 'reload' &&
+      plan(O + '?state=paid', { state: 'default', def: true }) === 'pick' && plan(O, { state: 'paid' }) === 'pick' && plan(O + '?state=paid', { state: 'empty' }) === 'pick'
+    const okHash = hn(O + '?state=paid', { hash: '#receipt', at: 1000 }, 2000) === O + '?state=paid#receipt' && hn(O + '#a', { hash: '#b', at: 0 }, 10) === O + '#b' &&
+      hn(O, { hash: '#x', at: 0 }, 5000) === O && hn(O, null, 0) === O
+    check('单看换状态（#30）：顶栏就是要的那个 → 重载这屏；锚点带上一次、过时不带', okPlan && okHash, JSON.stringify({ okPlan, okHash }))
+  }
+  // 状态写法：名字只认英文数字，能带中文名，重复的、超过 8 个的不要，不到两个当没写
+  const ps = mod._test.parseStates
+  const a1 = ps('default:有数据, empty：空列表；paid=已付款,bad name,empty:又一个')
+  check('状态写法（#30）：默认在前、中文名、全角标点、重复和不认的名字跳过', JSON.stringify(a1) === JSON.stringify([{ name: 'default', label: '有数据' }, { name: 'empty', label: '空列表' }, { name: 'paid', label: '已付款' }]), JSON.stringify(a1))
+  check('状态写法（#30）：只有一个当没写；最多 8 个', ps('only').length === 0 && ps('a,b,c,d,e,f,g,h,i,j').length === 8 && ps('').length === 0)
+  const ws = mod._test.withState
+  check('状态写法（#30）：地址换状态 / 回默认', ws('http://127.0.0.1:5/o.html', 'paid') === 'http://127.0.0.1:5/o.html?state=paid' && ws('http://127.0.0.1:5/o.html?state=paid', '') === 'http://127.0.0.1:5/o.html' && ws('http://127.0.0.1:5/o.html', 'x y') === 'http://127.0.0.1:5/o.html')
+  // 浏览器里那份和服务端 states.js 一模一样
+  const sv = await import('../lib/states.js')
+  const cases = ['default:有数据, empty：空列表；paid=已付款', 'a', 'x,y,z', ' a : 甲 , b ', 'a,b,c,d,e,f,g,h,i,j', 'a:' + '长'.repeat(40) + ',b']
+  check('状态写法（#30）：client.js 和 states.js 解析得一样', cases.every((c) => JSON.stringify(ps(c)) === JSON.stringify(sv.parseStates(c))))
+  // 导出「每个状态各出一张」：标题里屏名后面带状态，产品名还在原处；写了状态的屏展开成每个状态一行，旧版本不展开
+  const stt = mod._test.stateTitle
+  check('导出（#30）：状态标题插在屏名后面（· ｜ — 分隔的产品名不动），英文状态名用半角括号', stt('订单 · 梅林练', '已付款') === '订单（已付款） · 梅林练' && stt('Order | Gym', 'Paid') === 'Order (Paid) | Gym' && stt('订单', '空') === '订单（空）' && stt('A - B', 'x') === 'A (x) - B', JSON.stringify([stt('订单 · 梅林练', '已付款'), stt('Order | Gym', 'Paid'), stt('A - B', 'x')]))
+  const bys = mod._test.byStates
+  const sf = (k) => (k === 'o.html' ? ps('default:待付款,paid:已付款') : [])
+  const ex = bys([{ key: 'h.html', url: 'http://127.0.0.1:5/h.html' }, { key: 'o.html', url: 'http://127.0.0.1:5/o.html' }, { key: 'o.html', url: 'http://127.0.0.1:5/v/2/o.html', v: 2 }], sf)
+  check('导出（#30）：写了状态的屏每个状态一行（默认那行地址也写明状态，key 不变），没写的、旧版本照原样', ex.length === 4 && ex[1].xs === 'default' && ex[1].xsFirst && ex[1].url === 'http://127.0.0.1:5/o.html?state=default' && ex[1].key === 'o.html' && ex[2].xs === 'paid' && ex[2].url === 'http://127.0.0.1:5/o.html?state=paid' && !ex[0].xs && !ex[3].xs, JSON.stringify(ex))
+}
+const tZ = makeT({})
+const tE = makeT({ locale: { bind: () => (k) => LE[k] } })
+check('翻译：填进去的内容里有「{notes}」也原样保留', tZ('mkAsk', { path: '/d/project-{notes}/refs/m.png', where: 'home', notes: '' }).startsWith('〔标注〕/d/project-{notes}/refs/m.png\n这是'))
+check('中文 / 英文翻译都拿得到', tZ('chipMark') === '标注图' && tE('chipMark') === 'Markup' && LZ.chipOne === '1 个元素')
+{
+  // 两套文案一个不少，占位符也对得上（漏一边或写错 {名字} 时界面上会露出键名 / 花括号）
+  const holes = (v) => [...String(v).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',')
+  const zk = Object.keys(LZ).filter((k) => typeof LZ[k] === 'string')
+  const ek = Object.keys(LE).filter((k) => typeof LE[k] === 'string')
+  const miss = [...zk.filter((k) => !(k in LE)).map((k) => 'EN 缺 ' + k), ...ek.filter((k) => !(k in LZ)).map((k) => 'ZH 缺 ' + k)]
+  const diff = new Set(['vMore']) // 故意不同：中文「等 {n} 个」、英文「and {rest} more」，调用时两个都给
+  const bad = zk.filter((k) => k in LE && !diff.has(k) && holes(LZ[k]) !== holes(LE[k])).map((k) => `${k}: ${holes(LZ[k])} ≠ ${holes(LE[k])}`)
+  check('中文 / 英文文案：键一个不少、占位符一致', !miss.length && !bad.length, [...miss, ...bad].slice(0, 10).join('\n'))
+}
+{
+  // 每条文案都有人用（删功能时顺手删文案，别攒一堆没人用的）；拼出来的键按前缀放过
+  const libSrc = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? libSrc(new URL(f.name + '/', d)) : /\.m?js$/.test(f.name) ? [fs.readFileSync(new URL(f.name, d), 'utf8')] : []))
+  const lf = src.replace(/\r\n/g, '\n') // Windows 拉下来是 CRLF
+  const zs = lf.indexOf('const ZH = {'), es = lf.indexOf('const EN = {'), ee = lf.indexOf('\n    }\n', es)
+  const rest = [lf.slice(0, zs), lf.slice(ee), ...libSrc(new URL('../lib/', import.meta.url)).filter((x) => x !== src)].join('\n')
+  const DYN = /^(ck|cd|ckOs|ckZone|ckEdge|ckWhen|ckWhat|mkHow|anT|el|tkn|mkErr|zipWhy|pkNote|shGhErr|shSubErr)_|^styleW\d+$/
+  const unused = Object.keys(LZ).filter((k) => typeof LZ[k] === 'string' && !DYN.test(k) && !new RegExp(`\\b${k}\\b`).test(rest))
+  check('文案：每个键都有人用', !unused.length, unused.join(' '))
+  // 同一套文案里一个键写了两次：后面那条悄悄盖掉前面的（#30 的「并排看全部状态」被风格卡的「全部」盖过）
+  const dup = [[zs, es], [es, ee]].flatMap(([a, b]) => {
+    const seen = new Set()
+    return [...lf.slice(a, b).matchAll(/^ {6}([A-Za-z0-9_]+):/gm)].map((m) => m[1]).filter((k) => (seen.has(k) ? true : (seen.add(k), false)))
+  })
+  check('文案：同一套里没有重复的键', !dup.length, dup.join(' '))
+}
+const W = '文件：/d/home.html'
+const issue = { type: 'contrast', sel: 'p.tip', text: '小字', fg: '#cccccc', bg: '#ffffff', ratio: 1.6, size: 12 }
+for (const [tt, lang] of [[tZ, '中文'], [tE, '英文']]) {
+  const cases = [
+    ['mark', 'chipMark', tt('mkAsk', { path: '/d/refs/markup-home.png', where: 'home · menu', notes: tt('mkNotes', { notes: '「这里改大」' }) })],
+    ['mark', 'chipMark', tt('mkAsk', { path: '/d/refs/markup-home.png', where: 'home', notes: '' })],
+    ['text', 'chipText', tt('textAsk', { before: '去点单', after: '马上点（快）', where: W })],
+    ['style', 'chipStyle', formatStyleAsk(tt, sty, { target: { kind: 'file', file: '/d/home.html', root: '/d' } })],
+    ['layers', 'chipVariant', tt('variantText', { name: '首页', b: 'home', where: W })],
+    ['layers', 'chipDir', tt('pickText', { name: '首页 B', where: W, others: 'home.html、home-c.html', base: 'home' })],
+    ['layers', 'chipDir', tt('pickKeep', { name: '首页', where: W, others: 'home-b.html' })],
+    ['check', 'chipCheck', formatCheck(tt, [{ label: '首页', url: 'http://127.0.0.1:9/home.html', issues: [issue, { ...issue, sel: 'h1' }] }, { label: '菜单', url: 'http://127.0.0.1:9/menu.html', issues: [issue] }], fileSt)],
+    ['code', 'chipCode', tt('hoText', { fw: 'React + Vite', dest: '/d/app', scope: tt('lang') === 'en' ? 'All screens' : '全部屏', key: 'react', only: '' })],
+    ['image', 'chipRef', formatRef(tt, { path: '/d/refs/a.png', w: 1280, h: 800, palette: { light: true, colors: [{ hex: '#F4EDE4', share: 0.7 }, { hex: '#E8572A', share: 0.004, accent: true }] }, hasDesign: true })],
+    ['image', 'chipRef', formatRef(tt, { path: '/d/refs/a.png', w: 1280, h: 800, palette: { light: false, colors: [] }, hasDesign: false })],
+    ['image', 'chipRef', formatRef(tt, { path: '/d/refs/a.png', w: 1279, h: 1554, palette: { light: true, colors: [{ hex: '#7C5CC4', share: 0.3 }] }, hasDesign: false, kind: 'diagram' })],
+    ['image', 'chipRef', formatRef(tt, { path: '/d/refs/a.png', w: 1279, h: 1554, palette: { light: true, colors: [] }, hasDesign: true, kind: 'diagram' })],
+    ['style', 'chipTweak', formatTweaks(tt, [{ id: 'gap', label: '留白', value: 16, var: '--gap', unit: 'px', type: 'range', min: 0, max: 40 }], { gap: 24 })],
+    ['style', 'chipTwMake', tt('twMakeText') + '\n'],
+    ['style', 'chipTwFix', tt('twFixText', { errs: 'gap 没有 var；radius 超出范围' }) + '\n'],
+    ['look', 'chipSysEx', tt('sysExtractText', { src: 'https://example.com' }) + '\n'],
+    ['look', 'chipSysAp', tt('sysApplyText', { name: 'Acme', dir: '/Users/me/.dsh/design-systems/acme' }) + '\n'],
+    ['look', 'chipLook', formatStyle(tt, STYLES.find((x) => x.id === 'warm'), false)],
+    ['look', 'chipLook', formatStyle(tt, STYLES.find((x) => x.id === 'glass'), true)],
+    ['look', '--brand', formatToken({ name: '--brand', value: '#c2410c', href: 'http://127.0.0.1:9/tokens.css' }, fileSt)],
+    ['look', 'chipTokens', tt('tokensAskText') + '\n'],
+    ['template', 'chipTpl', formatTpl(tt, { title: { zh: '温暖手作', en: 'Warm craft' }, dir: '/Users/me/项目 (新)/warm', screens: ['home.html', 'menu.html', 'cart.html'], license: 'CC0-1.0' })],
+    ['share', 'chipPrep', formatPrep(tt, [{ msg: '「home.html」第 3 行有脚本' }, { msg: '「home.html」第 9 行连了外网\n（fonts.googleapis.com）' }, { code: 'phone' }])],
+  ]
+  const bad = []
+  for (const [i, key, raw] of cases) {
+    const body = raw.trim()
+    const c = chipOf(body, tt)
+    const want = key.startsWith('--') ? key : tt(key, { n: 3, name: tt('lang') === 'en' ? 'Warm craft' : '温暖手作' })
+    if (!c || c.i !== i || (key !== 'chipLook' && c.label !== want) || !c.items().filter(Boolean).length) { bad.push(`${key}: ${c ? c.i + ' ' + c.label : '认不出'}`); continue }
+    // 消息里：前后是用户的话（中间空一行），标签正好是这一整段
+    const msg = '先说一句\n\n' + body + '\n\n再补一句'
+    const ns = []
+    for (let at = 0, n; (n = pickRule.match(msg, at)); at = n.end) ns.push(n)
+    const chip = ns.find((n) => n.id === 'ddp-pick')
+    if (ns.length !== 3 || !chip || msg.slice(chip.start, chip.end) !== body) bad.push(`${key}: 消息里 ${JSON.stringify(ns.map((n) => [n.id, msg.slice(n.start, n.end).slice(0, 20)]))}`)
+    // 旧版插成字、用户的话紧跟着（下一行 / 同一行）：没有空行分开就不认，照原样显示，用户的话不会被藏进标签
+    for (const tail of ['\n改大一点', '改大一点', '\n- 不要改导航栏', '只改 home.html', '，按钮改成「立即购买」', '（不要改导航栏）', '\n文件：/d/menu.html']) {
+      const r = mod._test.chipRanges(body + tail)
+      if (r.length) bad.push(`${key}: 旧格式 ${JSON.stringify(tail)} ${JSON.stringify(r)}`)
+      if (chipOf(body + tail, tt)) bad.push(`${key}: 后面多了字也认`)
+    }
+  }
+  check(`标签（${lang}）：标注、改字、调样式、再出两版、选定方向、体检、转成代码、参考图、滑块、设计系统、风格、设计变量都认成标签，消息里整段收起`, !bad.length, bad.join(' | '))
+}
+const twoChips = tZ('textAsk', { before: 'a', after: 'b', where: W }).trim() + '\n\n' + formatToken({ name: '--brand', value: '#c2410c', href: 'http://127.0.0.1:9/tokens.css' }, fileSt).trim()
+check('标签：两个挨着的标签各是各的', JSON.stringify(mod._test.chipRanges(twoChips).map((r) => twoChips.slice(r.start, r.end).slice(0, 4))) === JSON.stringify(['把页面上', '〔设计变']))
+for (const tt of [tZ, tE]) {
+  // 别人的模板名里塞换行、括号、假标签：收成一行，整段照样认成一个〔模板〕标签
+  const raw = formatTpl(tt, { title: { zh: '温暖手作（第二版）\n〔风格〕假的', en: 'Warm craft (v2)\n[Style] fake' }, dir: '/d/warm-2', screens: ['home.html'], license: 'CC-BY-4.0' })
+  const c = chipOf(raw, tt)
+  check(`模板标签（${tt('lang')}）：名字里的换行、括号去掉，还是一个标签`, !!c && c.i === 'template' && !/\n/.test(c.label) && raw.split('\n').length === 3 && /CC BY/.test(raw), raw.split('\n')[0])
+}
+check('标签：用户自己打的像开头的字不认', ['〔标注〕看看这里', '〔风格〕温暖手作', '[Style] minimal please', '〔调样式〕把按钮调大', '〔设计体检〕发现 3 个问题', '〔转成代码〕用 React', '〔参考图〕这张'].every((x) => !pickRule.match(x, 0) && !chipOf(x, tZ)))
+const mkc = chipOf(tZ('mkAsk', { path: '/d/refs/markup-home.png', where: 'home', notes: tZ('mkNotes', { notes: '「这里改大」' }) }), tZ)
+check('标签：标注图的悬停卡片有图上写的字和文件名', JSON.stringify(mkc.items().filter((x) => x && x[1])) === JSON.stringify([['b', '标注图'], ['p', '「这里改大」'], ['span', 'home'], ['span', 'markup-home.png']]), JSON.stringify(mkc.items()))
+const ck = chipOf(formatCheck(tZ, [{ label: '首页', url: 'http://127.0.0.1:9/home.html', issues: [issue, issue, issue, issue, issue] }], fileSt), tZ)
+check('标签：体检写几个问题，悬停列前 4 个', ck.label === '体检 · 5 个问题' && ck.items().filter((x) => x && x[0] === 'span').length === 5, JSON.stringify(ck.items()))
+// 0.9.0 及以前插成字发出去的（没有固定收尾）：历史消息照原样显示，不收成标签
+const oldMsgs = [
+  '把页面上的「a」改成「b」（只改这一处文字，别的不动）。\n文件：/d/home.html只改 home.html',
+  '〔调样式〕.btn（button.btn）：字号 14px → 16px。把这些写进它的样式规则（能用设计变量就用设计变量），别写成行内 style。\n文件：/d/home.html',
+  '〔标注〕/d/refs/m.png\n这是我在设计上画了标注的截图（home）。先用 read_image 看这张图，按图上的圈、箭头和文字改对应的地方；没标的地方别动。\n图上写的字：「这里」，按钮改成「立即购买」',
+  '〔调节〕我在右侧调节滑块里调成了下面这样，照这个改设计（改样式源文件，tweaks.json 里对应的 value 也改成新值）：\n- 留白：16px → 24px（--gap）（不要改导航栏）',
+  '〔设计体检〕发现 1 个问题，请逐个修好：改源文件，只动有问题的地方；颜色、字号能改设计变量就改设计变量。\n\n首页（文件：/d/home.html）\n1. 对比度：p.tip「小字」 — 1.6:1只改首页',
+  '〔设计变量〕--brand: #c2410c\n文件：/d/tokens.css',
+]
+check('标签：旧版插成字的历史消息照原样显示', oldMsgs.every((x) => !mod._test.chipRanges(x).length && !chipOf(x, tZ)), JSON.stringify(oldMsgs.map((x) => mod._test.chipRanges(x).length)))
+// 刻意造的超长一行：不卡，也不认
+for (const [name, txt] of [['调样式', '[Style] ' + 'x (y): z. '.repeat(30000) + 'end'], ['改字', '把页面上的「' + '」改成「x'.repeat(30000) + '」'], ['体检', tZ('checkAsk', { n: 1 }) + '\n\n' + '首页（文件：/d/a.html）'.repeat(20000)]]) {
+  const t1 = Date.now()
+  const r = mod._test.chipRanges(txt + '\n')
+  check(`标签：超长一行（${name}，${Math.round(txt.length / 1000)}KB）不卡`, Date.now() - t1 < 300 && !r.length, `${Date.now() - t1}ms`)
+}
+const pillMk = slots.find((s) => s.opts.name === 'conversation.user.text.node').comp({ node: { data: { text: tZ('textAsk', { before: 'a', after: 'b', where: W }).trim() } } })
+check('标签：消息里的标签带种类（换图标）', pillMk.props['data-i'] === 'text' && text(pillMk) === '改字', JSON.stringify(pillMk.props))
+
+const st2 = { target: { kind: 'file', file: '/d/home.html', root: '/d' } }
+const sa1 = formatStyleAsk(tZ, sty, st2).trim()
+const two = sa1 + '\n\n 中间补一句\n\n' + sa1
+const tw = []
+for (let at = 0, n; (n = pickRule.match(two, at)); at = n.end) tw.push(n)
+check('标签：两个调样式标签中间夹着用户的话，各是各的，中间的话显示出来', tw.filter((n) => n.id === 'ddp-pick').length === 2 && tw.some((n) => n.id !== 'ddp-pick' && /中间补一句/.test(two.slice(n.start, n.end)) || two.slice(tw[1].end, tw[2] ? tw[2].start : two.length).includes('中间补一句')), JSON.stringify(tw.map((n) => [n.id, two.slice(n.start, n.end).slice(0, 12)])))
+const ho = chipOf(tZ('hoText', { fw: 'React', dest: '/project/app', scope: '只做首页', key: 'react', only: '，screens: ["home.html"]' }), tZ)
+check('标签：只转一屏时，悬停卡片的目录对', ho && JSON.stringify(ho.items()[2]) === JSON.stringify(['span', '/project/app']), JSON.stringify(ho && ho.items()))
+// 转成代码的收尾一句按目标换（原生小程序比不了）；0.10.0 发出去的旧整段也还认成标签
+const hoWx = chipOf(tZ('hoText', { fw: '微信原生小程序', dest: '/p/wx', scope: '全部 3 屏', key: 'weapp', only: '', check: tZ('hoCheckWx') }), tZ)
+const hoAny = chipOf(tZ('hoText', { fw: '微信原生小程序', dest: '/p/other', scope: '全部 3 屏', key: 'same', only: '', check: tZ('hoCheckAny') }), tZ)
+check('标签：手改了目录（没认过是不是原生小程序）→ 收尾一句照 HANDOFF.md 验收，也认成标签', !!hoAny && /HANDOFF\.md/.test(tZ('hoCheckAny')) && /微信开发者工具/.test(tZ('hoCheckAny')) && /HANDOFF\.md/.test(tE('hoCheckAny')), JSON.stringify(hoAny && hoAny.items()))
+const hoOld = chipOf('〔转成代码〕把右侧的设计做成真项目的代码。\n- 用：React + Vite\n- 放在：/p/app\n- 范围：全部 3 屏\n先调 handoff_design（framework: react，dest: /p/app）拿交接说明，照 HANDOFF.md 一屏一屏做；每屏做完把开发服务器跑起来，用 compare_design 和设计稿比，差异降到 3% 以下再做下一屏。设计目录里的文件别改。', tZ)
+check('标签：转成代码原生小程序版（不让比对）和旧版整段都认成标签', !!hoWx && !!hoOld && JSON.stringify(hoWx.items()[1]) === JSON.stringify(['code', '微信原生小程序']) && JSON.stringify(hoOld.items()[2]) === JSON.stringify(['span', '/p/app']) && /微信开发者工具/.test(tZ('hoCheckWx')) && !/compare_design/.test(tZ('hoCheckWx')), JSON.stringify([hoWx && hoWx.items(), hoOld && hoOld.items()]))
+const longHo = tZ('hoText', { fw: 'React', dest: '/a', scope: 'x', key: 'react', only: '' }).replace('/a）', 'x'.repeat(100000) + '）').replace('设计目录里的文件别改。', '')
+const t0 = Date.now()
+mod._test.chipRanges(longHo)
+check('标签：残缺的长整段识别不卡（< 300ms）', Date.now() - t0 < 300, `${Date.now() - t0}ms`)
+// 橡皮：手绘的圈抖出去的地方也擦得到
+const { markHit, markPath } = mod._test
+let miss = 0
+let total = 0
+for (let sd = 1; sd <= 20; sd++) {
+  const ov = { t: 'oval', a: [100, 100], b: [500, 400], w: 3, c: '#e5484d', sd: sd * 104729 }
+  for (const [a, b] of markPath(ov).filter((_, i) => i % 7 === 0)) { total++; if (!markHit(ov, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 4)) miss++ }
+}
+check('画笔标注：橡皮按手绘的线判断，圈上哪儿都擦得到', total > 100 && miss === 0, `${miss}/${total}`)
+// 橡皮：离手绘线远的地方（哪怕在标准椭圆上）不算擦到，旁边的圈不会被误删
+const segD = (x, y, a, b) => { const dx = b[0] - a[0]; const dy = b[1] - a[1]; const l = dx * dx + dy * dy; const k = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0; return Math.hypot(x - a[0] - k * dx, y - a[1] - k * dy) }
+let farN = 0
+let wrong = 0
+for (let sd = 1; sd <= 20; sd++) {
+  for (const t of ['oval', 'rect', 'arrow']) {
+    const sh = { t, a: [100, 100], b: [700, 550], w: 3, c: '#e5484d', sd: sd * 7919 }
+    const segs = markPath(sh)
+    for (let i = 0; i < 200; i++) {
+      const g = (i / 200) * Math.PI * 2
+      const x = t === 'arrow' ? 100 + 600 * (i / 200) + 12 * Math.cos(g * 9) : 400 + 300 * Math.cos(g) + 10 * Math.cos(g * 7)
+      const y = t === 'arrow' ? 100 + 450 * (i / 200) + 12 * Math.sin(g * 9) : 325 + 225 * Math.sin(g) + 10 * Math.sin(g * 5)
+      const d = Math.min(...segs.map(([a, b]) => segD(x, y, a, b)))
+      if (d > 6 + 1.5 + 0.5) { farN++; if (markHit(sh, x, y, 6)) wrong++ }
+    }
+  }
+}
+check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头', farN > 100 && wrong === 0, `${wrong}/${farN}`)
+
+// ── 拖进来的东西：HTML / 文件夹 → 打开，图片 → 参考图，别的 → 说清楚 ──
+{
+  const { dragKind, droppedOf } = mod._test
+  const it = (type, name, dir = false) => ({ kind: 'file', type, getAsFile: () => ({ name, type }), webkitGetAsEntry: () => ({ isDirectory: dir }) })
+  check('拖着时：网页版拖 HTML → web（提示输路径）', dragKind({ items: [it('text/html', 'a.html')] }) === 'web')
+  globalThis.__DSH_HOST_PATHS__ = { pathFor: () => '' }
+  check('拖着时：桌面版拖 HTML → page；没类型的（文件夹）→ maybe；图片 → image；别的 → other',
+    dragKind({ items: [it('text/html', 'a.html')] }) === 'page' && dragKind({ items: [it('', 'site', true)] }) === 'maybe'
+    && dragKind({ items: [it('image/png', 'a.png')] }) === 'image' && dragKind({ items: [it('text/plain', 'a.txt')] }) === 'other'
+    && dragKind({ items: [{ kind: 'string', type: 'text/plain' }] }) === 'image')
+  // 从网页上拖下来的图：网址 + <img> 那段 HTML + 一项没类型的文件 → 图，不当文件夹
+  const webImg = [{ kind: 'string', type: 'text/uri-list' }, { kind: 'string', type: 'text/html' }, it('', '')]
+  check('拖着时：从网页拖一张图 → image（不是「打开这个页面」）；Finder 拖文件夹照旧 maybe', dragKind({ items: webImg }) === 'image' && dragKind({ items: [it('', 'site', true)] }) === 'maybe')
+  delete globalThis.__DSH_HOST_PATHS__
+  const d1 = droppedOf({ items: [it('image/png', 'ref.png'), it('', 'site', true)] })
+  const d2 = droppedOf({ items: [it('', 'page.HTM')] })
+  const d3 = droppedOf({ items: [it('text/plain', 'a.txt')] })
+  const d4 = droppedOf({ files: [{ name: 'b.html', type: 'text/html' }] })
+  check('松手：文件夹优先打开、图片另记；.HTM 大写也认；别的文件什么都不开；没有 items 用 files',
+    d1.page && d1.page.name === 'site' && d1.dir && d1.image && d1.image.name === 'ref.png'
+    && d2.page && d2.page.name === 'page.HTM' && !d3.page && !d3.image && d3.any && d4.page && d4.page.name === 'b.html', JSON.stringify([d1, d2, d3, d4]))
+}
+
+// ── 设计库 ──
+{
+  const cmd = cmds.find((c) => c.name === 'design-library')
+  const before = opened.length
+  if (cmd) cmd.ui.run({ sessionId: 'sZ' })
+  check('「+」菜单（斜杠命令）里有「设计库」，点了把设计台标签打开', !!cmd && cmd.available() === true && cmd.ui.kind === 'action' && typeof cmd.label === 'function' && opened.length === before + 1, JSON.stringify(cmds.map((c) => c.name)))
+  const { styleFromTokens, myStyleOf, isZipFile, droppedOf, dragKind, formatStyle } = mod._test
+  const tk = (name, value) => ({ name, value })
+  const st = styleFromTokens([tk('--bg', '#FFF8F0'), tk('--surface', '#fff'), tk('--text', '#2b2118'), tk('--text-muted', '#8a7a6a'), tk('--primary', 'var(--brand)'), tk('--brand', '#c2410c'),
+    tk('--line', '#eadfd3'), tk('--font-head', '"Noto Serif SC", Georgia, serif'), tk('--radius-md', '0.75rem'), tk('--shadow-card', '0 4px 14px rgba(0,0,0,.08)'), tk('--head-weight', '600')], '从「晨光咖啡」存下的')
+  check('存成我的风格：变量名认出底色 / 文字 / 主色（var 顺着解开）、衬线标题、圆角按 rem 换算',
+    !!st && st.c.bg === '#fff8f0' && st.c.text === '#2b2118' && st.c.primary === '#c2410c' && st.c.surface === '#ffffff' && st.c.muted === '#8a7a6a' && st.c.on === '#ffffff'
+    && st.head === 'SERIF' && st.radius === 12 && st.w === 600 && st.shadow === '0 4px 14px rgba(0,0,0,.08)' && st.dzh === '从「晨光咖啡」存下的', JSON.stringify(st))
+  check('存成我的风格：没有底色 / 文字 / 主色变量就存不了', styleFromTokens([tk('--gap', '16px'), tk('--brand', '#c2410c')]) === null)
+  const my = myStyleOf({ id: 'a1', name: '晨光咖啡', style: st })
+  check('我的风格 → 和内置风格卡一样的样子，能拼成〔风格〕标签', my.id === 'my-a1' && my.zh === '晨光咖啡' && /Serif|serif/.test(my.head) && !!chipOf(formatStyle(tZ, my, false), tZ))
+  const z = (name, type) => ({ name, type })
+  check('设计包：.zip 认（类型空的、application/zip、x-zip-compressed 都行），.zipx / 图片不认',
+    isZipFile(z('晨光.zip', '')) && isZipFile(z('a.ZIP', 'application/zip')) && isZipFile(z('a.zip', 'application/x-zip-compressed')) && !isZipFile(z('a.zipx', '')) && !isZipFile(z('a.png', 'image/png')))
+  const it2 = (type, name) => ({ kind: 'file', type, getAsFile: () => ({ name, type }), webkitGetAsEntry: () => ({ isDirectory: false }) })
+  const dz = droppedOf({ items: [it2('image/png', 'a.png'), it2('application/zip', 'pack.zip'), it2('text/html', 'b.html')] })
+  check('松手：同时拖了 zip、页面和图片，zip 单独记下（先用它开始）', dz.zip && dz.zip.name === 'pack.zip' && dz.page && dz.page.name === 'b.html' && dz.image && dz.image.name === 'a.png')
+  check('拖着时：zip → zip', dragKind({ items: [{ kind: 'file', type: 'application/zip' }] }) === 'zip')
+}
+
+// ── 生成中：状态胶囊（在做什么 + 计时 + 停下）、鼠标框版面的占位 ──
+{
+  const P = mod._test.poller('sBusy')
+  const view = (x) => { P.state = x; return body.comp({ ...body.opts.inject('sBusy') }) }
+  const barOf = (x) => findComp(view(x), 'StatusCap')
+  const b1 = barOf({ url: '', turn: true, turnFor: 72000, tool: '' })
+  check('生成中：状态胶囊说「在想」，计时按服务端说的这一轮开始了多久', !!b1 && b1.props.phase.text === '在想…' && text(b1).includes('1:12'), b1 && text(b1))
+  const say = (x) => { const b = barOf({ url: '', turn: true, turnFor: 1000, ...x }); return b ? b.props.phase : null }
+  check('生成中：按调的工具说人话（体检 / 跑命令 / 看文件 / 认不出的）', say({ tool: 'check_design' }).text === '正在体检' && say({ tool: 'bash' }).text === '正在跑命令'
+    && say({ tool: 'read_file' }).text === '正在看文件' && say({ tool: 'mystery_tool' }).text === '模型正在工作', JSON.stringify([say({ tool: 'check_design' }), say({ tool: 'bash' }), say({ tool: 'read_file' }), say({ tool: 'mystery_tool' })]))
+  check('生成中：第一屏还没出来时写文件 = 正在做第 1 屏', say({ tool: 'write' }).text === '正在做第 1 屏')
+  const w1 = say({ tool: 'write', writing: 'menu.html', lines: 120 })
+  const w2 = say({ tool: 'write', writing: 'tokens.css', lines: 4 })
+  check('生成中：流里认出了文件 → 说做第几屏、带文件名和写了几行（不到 10 行不说行数）', w1.text === '正在做第 1 屏' && w1.sub === 'menu.html · 已写 120 行' && w2.text === '正在写 tokens.css' && !w2.sub, JSON.stringify([w1, w2]))
+  const ask = say({ asking: true, tool: 'ask_user_question' })
+  check('生成中：在等用户回答就直说（不闪光、没有进度线）', ask.asking === true && ask.text === '模型在等你回答（在对话里）' && !text(findComp(view({ url: '', turn: true, asking: true }), 'StatusCap')).includes('undefined'))
+  const v = view({ url: '', turn: true, kind: 'app', tool: '' })
+  const stage = findEl(v, (el) => el.props && typeof el.props.className === 'string' && el.props.className.startsWith('ddp-stage'))
+  check('生成中：状态条占了顶上，舞台带 bz（提示、消息往下让）', !!stage && stage.props.className === 'ddp-stage bz', stage && stage.props.className)
+  const gd = findComp(v, 'GhostDraw')
+  const gdEl = gd && gd.type(gd.props)
+  const boxes = []
+  findEl(gdEl, (el) => { if (el.type === 'i' && el.props && el.props.className === 'b') boxes.push(el); return false })
+  check('生成中：第一屏出来前的占位按类型画（手机 7 块），三只鼠标带名字', !!gd && gd.props.kind === 'app' && boxes.length === 7 && text(gdEl).includes('排版') && text(gdEl).includes('配色') && text(gdEl).includes('文案'), gd && JSON.stringify({ kind: gd.props.kind, n: boxes.length }))
+  check('生成中：不再有底部的「模型正在工作」小条', !findEl(v, (el) => el.props && typeof el.props.className === 'string' && el.props.className.startsWith('ddp-chip')))
+  // 边写边看：服务端有了正在写的那页的草稿 → 占位上面盖一层真页面（第一屏：按设备大小缩进等待卡片）
+  const DU = 'http://127.0.0.1:5/menu.html?__ddp_draft=1'
+  const vd = view({ url: '', turn: true, kind: 'app', tool: 'write', writing: 'menu.html', lines: 40, draft: { key: 'menu.html', url: DU } })
+  const fd = findComp(vd, 'FitDraft')
+  check('边写边看：第一屏在写 → 等待卡片里放正在写的真页面（底下还垫着占位）', !!fd && fd.props.url === DU && fd.props.kind === 'app' && !!findComp(vd, 'GhostDraw'), fd && JSON.stringify(fd.props))
+  check('边写边看：没有草稿 → 只有占位', !findComp(view({ url: '', turn: true, kind: 'app', tool: 'read_file' }), 'FitDraft'))
+  check('边写边看：不在生成了（草稿是上一轮的）→ 不放', !findComp(view({ url: '', turn: false, kind: 'app', draft: { key: 'menu.html', url: DU } }), 'FitDraft'))
+  check('占位拿到鼠标该不该动的拍子（pulse）', typeof findComp(vd, 'GhostDraw').props.pulse === 'number')
+  // 整页一下子到（模型服务把参数憋到最后）：真文件马上落地，草稿先放完再换——画布上真的那块先不摆，草稿在占位那格里放
+  const O = 'http://127.0.0.1:5'
+  const cv = (x) => findComp(view({ url: O + '/home.html', turn: true, kind: 'app', view: 'canvas', target: { kind: 'file', root: '/d', file: '/d/home.html' }, origin: O,
+    screens: [{ key: 'home.html', url: O + '/home.html' }, { key: 'menu.html', url: O + '/menu.html' }], ...x }), 'Canvas')
+  const c1 = cv({ draft: { key: 'menu.html', url: DU, live: true, lump: true } })
+  check('整页一下子到：草稿刚写完（live）、真文件已落地 → 画布上先不摆真的那块，草稿在占位格里放，放完要报回来', !!c1 && c1.props.ghost === true && c1.props.draft === DU && c1.props.screens.map((x) => x.key).join() === 'home.html' && typeof c1.props.onDraftEnd === 'function', c1 && JSON.stringify({ g: c1.props.ghost, d: c1.props.draft, s: c1.props.screens.map((x) => x.key) }))
+  const c2 = cv({ draft: { key: 'menu.html', url: DU, live: false } })
+  check('右侧栏中途才打开（草稿早写完了，不 live）→ 不补放，直接摆真文件', !!c2 && !c2.props.draft && c2.props.screens.map((x) => x.key).join() === 'home.html,menu.html', c2 && JSON.stringify({ d: c2.props.draft, s: c2.props.screens.map((x) => x.key) }))
+  const c3 = cv({ draft: { key: 'cart.html', url: O + '/cart.html?__ddp_draft=2', live: true } })
+  const c4 = cv({ draft: { key: 'menu.html', url: O + '/menu.html?__ddp_draft=3', live: true, lump: false } })
+  check('一路流着写的（不是整段到的）：落地就摆真文件，不再放一遍草稿', !!c4 && !c4.props.draft && c4.props.screens.map((x) => x.key).join() === 'home.html,menu.html', c4 && JSON.stringify({ d: c4.props.draft, s: c4.props.screens.map((x) => x.key) }))
+  // 第一屏整页一下子到：真文件落地了、右侧栏还没量到它的类型 → 单屏放草稿时按草稿开头写的类型套外框（小程序不铺成网页）
+  const sv = view({ url: O + '/menu.html', turn: false, view: 'single', target: { kind: 'file', root: '/d', file: '/d/menu.html' }, origin: O, focus: 'menu.html',
+    screens: [{ key: 'menu.html', url: O + '/menu.html' }], draft: { key: 'menu.html', url: DU, live: true, lump: true, meta: 'miniprogram' } })
+  // 外框（Device）的孩子在 children 里：不展开组件，直接在树上找
+  const raw = (el, ok) => {
+    if (el == null || typeof el !== 'object') return null
+    if (Array.isArray(el)) { for (const x of el) { const r = raw(x, ok); if (r) return r } return null }
+    if (ok(el)) return el
+    return raw(el.props && el.props.children, ok) || raw(el.children || [], ok)
+  }
+  const sdv = raw(sv, (el) => typeof el.type === 'function' && el.type.name === 'Device' && el.props.key === 'draft')
+  const sdf = sdv && raw(sdv.children, (el) => typeof el.type === 'function' && el.type.name === 'DraftFrame')
+  check('第一屏整段到、这轮已说完：单屏先放草稿，外框按草稿写的小程序（不铺满）', !!sdv && sdv.props.kind === 'miniprogram' && sdv.props.fill === false && !!sdf && sdf.props.url === DU, sdv && JSON.stringify({ kind: sdv.props.kind, fill: sdv.props.fill }))
+  // #13：生成中自己双击已做好的那屏，要看到这屏，不是生成动画；没自己点的单屏照旧看着写
+  const draftDev = (el) => typeof el.type === 'function' && el.type.name === 'Device' && el.props.key === 'draft'
+  const genBase = { turn: true, kind: 'app', target: { kind: 'file', root: '/d', file: '/d/home.html' }, origin: O,
+    screens: [{ key: 'home.html', url: O + '/home.html' }, { key: 'menu.html', url: O + '/menu.html' }], draft: { key: 'cart.html', url: O + '/cart.html?__ddp_draft=7', live: true } }
+  const single = { ...genBase, url: O + '/menu.html', view: 'single', focus: 'menu.html' }
+  check('#13 没自己点开：单屏照旧看着模型写', !!raw(view(single), draftDev))
+  keptRefs = []; keptAt = 0
+  findComp(view({ ...genBase, url: O + '/home.html', view: 'canvas', focus: 'home.html' }), 'Canvas').props.onOpen('menu.html')
+  keptAt = 0
+  check('#13 生成中双击已做好的那屏：看这屏，不盖生成动画', !raw(view(single), draftDev))
+  keptAt = 0
+  check('#13 点开后模型换写下一屏：还停在这屏', !raw(view({ ...single, draft: { key: 'pay.html', url: O + '/pay.html?__ddp_draft=8', live: true } }), draftDev))
+  keptRefs = []; keptAt = 0
+  const watching = view(single)
+  check('#13 单屏正看着写', !!raw(watching, draftDev))
+  findComp(watching, 'SwitchMenu').props.onPick('home.html')
+  keptAt = 0
+  check('#13 单屏看着写时从菜单换页：回包前 focus 还是旧的，也不再盖生成动画', !raw(view(single), draftDev))
+  keptRefs = null
+  check('边写边看照旧：在写的那屏还没落地 → 两块真的都在，草稿在占位格里', !!c3 && c3.props.draft === O + '/cart.html?__ddp_draft=2' && c3.props.screens.length === 2)
+  const { pulseStep } = mod._test
+  const pr = { key: '', lines: 0, n: 0 }
+  const seq = [[true, 'read', 0], [true, 'read', 0], [true, 'write', 3], [true, 'write', 10], [true, 'write', 30], [true, 'write', 0], [false, '', 0], [true, 'think', 0]].map(([b, k, l]) => pulseStep(pr, b, k, l))
+  check('占位的鼠标只在模型真有动静时动：同一件事不动，换了事 / 又写了 15 行才动一下，停了就不动', JSON.stringify(seq) === '[1,1,2,2,3,3,3,4]', JSON.stringify(seq))
+}
+
+
+// ── 和做出来的比（#25）：真页面摆在哪、红框标不标 ──
+{
+  const { implLayout: L, implAwayUrl: A } = mod._test
+  check('和做出来的比：真页面跳到别的页 → 「比这一页」换回本机地址；本地 HTML 预览根提过几层也对得上',
+    A({ url: 'http://localhost:5173/a?x=1', live: 'http://127.0.0.1:9/a' }, '/b#c') === 'http://localhost:5173/b#c' &&
+    A({ url: 'file:///p/site/a.html', live: 'http://127.0.0.1:9/a.html' }, '/b.html') === 'file:///p/site/b.html' &&
+    A({ url: 'file:///p/site/pages/login.html#/x', live: 'http://127.0.0.1:9/pages/login.html' }, '/css/other.html') === 'file:///p/site/css/other.html' &&
+    A({ url: 'file:///p/site/a.html', live: '' }, '/sub/b.html') === 'file:///p/site/sub/b.html')
+  const slot = { vx: 224, vy: 60, w: 552, h: 516, fw: 800, fh: 600 }
+  const rec = { boxes: [{ x: 1, y: 2, w: 3, h: 4 }], cmp: [552, 516], slot: true, at: 'top' }
+  const a = L(slot, rec, [800, 600], false, true)
+  check('和做出来的比：套了外框 → 真页面盖在槽位那块，比的是槽位就标红框', a.framed && !a.hidden && a.rect.left === 224 && a.rect.top === 60 && a.rect.width === 552 && a.rect.height === 516 && a.boxOk, JSON.stringify(a))
+  const w = L(slot, { ...rec, whole: true }, [800, 600], false, true)
+  check('和做出来的比：整屏比（whole）→ 铺满，槽位的红框不标', !w.framed && w.rect.left === 0 && w.rect.right === 0 && !w.boxOk, JSON.stringify(w))
+  const hd = L({ hidden: true, fw: 1280, fh: 800 }, rec, [375, 667], false, true)
+  check('和做出来的比：槽位露不出来 → 不放真页面、不标', hd.hidden && !hd.framed && !hd.boxOk)
+  const plain = L(null, { boxes: rec.boxes, cmp: [390, 844], slot: false, at: 'top' }, [390, 844], false, true)
+  check('和做出来的比：没套外框 → 铺满；同样画幅比的标红框', !plain.framed && plain.rect.bottom === 0 && plain.boxOk)
+  check('和做出来的比：画幅变了 / 比的是滚到底 / 网页铺满 / 关了红框 → 不标',
+    !L(null, { ...rec, cmp: [390, 844], slot: false }, [375, 667], false, true).boxOk &&
+    !L(null, { ...rec, cmp: [390, 844], slot: false, at: 'bottom' }, [390, 844], false, true).boxOk &&
+    !L(null, { ...rec, cmp: [390, 844], slot: false }, [390, 844], true, true).boxOk &&
+    !L(slot, rec, [800, 600], false, false).boxOk &&
+    !L(null, rec, [552, 516], false, true).boxOk) // 记的是槽位比的，现在没套外框：对不上
+  check('和做出来的比：浅色比的、现在看深色 → 不标；深色比的看深色 → 标',
+    !L(slot, rec, [800, 600], false, true, true).boxOk && L(slot, { ...rec, dark: true }, [800, 600], false, true, true).boxOk)
+}
+
+console.log(`\n${pass} 通过，${fail} 失败`)
+process.exit(fail ? 1 : 0)

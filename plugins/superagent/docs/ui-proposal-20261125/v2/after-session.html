@@ -1,0 +1,55 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="dsh-design" content="web 1320x420"><title>任务会话头 — 改后</title><link rel="stylesheet" href="app.css">
+<style>
+.note{max-width:640px}
+.top{display:flex;align-items:center;gap:8px;padding:14px 20px 12px;min-height:56px}
+.title{font-size:16px;line-height:24px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px;margin-right:2px}
+.actions{display:flex;align-items:center;gap:6px}
+.stage{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--ink2);padding:0 2px}
+.dot{width:7px;height:7px;border-radius:50%;background:#d4d4d4}
+.dot[data-s=done]{background:var(--green)}
+.spacer{margin-left:auto}
+.tabs{display:flex;gap:22px;padding:0 20px;border-bottom:1px solid var(--hair);margin-left:0}
+.tab{position:relative;padding:0 0 10px;font-size:13px;color:var(--ink2);border:0;background:none;font-family:inherit;cursor:pointer}
+.tab[aria-selected=true]{color:var(--ink);font-weight:600}
+.tab[aria-selected=true]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--ink);border-radius:2px}
+.menu{position:absolute;top:52px;left:520px;width:184px;padding:5px;border-radius:var(--r-md);background:#fff;box-shadow:0 0 0 .5px #00000029,0 3px 8px #0000000a,0 0 20px #0000000d;z-index:5}
+.menu button{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:var(--r-sm);background:none;font:400 12.5px var(--font);color:var(--ink);cursor:pointer;text-align:left}
+.menu button:hover{background:var(--hover)}
+.menu .sep{height:1px;margin:4px 2px;background:var(--hair)}
+.menu .danger{color:var(--red)}
+.body{flex:1;padding:232px 20px 18px;color:var(--ink3);font-size:13px}
+</style></head><body>
+<div class="screen" style="width:1320px;height:420px">
+  <div class="top">
+    <span class="title">规划 2026-11-23 这周的备餐</span>
+    <div class="actions">
+      <button class="btn" data-icon title="返回任务">‹</button>
+      <span class="stage"><i class="dot" data-s="done"></i>已出结果</span>
+      <button class="btn btn-primary">确认完成</button>
+      <button class="btn btn-outline" data-icon title="更多">⋯</button>
+    </div>
+    <span class="spacer"></span>
+    <span class="meta">标准模式</span>
+    <span class="meta">费用明细</span>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" aria-selected="true">对话</button>
+    <button class="tab">轨迹</button>
+    <button class="tab">上下文</button>
+    <button class="tab">编队</button>
+  </div>
+  <div class="menu">
+    <button>编辑任务</button>
+    <button>重试</button>
+    <button>在工作台打开详情</button>
+    <div class="sep"></div>
+    <button class="danger">取消任务</button>
+  </div>
+  <div class="body">
+    <div class="note"><b>4 个按钮 → 1 个动作 + 1 个菜单。</b><br>
+      「工作台」删掉，它和「返回任务」走同一个跳转（都调 <code>selectPanel</code>，只差发不发自定义事件）。<br>
+      「取消任务」是破坏性操作，不该和「确认完成」并排，收进 ⋯；编辑、重试、重开同理。<br>
+      返回任务降成图标，省下的宽度留给任务标题。</div>
+  </div>
+</div>
+</body></html>

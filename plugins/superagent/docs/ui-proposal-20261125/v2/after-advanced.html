@@ -1,0 +1,73 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="dsh-design" content="web 1100x760"><title>设置 — 改后</title><link rel="stylesheet" href="app.css">
+<style>
+.note{position:absolute;right:28px;bottom:26px;width:300px;z-index:4}
+.head{display:flex;align-items:center;gap:10px;padding:20px 28px 14px}
+.head h1{margin:0;font-size:20px;line-height:28px;font-weight:600}
+.head .sub{margin:2px 0 0;font-size:12px;color:var(--ink3)}
+.head .r{margin-left:auto;display:flex;gap:8px}
+.grid{flex:1;display:grid;grid-template-columns:200px minmax(0,1fr);gap:28px;padding:4px 28px 20px;min-height:0}
+.nav{display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--hair);padding-right:16px}
+.nav button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:var(--r-sm);background:none;font:400 13px var(--font);color:var(--ink2);cursor:pointer;text-align:left}
+.nav button:hover{background:var(--hover);color:var(--ink)}
+.nav button[aria-current]{background:var(--hover);color:var(--ink);font-weight:500}
+.nav .count{margin-left:auto;font-size:12px;color:var(--cap);font-variant-numeric:tabular-nums}
+.body{min-width:0;overflow:auto}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:8px 18px;font-size:13px}
+.kv dt{color:var(--ink3);font-size:12px}
+.kv dd{margin:0;display:flex;align-items:center;gap:8px}
+.seg{display:inline-flex;padding:2px;border-radius:var(--r-sm);background:var(--module);gap:2px}
+.seg button{height:26px;padding:0 12px;border:0;border-radius:var(--r-xs);background:none;font:400 12px var(--font);color:var(--ink2);cursor:pointer}
+.seg button[aria-selected=true]{background:#fff;color:var(--ink);font-weight:500;box-shadow:0 0 0 .5px var(--hair2)}
+.diag{margin:0 28px 22px;border-top:1px solid var(--hair);padding-top:14px}
+.diag summary{cursor:pointer;font-size:12px;color:var(--ink2);list-style:none;display:flex;align-items:center;gap:6px;min-height:24px}
+.diag summary::-webkit-details-marker{display:none}
+.diag summary::before{content:"▸";color:var(--cap);font-size:10px}
+.diag .hint{margin:8px 0 0;font-size:12px;color:var(--cap);line-height:18px}
+</style></head><body>
+<div class="screen" style="width:1100px;height:760px;position:relative">
+  <div class="head">
+    <div><h1>设置</h1><p class="sub">执行器、提示词与部署；日常不需要动这里。</p></div>
+    <div class="r"><button class="btn btn-outline">查看诊断</button></div>
+  </div>
+  <div class="grid">
+    <nav class="nav">
+      <button aria-current="page">执行器</button>
+      <button>提示词</button>
+      <button>部署</button>
+      <button>收单规则<span class="count">4</span></button>
+    </nav>
+    <div class="body">
+      <div class="card">
+        <h2>执行器</h2><p>同时能跑几个任务、用哪个模型。</p>
+        <dl class="kv">
+          <dt>模型</dt><dd>DeepSeek-V4.1-Flash <span style="color:var(--cap);font-size:12px">继承 DSH 默认</span></dd>
+          <dt>并发槽位</dt><dd>3</dd>
+          <dt>状态</dt><dd>运行中 · 0 / 3 占用</dd>
+        </dl>
+      </div>
+      <div class="card">
+        <h2>默认执行方式</h2><p>派活时不再问；有特别要求再在抽屉的高级选项里改。</p>
+        <div class="seg" role="tablist">
+          <button role="tab" aria-selected="true">自动判断</button>
+          <button role="tab">共享目录</button>
+          <button role="tab">独立 worktree</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>收单规则</h2><p>助理按这几条判断哪些消息该接成任务。</p>
+        <dl class="kv">
+          <dt>接单</dt><dd>明确的待办、修 bug、跑数据</dd>
+          <dt>忽略</dt><dd>闲聊、提问、只读查询</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <details class="diag">
+    <summary>诊断：概览 / 触发 / 评估 / 执行（上次 24 小时全部为 0）</summary>
+    <p class="hint">这四页来自旧的 Ticket / Trigger / Policy 模型。没有历史数据时整块收起；出问题时再展开。</p>
+  </details>
+  <div class="note"><b>5 个页签 → 1 页 + 1 个折叠。</b><br>
+    原来「设置与诊断」打开的是第二套产品：概览、触发、评估、执行、设置，外加搜索、术语表和「打开主 Session」。评估页有 46 个可点元素。<br>
+    现在设置就是设置，诊断默认收起。</div>
+</div>
+</body></html>

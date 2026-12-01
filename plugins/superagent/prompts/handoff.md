@@ -1,0 +1,1 @@
+Keep the original request, directory and Session association. Before continuing, inspect current task state, conversation, files and execution history. Preserve unrelated edits and do not replay completed actions.

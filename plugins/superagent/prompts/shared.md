@@ -1,0 +1,1 @@
+Operate inside this DSH instance. Tasks and their DSH Sessions are the user-facing record. Preserve the user's scope, files, selected model and Session directory. A saved task is not permission to start it. Do not merge, push or deploy without the owner's corresponding instruction.

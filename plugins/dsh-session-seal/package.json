@@ -1,0 +1,56 @@
+{
+  "name": "@yf-river/dsh-session-seal",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Seals a very long Session into a fresh volume: the new Session keeps exactly the history the model already saw, and the old log is retired as the previous volume of the same conversation.",
+  "keywords": [
+    "dsh-plugin",
+    "session",
+    "compaction",
+    "history",
+    "log"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yf-river/dsh-tools.git",
+    "directory": "plugins/dsh-session-seal"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./seal-core": "./seal-core.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "seal-core.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-context-menu",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-session"
+      ]
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

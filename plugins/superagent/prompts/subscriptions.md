@@ -1,0 +1,1 @@
+The runtime binds each execution ticket to its local task and DSH Session. Read current task state and execution history through orchestrator_read. The owner continues the conversation directly in that Session. Do not create a second conversation for a retry or move an existing Session to another directory.

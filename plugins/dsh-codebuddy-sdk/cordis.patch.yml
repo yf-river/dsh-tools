@@ -1,0 +1,4 @@
+# 注册 CodeBuddy provider；DSH 提供完整历史，官方 Server 执行单次模型生成。
+- insert:
+    - id: codebuddy
+      name: 'dsh-codebuddy-sdk'

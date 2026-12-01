@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>助理 — 改版</title>
+<style>
+:root{
+  --ink:#0f1115; --ink2:#5a5f65; --ink3:#646a71; --cap:#6b7178;
+  --hair:#0000001a; --hair2:#0000001f; --hair4:#00000029;
+  --bg:#fff; --module:#f5f6f7; --hover:#2631480f;
+  --brand:#0f1115; --blue:#4176e6; --green:#22c55e; --amber:#f59e0b;
+  --r-xs:6px; --r-sm:8px; --r-md:12px; --r-lg:16px; --r-xl:20px;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  --mono:"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);-webkit-font-smoothing:antialiased}
+.page{width:1316px;height:1000px;max-width:100%;display:flex;flex-direction:column;overflow:hidden}
+.top{display:flex;align-items:center;gap:24px;padding:18px 40px 0;flex:none}
+.tabs{display:flex;gap:22px;border-bottom:1px solid var(--hair);padding-bottom:0;margin-bottom:0}
+.tab{position:relative;padding:0 0 11px;font-size:14px;line-height:20px;color:var(--ink2);border:0;background:none;cursor:pointer;font-family:inherit}
+.tab[aria-selected="true"]{color:var(--ink);font-weight:600}
+.tab[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--ink);border-radius:2px}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:6px;padding-bottom:9px}
+.ghost{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:0;border-radius:var(--r-lg);background:none;color:var(--ink2);font:400 12px var(--font);cursor:pointer}
+.ghost:hover{background:var(--hover);color:var(--ink)}
+.divider{height:1px;background:var(--hair);margin:0 40px}
+
+.head{display:flex;align-items:flex-start;gap:20px;padding:22px 40px 18px}
+.head-l{min-width:0}
+.h1{margin:0;font-size:22px;line-height:30px;font-weight:600;letter-spacing:-.01em}
+.sub{margin:5px 0 0;font-size:13px;line-height:20px;color:var(--ink3)}
+.head-r{margin-left:auto;display:flex;align-items:center;gap:8px}
+.btn-primary{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 16px;border:0;border-radius:var(--r-xl);background:var(--brand);color:#fff;font:500 13px var(--font);cursor:pointer}
+.btn-primary:hover{background:#43454a}
+.btn-outline{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 14px;border:.5px solid var(--hair4);border-radius:var(--r-xl);background:#fff;color:var(--ink);font:400 13px var(--font);cursor:pointer}
+.btn-outline:hover{background:var(--hover)}
+
+.body{flex:1;min-height:0;overflow:hidden;padding:0 40px 32px;display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:18px 28px;align-content:start}
+
+.card{border:.5px solid var(--hair2);border-radius:var(--r-lg);background:#fff;padding:14px 18px}
+.card-head{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+.card-title{margin:0;font-size:13px;line-height:20px;font-weight:600;color:var(--ink)}
+.card-count{font-size:12px;color:var(--cap);font-variant-numeric:tabular-nums}
+.card-link{margin-left:auto;font-size:12px;color:var(--ink3);text-decoration:none;display:inline-flex;align-items:center;gap:2px;height:24px;padding:0 6px;border-radius:6px}
+.card-link:hover{color:var(--ink);background:var(--hover)}
+
+/* 槽位 */
+.slots{display:flex;gap:8px}
+.slot{flex:1;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:var(--r-md);background:var(--module)}
+.slot-top{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink3)}
+.dot{width:7px;height:7px;border-radius:50%;background:#d4d4d4;flex:none}
+.slot-name{font-size:13px;font-weight:500;color:var(--ink2)}
+.slot-note{font-size:12px;color:var(--cap)}
+.slot[data-busy="1"]{background:color-mix(in srgb,var(--green) 8%,#fff)}
+.slot[data-busy="1"] .dot{background:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 18%,transparent)}
+.slot[data-busy="1"] .slot-name{color:var(--ink)}
+
+/* 指标 */
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-radius:var(--r-md);overflow:hidden;margin-top:14px;border:.5px solid var(--hair2);background:#fff}
+.metric{background:#fff;padding:11px 14px;border-left:.5px solid var(--hair2);display:flex;flex-direction:column;gap:3px}
+.metric-v{font-size:20px;line-height:26px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.metric-v small{font-size:12px;font-weight:400;color:var(--cap);margin-left:3px;letter-spacing:0}
+.metric-k{font-size:12px;color:var(--ink3)}
+.metric[data-tone="blue"] .metric-v{color:#2f5fc4}
+
+/* 空状态 */
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:14px 20px 12px}
+.empty-ico{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--module);color:var(--ink3);margin-bottom:2px}
+.empty-t{font-size:14px;font-weight:500;color:var(--ink)}
+.empty-d{font-size:13px;line-height:18px;color:var(--ink3);max-width:32em}
+.empty-d kbd{font-family:var(--mono);font-size:11px;padding:1px 5px;border:.5px solid var(--hair2);border-radius:5px;background:var(--module);color:var(--ink2)}
+.empty-act{margin-top:6px;display:flex;gap:8px}
+
+/* 最近 */
+.recent{display:flex;flex-direction:column;padding:2px 0 2px}
+.row{display:flex;align-items:flex-start;gap:10px;padding:12px 0;margin:0 -2px;border-top:1px solid var(--hair);min-width:0}
+.row:first-child{border-top:0;padding-top:2px}
+.row-main{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+.row-t{font-size:13px;line-height:19px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-m{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--cap);font-variant-numeric:tabular-nums}
+.row-d{font-size:12px;line-height:18px;color:var(--ink3);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.row-q{font-size:12px;line-height:17px;color:var(--ink3);background:var(--module);border-radius:var(--r-sm);padding:6px 8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.chip{display:inline-flex;align-items:center;gap:4px;height:21px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;flex:none}
+.chip[data-tone="todo"]{background:color-mix(in srgb,var(--amber) 12%,transparent);color:#8a5206}
+.chip[data-tone="run"]{background:color-mix(in srgb,var(--blue) 10%,transparent);color:#274fa6}
+.chip[data-tone="ok"]{background:color-mix(in srgb,var(--green) 12%,transparent);color:#0f7a3c}
+.row-btn{flex:none;display:inline-flex;align-items:center;height:26px;padding:0 10px;border:.5px solid var(--hair4);border-radius:999px;background:#fff;font:400 12px var(--font);color:var(--ink);cursor:pointer}
+.row-btn:hover{background:var(--hover)}
+
+/* 侧栏 */
+.side{display:flex;flex-direction:column;gap:14px}
+.side-title{margin:0 0 2px;font-size:12px;font-weight:600;color:var(--ink3);letter-spacing:.02em}
+.next{display:flex;align-items:center;gap:10px}
+.next-ico{width:30px;height:30px;border-radius:var(--r-sm);display:grid;place-items:center;background:var(--module);color:var(--ink2);flex:none}
+.next-main{display:flex;flex-direction:column;gap:1px;min-width:0}
+.next-t{font-size:13px;font-weight:500}
+.next-s{font-size:12px;color:var(--cap)}
+.cmd{display:flex;flex-direction:column;gap:2px}
+.cmd button{display:flex;align-items:center;gap:8px;width:100%;padding:8px 8px;border:0;border-radius:var(--r-sm);background:none;font:400 13px var(--font);color:var(--ink2);cursor:pointer;text-align:left}
+.cmd button:hover{background:var(--hover);color:var(--ink)}
+.cmd code{font-family:var(--mono);font-size:12px;color:var(--ink3);background:var(--module);border-radius:5px;padding:1px 5px}
+.cmd span{color:var(--ink);font-size:12.5px}
+.cmd b{margin-left:auto;font-weight:400;font-size:12px;color:var(--cap)}
+@media (max-width:1240px){
+  .page{width:100%;height:auto}
+  .top,.head,.divider{margin-inline:0}
+  .body{grid-template-columns:minmax(0,1fr);overflow:visible;padding-bottom:40px}
+}
+</style></head><body>
+<div class="page">
+  <div class="top">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true">助理</button>
+      <button class="tab" role="tab">任务</button>
+      <button class="tab" role="tab">饮食</button>
+      <button class="tab" role="tab">烹饪</button>
+      <button class="tab" role="tab">身体</button>
+      <button class="tab" role="tab">深度研究</button>
+    </div>
+    <div class="top-right">
+      <button class="ghost">⚙ 设置与诊断</button>
+    </div>
+  </div>
+
+  <div class="head">
+    <div class="head-l">
+      <h1 class="h1">助理</h1>
+      <p class="sub">一个独立会话，负责接活、派活与汇总。任务、饮食、身体数据都在它旁边。</p>
+    </div>
+    <div class="head-r">
+      <button class="btn-outline">↗ 新建任务</button>
+      <button class="btn-primary">💬 打开助理会话</button>
+    </div>
+  </div>
+
+  <div class="body">
+    <!-- 左列 -->
+    <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+      <!-- 执行槽位 + 指标 合一张卡 -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">执行槽位</h2>
+          <span class="card-count">0 / 3 占用</span>
+          <a class="card-link" href="#">去任务页 →</a>
+        </div>
+        <div class="slots">
+          <div class="slot" data-busy="0"><div class="slot-top"><i class="dot"></i>槽位 1</div><div class="slot-name">空闲</div><div class="slot-note">可接新任务</div></div>
+          <div class="slot" data-busy="0"><div class="slot-top"><i class="dot"></i>槽位 2</div><div class="slot-name">空闲</div><div class="slot-note">可接新任务</div></div>
+          <div class="slot" data-busy="0"><div class="slot-top"><i class="dot"></i>槽位 3</div><div class="slot-name">空闲</div><div class="slot-note">可接新任务</div></div>
+        </div>
+        <div class="metrics">
+          <div class="metric"><div class="metric-v">17</div><div class="metric-k">进行中</div></div>
+          <div class="metric" data-tone="blue"><div class="metric-v">2</div><div class="metric-k">待办</div></div>
+          <div class="metric"><div class="metric-v">周日<small>20:00</small></div><div class="metric-k">下次自动规划</div></div>
+        </div>
+      </section>
+
+      <!-- 现在在跑 -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">现在在跑</h2><span class="card-count">0</span>
+          <a class="card-link" href="#">刷新</a>
+        </div>
+        <div class="empty">
+          <div class="empty-ico">◔</div>
+          <div class="empty-t">暂时没有在跑的任务</div>
+          <div class="empty-d">在助理会话里说一句就能派活，例如「把这周的备餐重新规划一下」。派出去后这里会显示每个槽位在做什么。</div>
+          <div class="empty-act">
+            <button class="btn-primary">💬 去派活</button>
+            <button class="btn-outline">查看 17 个进行中</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 最近 -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">最近任务</h2><span class="card-count">2 条</span>
+          <a class="card-link" href="#">全部 19 →</a>
+        </div>
+        <div class="recent">
+          <div class="row">
+            <div class="row-main">
+              <div class="row-t">规划 2026-11-23 这周的备餐</div>
+              <div class="row-m"><span>superagent</span><span>11月22日 12:20</span></div>
+              <div class="row-d">2026-11-23 周生成待确认备餐草稿（24 餐，version 3），待你在饮食页确认。</div>
+            </div>
+            <span class="chip" data-tone="todo">待确认</span>
+            <button class="row-btn">确认完成</button>
+          </div>
+          <div class="row">
+            <div class="row-main">
+              <div class="row-t">规划 2026-11-16 这周的备餐</div>
+              <div class="row-m"><span>superagent</span><span>11月15日 12:09</span></div>
+              <div class="row-d">草稿已提交为 v7，待主人确认。采购与库存未动。</div>
+            </div>
+            <span class="chip" data-tone="ok">已出结果</span>
+            <button class="row-btn">确认完成</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 右列 -->
+    <aside class="side">
+      <div class="card">
+        <h3 class="side-title">下一次自动规划</h3>
+        <div class="next">
+          <div class="next-ico">⏱</div>
+          <div class="next-main"><span class="next-t">周日 20:00</span><span class="next-s">还有 3 天 · 会先出草稿等你确认</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="side-title">常说的话</h3>
+        <div class="cmd">
+          <button><code>/plan</code><span>重新规划这周备餐</span><b>→</b></button>
+          <button><code>/task</code><span>派一个新任务</span><b>→</b></button>
+          <button><code>/research</code><span>做一次深度研究</span><b>→</b></button>
+          <button><code>/health</code><span>记一条身体数据</span><b>→</b></button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="side-title">这周概览</h3>
+        <div class="metrics" style="grid-template-columns:1fr 1fr;margin-top:0;border:0;background:none;gap:12px">
+          <div style="display:flex;flex-direction:column;gap:2px"><span class="metric-v" style="font-size:20px">0</span><span class="metric-k">备用餐次</span></div>
+          <div style="display:flex;flex-direction:column;gap:2px"><span class="metric-v" style="font-size:20px">105</span><span class="metric-k">待采买项</span></div>
+        </div>
+        <p style="margin:10px 0 0;font-size:12px;line-height:18px;color:var(--ink3)">本周还没排餐。点饮食页任意餐次加一条，或让助理规划。</p>
+      </div>
+    </aside>
+  </div>
+</div>
+</body></html>
+
+<style>.metric:first-child{border-left:0}</style>

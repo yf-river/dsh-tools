@@ -1,0 +1,55 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="dsh-design" content="web 760x760"><title>新建任务抽屉 — 改后</title><link rel="stylesheet" href="app.css">
+<style>
+/* 这一屏是「右侧抽屉 + 左侧压暗的背景」，要横向排布 */
+.screen{flex-direction:row}
+.backdrop{flex:1;background:linear-gradient(90deg,#0f111510,#0f111508)}
+.sheet{width:560px;display:flex;flex-direction:column;background:#fff;border-radius:var(--r-xl) 0 0 var(--r-xl);box-shadow:-1px 0 0 var(--hair)}
+.sheet-head{padding:20px 22px 0;display:flex;align-items:flex-start;gap:12px}
+.sheet-head h2{margin:0;font-size:16px;line-height:24px;font-weight:600}
+.sheet-head p{margin:3px 0 0;font-size:12px;line-height:18px;color:var(--ink3);max-width:400px}
+.x{margin-left:auto;width:28px;height:28px;border:0;border-radius:var(--r-sm);background:none;color:var(--ink3);cursor:pointer;font-size:15px}
+.x:hover{background:var(--hover)}
+.form{flex:1;padding:18px 22px;display:flex;flex-direction:column;gap:16px;overflow:auto}
+.field{display:flex;flex-direction:column;gap:6px}
+.label{font-size:12px;color:var(--ink2)}
+.input,.area{width:100%;border:.5px solid var(--hair4);border-radius:var(--r-sm);background:#fff;font:400 14px var(--font);color:var(--ink);padding:8px 10px}
+.input:focus,.area:focus{outline:2px solid var(--ink);outline-offset:-1px;border-color:transparent}
+.area{min-height:190px;resize:none;line-height:22px}
+.hint{font-size:12px;color:var(--cap)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:.5px solid var(--hair4);border-radius:999px;background:#fff;font:400 12px var(--font);color:var(--ink2);cursor:pointer}
+.chip:hover{background:var(--hover);color:var(--ink)}
+.adv{border-top:1px solid var(--hair);padding-top:14px;margin-top:2px}
+.adv summary{cursor:pointer;font-size:12px;color:var(--ink2);list-style:none;display:flex;align-items:center;min-height:24px}
+.adv summary::-webkit-details-marker{display:none}
+.adv summary::before{content:"▸ ";color:var(--cap)}
+.foot{padding:12px 22px;border-top:1px solid var(--hair);display:flex;align-items:center;gap:8px}
+.foot .lead{font-size:12px;color:var(--ink3);margin-right:auto;max-width:230px;line-height:17px}
+</style></head><body>
+<div class="screen" style="width:760px;height:760px">
+  <div class="backdrop"></div>
+  <div class="sheet">
+    <div class="sheet-head">
+      <div><h2>新建任务<span class="badge">派活即开工</span></h2>
+        <p>写清楚要做什么，点「派活」直接找执行器开工，不用再进会话点一次开始。</p></div>
+      <button class="x">✕</button>
+    </div>
+    <div class="form">
+      <div class="field"><span class="label">任务标题</span><input class="input" placeholder="规划 2026-11-30 这周的备餐"></div>
+      <div class="field"><span class="label">需求描述</span>
+        <textarea class="area" placeholder="补充细节、贴参考、拖文件进来都行。写完按 ⌘/Ctrl + Enter 直接派活。">按上周的配额继续，尽量复用上周没吃完的食材；先出草稿给我确认，确认后再生成采购清单。</textarea>
+      </div>
+      <div class="row">
+        <button class="chip">＋ 添加图片或文件</button>
+        <button class="chip">目录：/root/.dsh-superagent-test</button>
+      </div>
+      <details class="adv"><summary>高级选项：执行方式、指定目录</summary></details>
+    </div>
+    <div class="foot">
+      <span class="lead">「只存着」不启动任何 Agent，等你有空再说。</span>
+      <button class="btn btn-outline">只存着</button>
+      <button class="btn btn-primary">派活 ⏎</button>
+    </div>
+  </div>
+</div>
+</body></html>

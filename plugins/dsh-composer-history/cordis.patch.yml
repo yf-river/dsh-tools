@@ -1,0 +1,6 @@
+# Input-box history: ↑/↓ recall, a cross-Session palette, and draft stashes.
+# Nothing here replaces a shipped row: the palette renders into the composer's
+# overlay slot and the arrow gestures are one window keydown listener.
+- insert:
+    - id: composer-history
+      name: '@yf-river/dsh-composer-history'

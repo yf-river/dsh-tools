@@ -1,0 +1,6 @@
+# Adds one Session action (seal the current volume) and the small dialogs it
+# needs. No shipped row is replaced: the menu entry appends to the Session
+# context menu and the progress surface uses the frame's floating layer.
+- insert:
+    - id: session-seal
+      name: '@yf-river/dsh-session-seal'

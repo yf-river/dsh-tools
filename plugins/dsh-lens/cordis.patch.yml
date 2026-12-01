@@ -1,0 +1,7 @@
+# Bundle patch layer: one row for the merged plugin. The row loads the package's
+# main entry as the context host half, which mounts the cost-meter host half as a
+# child plugin; the `dsh.client` declaration makes the web app load `./client`,
+# whose chunk `client.meter.js` brings the cost-meter browser half.
+- insert:
+    - id: dsh-lens
+      name: "@yf-river/dsh-lens"

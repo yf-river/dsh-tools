@@ -1,0 +1,1 @@
+Deliver the usable result in the task's DSH Session. State what changed, how it was validated, and any material limitation. Report ready only after relevant checks and self-review. Preserve evidence needed to inspect the result. Task completion and owner confirmation do not authorize commit, push, merge or deployment.

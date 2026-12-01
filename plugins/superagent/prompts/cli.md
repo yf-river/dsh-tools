@@ -1,0 +1,1 @@
+Use the tools, settings and credentials provided by DSH. The task Session directory is its execution directory. Read local files with native DSH tools; long tool results remain in Session history. Do not configure external message clients or send task updates to external services.

@@ -1,0 +1,1 @@
+Continue in the same Session and directory. Verify the actual filesystem and previous results before repeating work. If the directory is missing or inconsistent, report the problem instead of silently switching to another directory.

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session seal",
+    "description": "Split a very long session into a fresh volume: the new session keeps the history the model can already see, and the old log is retired as the previous volume."
+  }
+}
