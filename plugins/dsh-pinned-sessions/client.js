@@ -1881,7 +1881,7 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 		//#region \0dsh-css:/home/runner/work/deepseek-harness/deepseek-harness/packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.module.css.mjs
-		const css$2 = ".psb-pinned{flex:none;display:flex;flex-direction:column;margin-bottom:6px;padding-bottom:4px;border-bottom:.5px solid var(--dsw-alias-border-l1);background:transparent}.psb-pinned-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:5px;height:26px;padding-inline:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;letter-spacing:.02em;background:var(--dsw-specific-sidebar-fill)}.psb-pinned-head svg{flex:none}.psb-pinned-count{margin-inline-start:auto;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary);font-size:11px}.psb-pinned-add{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;font-size:13px;line-height:1;transition:background-color 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-pinned-add:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.psb-rail{position:relative;flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:36px;height:36px;margin:0 0 12px;padding:0;border:none;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;transition:background-color 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}@media (hover:hover){.psb-rail:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-brand-primary)}}.psb-rail:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.psb-rail svg{flex:none}.psb-rail-count{position:absolute;top:2px;inset-inline-end:1px;min-width:14px;padding:0 3px;box-sizing:border-box;border-radius:999px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-inverted,#fff);font-variant-numeric:tabular-nums;font-size:9px;line-height:14px;text-align:center}@media (hover:none){.psb-row-pin,.psb-group-del{opacity:1}.psb-row-pin{box-sizing:border-box;width:28px;height:28px;margin-inline-start:0}.psb-group-del{box-sizing:border-box;width:28px;height:28px}.psb-pinned-add{box-sizing:border-box;width:28px;height:28px}}.psb-pinned-newgroup{display:flex;align-items:center;gap:4px;padding:2px 0 4px}.psb-pinned-newgroup input{flex:1;min-width:0;height:24px;box-sizing:border-box;padding:0 6px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;outline:none}.psb-pinned-newgroup input:focus{border-color:var(--dsw-alias-brand-primary)}.psb-pinned-list{display:flex;flex-direction:column;gap:1px}.psb-pinned-body{display:flex;flex-direction:column;gap:2px}.psb-group-block{display:flex;flex-direction:column;gap:1px;position:relative;border-radius:var(--dsw-radius-md);border:.5px solid var(--dsw-alias-border-l1);padding:0 2px 3px;margin-bottom:5px;background:var(--dsw-alias-bg-layer-1);transition:background-color 120ms var(--ds-ease-in-out,ease),border-color 120ms var(--ds-ease-in-out,ease),box-shadow 120ms var(--ds-ease-in-out,ease)}.psb-group-block.psb-drop-into{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-brand-primary);box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}.psb-group-label{display:flex;align-items:center;cursor:pointer;gap:5px;height:26px;border-radius:calc(var(--dsw-radius-md) - 1px) calc(var(--dsw-radius-md) - 1px) 0 0;background:var(--dsw-alias-bg-layer-2);padding-inline:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:18px;letter-spacing:.01em;transition:background-color 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-group-label:hover{background-color:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.psb-group-label:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.psb-group-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.psb-group-count{flex:none;margin-inline-start:2px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:15px;font-variant-numeric:tabular-nums}.psb-group-del{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;opacity:0;font-size:12px;line-height:1;transition:opacity 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-group-label:hover .psb-group-del,.psb-group-del:focus-visible{opacity:1}.psb-group-del:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-state-error-primary)}.psb-chevron{flex:none;display:inline-flex;align-items:center;justify-content:center;width:12px;color:var(--dsw-alias-label-tertiary);transition:transform 140ms var(--ds-ease-in-out,ease)}.psb-chevron[data-collapsed='true']{transform:rotate(-90deg)}.psb-loose{border-color:transparent;border-top:.5px solid var(--dsw-alias-border-l1);border-radius:0;margin-top:3px;padding:3px 0 0;background:transparent}.psb-loose-label{font-weight:400;color:var(--dsw-alias-label-tertiary)}.psb-loose-mark{flex:none;display:inline-flex;align-items:center;justify-content:center;width:12px;opacity:.8}.psb-group-hint{border:.5px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);margin:2px 3px 3px;padding:5px 8px;text-align:center;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);transition:border-color 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-drop-into .psb-group-hint{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-secondary)}.psb-grouped-row{display:flex;align-items:center}.psb-grouped-row>.psb-row{flex:1;min-width:0}/* The hover card wraps its anchor in a span, so the row is no longer a direct child: that wrapper must inherit the flex slot or the row collapses to its text width. */.psb-grouped-row>*{flex:1;min-width:0;display:flex}.psb-grouped-row>*>.psb-row{flex:1;min-width:0}.psb-row{display:flex;align-items:center;height:32px;gap:0;padding-inline:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));border-radius:var(--dsw-radius-md);border-inline:var(--dsh-sidebar-paint-inset) solid transparent;background-clip:padding-box;box-sizing:border-box;cursor:pointer;user-select:none;color:var(--dsw-alias-label-primary);transition:background-color 100ms var(--ds-ease-in-out,ease),opacity 120ms var(--ds-ease-in-out,ease),transform 120ms var(--ds-ease-in-out,ease)}@media (hover:hover){.psb-row:hover{background-color:var(--dsw-alias-interactive-bg-hover)}}.psb-row[data-current='true']{background-color:var(--dsw-alias-interactive-bg-hover)}.psb-row[data-archived='true']{color:var(--dsw-alias-label-tertiary);cursor:default}.psb-row:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-alias-brand-primary);outline-offset:-2px}.psb-row-dragging{opacity:.4;transform:scale(.98)}.psb-row-title{flex:1;min-width:0;margin-inline-start:var(--dsh-sidebar-label-gap);margin-inline-end:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px}.psb-dot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px}.psb-dot i{display:block;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}.psb-dot[data-state='pending'] i{box-sizing:border-box;width:9px;height:9px;background:transparent;border:1.5px solid var(--dsw-alias-state-warn-primary)}.psb-dot[data-state='completed'] i{box-sizing:border-box;width:7px;height:7px;background:var(--dsw-alias-state-success-primary);box-shadow:0 0 0 1.5px var(--dsw-specific-sidebar-fill),0 0 0 3px var(--dsw-alias-state-success-primary);border-radius:50%}.psb-row-waiting{background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);box-shadow:inset 2px 0 0 0 var(--dsw-alias-state-warn-primary)}.psb-row-waiting:hover{background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 18%, transparent)}.psb-row-waiting .psb-row-title{color:var(--dsw-alias-label-primary);font-weight:500}.psb-row-done{background:color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent)}.psb-dot[data-state='waiting'] i{box-sizing:border-box;width:8px;height:8px;background:var(--dsw-alias-state-warn-primary);border-radius:50%;box-shadow:0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 22%, transparent)}.psb-dot[data-state='done'] i{box-sizing:border-box;width:6px;height:6px;background:var(--dsw-alias-state-success-primary);border-radius:50%}@media (prefers-reduced-motion:reduce){.psb-row-waiting{transition:none}}.psb-dot[data-state='running'] i{box-sizing:border-box;width:9px;height:9px;background:transparent;border:1.5px solid var(--dsw-alias-state-idle-primary);border-top-color:var(--dsw-alias-brand-primary);animation:psb-spin .8s linear infinite}@keyframes psb-spin{to{transform:rotate(360deg)}}.psb-row-pin{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-inline-start:2px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;opacity:0;transition:opacity 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-row:hover .psb-row-pin,.psb-row:focus-within .psb-row-pin,.psb-row-pin:focus-visible{opacity:1}.psb-row-pin:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-brand-primary)}.psb-row-pin:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}/* ---- drop feedback -------------------------------------------------------   The landing slot is drawn as a real element rather than a border on the row,   so it can animate and so it does not shift layout. */.psb-vol-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-inline-end:4px;padding:0;border:none;border-radius:var(--dsw-radius-xs);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;pointer-events:auto;position:relative;z-index:1;transition:transform 140ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-vol-toggle:hover{color:var(--dsw-alias-label-secondary)}.psb-vol-toggle-open{transform:rotate(180deg)}.psb-vol-list{display:flex;flex-direction:column;gap:2px;margin-bottom:2px}.psb-vol-row{display:flex;align-items:center;gap:var(--dsh-sidebar-label-gap);height:28px;box-sizing:border-box;padding-inline-start:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 16px + var(--dsh-workspace-indent,0px) + 12px);padding-inline-end:8px;border-radius:var(--dsw-radius-md);cursor:pointer;color:var(--dsw-alias-label-tertiary);user-select:none}.psb-vol-row:hover{background-color:var(--dsw-alias-interactive-bg-hover)}.psb-vol-row:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.psb-vol-mark{flex:none;width:3px;height:3px;border-radius:50%;background:var(--dsw-alias-border-l3)}.psb-row:has(.psb-vol-toggle)>span:first-child{order:-2}.psb-row:has(.psb-vol-toggle)>.psb-vol-toggle{order:1;margin-inline-start:2px;margin-inline-end:6px}.psb-vol-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px}@media (prefers-reduced-motion:reduce){.psb-vol-toggle{transition:none}}.psb-recent{margin-top:6px;padding-top:4px;border-top:.5px solid var(--dsw-alias-border-l1)}.psb-recent-head{height:26px;justify-content:flex-start;gap:6px;margin-bottom:0}.psb-recent-count{flex:none;margin-inline-start:auto;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:15px;font-variant-numeric:tabular-nums}.psb-recent-actions{display:flex;align-items:center;gap:4px}.psb-recent-more{flex:1;min-width:0;height:26px;padding:0;border:none;background:transparent;border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary);cursor:pointer;text-align:start;padding-inline-start:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 16px + var(--dsh-workspace-indent,0px));font-size:12px;line-height:18px;transition:color 120ms var(--ds-ease-in-out,ease),background-color 120ms var(--ds-ease-in-out,ease)}.psb-recent-more:hover{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-interactive-bg-hover)}.psb-recent-more:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-alias-brand-primary);outline-offset:-2px}@media (prefers-reduced-motion:reduce){.psb-recent-more{transition:none}}.psb-drop-line{position:relative;height:0;flex:none}.psb-drop-line::before{content:'';position:absolute;left:calc(var(--dsh-sidebar-paint-inset) + 4px);right:4px;top:-1px;height:2px;border-radius:1px;background:var(--dsw-alias-brand-primary);animation:psb-drop-in 120ms var(--ds-ease-in-out,ease)}.psb-drop-line::after{content:'';position:absolute;left:calc(var(--dsh-sidebar-paint-inset) + 1px);top:-3px;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary)}@keyframes psb-drop-in{from{opacity:0;transform:scaleX(.6)}to{opacity:1;transform:scaleX(1)}}.psb-drop-into{outline:none}@keyframes psb-land{from{background-color:var(--dsw-alias-interactive-bg-hover);box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}to{background-color:transparent;box-shadow:none}}.psb-row-landed{animation:psb-land 620ms var(--ds-ease-in-out,ease)}@keyframes psb-group-glow{0%{box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}100%{box-shadow:inset 0 0 0 1px transparent}}.psb-group-block.psb-landed{animation:psb-group-glow 620ms var(--ds-ease-in-out,ease)}@media (prefers-reduced-motion:reduce){  .psb-row,.psb-row-pin,.psb-group-block,.psb-group-label,.psb-group-del,.psb-chevron,.psb-pinned-add,.psb-group-hint,.psb-rail{transition:none}  .psb-row-dragging{transform:none}  .psb-drop-line::before,.psb-row-landed,.psb-group-block.psb-landed{animation:none}  .psb-dot[data-state='running'] i{animation:none;border-color:var(--dsw-alias-state-idle-primary);border-top-color:var(--dsw-alias-brand-primary)}}.bhn1Oq_root{--dsh-session-list-edge-inset:var(--dsh-sidebar-inline-padding);--dsh-session-list-scrollbar-width:5px;--dsh-session-list-scrollbar-offset:2px;box-sizing:border-box;min-height:0;padding-right:var(--dsh-session-list-edge-inset);flex-direction:column;flex:1;display:flex}.bhn1Oq_root.bhn1Oq_rail{padding-right:0}.bhn1Oq_iconButton{border-radius:var(--dsw-radius-sm);cursor:pointer;width:28px;height:28px;color:var(--dsw-alias-label-secondary);background:0 0;border:none;flex:none;justify-content:center;align-items:center;padding:0;display:inline-flex}.bhn1Oq_iconButton:focus-visible,.bhn1Oq_searchButton:focus-visible,.bhn1Oq_clearButton:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}@media (hover:hover){.bhn1Oq_iconButton:hover{background:var(--dsw-alias-interactive-bg-hover)}}.bhn1Oq_viewOptionsMenu{min-width:200px}.bhn1Oq_sectionHeader{height:36px;padding-left:var(--dsh-sidebar-row-padding);box-sizing:border-box;border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-tertiary);flex:none;justify-content:flex-end;align-items:center;gap:4px;margin-bottom:4px;display:flex;overflow:hidden}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader{margin-top:2px;margin-right:-4px}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader.bhn1Oq_searchSpacingMotion{transition:margin-right .18s var(--ds-ease-in-out), padding-inline .18s var(--ds-ease-in-out), gap .18s var(--ds-ease-in-out)}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader:not(:has(.bhn1Oq_searchExpanded)){padding-right:1px}.bhn1Oq_sectionLabel{white-space:nowrap;opacity:1;visibility:visible;min-width:0;max-width:45%;transition:max-width .18s var(--ds-ease-in-out), margin-right .18s var(--ds-ease-in-out), opacity .12s var(--ds-ease-in-out), transform .18s var(--ds-ease-in-out), visibility 0s linear;flex:none;line-height:20px;position:relative;left:-1px;overflow:hidden}.bhn1Oq_sectionLabelHidden{opacity:0;visibility:hidden;max-width:0;margin-right:-4px;transition-delay:0s,0s,0s,0s,.18s;transform:translate(-4px)}.bhn1Oq_searchSlot{box-sizing:border-box;min-width:0;max-width:28px;transition:max-width .18s var(--ds-ease-in-out), padding-left .18s var(--ds-ease-in-out);flex:1;align-items:center;margin-left:auto;padding-left:0;display:flex}.bhn1Oq_searchSlotExpanded{max-width:100%;padding-left:0}.bhn1Oq_headerActions{opacity:1;visibility:visible;max-width:60px;transition:max-width .18s var(--ds-ease-in-out), opacity .12s var(--ds-ease-in-out), transform .18s var(--ds-ease-in-out), visibility 0s linear;flex:none;align-items:center;gap:4px;display:flex;overflow:hidden}.bhn1Oq_headerActionsHidden{opacity:0;visibility:hidden;pointer-events:none;max-width:0;transition-delay:0s,0s,0s,.18s;transform:translate(4px)}.bhn1Oq_search{box-sizing:border-box;border-radius:var(--dsw-radius-sm);cursor:text;width:100%;height:28px;color:var(--dsw-alias-label-secondary);transition:width .18s var(--ds-ease-in-out), padding .18s var(--ds-ease-in-out), border-color .18s var(--ds-ease-in-out), background-color .18s var(--ds-ease-in-out);background:0 0;border:none;flex:none;align-items:center;gap:0;margin:0;padding:0;display:flex;overflow:hidden}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader:has(.bhn1Oq_searchExpanded){padding-inline:calc(var(--dsh-sidebar-paint-inset) + 1px);gap:0;margin-right:0}.bhn1Oq_sectionHeader:has(.bhn1Oq_searchExpanded) .bhn1Oq_sectionLabelHidden{margin-right:0}.bhn1Oq_searchExpanded{border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);width:100%;height:32px;color:var(--dsw-alias-label-caption);background:0 0;margin-inline:0;padding:0 4px 0 0}.bhn1Oq_searchButton{border-radius:var(--dsw-radius-sm);cursor:pointer;width:28px;height:28px;color:inherit;background:0 0;border:none;flex:none;justify-content:center;align-items:center;padding:0;display:inline-flex}.bhn1Oq_searchExpanded .bhn1Oq_searchButton{width:28px;height:32px}@media (hover:hover){.bhn1Oq_searchButton:hover{background:var(--dsw-alias-interactive-bg-hover)}.bhn1Oq_searchExpanded .bhn1Oq_searchButton:hover{background:0 0}}.bhn1Oq_searchInput{opacity:0;pointer-events:none;width:0;min-width:0;color:var(--dsw-alias-label-primary);transition:opacity .12s var(--ds-ease-in-out);background:0 0;border:none;outline:none;flex:1;font-size:13px;line-height:18px}.bhn1Oq_searchExpanded .bhn1Oq_searchInput{opacity:1;pointer-events:auto;margin-left:-2px}.bhn1Oq_searchInput::placeholder{color:var(--dsw-alias-label-tertiary)}.bhn1Oq_clearButton{border-radius:var(--dsw-radius-sm);cursor:pointer;width:24px;height:24px;color:var(--dsw-alias-label-secondary);background:0 0;border:none;flex:none;justify-content:center;align-items:center;padding:0;display:inline-flex}@media (hover:hover){.bhn1Oq_clearButton:hover{background:var(--dsw-alias-interactive-bg-hover)}}.bhn1Oq_rail .bhn1Oq_sectionHeader{justify-content:flex-start;gap:0;margin-bottom:12px;padding-left:0}.bhn1Oq_rail .bhn1Oq_headerActions{max-width:none}.bhn1Oq_rail .bhn1Oq_iconButton{border-radius:var(--dsw-radius-md);width:36px;height:36px;color:var(--dsw-alias-label-primary)}.bhn1Oq_rail .bhn1Oq_search{border-radius:var(--dsw-radius-md);background:0 0;border-color:#0000;gap:0;width:36px;height:36px;margin:0 0 12px;padding:0}.bhn1Oq_rail .bhn1Oq_searchButton{border-radius:var(--dsw-radius-md);width:36px;height:36px;color:var(--dsw-alias-label-primary)}@media (hover:hover){.bhn1Oq_rail .bhn1Oq_searchButton:hover{background:var(--dsw-alias-interactive-bg-hover)}}.bhn1Oq_listArea{min-height:0;margin-left:-4px;margin-right:calc(-1 * var(--dsh-session-list-edge-inset));flex-direction:column;flex:1;padding-left:4px;display:flex;overflow:visible}.bhn1Oq_rail .bhn1Oq_listArea{margin-left:0;margin-right:0;padding-left:0}.bhn1Oq_treeBody{flex-direction:column;flex:1;min-height:0;display:flex;position:relative}.bhn1Oq_fade{left:0;right:var(--dsh-session-list-edge-inset);background:linear-gradient(to bottom, transparent, var(--dsw-specific-sidebar-fill));pointer-events:none;height:24px;position:absolute;bottom:0}[data-platform=darwin] .bhn1Oq_fade{display:none}.bhn1Oq_wide{animation:bhn1Oq_wide-in .2s var(--ds-ease-in-out)}@keyframes bhn1Oq_wide-in{0%{opacity:0}}.bhn1Oq_list{min-height:0;margin-left:-4px;margin-right:var(--dsh-session-list-scrollbar-offset);padding-left:4px;padding-right:calc(var(--dsh-session-list-edge-inset) - var(--dsh-session-list-scrollbar-width) - var(--dsh-session-list-scrollbar-offset));scrollbar-gutter:stable;flex:1;padding-bottom:16px;overflow-y:auto}.bhn1Oq_flatList>*+*,.bhn1Oq_searchTree>[role=treeitem]+[role=treeitem],.bhn1Oq_groupSection>*+*{margin-top:2px}.bhn1Oq_searchStatus{color:var(--dsw-alias-label-tertiary);padding:10px 12px;font-size:12px;line-height:18px}.bhn1Oq_skeletonRow{align-items:flex-start;gap:var(--dsh-sidebar-label-gap);box-sizing:border-box;min-height:48px;padding:6px var(--dsh-sidebar-row-padding) 7px;display:flex}.bhn1Oq_skeletonDot{corner-shape:round;border-radius:50%;flex:none;width:16px;height:16px}.bhn1Oq_skeletonBars{flex-direction:column;flex:1;gap:6px;min-width:0;display:flex}.bhn1Oq_skeletonDot,.bhn1Oq_skeletonBar{background:var(--dsw-alias-bg-skeleton);animation:2s cubic-bezier(.36,0,.64,1) infinite bhn1Oq_search-skeleton}.bhn1Oq_skeletonBar{border-radius:var(--dsw-radius-xs);width:65%;height:16px}.bhn1Oq_skeletonBarWide{width:90%;height:13px}@keyframes bhn1Oq_search-skeleton{0%{opacity:1}40%{opacity:.6}80%,to{opacity:1}}.bhn1Oq_groupSection{position:relative}.bhn1Oq_groupSection+.bhn1Oq_groupSection{margin-top:4px}.bhn1Oq_listTopDropIndicator,.bhn1Oq_workspaceDropBefore:before,.bhn1Oq_workspaceDropAfter:after{content:\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\";z-index:1;background:linear-gradient(55deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 0 / 5px 7px no-repeat, linear-gradient(125deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 5px / 5px 7px no-repeat, linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 4px 5px / calc(100% - 4px) 2px no-repeat;pointer-events:none;height:12px;position:absolute;left:0;right:0}.bhn1Oq_listTopDropIndicator{top:-8px;left:0;right:var(--dsh-session-list-edge-inset)}.bhn1Oq_listTopDropActive>.bhn1Oq_workspaceDropBefore:first-child:before{display:none}.bhn1Oq_workspaceDropBefore:before{top:-8px}.bhn1Oq_workspaceDropAfter:after{bottom:-8px}.bhn1Oq_sessionOverflowButton{border-radius:var(--dsw-radius-sm);width:100%;height:28px;padding:0 var(--dsh-sidebar-row-padding) 0 calc(var(--dsh-sidebar-row-padding) + 16px + var(--dsh-sidebar-label-gap) + var(--dsh-workspace-indent,0px));cursor:pointer;text-align:left;color:var(--dsw-alias-label-tertiary);background:0 0;border:none;font-size:12px}.bhn1Oq_groupSection>.bhn1Oq_sessionOverflowButton{margin-top:0}@media (hover:hover){.bhn1Oq_sessionOverflowButton:hover{color:var(--dsw-alias-label-secondary);background:0 0}}.bhn1Oq_empty{color:var(--dsw-alias-label-tertiary);padding:16px 12px;font-size:13px}.bhn1Oq_emptyState{color:var(--dsw-alias-label-tertiary);flex-direction:column;align-items:center;gap:8px;margin-top:80px;padding:0 12px;font-size:13px;line-height:20px;display:flex}.bhn1Oq_emptyState>svg{color:var(--dsw-alias-label-caption);margin-bottom:4px}.bhn1Oq_emptyAction{cursor:pointer;color:var(--dsw-alias-link);background:0 0;border:none;padding:0;font-size:13px;line-height:20px}.bhn1Oq_renameInput{box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-lg);width:100%;height:44px;color:var(--dsw-alias-label-primary);background:0 0;outline:none;padding:7px 14px;font-size:14px;font-weight:400;line-height:22px}.bhn1Oq_renameInput:disabled{color:var(--dsw-alias-label-dimmed)}.bhn1Oq_renameError{color:var(--dsw-alias-state-error-primary);margin-top:8px;font-size:12px;line-height:18px}.bhn1Oq_deleteAction:not(:disabled){color:var(--dsw-alias-state-error-primary)}.bhn1Oq_deleteStatus{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.bhn1Oq_archiveActivity{color:var(--dsw-alias-label-primary);margin:0 0 8px;padding-left:18px;font-size:13px;line-height:20px}.bhn1Oq_archiveActivity li{overflow-wrap:anywhere}@media (pointer:coarse){.bhn1Oq_searchInput,.bhn1Oq_renameInput{font-size:16px}}@media (prefers-reduced-motion:reduce){.bhn1Oq_wide,.bhn1Oq_skeletonDot,.bhn1Oq_skeletonBar{animation:none}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader.bhn1Oq_searchSpacingMotion,.bhn1Oq_search,.bhn1Oq_sectionLabel,.bhn1Oq_searchSlot,.bhn1Oq_searchInput,.bhn1Oq_headerActions{transition:none}}";
+		const css$2 = ".psb-pinned{flex:none;display:flex;flex-direction:column;margin-bottom:6px;padding-bottom:4px;border-bottom:.5px solid var(--dsw-alias-border-l1);background:transparent}.psb-pinned-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:5px;height:26px;padding-inline:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;letter-spacing:.02em;background:var(--dsw-specific-sidebar-fill)}.psb-pinned-head svg{flex:none}.psb-pinned-count{margin-inline-start:auto;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary);font-size:11px}.psb-pinned-add{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;font-size:13px;line-height:1;transition:background-color 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-pinned-add:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.psb-rail{position:relative;flex:none;align-self:center;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:36px;height:36px;margin:0 0 12px;padding:0;border:none;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;transition:background-color 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}@media (hover:hover){.psb-rail:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-brand-primary)}}.psb-rail:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.psb-rail svg{flex:none}.psb-rail-count{position:absolute;top:2px;inset-inline-end:1px;min-width:14px;padding:0 3px;box-sizing:border-box;border-radius:999px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-inverted,#fff);font-variant-numeric:tabular-nums;font-size:9px;line-height:14px;text-align:center}@media (hover:none){.psb-row-pin,.psb-group-del{opacity:1}.psb-row-pin{box-sizing:border-box;width:28px;height:28px;margin-inline-start:0}.psb-group-del{box-sizing:border-box;width:28px;height:28px}.psb-pinned-add{box-sizing:border-box;width:28px;height:28px}}.psb-pinned-newgroup{display:flex;align-items:center;gap:4px;padding:2px 0 4px}.psb-pinned-newgroup input{flex:1;min-width:0;height:24px;box-sizing:border-box;padding:0 6px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;outline:none}.psb-pinned-newgroup input:focus{border-color:var(--dsw-alias-brand-primary)}.psb-pinned-list{display:flex;flex-direction:column;gap:1px}.psb-pinned-body{display:flex;flex-direction:column;gap:2px}.psb-group-block{display:flex;flex-direction:column;gap:1px;position:relative;border-radius:var(--dsw-radius-md);border:.5px solid var(--dsw-alias-border-l1);padding:0 2px 3px;margin-bottom:5px;background:var(--dsw-alias-bg-layer-1);transition:background-color 120ms var(--ds-ease-in-out,ease),border-color 120ms var(--ds-ease-in-out,ease),box-shadow 120ms var(--ds-ease-in-out,ease)}.psb-group-block.psb-drop-into{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-state-business-primary);box-shadow:inset 0 0 0 1px var(--dsw-alias-state-business-primary)}.psb-group-label{display:flex;align-items:center;cursor:pointer;gap:5px;height:26px;border-radius:calc(var(--dsw-radius-md) - 1px) calc(var(--dsw-radius-md) - 1px) 0 0;background:var(--dsw-alias-bg-layer-2);padding-inline:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:18px;letter-spacing:.01em;transition:background-color 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-group-label:hover{background-color:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}.psb-group-label:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.psb-group-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.psb-group-count{flex:none;margin-inline-start:2px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:15px;font-variant-numeric:tabular-nums}.psb-group-del{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;opacity:0;font-size:12px;line-height:1;transition:opacity 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-group-label:hover .psb-group-del,.psb-group-del:focus-visible{opacity:1}.psb-group-del:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-state-error-primary)}.psb-chevron{flex:none;display:inline-flex;align-items:center;justify-content:center;width:12px;color:var(--dsw-alias-label-tertiary);transition:transform 140ms var(--ds-ease-in-out,ease)}.psb-chevron[data-collapsed='true']{transform:rotate(-90deg)}.psb-loose{border-color:transparent;border-top:.5px solid var(--dsw-alias-border-l1);border-radius:0;margin-top:3px;padding:3px 0 0;background:transparent}.psb-loose-label{font-weight:400;color:var(--dsw-alias-label-tertiary)}.psb-loose-mark{flex:none;display:inline-flex;align-items:center;justify-content:center;width:12px;opacity:.8}.psb-group-hint{border:.5px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);margin:2px 3px 3px;padding:5px 8px;text-align:center;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);transition:border-color 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-drop-into .psb-group-hint{border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-secondary)}.psb-grouped-row{display:flex;align-items:center}.psb-grouped-row>.psb-row{flex:1;min-width:0}/* The hover card wraps its anchor in a span, so the row is no longer a direct child: that wrapper must inherit the flex slot or the row collapses to its text width. */.psb-grouped-row>*{flex:1;min-width:0;display:flex}.psb-grouped-row>*>.psb-row{flex:1;min-width:0}.psb-row{display:flex;align-items:center;height:32px;gap:0;padding-inline:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));border-radius:var(--dsw-radius-md);border-inline:var(--dsh-sidebar-paint-inset) solid transparent;background-clip:padding-box;box-sizing:border-box;cursor:pointer;user-select:none;color:var(--dsw-alias-label-primary);transition:background-color 100ms var(--ds-ease-in-out,ease),opacity 120ms var(--ds-ease-in-out,ease),transform 120ms var(--ds-ease-in-out,ease)}@media (hover:hover){.psb-row:hover{background-color:var(--dsw-alias-interactive-bg-hover)}}.psb-row[data-current='true']{background-color:var(--dsw-alias-interactive-bg-hover)}.psb-row[data-archived='true']{color:var(--dsw-alias-label-tertiary);cursor:default}.psb-row:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-alias-brand-primary);outline-offset:-2px}.psb-row-dragging{opacity:.4;transform:scale(.98)}.psb-row-title{flex:1;min-width:0;margin-inline-start:var(--dsh-sidebar-label-gap);margin-inline-end:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px}.psb-dot{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px}.psb-dot i{display:block;width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-idle-primary)}.psb-dot[data-state='pending'] i{box-sizing:border-box;width:9px;height:9px;background:transparent;border:1.5px solid var(--dsw-alias-state-warn-primary)}.psb-dot[data-state='completed'] i{box-sizing:border-box;width:7px;height:7px;background:var(--dsw-alias-state-success-primary);box-shadow:0 0 0 1.5px var(--dsw-specific-sidebar-fill),0 0 0 3px var(--dsw-alias-state-success-primary);border-radius:50%}.psb-row-waiting{background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);box-shadow:inset 2px 0 0 0 var(--dsw-alias-state-warn-primary)}.psb-row-waiting:hover{background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 18%, transparent)}.psb-row-waiting .psb-row-title{color:var(--dsw-alias-label-primary);font-weight:500}.psb-row-done{background:color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, transparent)}.psb-dot[data-state='waiting'] i{box-sizing:border-box;width:8px;height:8px;background:var(--dsw-alias-state-warn-primary);border-radius:50%;box-shadow:0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-warn-primary) 22%, transparent)}.psb-dot[data-state='done'] i{box-sizing:border-box;width:6px;height:6px;background:var(--dsw-alias-state-success-primary);border-radius:50%}@media (prefers-reduced-motion:reduce){.psb-row-waiting{transition:none}}.psb-dot[data-state='running'] i{box-sizing:border-box;width:9px;height:9px;background:transparent;border:1.5px solid var(--dsw-alias-state-idle-primary);border-top-color:var(--dsw-alias-brand-primary);animation:psb-spin .8s linear infinite}@keyframes psb-spin{to{transform:rotate(360deg)}}.psb-row-pin{flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-inline-start:2px;padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;opacity:0;transition:opacity 120ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-row:hover .psb-row-pin,.psb-row:focus-within .psb-row-pin,.psb-row-pin:focus-visible{opacity:1}.psb-row-pin:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-brand-primary)}.psb-row-pin:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}/* ---- drop feedback -------------------------------------------------------   The landing slot is drawn as a real element rather than a border on the row,   so it can animate and so it does not shift layout. */.psb-vol-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-inline-end:4px;padding:0;border:none;border-radius:var(--dsw-radius-xs);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;pointer-events:auto;position:relative;z-index:1;transition:transform 140ms var(--ds-ease-in-out,ease),color 120ms var(--ds-ease-in-out,ease)}.psb-vol-toggle:hover{color:var(--dsw-alias-label-secondary)}.psb-vol-toggle-open{transform:rotate(180deg)}.psb-vol-list{display:flex;flex-direction:column;gap:2px;margin-bottom:2px}.psb-vol-row{display:flex;align-items:center;gap:var(--dsh-sidebar-label-gap);height:28px;box-sizing:border-box;padding-inline-start:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 16px + var(--dsh-workspace-indent,0px) + 12px);padding-inline-end:8px;border-radius:var(--dsw-radius-md);cursor:pointer;color:var(--dsw-alias-label-tertiary);user-select:none}.psb-vol-row:hover{background-color:var(--dsw-alias-interactive-bg-hover)}.psb-vol-row:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}.psb-vol-mark{flex:none;width:3px;height:3px;border-radius:50%;background:var(--dsw-alias-border-l3)}.psb-row:has(.psb-vol-toggle)>span:first-child{order:-2}.psb-row:has(.psb-vol-toggle)>.psb-vol-toggle{order:1;margin-inline-start:2px;margin-inline-end:6px}.psb-vol-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px}@media (prefers-reduced-motion:reduce){.psb-vol-toggle{transition:none}}.psb-recent{margin-top:6px;padding-top:4px;border-top:.5px solid var(--dsw-alias-border-l1)}.psb-recent-head{height:26px;justify-content:flex-start;gap:6px;margin-bottom:0}.psb-recent-count{flex:none;margin-inline-start:auto;padding:0 5px;border-radius:999px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:15px;font-variant-numeric:tabular-nums}.psb-recent-actions{display:flex;align-items:center;gap:4px}.psb-recent-more{flex:1;min-width:0;height:26px;padding:0;border:none;background:transparent;border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary);cursor:pointer;text-align:start;padding-inline-start:calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset) + 16px + var(--dsh-workspace-indent,0px));font-size:12px;line-height:18px;transition:color 120ms var(--ds-ease-in-out,ease),background-color 120ms var(--ds-ease-in-out,ease)}.psb-recent-more:hover{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-interactive-bg-hover)}.psb-recent-more:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-alias-brand-primary);outline-offset:-2px}@media (prefers-reduced-motion:reduce){.psb-recent-more{transition:none}}.psb-drop-line{position:relative;height:0;flex:none;z-index:3}.psb-drop-line::before{content:'';position:absolute;left:calc(var(--dsh-sidebar-paint-inset) + 4px);right:4px;top:-1px;height:2px;border-radius:1px;background:var(--dsw-alias-state-business-primary);animation:psb-drop-in 120ms var(--ds-ease-in-out,ease)}/* A vertical blue bar at the LEFT edge marks the exact insertion slot, so the reader can see where the row will land before releasing the drag. */.psb-drop-line::after{content:'';position:absolute;left:var(--dsh-sidebar-paint-inset);top:-9px;width:3px;height:18px;border-radius:2px;background:var(--dsw-alias-state-business-primary);box-shadow:0 0 0 1px var(--dsw-specific-sidebar-fill)}@keyframes psb-drop-in{from{opacity:0;transform:scaleX(.6)}to{opacity:1;transform:scaleX(1)}}.psb-drop-into{outline:none}@keyframes psb-land{from{background-color:var(--dsw-alias-interactive-bg-hover);box-shadow:inset 0 0 0 1px var(--dsw-alias-state-business-primary)}to{background-color:transparent;box-shadow:none}}.psb-row-landed{animation:psb-land 620ms var(--ds-ease-in-out,ease)}@keyframes psb-group-glow{0%{box-shadow:inset 0 0 0 1px var(--dsw-alias-state-business-primary)}100%{box-shadow:inset 0 0 0 1px transparent}}.psb-group-block.psb-landed{animation:psb-group-glow 620ms var(--ds-ease-in-out,ease)}@media (prefers-reduced-motion:reduce){  .psb-row,.psb-row-pin,.psb-group-block,.psb-group-label,.psb-group-del,.psb-chevron,.psb-pinned-add,.psb-group-hint,.psb-rail{transition:none}  .psb-row-dragging{transform:none}  .psb-drop-line::before,.psb-drop-line::after,.psb-row-landed,.psb-group-block.psb-landed{animation:none}  .psb-dot[data-state='running'] i{animation:none;border-color:var(--dsw-alias-state-idle-primary);border-top-color:var(--dsw-alias-brand-primary)}}.bhn1Oq_root{--dsh-session-list-edge-inset:var(--dsh-sidebar-inline-padding);--dsh-session-list-scrollbar-width:5px;--dsh-session-list-scrollbar-offset:2px;box-sizing:border-box;min-height:0;padding-right:var(--dsh-session-list-edge-inset);flex-direction:column;flex:1;display:flex}.bhn1Oq_root.bhn1Oq_rail{padding-right:0}.bhn1Oq_iconButton{border-radius:var(--dsw-radius-sm);cursor:pointer;width:28px;height:28px;color:var(--dsw-alias-label-secondary);background:0 0;border:none;flex:none;justify-content:center;align-items:center;padding:0;display:inline-flex}.bhn1Oq_iconButton:focus-visible,.bhn1Oq_searchButton:focus-visible,.bhn1Oq_clearButton:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}@media (hover:hover){.bhn1Oq_iconButton:hover{background:var(--dsw-alias-interactive-bg-hover)}}.bhn1Oq_viewOptionsMenu{min-width:200px}.bhn1Oq_sectionHeader{height:36px;padding-left:var(--dsh-sidebar-row-padding);box-sizing:border-box;border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-tertiary);flex:none;justify-content:flex-end;align-items:center;gap:4px;margin-bottom:4px;display:flex;overflow:hidden}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader{margin-top:2px;margin-right:-4px}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader.bhn1Oq_searchSpacingMotion{transition:margin-right .18s var(--ds-ease-in-out), padding-inline .18s var(--ds-ease-in-out), gap .18s var(--ds-ease-in-out)}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader:not(:has(.bhn1Oq_searchExpanded)){padding-right:1px}.bhn1Oq_sectionLabel{white-space:nowrap;opacity:1;visibility:visible;min-width:0;max-width:45%;transition:max-width .18s var(--ds-ease-in-out), margin-right .18s var(--ds-ease-in-out), opacity .12s var(--ds-ease-in-out), transform .18s var(--ds-ease-in-out), visibility 0s linear;flex:none;line-height:20px;position:relative;left:-1px;overflow:hidden}.bhn1Oq_sectionLabelHidden{opacity:0;visibility:hidden;max-width:0;margin-right:-4px;transition-delay:0s,0s,0s,0s,.18s;transform:translate(-4px)}.bhn1Oq_searchSlot{box-sizing:border-box;min-width:0;max-width:28px;transition:max-width .18s var(--ds-ease-in-out), padding-left .18s var(--ds-ease-in-out);flex:1;align-items:center;margin-left:auto;padding-left:0;display:flex}.bhn1Oq_searchSlotExpanded{max-width:100%;padding-left:0}.bhn1Oq_headerActions{opacity:1;visibility:visible;max-width:60px;transition:max-width .18s var(--ds-ease-in-out), opacity .12s var(--ds-ease-in-out), transform .18s var(--ds-ease-in-out), visibility 0s linear;flex:none;align-items:center;gap:4px;display:flex;overflow:hidden}.bhn1Oq_headerActionsHidden{opacity:0;visibility:hidden;pointer-events:none;max-width:0;transition-delay:0s,0s,0s,.18s;transform:translate(4px)}.bhn1Oq_search{box-sizing:border-box;border-radius:var(--dsw-radius-sm);cursor:text;width:100%;height:28px;color:var(--dsw-alias-label-secondary);transition:width .18s var(--ds-ease-in-out), padding .18s var(--ds-ease-in-out), border-color .18s var(--ds-ease-in-out), background-color .18s var(--ds-ease-in-out);background:0 0;border:none;flex:none;align-items:center;gap:0;margin:0;padding:0;display:flex;overflow:hidden}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader:has(.bhn1Oq_searchExpanded){padding-inline:calc(var(--dsh-sidebar-paint-inset) + 1px);gap:0;margin-right:0}.bhn1Oq_sectionHeader:has(.bhn1Oq_searchExpanded) .bhn1Oq_sectionLabelHidden{margin-right:0}.bhn1Oq_searchExpanded{border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);width:100%;height:32px;color:var(--dsw-alias-label-caption);background:0 0;margin-inline:0;padding:0 4px 0 0}.bhn1Oq_searchButton{border-radius:var(--dsw-radius-sm);cursor:pointer;width:28px;height:28px;color:inherit;background:0 0;border:none;flex:none;justify-content:center;align-items:center;padding:0;display:inline-flex}.bhn1Oq_searchExpanded .bhn1Oq_searchButton{width:28px;height:32px}@media (hover:hover){.bhn1Oq_searchButton:hover{background:var(--dsw-alias-interactive-bg-hover)}.bhn1Oq_searchExpanded .bhn1Oq_searchButton:hover{background:0 0}}.bhn1Oq_searchInput{opacity:0;pointer-events:none;width:0;min-width:0;color:var(--dsw-alias-label-primary);transition:opacity .12s var(--ds-ease-in-out);background:0 0;border:none;outline:none;flex:1;font-size:13px;line-height:18px}.bhn1Oq_searchExpanded .bhn1Oq_searchInput{opacity:1;pointer-events:auto;margin-left:-2px}.bhn1Oq_searchInput::placeholder{color:var(--dsw-alias-label-tertiary)}.bhn1Oq_clearButton{border-radius:var(--dsw-radius-sm);cursor:pointer;width:24px;height:24px;color:var(--dsw-alias-label-secondary);background:0 0;border:none;flex:none;justify-content:center;align-items:center;padding:0;display:inline-flex}@media (hover:hover){.bhn1Oq_clearButton:hover{background:var(--dsw-alias-interactive-bg-hover)}}.bhn1Oq_rail .bhn1Oq_sectionHeader{justify-content:flex-start;gap:0;margin-bottom:12px;padding-left:0}.bhn1Oq_rail .bhn1Oq_headerActions{max-width:none}.bhn1Oq_rail .bhn1Oq_iconButton{border-radius:var(--dsw-radius-md);width:36px;height:36px;color:var(--dsw-alias-label-primary)}.bhn1Oq_rail .bhn1Oq_search{border-radius:var(--dsw-radius-md);background:0 0;border-color:#0000;gap:0;width:36px;height:36px;margin:0 0 12px;padding:0}.bhn1Oq_rail .bhn1Oq_searchButton{border-radius:var(--dsw-radius-md);width:36px;height:36px;color:var(--dsw-alias-label-primary)}@media (hover:hover){.bhn1Oq_rail .bhn1Oq_searchButton:hover{background:var(--dsw-alias-interactive-bg-hover)}}.bhn1Oq_listArea{min-height:0;margin-left:-4px;margin-right:calc(-1 * var(--dsh-session-list-edge-inset));flex-direction:column;flex:1;padding-left:4px;display:flex;overflow:visible}.bhn1Oq_rail .bhn1Oq_listArea{margin-left:0;margin-right:0;padding-left:0}.bhn1Oq_treeBody{flex-direction:column;flex:1;min-height:0;display:flex;position:relative}.bhn1Oq_fade{left:0;right:var(--dsh-session-list-edge-inset);background:linear-gradient(to bottom, transparent, var(--dsw-specific-sidebar-fill));pointer-events:none;height:24px;position:absolute;bottom:0}[data-platform=darwin] .bhn1Oq_fade{display:none}.bhn1Oq_wide{animation:bhn1Oq_wide-in .2s var(--ds-ease-in-out)}@keyframes bhn1Oq_wide-in{0%{opacity:0}}.bhn1Oq_list{min-height:0;margin-left:-4px;margin-right:var(--dsh-session-list-scrollbar-offset);padding-left:4px;padding-right:calc(var(--dsh-session-list-edge-inset) - var(--dsh-session-list-scrollbar-width) - var(--dsh-session-list-scrollbar-offset));scrollbar-gutter:stable;flex:1;padding-bottom:16px;overflow-y:auto}.bhn1Oq_flatList>*+*,.bhn1Oq_searchTree>[role=treeitem]+[role=treeitem],.bhn1Oq_groupSection>*+*{margin-top:2px}.bhn1Oq_searchStatus{color:var(--dsw-alias-label-tertiary);padding:10px 12px;font-size:12px;line-height:18px}.bhn1Oq_skeletonRow{align-items:flex-start;gap:var(--dsh-sidebar-label-gap);box-sizing:border-box;min-height:48px;padding:6px var(--dsh-sidebar-row-padding) 7px;display:flex}.bhn1Oq_skeletonDot{corner-shape:round;border-radius:50%;flex:none;width:16px;height:16px}.bhn1Oq_skeletonBars{flex-direction:column;flex:1;gap:6px;min-width:0;display:flex}.bhn1Oq_skeletonDot,.bhn1Oq_skeletonBar{background:var(--dsw-alias-bg-skeleton);animation:2s cubic-bezier(.36,0,.64,1) infinite bhn1Oq_search-skeleton}.bhn1Oq_skeletonBar{border-radius:var(--dsw-radius-xs);width:65%;height:16px}.bhn1Oq_skeletonBarWide{width:90%;height:13px}@keyframes bhn1Oq_search-skeleton{0%{opacity:1}40%{opacity:.6}80%,to{opacity:1}}.bhn1Oq_groupSection{position:relative}.bhn1Oq_groupSection+.bhn1Oq_groupSection{margin-top:4px}.bhn1Oq_listTopDropIndicator,.bhn1Oq_workspaceDropBefore:before,.bhn1Oq_workspaceDropAfter:after{content:\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\";z-index:1;background:linear-gradient(55deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 0 / 5px 7px no-repeat, linear-gradient(125deg, transparent calc(50% - 1px), var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)) 0 5px / 5px 7px no-repeat, linear-gradient(var(--dsw-alias-state-business-primary) 0 0) 4px 5px / calc(100% - 4px) 2px no-repeat;pointer-events:none;height:12px;position:absolute;left:0;right:0}.bhn1Oq_listTopDropIndicator{top:-8px;left:0;right:var(--dsh-session-list-edge-inset)}.bhn1Oq_listTopDropActive>.bhn1Oq_workspaceDropBefore:first-child:before{display:none}.bhn1Oq_workspaceDropBefore:before{top:-8px}.bhn1Oq_workspaceDropAfter:after{bottom:-8px}.bhn1Oq_sessionOverflowButton{border-radius:var(--dsw-radius-sm);width:100%;height:28px;padding:0 var(--dsh-sidebar-row-padding) 0 calc(var(--dsh-sidebar-row-padding) + 16px + var(--dsh-sidebar-label-gap) + var(--dsh-workspace-indent,0px));cursor:pointer;text-align:left;color:var(--dsw-alias-label-tertiary);background:0 0;border:none;font-size:12px}.bhn1Oq_groupSection>.bhn1Oq_sessionOverflowButton{margin-top:0}@media (hover:hover){.bhn1Oq_sessionOverflowButton:hover{color:var(--dsw-alias-label-secondary);background:0 0}}.bhn1Oq_empty{color:var(--dsw-alias-label-tertiary);padding:16px 12px;font-size:13px}.bhn1Oq_emptyState{color:var(--dsw-alias-label-tertiary);flex-direction:column;align-items:center;gap:8px;margin-top:80px;padding:0 12px;font-size:13px;line-height:20px;display:flex}.bhn1Oq_emptyState>svg{color:var(--dsw-alias-label-caption);margin-bottom:4px}.bhn1Oq_emptyAction{cursor:pointer;color:var(--dsw-alias-link);background:0 0;border:none;padding:0;font-size:13px;line-height:20px}.bhn1Oq_renameInput{box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-lg);width:100%;height:44px;color:var(--dsw-alias-label-primary);background:0 0;outline:none;padding:7px 14px;font-size:14px;font-weight:400;line-height:22px}.bhn1Oq_renameInput:disabled{color:var(--dsw-alias-label-dimmed)}.bhn1Oq_renameError{color:var(--dsw-alias-state-error-primary);margin-top:8px;font-size:12px;line-height:18px}.bhn1Oq_deleteAction:not(:disabled){color:var(--dsw-alias-state-error-primary)}.bhn1Oq_deleteStatus{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.bhn1Oq_archiveActivity{color:var(--dsw-alias-label-primary);margin:0 0 8px;padding-left:18px;font-size:13px;line-height:20px}.bhn1Oq_archiveActivity li{overflow-wrap:anywhere}@media (pointer:coarse){.bhn1Oq_searchInput,.bhn1Oq_renameInput{font-size:16px}}@media (prefers-reduced-motion:reduce){.bhn1Oq_wide,.bhn1Oq_skeletonDot,.bhn1Oq_skeletonBar{animation:none}.bhn1Oq_root:not(.bhn1Oq_rail) .bhn1Oq_sectionHeader.bhn1Oq_searchSpacingMotion,.bhn1Oq_search,.bhn1Oq_sectionLabel,.bhn1Oq_searchSlot,.bhn1Oq_searchInput,.bhn1Oq_headerActions{transition:none}}";
 		const tagId$2 = "@yf-river/dsh-pinned-sessions/WorkspaceBrowser.module.css";
 		if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$2) + "]") === null) {
 			const tag = document.createElement("style");
@@ -3254,6 +3254,10 @@ window.__ModuleLoader__.load({
 			   while a drop outside it is a global reorder or a regroup. */
 			const dragSource = react.useRef(null);
 			const dragGroup = react.useRef(null);
+			/* The whole board is one drop container. Keeping a ref to it lets one
+			   handler resolve the landing point from the pointer, so rows, group
+			   labels, gaps and the header all agree on where a drop will land. */
+			const boardRef = react.useRef(null);
 			const [over, setOver] = react.useState(null);
 			/* Briefly marks the row that just landed, so the drop is acknowledged.
 			   Cleared by a timer rather than kept: it is an animation trigger, not state. */
@@ -3405,16 +3409,119 @@ window.__ModuleLoader__.load({
 					return null;
 				}
 			};
+			/* `text/plain` is also how the shipped Workspace header rows advertise
+			   themselves, with a `workspace:<key>` value rather than a Session id.
+			   Only a known Session id may reach the layout. */
+			const validSessionId = (id) => typeof id === "string" && id !== "" && byId[id] !== void 0;
+			/** One row's landing slot, expressed in the board's own ids. */
+			const landingFromRow = (row, clientY) => {
+				const block = row.closest?.(".psb-group-block[data-group-id]");
+				const attr = block?.getAttribute("data-group-id");
+				const groupId = attr === void 0 || attr === null || attr === "__loose__" ? null : attr;
+				const rect = row.getBoundingClientRect();
+				return {
+					kind: "row",
+					rowId: row.getAttribute("data-session-id"),
+					groupId,
+					place: clientY > rect.top + rect.height / 2 ? "after" : "before"
+				};
+			};
+			/**
+			* The single source of truth for "where will this drop land".
+			*
+			* Previously every row, group block, group label and the ungrouped block
+			* kept its own `over` state; a group block's bubbled dragover overwrote the
+			* row's precise slot, and the containers between them had no handler at
+			* all, so a drop released in a gap was silently discarded. Resolving from
+			* the pointer once, in the board's capture phase, makes the blue marker
+			* and the committed move describe the same slot.
+			* @param event - a dragover or drop event carrying client coordinates.
+			* @returns a landing descriptor, or null while the board is unmounted.
+			*/
+			const resolveLanding = (event) => {
+				const container = boardRef.current;
+				if (container === null) return null;
+				const el = document.elementFromPoint(event.clientX, event.clientY);
+				const inside = el !== null && container.contains(el);
+				const row = el?.closest?.(".psb-row[data-session-id]");
+				if (inside && row !== null && row !== void 0) return landingFromRow(row, event.clientY);
+				if (inside) {
+					const block = el?.closest?.(".psb-group-block[data-group-id]");
+					if (block !== null && block !== void 0) {
+						const first = block.querySelector(".psb-row[data-session-id]");
+						/* Dropping on a label/hint inserts at the top of that group. */
+						if (first !== null) return landingFromRow(first, block.getBoundingClientRect().top - 1);
+						const attr = block.getAttribute("data-group-id");
+						return attr === "__loose__" ? { kind: "loose" } : { kind: "group", groupId: attr };
+					}
+				}
+				/* Dead zone: header, list padding, the gap between group blocks, or a
+				   hover-card popup sitting over the board. Snap to the nearest row so
+				   there is always a precise, visible slot instead of a silent no-op. */
+				let best = null;
+				let bestDist = Infinity;
+				for (const candidate of container.querySelectorAll(".psb-row[data-session-id]")) {
+					const rect = candidate.getBoundingClientRect();
+					const dist = event.clientY < rect.top ? rect.top - event.clientY : event.clientY > rect.bottom ? event.clientY - rect.bottom : 0;
+					if (dist < bestDist) {
+						bestDist = dist;
+						best = candidate;
+					}
+				}
+				if (best !== null) return landingFromRow(best, event.clientY);
+				return { kind: "loose" };
+			};
 			const commitOrder = (sessionId, targetId, place) => {
 				actions.movePinnedSession(sessionId, targetId, place, rows.map((row) => row.id));
 			};
-			const assign = (sessionId, groupId) => {
+			const assign = async (sessionId, groupId) => {
 				/* Grouping only makes sense for a row the board renders, and the board
-				   renders the pin set; pin an outside row as it joins a group. */
+				   renders the pin set. Wait for the Host pin before writing the layout:
+				   otherwise the layout names an id the board cannot draw yet, and a
+				   concurrent push can persist a membership for an unpinned Session. */
 				if (groupId !== null && !pinnedSessionIds.includes(sessionId)) {
-					Promise.resolve(pin(sessionId)).catch(() => {});
+					try {
+						await pin(sessionId);
+					} catch (reason) {
+						console.warn("pinned-sessions: pin rejected on drop:", reason);
+						return false;
+					}
 				}
 				actions.setPinboardGroupOf(sessionId, groupId);
+				return true;
+			};
+			/** Commit exactly the slot the marker advertised. */
+			const applyLanding = async (landing, source, from) => {
+				if (landing === null || source === null) return false;
+				if (landing.kind === "row") {
+					if (source === landing.rowId) return false;
+					if (landing.groupId === null) {
+						if (!await assign(source, null)) return false;
+						commitOrder(source, landing.rowId, landing.place);
+					} else if (from === landing.groupId) {
+						actions.movePinnedWithinGroup(landing.groupId, source, landing.rowId, landing.place);
+					} else {
+						if (!await assign(source, landing.groupId)) return false;
+						actions.movePinnedWithinGroup(landing.groupId, source, landing.rowId, landing.place);
+					}
+					return true;
+				}
+				if (landing.kind === "group") return assign(source, landing.groupId);
+				if (landing.kind === "loose") return assign(source, null);
+				return false;
+			};
+			const clearDrag = () => {
+				dragSource.current = null;
+				dragGroup.current = null;
+				setDragging(null);
+				setOver(null);
+			};
+			/** `dragover` fires continuously; only re-render when the slot really moves. */
+			const sameLanding = (a, b) => {
+				if (a === b) return true;
+				if (a === null || b === null || a.kind !== b.kind) return false;
+				if (a.kind === "row") return a.rowId === b.rowId && a.place === b.place && a.groupId === b.groupId;
+				return a.groupId === b.groupId;
 			};
 			react.useEffect(() => {
 				if (landedId === null) return void 0;
@@ -3429,6 +3536,10 @@ window.__ModuleLoader__.load({
 			// Workspace list's own, so an empty board would be permanent chrome.
 			// The group affordances stay reachable from that header instead.
 			if (rows.length === 0) return null;
+			/* A row only starts and ends a drag. Where the pointer is, and what the
+			   drop commits, are owned by the board container's capture handlers —
+			   otherwise a group block's bubbled dragover used to overwrite the row's
+			   slot and a drop in a gap had no handler at all. */
 			const dragPropsFor = (row, groupId = null) => ({
 				draggable: !row.archived,
 				onDragStart: (event) => {
@@ -3440,55 +3551,7 @@ window.__ModuleLoader__.load({
 						event.dataTransfer.setData("text/plain", row.id);
 					} catch {}
 				},
-				onDragEnd: () => {
-					dragSource.current = null;
-					dragGroup.current = null;
-					setDragging(null);
-					setOver(null);
-				},
-				onDragOver: (event) => {
-					if (!acceptsDrag(event) || dragSource.current === row.id) return;
-					event.preventDefault();
-					event.dataTransfer.dropEffect = "move";
-					const rect = event.currentTarget.getBoundingClientRect();
-					setOver({
-						id: row.id,
-						place: event.clientY > rect.top + rect.height / 2 ? "after" : "before"
-					});
-				},
-				onDragLeave: () => {
-					setOver((current) => current?.id === row.id ? null : current);
-				},
-				onDrop: (event) => {
-					event.preventDefault();
-					event.stopPropagation();
-					const source = externalSource(event);
-					const from = dragGroup.current;
-					if (source === null || source === row.id) return;
-					const rect = event.currentTarget.getBoundingClientRect();
-					const place = event.clientY > rect.top + rect.height / 2 ? "after" : "before";
-					/* The ungrouped area is `groupId === null`, so "same group" must not be
-					   decided by comparing the two ids: dragging out of a group onto an
-					   ungrouped row matched that comparison and reordered group `null`,
-					   which does not exist, so the drop silently did nothing. */
-					if (groupId === null) {
-						/* Leaving any group, or reordering among ungrouped rows. */
-						assign(source, null);
-						commitOrder(source, row.id, place);
-					} else if (from === groupId) {
-						/* Same group: reorder inside it. */
-						actions.movePinnedWithinGroup(groupId, source, row.id, place);
-					} else {
-						/* Arriving from another group or from outside: join, then land. */
-						assign(source, groupId);
-						actions.movePinnedWithinGroup(groupId, source, row.id, place);
-					}
-					setLandedId(source);
-					dragSource.current = null;
-					dragGroup.current = null;
-					setDragging(null);
-					setOver(null);
-				}
+				onDragEnd: clearDrag
 			});
 			const dropLine = (key) => (0, react_jsx_runtime.jsx)("div", { className: "psb-drop-line", "aria-hidden": "true" }, key);
 			/**
@@ -3502,8 +3565,8 @@ window.__ModuleLoader__.load({
 			* @returns the row, possibly bracketed by a drop line.
 			*/
 			const rowElement = (row, groupId = null) => {
-				const showsBefore = over?.id === row.id && over.place === "before";
-				const showsAfter = over?.id === row.id && over.place === "after";
+				const showsBefore = over?.kind === "row" && over.rowId === row.id && over.place === "before";
+				const showsAfter = over?.kind === "row" && over.rowId === row.id && over.place === "after";
 				const landed = landedId === row.id;
 				const body = (0, react_jsx_runtime.jsxs)("div", {
 				className: clsx("psb-row", row.waiting && "psb-row-waiting", row.done && "psb-row-done", dragging === row.id && "psb-row-dragging", landed && "psb-row-landed"),
@@ -3576,7 +3639,47 @@ window.__ModuleLoader__.load({
 				}, `wrap:${row.id}`);
 			};
 			return (0, react_jsx_runtime.jsxs)("div", {
+				ref: boardRef,
 				className: "psb-pinned",
+				/* Capture phase on the whole board: this runs before any child, so a
+				   group block can no longer overwrite the row's slot, and every pixel
+				   of the board (header, list padding, gaps between groups) is a valid
+				   drop target. The same resolver drives both the marker and the move. */
+				onDragOverCapture: (event) => {
+					if (!acceptsDrag(event)) return;
+					event.preventDefault();
+					event.dataTransfer.dropEffect = "move";
+					const landing = resolveLanding(event);
+					setOver((current) => sameLanding(current, landing) ? current : landing);
+				},
+				onDragLeave: (event) => {
+					/* Ignore the leave that fires while moving between children. */
+					if (event.currentTarget.contains(event.relatedTarget)) return;
+					setOver(null);
+				},
+				onDropCapture: (event) => {
+					event.preventDefault();
+					const landing = resolveLanding(event);
+					const source = externalSource(event);
+					const from = dragGroup.current;
+					const finish = () => {
+						setLandedId(source);
+						clearDrag();
+					};
+					if (!validSessionId(source)) {
+						clearDrag();
+						return;
+					}
+					/* `applyLanding` awaits the Host pin for an outside Session, so the
+					   layout is only written once the board can actually draw the row. */
+					Promise.resolve(applyLanding(landing, source, from)).then((committed) => {
+						if (committed) finish();
+						else clearDrag();
+					}).catch((reason) => {
+						console.warn("pinned-sessions: drop rejected:", reason);
+						clearDrag();
+					});
+				},
 				children: [(0, react_jsx_runtime.jsxs)("div", {
 					className: "psb-pinned-head",
 					children: [(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconPinFillRegular, { size: 12 }, "glyph"), (0, react_jsx_runtime.jsx)("span", { children: t("pinned.title") }, "label"), (0, react_jsx_runtime.jsx)("span", {
@@ -3627,73 +3730,18 @@ window.__ModuleLoader__.load({
 				}, "newgroup"), (0, react_jsx_runtime.jsx)("div", {
 					className: "psb-pinned-list",
 					children: [(0, react_jsx_runtime.jsxs)("div", {
-						className: clsx("psb-pinned-body", over?.id === "__loose__" && "psb-drop-into"),
+						className: "psb-pinned-body",
 						children: [...grouped.buckets.map((bucket) => {
 							const collapsed = bucket.group.collapsed === true;
+							const intoGroup = over?.kind === "group" && over.groupId === bucket.group.id;
 							return (0, react_jsx_runtime.jsxs)("div", {
-								className: clsx("psb-group-block", over?.id === `group:${bucket.group.id}` && "psb-drop-into"),
-								onDragOver: (event) => {
-									if (!acceptsDrag(event)) return;
-									event.preventDefault();
-									event.stopPropagation();
-									event.dataTransfer.dropEffect = "move";
-									setOver({ id: `group:${bucket.group.id}`, into: true });
-								},
-								onDragLeave: (event) => {
-									/* Ignore the leave that fires when the pointer moves onto a
-									   child inside the same group block. */
-									if (event.currentTarget.contains(event.relatedTarget)) return;
-									setOver((current) => current?.id === `group:${bucket.group.id}` ? null : current);
-								},
-								onDrop: (event) => {
-									event.preventDefault();
-									event.stopPropagation();
-									const source = externalSource(event);
-									if (source === null) return;
-									/* Land where the pointer is: compare against the row box under
-									   the cursor so dropping on the block's empty space appends. */
-									const rows = [...event.currentTarget.querySelectorAll(".psb-row")];
-									let target = null;
-									for (const node of rows) {
-										const rect = node.getBoundingClientRect();
-										if (event.clientY < rect.top + rect.height / 2) {
-											target = node;
-											break;
-										}
-									}
-									const beforeId = target?.getAttribute("data-session-id") ?? null;
-									assign(source, bucket.group.id);
-									if (beforeId !== null) actions.movePinnedWithinGroup(bucket.group.id, source, beforeId, "before");
-									setLandedId(source);
-									dragSource.current = null;
-									dragGroup.current = null;
-									setDragging(null);
-									setOver(null);
-								},
+								className: clsx("psb-group-block", intoGroup && "psb-drop-into"),
+								"data-group-id": bucket.group.id,
 								children: [(0, react_jsx_runtime.jsxs)("div", {
-									className: clsx("psb-group-label", over?.id === `group:${bucket.group.id}` && "psb-drop-into"),
+									className: clsx("psb-group-label", intoGroup && "psb-drop-into"),
 									title: bucket.group.name,
 									onClick: () => {
 										actions.togglePinboardGroup(bucket.group.id, !collapsed);
-									},
-									onDragOver: (event) => {
-										if (!acceptsDrag(event)) return;
-										event.preventDefault();
-										event.stopPropagation();
-										event.dataTransfer.dropEffect = "move";
-										setOver({ id: `group:${bucket.group.id}`, into: true });
-									},
-									onDragLeave: () => {
-										setOver((current) => current?.id === `group:${bucket.group.id}` ? null : current);
-									},
-									onDrop: (event) => {
-										event.preventDefault();
-										event.stopPropagation();
-										const source = externalSource(event);
-										if (source !== null) assign(source, bucket.group.id);
-										dragSource.current = null;
-										setDragging(null);
-										setOver(null);
 									},
 									children: [(0, react_jsx_runtime.jsx)("span", {
 										className: "psb-chevron",
@@ -3732,47 +3780,11 @@ window.__ModuleLoader__.load({
 								}, "hint") : bucket.rows.map((row) => (0, react_jsx_runtime.jsxs)("div", {
 									className: "psb-grouped-row",
 									children: [rowElement(row, bucket.group.id)]
-								}, `g:${row.id}`)))]
+								}, `g:${row.id}`))), intoGroup ? dropLine("into") : null]
 							}, bucket.group.id);
 						}), (grouped.loose.length > 0 || grouped.buckets.length > 0) && (0, react_jsx_runtime.jsxs)("div", {
-							className: clsx("psb-group-block psb-loose", over?.id === "__loose__" && "psb-drop-into"),
-							/* Dropping here is how a row leaves its group: the ungrouped
-							   area is the "no group" bucket, so no per-row control is needed. */
-							onDragOver: (event) => {
-								if (!acceptsDrag(event)) return;
-								event.preventDefault();
-								event.stopPropagation();
-								if (event.target !== event.currentTarget && event.target.closest?.(".psb-row") !== null) return;
-								event.dataTransfer.dropEffect = "move";
-								setOver({ id: "__loose__", into: true });
-							},
-							onDragLeave: (event) => {
-								if (event.currentTarget.contains(event.relatedTarget)) return;
-								setOver((current) => current?.id === "__loose__" ? null : current);
-							},
-							onDrop: (event) => {
-								event.preventDefault();
-								event.stopPropagation();
-								const source = externalSource(event);
-								if (source === null) return;
-								/* Land among the ungrouped rows at the pointer position. */
-								const rows = [...event.currentTarget.querySelectorAll(".psb-row")];
-								let beforeId = null;
-								for (const node of rows) {
-									const rect = node.getBoundingClientRect();
-									if (event.clientY < rect.top + rect.height / 2) {
-										beforeId = node.getAttribute("data-session-id");
-										break;
-									}
-								}
-								assign(source, null);
-								if (beforeId !== null) commitOrder(source, beforeId, "before");
-								setLandedId(source);
-								dragSource.current = null;
-								dragGroup.current = null;
-								setDragging(null);
-								setOver(null);
-							},
+							className: clsx("psb-group-block psb-loose", over?.kind === "loose" && "psb-drop-into"),
+							"data-group-id": "__loose__",
 							children: [(0, react_jsx_runtime.jsxs)("div", {
 								className: "psb-group-label psb-loose-label",
 								title: t("pinned.ungrouped"),
@@ -3800,7 +3812,8 @@ window.__ModuleLoader__.load({
 							grouped.loose.length === 0 ? (0, react_jsx_runtime.jsx)("div", {
 								className: "psb-group-hint",
 								children: t("pinned.emptyGroup")
-							}, "loose-hint") : null]
+							}, "loose-hint") : null,
+							over?.kind === "loose" ? dropLine("into") : null]
 						}, "__loose__key")]
 					}, "body")]
 				}, "list")]
@@ -6928,7 +6941,7 @@ window.__ModuleLoader__.load({
 			"removePinboardGroup",
 			"togglePinboardGroup",
 			"setPinboardGroupOf",
-			"reorderPinboardGroup",
+			"movePinnedWithinGroup",
 		]);
 		/**
 		* Install the Host-backed layout: load once, then push after each change.
