@@ -28,8 +28,80 @@ const SURFACE_TYPES = new Set([
   'tool/result',
 ])
 
-/** Log-only policy events a sealed volume inherits from the volume it continues. */
-const CARRIED_POLICY_EVENTS = ['sandbox/mode', 'approval/policy']
+/**
+ * Per-Session state a sealed volume inherits, newest value only.
+ *
+ * Each of these is read by a projection whose fold takes the last event and
+ * whose value the user set deliberately. Without the carry, sealing would
+ * silently reset them to the deployment default: a tool approval policy would
+ * revert to prompting, and a plan or todo list the user was tracking would
+ * vanish from the volume that inherited everything else.
+ */
+const CARRIED_STATE_EVENTS = ['sandbox/mode', 'approval/policy', 'team/mode', 'plan/mode', 'todo/write']
+
+/**
+ * A model route, with effort only when one was chosen.
+ * @param {unknown} provider - provider route.
+ * @param {unknown} model - provider-owned model id.
+ * @param {unknown} reasoningEffort - explicit effort, when the log recorded one.
+ * @returns {{ provider: string, model: string, reasoningEffort?: string } | undefined} the route, or undefined when either half is not a name.
+ */
+function modelRoute(provider, model, reasoningEffort) {
+  if (typeof provider !== 'string' || provider === '') return undefined
+  if (typeof model !== 'string' || model === '') return undefined
+  return { provider, model, ...typeof reasoningEffort === 'string' && reasoningEffort !== '' ? { reasoningEffort } : {} }
+}
+
+/**
+ * The route one recorded request used, omitting an effort the adapter defaulted.
+ * @param {object} header - an `EpochHeader`.
+ * @returns {{ provider: string, model: string, reasoningEffort?: string } | undefined} its route.
+ */
+function routeOfHeader(header) {
+  const config = header?.config
+  if (typeof config !== 'object' || config === null) return undefined
+  const defaulted = header?.adapterDefaults?.reasoningEffort === true
+  return modelRoute(config.provider, config.model, defaulted ? undefined : config.reasoningEffort)
+}
+
+/**
+ * Whether two routes name the same provider, model, and explicit effort.
+ * @param {object | undefined} left - first route.
+ * @param {object | undefined} right - second route.
+ * @returns {boolean} whether both routes agree.
+ */
+function sameRoute(left, right) {
+  if (left === undefined || right === undefined) return false
+  return left.provider === right.provider && left.model === right.model
+    && left.reasoningEffort === right.reasoningEffort
+}
+
+/**
+ * The model route a volume is currently running on.
+ *
+ * Mirrors the `modelSelection` projection: a recorded selection becomes the
+ * pending choice, a request header retires a matching one, and the effective
+ * route is the pending choice over the route the latest request used. The
+ * sealed volume continues on that route rather than on whatever default the
+ * deployment happens to hold, because a seal must not change the model under
+ * the user at the moment the history did not change.
+ * @param {readonly object[]} events - the source log.
+ * @returns {{ provider: string, model: string, reasoningEffort?: string } | undefined} the route, or undefined when the log records none.
+ */
+export function currentModelRoute(events) {
+  let pending
+  let lastUsed
+  for (const event of events) {
+    if (event.type === 'model/selection') {
+      if (!sameRoute(pending, event.data)) pending = modelRoute(event.data?.provider, event.data?.model, event.data?.reasoningEffort)
+      continue
+    }
+    if (event.type !== 'request/header') continue
+    lastUsed = routeOfHeader(event.data?.header)
+    if (sameRoute(pending, lastUsed)) pending = undefined
+  }
+  return pending ?? lastUsed
+}
 
 /** The exact body a repair tool result must carry when its call never started. */
 const NOT_STARTED_TEXT = 'The tool call was interrupted before the Harness recorded it as started. Retry it if it is still needed.'
@@ -258,17 +330,24 @@ export function buildSealSeed(events, options = {}) {
   closeStep()
   push('turn/end', { turn: numbering.turn, reason: { kind: 'completed' } })
 
-  /* Policy state is carried, not recomputed: `sandbox/mode` and `approval/policy`
-     are log-only overrides, so a new volume without them silently falls back to
-     the deployment defaults and the user's permission level changes under them
-     at the moment the history did not. The newest of each is enough — the fold
-     reads the last one — and it is placed after the surface so no turn sees it
-     as content. */
-  for (const type of CARRIED_POLICY_EVENTS) {
+  /* Per-Session state is carried, not recomputed: each of these is a choice the
+     user made in this conversation, and a new volume without one silently falls
+     back to the deployment default at the moment the history did not change.
+     The newest of each is enough — every fold reads the last event — and they
+     are placed after the surface so no turn sees them as content. */
+  for (const type of CARRIED_STATE_EVENTS) {
     const newest = events.findLast(event => event.type === type)
     if (newest === undefined) continue
     push(type, newest.data ?? {})
   }
+
+  /* The model route is carried the same way and for the same reason: it is a
+     per-Session choice, not a deployment setting, so a volume that inherited the
+     history but not the route would answer the same conversation on a different
+     model the moment the user sealed it. Recording it here also makes the new
+     log's own projection report the route the volume actually runs on. */
+  const modelRoute = currentModelRoute(events)
+  if (modelRoute !== undefined) push('model/selection', modelRoute)
 
   const title = typeof options.title === 'string' ? options.title.trim() : ''
   if (title !== '') {

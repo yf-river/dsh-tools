@@ -20,7 +20,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { buildSealSeed, SealCoreError } from './seal-core.js'
+import { buildSealSeed, currentModelRoute, SealCoreError } from './seal-core.js'
 
 /** Route the Client posts a seal request to. */
 const ROUTE_PATH = '/plugin/session-seal'
@@ -226,7 +226,7 @@ export function apply(ctx) {
            subagent the lists would hide. */
         parentSession: sessionId,
       },
-      agentOptions: options.agentOptions ?? defaultAgentOptions(ctx),
+      agentOptions: options.agentOptions ?? agentOptionsFor(ctx, events),
       setup: composition.setup,
     })
     const newSessionId = created.agent.id
@@ -268,10 +268,19 @@ export function apply(ctx) {
 
   /**
    * The model route the new volume starts on.
+   *
+   * The sealed log records the source's current route as a `model/selection`, so
+   * the Agent is created on that same route. Passing it as live options as well
+   * keeps creation self-consistent: the loop never starts on a route the log
+   * contradicts, and the deployment default only applies to a source log that
+   * records no route at all.
    * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
-   * @returns {{ provider: string, model: string }} the default route.
+   * @param {readonly object[]} events - the source log.
+   * @returns {{ provider?: string, model?: string, reasoningEffort?: string }} the route to create on.
    */
-  function defaultAgentOptions(ctx) {
+  function agentOptionsFor(ctx, events) {
+    const route = currentModelRoute(events)
+    if (route !== undefined) return route
     const selection = ctx.get('agentDefaultModel')?.currentSelection?.()
     return selection === undefined ? {} : { provider: selection.provider, model: selection.model }
   }
