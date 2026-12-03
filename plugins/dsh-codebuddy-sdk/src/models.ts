@@ -28,16 +28,38 @@ function legalEffort(value: unknown): string | undefined {
   return typeof value === 'string' && (LEGAL_EFFORTS as readonly string[]).includes(value) ? value : undefined
 }
 
+/**
+ * DSH requires a model's defaultEffort to be one of its declared efforts
+ * (INVALID_MODEL_REASONING). The account catalog sometimes reports a default
+ * effort that is legal in isolation but absent from its own supported list —
+ * e.g. gemini-4-argon declares defaultEffort=medium with efforts=[off,low,high],
+ * and gemini-3.1-pro has no reasoning (efforts=[off]) but is coerced to high.
+ * Keep the legal default when it is declared, otherwise fall back to the first
+ * legal effort so an exposed model can never fail adapter validation.
+ */
+function reconcileDefaultEffort(efforts: readonly string[] | undefined, declared: string | undefined): string | undefined {
+  if (efforts === undefined || efforts.length === 0) return undefined
+  const legal = legalEffort(declared)
+  if (legal !== undefined && efforts.includes(legal)) return legal
+  // Prefer high when the catalog applies a default most providers understand,
+  // otherwise fall back to the first declared effort.
+  if (efforts.includes('high')) return 'high'
+  return efforts[0]
+}
+
 /** Filter the account catalog down to the exact ids this provider is meant to serve. */
 export function allowedModels(models: readonly CodeBuddyModel[], allowed: readonly string[]): CodeBuddyModel[] {
   const wanted = allowed.length === 0 ? undefined : new Set(allowed.map(id => id.replace(/-ioa$/, '')))
   return models
     .filter(model => wanted === undefined || wanted.has(canonicalModelId(model.id)))
-    .map(model => ({
-      ...model,
-      efforts: model.efforts?.filter(effort => legalEffort(effort) !== undefined),
-      defaultEffort: legalEffort(model.defaultEffort) ?? 'high',
-    }))
+    .map(model => {
+      const efforts = model.efforts?.filter(effort => legalEffort(effort) !== undefined)
+      return {
+        ...model,
+        efforts,
+        defaultEffort: reconcileDefaultEffort(efforts, legalEffort(model.defaultEffort) ?? 'high'),
+      }
+    })
 }
 
 export function modelsFromRaw(models: readonly RawLanguageModel[]): CodeBuddyModel[] {

@@ -6,8 +6,14 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
 // limit must be resettable and the controller read per call: a stale
 // AbortController would keep aborting the worker after the previous step ended.
 
-/** Transient failures may be retried by the SDK as long as nothing was generated. */
-const MAX_ATTEMPTS = 3
+/**
+ * Transient failures may be retried by the SDK as long as no complete response
+ * was produced. Reasoning models (gemini variants) on long/compacted contexts
+ * can need several retries before a step succeeds, so the ceiling is generous;
+ * it still bounds runaway loops. Only the 9th model request in one step is
+ * blocked as a CODEBUDDY_RETRY_BLOCKED.
+ */
+const MAX_ATTEMPTS = 8
 
 export function requestPolicy(controller: AbortController | (() => AbortController)) {
   const signalOf = typeof controller === 'function' ? controller : () => controller

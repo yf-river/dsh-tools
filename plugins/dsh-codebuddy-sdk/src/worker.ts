@@ -201,17 +201,20 @@ async function execute(request: WorkerRequest, controller: AbortController): Pro
     }
     if (event.type === 'agent_sdk' && event.data.type === 'raw_model_stream_event') {
       const raw = event.data.data as import('./stream.js').ModelEvent
-      if (raw.type === 'response_started') {
-        // Once the upstream stream starts, any further request in this step is
-        // the SDK continuing on its own, not a pre-content transient retry.
-        policy.markStreaming()
-        if (++generations > 1) {
-          subscriptionError = new Error('SDK 在 DSH 请求之外继续生成'); controller.abort(); return
-        }
-      }
+      if (raw.type === 'response_started') generations += 1
       if (completed) return
       send({ type: 'message', message: raw })
       if (raw.type === 'response_done' && !request.search) {
+        // Only a fully completed response means model output is done. A retry
+        // that happens before this point — even after partial reasoning deltas —
+        // is the SDK recovering a failed generation and must be allowed through.
+        // Marking streaming here (not on response_started or first delta) keeps
+        // legitimate gemini/compaction retries from being misclassified as a
+        // truncation continuation and blocked with CODEBUDDY_RETRY_BLOCKED.
+        policy.markStreaming()
+        if (generations > 1) {
+          subscriptionError = new Error('SDK 在 DSH 请求之外继续生成'); controller.abort(); return
+        }
         // DSH 消费单次模型响应；SDK 的工具/agent 循环属于收尾，不能阻塞完成确认。
         completed = true
         // Resident workers report completion after the per-request cleanup, so

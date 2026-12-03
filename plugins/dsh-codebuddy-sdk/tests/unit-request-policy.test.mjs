@@ -18,14 +18,22 @@ test('已经产出内容后追加模型请求会被阻止', () => {
   assert.equal(c.signal.aborted, true)
 })
 
-test('首个 token 之前的瞬时失败允许重试，超出次数才阻止', () => {
+test('无完整响应前的多次瞬时失败允许重试，到第 9 次才阻止（容忍 gemini 压缩后多次重试）', () => {
   const c = new AbortController(), p = requestPolicy(c)
-  p.resolve(MODEL_URL, env)
-  p.resolve(MODEL_URL, env)
+  for (let i = 0; i < 8; i++) p.resolve(MODEL_URL, env)
   assert.equal(c.signal.aborted, false)
-  p.resolve(MODEL_URL, env)
   assert.throws(() => p.resolve(MODEL_URL, env), error => error.code === 'CODEBUDDY_RETRY_BLOCKED')
   assert.equal(c.signal.aborted, true)
+})
+
+test('压缩后第一步：响应头失败、无内容，SDK 重试不被误拦', () => {
+  // gemini 压缩后第一次请求只发出响应头就失败，worker 不会调用
+  // markStreaming（因为没有真实内容 delta）。SDK 的第二次请求应放行。
+  const c = new AbortController(), p = requestPolicy(c)
+  p.resolve(MODEL_URL, env)          // 第一次请求
+  // response_started 到达但无内容 => 不调用 markStreaming
+  p.resolve(MODEL_URL, env)          // SDK 重试 => 必须放行
+  assert.equal(c.signal.aborted, false)
 })
 
 test('每个请求各自计数，复位后不会误拦下一个请求', () => {

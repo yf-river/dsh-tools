@@ -32,7 +32,7 @@ test('Hy4 目录名称与实际响应名称互认，预览版和其他模型仍�
 })
 
 import { allowedModels } from '../src/models.ts'
-test('allowedModels 只保留白名单模型，并把非法默认推理档位归一为 high', () => {
+test('allowedModels 只保留白名单模型，并把默认推理档位归一到声明的 efforts 内', () => {
   const all = modelsFromRaw([
     { id: 'deepseek-v4.1-flash', reasoning: { supportedEfforts: ['low', 'high'], defaultEffort: 'high' } },
     { id: 'deepseek-v4.1-flash-ioa', reasoning: { defaultEffort: 'high' } },
@@ -40,9 +40,27 @@ test('allowedModels 只保留白名单模型，并把非法默认推理档位归
   ])
   const filtered = allowedModels(all, ['deepseek-v4.1-flash'])
   assert.deepEqual(filtered.map(m => m.id), ['deepseek-v4.1-flash', 'deepseek-v4.1-flash-ioa'])
-  assert.ok(filtered.every(m => m.defaultEffort === 'high'))
+  assert.ok(filtered.every(m => m.defaultEffort !== undefined && m.efforts.includes(m.defaultEffort)))
 })
-test('allowedModels 为空时不过滤，但仍然清理非法默认档位', () => {
+test('allowedModels 为空时不过滤，但仍把非法默认档位归一到声明的 efforts 内', () => {
   const all = modelsFromRaw([{ id: 'gemini-4-argon', reasoning: { defaultEffort: 'weird' } }])
-  assert.equal(allowedModels(all, [])[0].defaultEffort, 'high')
+  const m = allowedModels(all, [])[0]
+  assert.ok(m.efforts.includes(m.defaultEffort))
+  assert.equal(m.defaultEffort, 'off')
+})
+test('allowedModels 保证默认档位落在声明的 efforts 内，避免 INVALID_MODEL_REASONING', () => {
+  const all = modelsFromRaw([
+    { id: 'gemini-4-argon', reasoning: { canDisableThinking: false, supportedEfforts: ['low', 'high', 'high'], defaultEffort: 'medium' } },
+    { id: 'gemini-3.1-pro' },
+    { id: 'gemini-3.5-flash', reasoning: { effort: 'medium' } },
+  ])
+  const ids = ['gemini-4-argon', 'gemini-3.1-pro', 'gemini-3.5-flash']
+  const filtered = allowedModels(all, ids)
+  for (const m of filtered) {
+    assert.ok(m.efforts && m.efforts.length > 0, `${m.id} 必须有 efforts`)
+    assert.ok(m.efforts.includes(m.defaultEffort), `${m.id} 的默认档位 ${m.defaultEffort} 必须在 efforts ${m.efforts} 内`)
+  }
+  assert.equal(filtered.find(m => m.id === 'gemini-4-argon').defaultEffort, 'high')
+  assert.equal(filtered.find(m => m.id === 'gemini-3.1-pro').defaultEffort, 'off')
+  assert.equal(filtered.find(m => m.id === 'gemini-3.5-flash').defaultEffort, 'medium')
 })
