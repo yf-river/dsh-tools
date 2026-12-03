@@ -3,7 +3,9 @@
 node_modules/
 
 # Build/run artifacts are produced locally and never committed.
+# Packing in a package directory leaves a stray tarball next to the source.
 plugins/dsh-codebuddy-sdk/artifacts/
+plugins/*/*.tgz
 
 # Large binary/data assets stay out of git; they live in the working tree only.
 plugins/superagent/assets/cooking/
