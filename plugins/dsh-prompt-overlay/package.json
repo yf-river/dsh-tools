@@ -1,0 +1,43 @@
+{
+  "name": "@yf-river/dsh-prompt-overlay",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Declarative overlay for DeepSeek Harness system-prompt sections: replace, append, or remove any registered section with startup self-checks and content-drift warnings.",
+  "keywords": [
+    "dsh-plugin",
+    "system-prompt",
+    "prompt",
+    "overlay",
+    "persona"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yf-river/dsh-tools.git",
+    "directory": "plugins/dsh-prompt-overlay"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "prompts",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/dsh-system-prompt": "*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.2-rc.1+": "compatible",
+        "0.2.2-rc.3+": "compatible"
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+# Cordis patch for @yf-river/dsh-prompt-overlay.
+#
+# The bundle patch layer uses `insert` so the plugin receives its own entry.
+# A bare `- id:` row patches an existing entry instead, and this bundle has no
+# other layer defining `prompt-overlay`, which fails with "entry not found".
+#
+# `enabled: false` restores stock DSH behaviour without uninstalling anything.
+- insert:
+    - id: prompt-overlay
+      name: '@yf-river/dsh-prompt-overlay'
+      config:
+        enabled: true
+        failOnMissing: true
+        warnOnDrift: true
+        # promptDir: /data/ida/ai/dsh-tools/plugins/dsh-prompt-overlay/prompts
