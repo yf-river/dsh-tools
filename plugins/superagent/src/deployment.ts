@@ -1,10 +1,11 @@
 /** 本地任务插件的安装配置。 */
 import { LIMITS } from './limits.ts'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { Volatile } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
+import { packageRoot } from './infra/paths.ts'
 
 const absolute = (description: string) => s.string().pattern(/^\//).description(`${description} Absolute path.`)
 /** Plugin configuration of the dsh-superagent entry. Volatile fields apply without a restart because dsh-superagent reads them on each use; changing `stateDir` remounts the plugin. */
@@ -17,6 +18,12 @@ export const Config = s.object({
     .description('Pages of thread context one assessment may read.').volatile(),
   admissionContextTimeoutMs: s.number().min(LIMITS.admissionContextTimeoutMs.min).max(LIMITS.admissionContextTimeoutMs.max).step(1)
     .default(15000).description('Time limit of one context read during an assessment, in milliseconds.').volatile(),
+  upstreamRepoRoot: absolute('Monorepo root that holds the plugin forks.')
+    .default(resolve(packageRoot(), '..', '..')).description('Defaults to two directories above this package.'),
+  upstreamBatchSize: s.number().min(1).max(300).step(1).default(50)
+    .description('Maximum upstream commits inspected in one sync batch.').volatile(),
+  upstreamGitTimeoutMs: s.number().min(1000).max(600000).step(1).default(60000)
+    .description('Time limit of one git observation command, in milliseconds.').volatile(),
 })
 export type DeploymentConfig = ReturnType<typeof Config>
 export interface Machine {
@@ -24,6 +31,9 @@ export interface Machine {
   promptMaxChars: Volatile<number>
   admissionContextMaxPages: Volatile<number>
   admissionContextTimeoutMs: Volatile<number>
+  upstreamRepoRoot: string
+  upstreamBatchSize: Volatile<number>
+  upstreamGitTimeoutMs: Volatile<number>
 }
 const MOVED: Record<string, string> = {
   repository: 'on the GitHub Source', branchPrefix: 'in the prepare command of the Execution settings', github: 'on the GitHub Source',
@@ -35,8 +45,10 @@ const MOVED: Record<string, string> = {
 export function machineOf(config: DeploymentConfig): Machine {
   const unknown = Object.keys(config).filter(key => !(key in (Config.dict ?? {})))
   if (unknown.length) throw new Error(`dsh-superagent configuration has keys it does not use: ${unknown.map(key => MOVED[key] ? `${key} (now ${MOVED[key]})` : key).join(', ')}; docs/006-deployment.md lists the keys`)
-  const { stateDir, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs } = config
-  return { stateDir, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs }
+  const { stateDir, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs,
+    upstreamRepoRoot, upstreamBatchSize, upstreamGitTimeoutMs } = config
+  return { stateDir, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs,
+    upstreamRepoRoot, upstreamBatchSize, upstreamGitTimeoutMs }
 }
 
 /** 部署只使用当前 DSH 实例的本地配置与凭据。 */

@@ -672,3 +672,36 @@ button.dt-statcard:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dt-menu-item:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
 .dt-menu-item:disabled { opacity: 0.4; cursor: not-allowed; }
 .dt-menu-item[data-danger] { color: var(--dsw-alias-state-error-primary); }
+
+/* 上游同步：状态条、插件卡片、待吸收条目、同步记录。 */
+.dt-upstream-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 10px 14px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); }
+.dt-upstream-plugins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.dt-upstream-plugin { position: relative; display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); min-width: 0; }
+.dt-upstream-plugin[data-status='error'] { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent); }
+.dt-upstream-plugin-main { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.dt-upstream-plugin-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.dt-upstream-plugin-name { max-width: 100%; padding: 0; border: 0; background: none; color: var(--dsw-alias-label-primary); font: var(--dsw-font-xs-strong-13); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-upstream-plugin-name:hover { color: var(--dsw-alias-brand-primary); }
+.dt-upstream-plugin-name:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dt-upstream-plugin-actions { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 6px; }
+.dt-upstream-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.dt-upstream-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dt-upstream-filters .dt-input { flex: 1 1 220px; max-width: 320px; }
+.dt-upstream-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-module-platform); }
+.dt-upstream-items, .dt-upstream-runs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.dt-upstream-item { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); min-width: 0; }
+.dt-upstream-item[data-status='ignored'] { opacity: 0.65; }
+.dt-upstream-check { flex: none; padding-top: 2px; }
+.dt-upstream-check input { accent-color: var(--dsw-alias-brand-primary); }
+.dt-upstream-item-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.dt-upstream-item-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.dt-upstream-item-title { min-width: 0; font: var(--dsw-font-xs-strong-13); color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+.dt-upstream-item-actions { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.dt-upstream-run { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); min-width: 0; }
+.dt-upstream-run-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dt-upstream-run[data-status='failed'] { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent); }
+.dt-upstream-sheet-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.dt-upstream-plugin, .dt-upstream-item, .dt-upstream-run { transition: border-color 120ms var(--ds-ease-in-out, ease); }
+@media (prefers-reduced-motion: reduce) {
+.dt-upstream-plugin, .dt-upstream-item, .dt-upstream-run { transition: none; }
+}

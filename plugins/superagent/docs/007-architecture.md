@@ -135,6 +135,11 @@ Runtime 装配 Store、Tasks、Sessions、调度与效果队列。Store 在 SQLi
 | `src/sources/kind.ts` | The `SourceKind` protocol |
 | `src/sources/local.ts` | Owner task intake and activity replies |
 | `src/sources/registry.ts` | `SourceRegistry` |
+| `src/app/upstream/model.ts` | 上游同步的数据契约：注册表、台账、条目与批次 schema，以及 `UpstreamError` |
+| `src/app/upstream/store.ts` | 台账原子写、旧数据兜底与随包发布的默认注册表 |
+| `src/app/upstream/scanner.ts` | 只读 git 观察：裸镜像、子目录过滤、基线/游标、定制文件判定与自动匹配基线 |
+| `src/app/upstream/service.ts` | 上游同步对外服务：快照、扫描、标记、设置、草稿吸收任务 |
+| `src/client/upstream.tsx` | 上游同步页：状态头、插件卡片、待吸收与同步记录双页签、设置抽屉 |
 
 ## Tests
 
@@ -206,3 +211,6 @@ Runtime 装配 Store、Tasks、Sessions、调度与效果队列。Store 在 SQLi
 | `tests/task-tools.spec.ts` | Task tool registration: the schemas must be lossless JSON, so zod's `~standard.validate` function is stripped before registration |
 | `tests/views.spec.ts` | What the management views derive from the Store, such as the Thread a dropped message belongs to |
 | `tests/task-session.spec.ts` | 本地任务准备、原生 Session 绑定及 Worker 直接汇报。 |
+| `tests/upstream-store.spec.ts` | 台账 schema 兜底、原子写、标记只改状态、换上游重置游标、并发扫描 409 |
+| `tests/upstream-scanner.spec.ts` | 用临时本地 git 仓库验证子目录过滤、定制文件判定、批量上限、历史改写守卫与基线匹配 |
+| `tests/panel-upstream.spec.tsx` | 上游同步页：页签、插件与条目渲染、标记、扫描、设置保存与草稿吸收任务 |

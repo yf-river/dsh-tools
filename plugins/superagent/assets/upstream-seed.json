@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "id": "dsh-agent-eyes",
+      "name": "会话状态可视化",
+      "localPath": "plugins/dsh-agent-eyes",
+      "upstreamUrl": "",
+      "upstreamBranch": "main",
+      "upstreamSubdir": "",
+      "baselineSha": "",
+      "protectedPaths": ["package.json", "cordis.patch.yml"],
+      "enabled": true,
+      "note": "自研，无上游"
+    },
+    {
+      "id": "dsh-codebuddy-sdk",
+      "name": "CodeBuddy 通道",
+      "localPath": "plugins/dsh-codebuddy-sdk",
+      "upstreamUrl": "https://github.com/RetiredPhysicist/dsh-plugins",
+      "upstreamBranch": "main",
+      "upstreamSubdir": "packages/dsh-codebuddy-sdk",
+      "baselineSha": "",
+      "protectedPaths": ["package.json", "cordis.patch.yml", "README*.md"],
+      "enabled": true,
+      "note": "重构自 dsh-plugins 子包，原项目移植自 pi-codebuddy-sdk"
+    },
+    {
+      "id": "dsh-composer-history",
+      "name": "输入框历史",
+      "localPath": "plugins/dsh-composer-history",
+      "upstreamUrl": "",
+      "upstreamBranch": "main",
+      "upstreamSubdir": "",
+      "baselineSha": "",
+      "protectedPaths": ["package.json", "cordis.patch.yml"],
+      "enabled": true,
+      "note": "自研，无上游"
+    },
+    {
+      "id": "dsh-design-studio",
+      "name": "设计工作台",
+      "localPath": "plugins/dsh-design-studio",
+      "upstreamUrl": "https://github.com/OrderG-X/dsh-design-studio",
+      "upstreamBranch": "main",
+      "upstreamSubdir": "",
+      "baselineSha": "",
+      "protectedPaths": ["package.json", "cordis.patch.yml"],
+      "enabled": true,
+      "note": "第三方插件，本仓保留定制副本"
+    },
+    {
+      "id": "dsh-mobile",
+      "name": "手机远程访问",
+      "localPath": "plugins/dsh-mobile",
+      "upstreamUrl": "https://github.com/saya-ch/dsh-mobile",
+      "upstreamBranch": "main",
+      "upstreamSubdir": "",
+      "baselineSha": "",
+      "protectedPaths": ["package.json", "cordis.patch.yml"],
+      "enabled": true,
+      "note": "第三方插件，本仓保留定制副本"
+    },
+    {
+      "id": "dsh-old-result-clearer",
+      "name": "压缩期清旧结果",
+      "localPath": "plugins/dsh-old-result-clearer",
+      "upstreamUrl": "",
+      "upstreamBranch": "main",
+      "upstreamSubdir": "",
+      "baselineSha": "",
+      "protectedPaths": ["package.json", "cordis.patch.yml"],
+      "enabled": true,
+      "note": "逆向自 Claude Code microCompact.ts，无 git 上游"
+    },
+    {
+      "id": "dsh-pinned-sessions",
+      "name": "会话置顶分组",
+      "localPath": "plugins/dsh-pinned-sessions",
+      "upstreamUrl": "",
+      "upstreamBranch": "main",
+      "upstreamSubdir": "",
+      "baselineSha": "",
+      "protectedPaths": ["package.json", "cordis.patch.yml"],
+      "enabled": true,
+      "note": "自研，无上游"
+    },
+    {
+      "id": "dsh-restart-button",
+      "name": "重启与续跑",
+      "localPath": "plugins/dsh-restart-button",
+      "upstreamUrl": "",
+      "upstreamBranch": "main",
+      "upstreamSubdir": "",
+      "baselineSha": "",
+      "protectedPaths": ["package.json", "cordis.patch.yml"],
+      "enabled": true,
+      "note": "自研，无上游"
+    },
+    {
+      "id": "dsh-session-seal",
+      "name": "会话封印",
+      "localPath": "plugins/dsh-session-seal",
+      "upstreamUrl": "",
+      "upstreamBranch": "main",
+      "upstreamSubdir": "",
+      "baselineSha": "",
+      "protectedPaths": ["package.json", "cordis.patch.yml"],
+      "enabled": true,
+      "note": "自研，无上游"
+    },
+    {
+      "id": "dsh-suggest-prompt",
+      "name": "提示词建议",
+      "localPath": "plugins/dsh-suggest-prompt",
+      "upstreamUrl": "https://github.com/studyzy/dsh-suggest-prompt",
+      "upstreamBranch": "main",
+      "upstreamSubdir": "",
+      "baselineSha": "",
+      "protectedPaths": ["package.json", "cordis.patch.yml", "README*.md"],
+      "enabled": true,
+      "note": "fork 自 studyzy/dsh-suggest-prompt，包名改为 @yf-river/*"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { TaskPanel, TaskConversation } from './tasks.tsx'
+import { UpstreamPage } from './upstream.tsx'
 import { MealsPage } from './meals.tsx'
 import { CookingPage } from './cooking.tsx'
 import { HealthPage } from './health.tsx'
@@ -55,7 +56,7 @@ function Mounted({ ctx, t }: { ctx: ClientContext; t: T }) {
   const [page,setPage]=useState<Page>('assistant')
   useEffect(()=>{const back=()=>setAdvanced(false);window.addEventListener('superagent:board',back);return()=>window.removeEventListener('superagent:board',back)},[])
   useEffect(()=>{const open=(event:Event)=>{const page=(event as CustomEvent<string>).detail
-    if(page==='meals'||page==='tasks'||page==='assistant')setPage(page)
+    if(PAGES.includes(page as Page))setPage(page as Page)
   }
   window.addEventListener('superagent:page',open);return()=>window.removeEventListener('superagent:page',open)},[])
   const transport=useMemo(()=>connectionTransport(ctx.connection.rpc),[ctx])
@@ -82,6 +83,7 @@ function Mounted({ ctx, t }: { ctx: ClientContext; t: T }) {
     : page === 'health' ? <HealthPage t={t} transport={transport} switcher={switcher}/>
     : page === 'cooking' ? <CookingPage t={t} transport={transport} switcher={switcher}/>
     : page === 'research' ? <ResearchPage t={t} transport={transport} switcher={switcher}/>
+    : page === 'upstream' ? <UpstreamPage t={t} transport={transport} switcher={switcher}/>
     : page === 'meals' ? <MealsPage t={t} transport={transport} switcher={switcher}/>
     : page === 'tasks' ? <TaskPanel t={t} transport={transport} openSession={openSession} onSettings={()=>setAdvanced(true)} switcher={switcher}/>
     : <AssistantPage key={`assistant-${page}`} t={t} page={page} onPick={setPage} onOpen={openSession} transport={transport} onSettings={()=>setAdvanced(true)}/>
@@ -89,7 +91,7 @@ function Mounted({ ctx, t }: { ctx: ClientContext; t: T }) {
 }
 
 /** 面板内的主视图，顺序即切换条顺序。 */
-const PAGES = ['assistant', 'tasks', 'meals', 'cooking', 'health', 'research'] as const
+export const PAGES = ['assistant', 'tasks', 'meals', 'cooking', 'health', 'research', 'upstream'] as const
 type Page = typeof PAGES[number]
 /** 主视图切换条：五个页面共用同一套原生页签，键盘左右可切换。 */
 function Switcher({ t, page, onPick }: { t: T; page: Page; onPick: (page: Page) => void }) {

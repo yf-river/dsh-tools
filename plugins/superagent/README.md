@@ -42,6 +42,10 @@ Tasks, attachments, settings and Sessions belong to the server's DSH instance. S
 
 Schema 13 upgrades schema 12 transactionally: external tickets and delivery state are deleted; local tasks, attachments, execution history and Session links are retained. Priority/date properties are discarded. Native Session logs are not rewritten. The local protocol creates a fresh Router Session and reuses it on subsequent restarts; the previous coordinator history remains stored. Back up the state directory before upgrade. Databases older than schema 12 require a fresh state directory or an upgrade to schema 12 first.
 
+## Upstream sync
+
+The **上游同步** tab observes the upstream repositories of forked plugins without merging anything. It keeps a bare mirror and a ledger under `stateDir/upstream/`, lists new upstream commits as items, and lets a person mark them adopted/ignored or create a draft absorption task. Scanning never writes to the plugin directories; a dirty worktree blocks task creation. See [005 Panel](docs/005-panel.md).
+
 ## Documentation
 
 - [000 Philosophy](docs/000-philosophy.md)

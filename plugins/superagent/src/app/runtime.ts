@@ -39,6 +39,9 @@ import { Effects } from './effects.ts'
 import { Prompts } from './prompts.ts'
 import { ResearchStore } from './research/model.ts'
 import { ResearchRunner, type ResearchProgressEvent } from './research/runner.ts'
+import { UpstreamStore } from './upstream/store.ts'
+import { UpstreamService } from './upstream/service.ts'
+import { createGitRunner, type GitRunner } from './upstream/scanner.ts'
 import { registerHttp, type HttpHost } from './http.ts'
 import { candidateCard, repliedTo, sourceLink, type LinkHost } from './links.ts'
 import { eventNotice, followupNotice } from './notices.ts'
@@ -333,6 +336,22 @@ export class Runtime extends Service implements SourceHost {
     return this.researchRunner
   }
 
+  /** 上游同步：台账与裸镜像都在 stateDir 下，用户不开这个页就不建目录。 */
+  private upstreamService?: UpstreamService
+  private upstream(): UpstreamService {
+    if (this.upstreamService !== undefined) return this.upstreamService
+    const store = new UpstreamStore(join(this.machine.stateDir, 'upstream'))
+    // 超时与批量是 volatile 配置，每次调用都读当前值；git 执行器本身无状态。
+    const git: GitRunner = (args, cwd) => createGitRunner(this.machine.upstreamGitTimeoutMs.get())(args, cwd)
+    this.upstreamService = new UpstreamService(store, {
+      repoRoot: this.machine.upstreamRepoRoot,
+      batchSize: () => this.machine.upstreamBatchSize.get(),
+      git,
+      createTask: async input => ({ id: (await this.tasks.create(input)).id }),
+    })
+    return this.upstreamService
+  }
+
   private httpHost(): HttpHost {
     const runtime = this
     const { store, sources, prompts, sessions, settings, engine, executor, health, machine, masterId, sourceLinks, setup, passes } = this
@@ -346,6 +365,18 @@ export class Runtime extends Service implements SourceHost {
         },
         cancel: id => runtime.research().cancel(id),
         remove: async id => { await runtime.research().store().remove(id); return true },
+      },
+      upstream: {
+        snapshot: () => runtime.upstream().snapshot(),
+        items: query => runtime.upstream().items(query),
+        runs: query => runtime.upstream().runs(query),
+        scan: id => runtime.upstream().scan(id),
+        mark: body => runtime.upstream().mark(body),
+        updateConfig: body => runtime.upstream().updateConfig(body),
+        matchBaseline: id => runtime.upstream().matchBaseline(id),
+        absorb: body => runtime.upstream().absorb(body),
+        exportRegistry: () => runtime.upstream().exportRegistry(),
+        importRegistry: body => runtime.upstream().importRegistry(body),
       },
       get ready() { return runtime.ready }, get deployment() { return setup.deployment },
       get setupProblem() { return setup.problem },

@@ -27,6 +27,8 @@ import { sourcesStatus, type SetupState } from './views/sources.ts'
 import { decisionList, search, threadDetail, threadList } from './views/threads.ts'
 import { executorLoad, ticketDetail, ticketList } from './views/tickets.ts'
 import type { ResearchRow } from './research/model.ts'
+import type { UpstreamApi } from './upstream/service.ts'
+import { UpstreamError } from './upstream/model.ts'
 
 /**
  * 深度研究在路由层暴露的能力。
@@ -62,6 +64,8 @@ export interface HttpHost {
   readonly masterId: string
   /** 深度研究：任务列表、详情、创建与取消。 */
   readonly research: ResearchApi
+  /** 上游同步：只读观察与人工裁决，不写插件目录。 */
+  readonly upstream: UpstreamApi
   /** Resolves once startup finishes or setup determines what is still missing. */
   readonly ready: Promise<void>
   /** Resolved deployment; throws if read while waiting for setup (`!configured()`). */
@@ -106,6 +110,7 @@ function failure(error: unknown): [number, Record<string, unknown>] {
   if (error instanceof RouteError) return [error.status, { error: error.message }]
   if (error instanceof UserError) return [error.missing ? 404 : 400, { error: error.message, code: error.code, values: error.values }]
   if (error instanceof SettingsConflict || error instanceof PromptConflict) return [409, { error: error.message }]
+  if (error instanceof UpstreamError) return [error.status, { error: error.message, code: error.code }]
   return [500, { error: error instanceof Error ? error.message : String(error) }]
 }
 
@@ -165,6 +170,7 @@ const PromptsQuery = z.object({ revision: count.optional(), offset: count.defaul
 const SourceBlock = z.templateLiteral(['source:', z.string().regex(/^[a-z][a-z0-9-]*$/)])
 const SettingsBlockSchema = z.union([z.enum(['policy', 'eval', 'executor', 'research']), SourceBlock])
 const SaveRequest = z.object({ value: z.unknown(), revision: z.number().int().nonnegative() })
+const PluginIdBody = z.object({ pluginId: z.string().min(1) })
 
 function routes(runtime: HttpHost): Routes {
   const { store } = runtime
@@ -189,6 +195,17 @@ function routes(runtime: HttpHost): Routes {
     },
     'POST research/:id/cancel': ({ params }) => ({ cancelled: runtime.research.cancel(params.id) }),
     'DELETE research/:id': async ({ params }) => ({ removed: await runtime.research.remove(params.id) }),
+    // 上游同步：管理页只读台账，git 观察与写台账都在 UpstreamService 内。
+    'GET upstream/snapshot': () => runtime.upstream.snapshot(),
+    'GET upstream/items': ({ query }) => runtime.upstream.items(query),
+    'GET upstream/runs': ({ query }) => runtime.upstream.runs(query),
+    'POST upstream/scan': async ({ body }) => runtime.upstream.scan(PluginIdBody.parse(await body()).pluginId),
+    'POST upstream/items/mark': async ({ body }) => runtime.upstream.mark(await body()),
+    'PUT upstream/config': async ({ body }) => runtime.upstream.updateConfig(await body()),
+    'POST upstream/match-baseline': async ({ body }) => runtime.upstream.matchBaseline(PluginIdBody.parse(await body()).pluginId),
+    'POST upstream/absorb': async ({ body }) => runtime.upstream.absorb(await body()),
+    'GET upstream/registry': () => runtime.upstream.exportRegistry(),
+    'PUT upstream/registry': async ({ body }) => runtime.upstream.importRegistry(await body()),
     'GET overview': () => overview(views(runtime), runtime.health, policyVersion(store.settings()),
       executorLoad(store, runtime.executor.activeCount()), runtime.setupProblem),
     'GET search': ({ query }) => search(views(runtime), query.q ?? '', runtime.sourceLinks),

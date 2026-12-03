@@ -9,6 +9,8 @@ import type { SourceStatusView } from './views/sources.ts'
 import type { DecisionListView, SearchView, ThreadDetailView, ThreadListView } from './views/threads.ts'
 import type { TicketListView } from './views/tickets.ts'
 import type { ResearchDetail, ResearchRow } from './research/model.ts'
+import type { ItemStatus, ItemsView, PluginView, Registry, RunsView,
+  UpstreamRun, UpstreamSnapshot } from './upstream/model.ts'
 
 export const TICKET_FILTERS = ['open', 'person', 'working', 'idle', 'ended'] as const
 export const THREAD_FILTERS = ['subscribed', 'evaluating', 'recent', 'all'] as const
@@ -50,6 +52,17 @@ export interface Api {
   'POST research': { body: { topic: string }; response: ResearchRow }
   'POST research/:id/cancel': { response: { cancelled: boolean } }
   'DELETE research/:id': { response: { removed: boolean } }
+  // 上游同步：只读观察、人工标记、草稿吸收任务。不写插件目录。
+  'GET upstream/snapshot': { response: UpstreamSnapshot }
+  'GET upstream/items': { query?: { pluginId?: string; status?: ItemStatus | 'all'; q?: string; limit?: number; offset?: number }; response: ItemsView }
+  'GET upstream/runs': { query?: { pluginId?: string; limit?: number; offset?: number }; response: RunsView }
+  'POST upstream/scan': { body: { pluginId: string }; response: UpstreamRun }
+  'POST upstream/items/mark': { body: { ids: string[]; status: ItemStatus }; response: { updated: number } }
+  'PUT upstream/config': { body: { pluginId: string; [key: string]: unknown }; response: { plugin: PluginView } }
+  'POST upstream/match-baseline': { body: { pluginId: string }; response: { baselineSha: string; score: number; scanned: number } }
+  'POST upstream/absorb': { body: { ids: string[]; requestId: string; copyOnly?: boolean }; response: { taskId?: string; prompt: string; dirty: boolean; warning: string } }
+  'GET upstream/registry': { response: Registry }
+  'PUT upstream/registry': { body: Registry; response: { plugins: number } }
 }
 type Path<K> = K extends `${string} ${infer P}` ? P : never
 type Params<P> = P extends `${string}:${infer Name}/${infer Rest}` ? Record<Name, string> & Params<Rest>
