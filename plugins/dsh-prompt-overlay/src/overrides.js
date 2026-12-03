@@ -30,10 +30,11 @@ export const OVERRIDES = /** @type {Record<string, OverlayAction>} */ ({
   // ── Behaviour contract (order 0, before every tool rule).
   'deployment:persona-prefix': { file: 'persona-prefix.md' },
 
-  // ── Plan-mode contract (order 500): Codex's conversational Plan Mode,
-  //    rewritten for DSH tool names (`ask_user_question`, `todo_write`,
-  //    `exit_plan_mode`).
-  'plan:policy': { file: 'plan-policy.md' },
+  // ── `plan:policy` is deliberately NOT overridden. DSH resolves that section
+  //    per step: the profile's `dsh-plan-mode.section` when plan mode is
+  //    active, an empty string otherwise. Replacing it with fixed text made
+  //    every session read plan-mode rules unconditionally, so a task that only
+  //    asked a few clarifying questions stopped at a plan instead of finishing.
 
   // ── Team contract (order 600): DSH's shared-task-board rules stay; Codex's
   //    multi-agent guidance is appended. `close_agent` is dropped (DSH has no
@@ -67,7 +68,6 @@ export const OVERRIDES = /** @type {Record<string, OverlayAction>} */ ({
 export const REQUIRED_SECTIONS = [
   'deployment:persona-prefix',
   'deployment:persona-suffix',
-  'plan:policy',
   'team:policy',
   'tool:bash',
   'tool:read',
