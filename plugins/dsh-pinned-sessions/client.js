@@ -1492,6 +1492,13 @@ window.__ModuleLoader__.load({
 					* @param d - draft store.
 					* @param sessionId - the Session leaving the pin set.
 					*/
+					/** Adopt a whole layout, used by the one-time dead-member prune. */
+					replacePinboardLayout: (d, next) => {
+						if (Array.isArray(next.pinboardOrder)) d.pinboardOrder = next.pinboardOrder;
+						if (Array.isArray(next.pinboardGroups)) d.pinboardGroups = next.pinboardGroups;
+						if (next.pinboardGroupMembers !== void 0) d.pinboardGroupMembers = next.pinboardGroupMembers;
+						if (next.pinboardSlotMemory !== void 0) d.pinboardSlotMemory = next.pinboardSlotMemory;
+					},
 					forgetPinnedSession: (d, sessionId) => {
 						const current = d.pinboardGroupMembers ?? {};
 						let changed = false;
@@ -3333,6 +3340,24 @@ window.__ModuleLoader__.load({
 			   several Sessions run at once. */
 			const statuses = useSessionStatus((s) => s);
 			const archived = (0, react.useMemo)(() => new Set(archivedSessionIds), [archivedSessionIds]);
+			/* Clean the layout once the pin set is actually known.
+			   Running this while the layout record loads is unsafe: the pin set is a
+			   separate Host snapshot that has not necessarily arrived yet, and an
+			   empty `pinnedSessionIds` makes every entry look dead — a whole board
+			   was wiped that way. Guarding on a non-empty pin set means the cleanup
+			   only ever runs against real data, and `done` keeps it to one attempt
+			   per mount. */
+			const prunedRef = react.useRef(false);
+			react.useEffect(() => {
+				if (prunedRef.current || pinnedSessionIds.length === 0) return;
+				prunedRef.current = true;
+				const before = { pinboardOrder: order, pinboardGroups: groups, pinboardGroupMembers: members };
+				const pruned = prunePinboardLayout(before, pinnedSessionIds, byId, archived);
+				/* Identity is the "already clean" signal: the helper returns its input
+				   untouched when nothing had to be dropped. */
+				if (pruned === before) return;
+				actions.replacePinboardLayout(pruned);
+			}, [pinnedSessionIds, byId, archived, order, groups, members, actions]);
 			const rows = (0, react.useMemo)(() => {
 				const projected = [];
 				for (const sessionId of pinnedSessionIds) {
@@ -7085,6 +7110,7 @@ window.__ModuleLoader__.load({
 			"setPinboardGroupOf",
 			"movePinnedWithinGroup",
 			"forgetPinnedSession",
+			"replacePinboardLayout",
 		]);
 		/**
 		* Install the Host-backed layout: load once, then push after each change.
@@ -7142,21 +7168,25 @@ window.__ModuleLoader__.load({
 				if (kept.length > 0) nextMembers[key] = kept;
 				else if (ids.length > 0) changed = true;
 			}
-			const currentSlots = state.pinboardSlotMemory ?? {};
-			const nextSlots = {};
-			for (const [id, slot] of Object.entries(currentSlots)) {
-				if (!keep(id)) {
-					changed = true;
-					continue;
+			/* Slot memory is only touched when the caller supplied it: it records where a
+			   row left from, and a caller that does not read it must not silently reset it. */
+			let nextSlots = state.pinboardSlotMemory;
+			if (state.pinboardSlotMemory !== void 0) {
+				nextSlots = {};
+				for (const [id, slot] of Object.entries(state.pinboardSlotMemory ?? {})) {
+					if (!keep(id)) {
+						changed = true;
+						continue;
+					}
+					nextSlots[id] = slot;
 				}
-				nextSlots[id] = slot;
 			}
 			if (!changed) return state;
 			return {
 				...state,
 				pinboardOrder: nextOrder,
 				pinboardGroupMembers: nextMembers,
-				pinboardSlotMemory: nextSlots
+				...state.pinboardSlotMemory === void 0 ? {} : { pinboardSlotMemory: nextSlots }
 			};
 		}
 		function installPinboardLayoutSync(ctx, instance) {
@@ -7247,22 +7277,6 @@ window.__ModuleLoader__.load({
 						   factory exposes, which is the same object the actions mutate. */
 						instance.store.set(next);
 					}
-					/* Drop dead member ids once, on load. Doing it here rather than in the
-					   board means the cleanup sees the Host record and the live pin set
-					   together, and it runs before any group is rendered. The write is
-					   skipped when the record was already clean, so a healthy profile
-					   never issues an extra PUT. */
-					const workspacesService = ctx.get("workspaces");
-					const sessionsService = ctx.get("sessions");
-					if (workspacesService === void 0 || sessionsService === void 0) return;
-					const live = workspacesService.list.getSnapshot();
-					const summaries = sessionsService.list.getSnapshot().byId ?? {};
-					const archivedSet = new Set(live.archivedSessionIds ?? []);
-					const before = instance.getSnapshot();
-					const pruned = prunePinboardLayout(before, live.pinnedSessionIds ?? [], summaries, archivedSet);
-					if (pruned === before) return;
-					instance.store.set(pruned);
-					push();
 				})
 				.catch(() => void 0);
 			return () => {
