@@ -1478,6 +1478,43 @@ window.__ModuleLoader__.load({
 						const index = at < 0 ? order.length : (place === "after" ? at + 1 : at);
 						order.splice(index, 0, sessionId);
 						d.pinboardGroupMembers = { ...(d.pinboardGroupMembers ?? {}), [groupId]: order };
+					},
+					/**
+					* Drop every layout reference to a Session that is no longer pinned.
+					*
+					* Unpinning used to leave the id in `pinboardGroupMembers` forever: the
+					* board skipped it while rendering, so the group silently accumulated
+					* dead members. Two failures grew out of that backlog — a group could
+					* carry dozens of ids no row could show, and `previousVolumes` maps
+					* several retired ids onto one live volume, so the same id appeared
+					* twice and `claimed` kept the first (invisible) copy. Removing the
+					* references on unpin is what stops that backlog from rebuilding.
+					* @param d - draft store.
+					* @param sessionId - the Session leaving the pin set.
+					*/
+					forgetPinnedSession: (d, sessionId) => {
+						const current = d.pinboardGroupMembers ?? {};
+						let changed = false;
+						const next = {};
+						for (const [key, ids] of Object.entries(current)) {
+							if (!Array.isArray(ids)) continue;
+							if (!ids.includes(sessionId)) {
+								next[key] = ids;
+								continue;
+							}
+							const kept = ids.filter((id) => id !== sessionId);
+							changed = true;
+							if (kept.length > 0) next[key] = kept;
+						}
+						if (changed) d.pinboardGroupMembers = next;
+						if (Array.isArray(d.pinboardOrder) && d.pinboardOrder.includes(sessionId)) {
+							d.pinboardOrder = d.pinboardOrder.filter((id) => id !== sessionId);
+						}
+						if (d.pinboardSlotMemory !== void 0 && d.pinboardSlotMemory !== null && sessionId in d.pinboardSlotMemory) {
+							const slots = { ...d.pinboardSlotMemory };
+							delete slots[sessionId];
+							d.pinboardSlotMemory = slots;
+						}
 					}
 				}
 			});
@@ -1726,6 +1763,10 @@ window.__ModuleLoader__.load({
 			}
 			async unpinSession(sessionId) {
 				await this.workspaces.unpinSession(sessionId);
+				/* The layout outlives the pin set by design, but a group entry for an
+				   unpinned Session can never render again. Drop it here so the board
+				   does not keep an invisible member in every group it was dragged into. */
+				this.view.forgetPinnedSession(sessionId);
 			}
 			async pickDirectory() {
 				const result = await this.directoryPicker.pick();
@@ -3341,16 +3382,53 @@ window.__ModuleLoader__.load({
 			const successors = (0, react.useMemo)(() => {
 				const pinned = new Set(pinnedSessionIds);
 				const map = new Map();
+				/* One live volume may be the successor of several retired ones, and the
+				   retired ids are never pruned from the layout. Redirecting them all
+				   onto that volume put the same id at several positions in one group;
+				   `grouped` then kept the first copy and dropped the real row, so a
+				   drag across it moved a slot nothing rendered. Each live volume now
+				   inherits at most one ancient slot. */
+				const adopted = new Set();
 				for (const sessionId of pinnedSessionIds) {
 					for (const volume of previousVolumes(sessionId, byId, archived)) {
-						if (!pinned.has(volume.id) && !map.has(volume.id)) map.set(volume.id, sessionId);
+						if (pinned.has(volume.id) || map.has(volume.id)) continue;
+						if (adopted.has(sessionId)) continue;
+						map.set(volume.id, sessionId);
+						adopted.add(sessionId);
 					}
 				}
 				return map;
 			}, [pinnedSessionIds, byId, archived]);
-			const renamedOrder = (0, react.useMemo)(() => order.map((id) => successors.get(id) ?? id), [order, successors]);
+			/* Same redirect as `renamedMembers`; `ordered` already skips a repeated id, but
+			   de-duplicating here keeps the two lists describing the same sequence. */
+			const renamedOrder = (0, react.useMemo)(() => {
+				const seen = new Set();
+				const out = [];
+				for (const id of order) {
+					const target = successors.get(id) ?? id;
+					if (seen.has(target)) continue;
+					seen.add(target);
+					out.push(target);
+				}
+				return out;
+			}, [order, successors]);
+			/* De-duplicate after redirecting retired ids: a sealed conversation keeps its
+			   old volume in the layout, so the redirect can land on a row that is also
+			   listed by its own id. `grouped` keeps the first occurrence it meets, which
+			   meant the second copy was silently skipped and the row froze in place while
+			   a drag moved the slot nobody rendered. */
 			const renamedMembers = (0, react.useMemo)(() => Object.fromEntries(Object.entries(members)
-				.map(([group, ids]) => [group, ids.map((id) => successors.get(id) ?? id)])), [members, successors]);
+				.map(([group, ids]) => {
+					const seen = new Set();
+					const out = [];
+					for (const id of ids) {
+						const target = successors.get(id) ?? id;
+						if (seen.has(target)) continue;
+						seen.add(target);
+						out.push(target);
+					}
+					return [group, out];
+				})), [members, successors]);
 			// The custom order only positions rows that are still pinned. Every id
 			// the pin set no longer contains is skipped, and any pinned row the
 			// order does not mention yet (a fresh pin) follows in Host pin order.
@@ -7006,6 +7084,7 @@ window.__ModuleLoader__.load({
 			"togglePinboardGroup",
 			"setPinboardGroupOf",
 			"movePinnedWithinGroup",
+			"forgetPinnedSession",
 		]);
 		/**
 		* Install the Host-backed layout: load once, then push after each change.
@@ -7013,6 +7092,73 @@ window.__ModuleLoader__.load({
 		* @param instance - the shared workspace view instance whose actions mutate layout.
 		* @returns the release callback for the installed effects.
 		*/
+		/**
+		* Drop layout references that can no longer render.
+		*
+		* A record collects these for two reasons. Unpinning used to leave the id in
+		* `pinboardGroupMembers` (the board only skipped it at render time), and a
+		* sealed conversation keeps its retired volume id in the slot. The retired
+		* ids are still meaningful: `previousVolumes` redirects them onto the live
+		* volume so the row keeps the position the reader chose. So the prune keeps
+		* an id when it is pinned *or* some pinned Session claims it as an ancestor,
+		* and removes everything else — including duplicates, which made `grouped`
+		* render the same row twice and drop the second copy.
+		*
+		* Pure by design: it returns the same object when nothing changed, so the
+		* caller can skip a Host write.
+		* @param state - layout fields to prune.
+		* @param pinnedSessionIds - the live pin set.
+		* @param byId - every Session summary, for ancestor lookups.
+		* @param archived - the archived id set.
+		* @returns the pruned layout, or the input when it was already clean.
+		*/
+		function prunePinboardLayout(state, pinnedSessionIds, byId, archived) {
+			const pinned = new Set(pinnedSessionIds);
+			const ancestors = new Set();
+			for (const sessionId of pinnedSessionIds) {
+				for (const volume of previousVolumes(sessionId, byId, archived)) ancestors.add(volume.id);
+			}
+			const keep = (id) => pinned.has(id) || ancestors.has(id);
+			let changed = false;
+			const dedupe = (ids) => {
+				const seen = new Set();
+				const out = [];
+				for (const id of ids) {
+					if (seen.has(id) || !keep(id)) continue;
+					seen.add(id);
+					out.push(id);
+				}
+				return out;
+			};
+			const order = Array.isArray(state.pinboardOrder) ? state.pinboardOrder : [];
+			const nextOrder = dedupe(order);
+			if (nextOrder.length !== order.length) changed = true;
+			const currentMembers = state.pinboardGroupMembers ?? {};
+			const nextMembers = {};
+			for (const [key, ids] of Object.entries(currentMembers)) {
+				if (!Array.isArray(ids)) continue;
+				const kept = dedupe(ids);
+				if (kept.length !== ids.length) changed = true;
+				if (kept.length > 0) nextMembers[key] = kept;
+				else if (ids.length > 0) changed = true;
+			}
+			const currentSlots = state.pinboardSlotMemory ?? {};
+			const nextSlots = {};
+			for (const [id, slot] of Object.entries(currentSlots)) {
+				if (!keep(id)) {
+					changed = true;
+					continue;
+				}
+				nextSlots[id] = slot;
+			}
+			if (!changed) return state;
+			return {
+				...state,
+				pinboardOrder: nextOrder,
+				pinboardGroupMembers: nextMembers,
+				pinboardSlotMemory: nextSlots
+			};
+		}
 		function installPinboardLayoutSync(ctx, instance) {
 			const pick = (state) => {
 				const out = {};
@@ -7101,6 +7247,22 @@ window.__ModuleLoader__.load({
 						   factory exposes, which is the same object the actions mutate. */
 						instance.store.set(next);
 					}
+					/* Drop dead member ids once, on load. Doing it here rather than in the
+					   board means the cleanup sees the Host record and the live pin set
+					   together, and it runs before any group is rendered. The write is
+					   skipped when the record was already clean, so a healthy profile
+					   never issues an extra PUT. */
+					const workspacesService = ctx.get("workspaces");
+					const sessionsService = ctx.get("sessions");
+					if (workspacesService === void 0 || sessionsService === void 0) return;
+					const live = workspacesService.list.getSnapshot();
+					const summaries = sessionsService.list.getSnapshot().byId ?? {};
+					const archivedSet = new Set(live.archivedSessionIds ?? []);
+					const before = instance.getSnapshot();
+					const pruned = prunePinboardLayout(before, live.pinnedSessionIds ?? [], summaries, archivedSet);
+					if (pruned === before) return;
+					instance.store.set(pruned);
+					push();
 				})
 				.catch(() => void 0);
 			return () => {
@@ -7372,9 +7534,13 @@ window.__ModuleLoader__.load({
 				* @param sessionId - Session to pin.
 				* @returns the pin request.
 				*/
-				pin: (sessionId) => ctx.workspaces.pinSession(sessionId),
-				/** Unpin from the board's own rows; the Host pin set stays authoritative. */
-				unpin: (sessionId) => ctx.workspaces.unpinSession(sessionId),
+				pin: (sessionId) => uiWorkspace.pinSession(sessionId),
+				/** Unpin from the board's own rows; the Host pin set stays authoritative.
+				    Routed through the service (not `ctx.workspaces` directly) so the
+				    layout reference is dropped in the same step: calling the Host alone
+				    left the id in `pinboardGroupMembers`, where no row could ever render
+				    it and a later seal made several retired ids collide on one slot. */
+				unpin: (sessionId) => uiWorkspace.unpinSession(sessionId),
 				open: openSession,
 				searchSessions,
 				searchResultLimit: sessions.searchResultLimit,
