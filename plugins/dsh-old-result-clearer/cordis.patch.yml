@@ -1,8 +1,0 @@
-# dsh-old-result-clearer：压缩期清理旧工具结果。
-# 顶替官方 tool-result-pruner 的 toolResultPruner 服务，两者只能启用一个。
-- insert:
-    - id: old-result-clearer
-      name: dsh-old-result-clearer
-      config:
-        enabled: true
-        keepRecent: 5
