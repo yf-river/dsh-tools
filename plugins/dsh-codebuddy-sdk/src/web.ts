@@ -4,6 +4,21 @@ import type { Config } from './index.js'
 import { runWorker } from './runtime.js'
 import { usageOf } from './stream.js'
 
+/**
+ * The request context of the Agent whose step triggered this search.
+ *
+ * `session.requestContext()` reads state the Session already recorded for the
+ * current model request, so it survives the async boundary into the search
+ * worker — unlike `agents.currentInitiator()`, which depends on an
+ * AsyncLocalStorage that the worker outlives.
+ */
+export interface ActiveModel {
+  provider: string
+  model: string
+}
+
+export type ActiveModelReader = () => ActiveModel | undefined
+
 export interface SearchUsageEvent {
   model: string
   query: string
@@ -33,12 +48,26 @@ export class CodeBuddySearchProvider implements WebSearchProvider {
   readonly id = 'codebuddy'
   private readonly active = new Set<ReturnType<typeof runWorker>>()
   private disposed = false
-  constructor(private readonly config: Config, private readonly record: (event: SearchUsageEvent) => void) {}
+  constructor(private readonly config: Config, private readonly record: (event: SearchUsageEvent) => void,
+    private readonly activeModel?: ActiveModelReader) {}
   available(): boolean { return !this.disposed }
+  /**
+   * The model that drives one search.
+   *
+   * CodeBuddy search is not a standalone API: a model has to call the WebSearch
+   * tool and hand the results back. The main conversation's model is the natural
+   * driver, so read it from the Session; `searchModel` only applies when no
+   * Agent is behind the call.
+   */
+  private resolveModel(): string {
+    const active = this.activeModel?.()
+    if (active !== undefined && active.model.length > 0) return active.model
+    return this.config.searchModel ?? 'hy4-preview-ioa'
+  }
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
     signal?.throwIfAborted()
     if (this.disposed) throw new WebError('CodeBuddy 搜索已关闭', 'WEB_PROVIDER_UNAVAILABLE')
-    const model = this.config.searchModel ?? 'hy4-preview-ioa'
+    const model = this.resolveModel()
     const bounded = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(90000)])
     const worker = runWorker({ model, cwd: this.config.cwd ?? process.cwd(), system: 'Use the WebSearch tool once. Do not use other tools.',
       input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: `Search the web. You must call WebSearch exactly once with query ${JSON.stringify(request.query)}. Do not answer without searching.` }] }],

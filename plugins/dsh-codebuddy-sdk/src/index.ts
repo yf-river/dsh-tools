@@ -186,6 +186,12 @@ export function apply(ctx: Context, config: Config): void {
       const agents = webCtx.get('agents') as { currentInitiator(): { session: { id: string } } | undefined } | undefined
       webCtx.logger.info('codebuddy/search-usage %s', JSON.stringify({ sessionId: agents?.currentInitiator()?.session.id,
         model: event.model, usage: event.usage, sourceCount: event.sourceCount, failed: event.failed }))
+    }, () => {
+      // The Session records the model of the request that is running now, so this
+      // reads the main conversation's model even inside the search worker.
+      const agents = webCtx.get('agents') as { currentInitiator(): { session: { requestContext(): { provider: string; model: string } | undefined } } | undefined } | undefined
+      const context = agents?.currentInitiator()?.session.requestContext()
+      return context === undefined ? undefined : { provider: context.provider, model: context.model }
     })
     webCtx.effect(() => webCtx.web.registerSearchProvider(provider))
     webCtx.effect(() => () => provider.dispose())
