@@ -4212,6 +4212,7 @@ window.__ModuleLoader__.load({
 			const revealGroup = revealSessionId === void 0 || !workspaceReady ? void 0 : owningGroupKey(workspaces, revealSessionId);
 			const [storedWatermarks, setStoredWatermarks] = (0, react.useState)({});
 			const [watermarkMotionKey, setWatermarkMotionKey] = (0, react.useState)(0);
+			const [foldMotionKey, setFoldMotionKey] = (0, react.useState)(0);
 			const [drag, setDrag] = (0, react.useState)(null);
 			const sessionDropCommitted = (0, react.useRef)(false);
 			const [workspaceDrag, setWorkspaceDrag] = (0, react.useState)(null);
@@ -4421,6 +4422,7 @@ window.__ModuleLoader__.load({
 							t,
 							onToggle: () => {
 								if (group.expanded) dropWatermarks((key) => withinGroup(key, group.key));
+								setFoldMotionKey((key) => key + 1);
 								setGroupExpanded(group.key, !group.expanded);
 							},
 							onCreate: () => {
@@ -4543,11 +4545,18 @@ window.__ModuleLoader__.load({
 			}, [list, rowState, current, statuses]);
 			const [recentShown, setRecentShown] = react.useState(RECENT_LIMIT);
 			const [recentFolded, setRecentFolded] = react.useState(readRecentFolded);
-			const toggleRecentFolded = () => setRecentFolded((folded) => {
-				const next = !folded;
-				writeRecentFolded(next);
-				return next;
-			});
+			const toggleRecentFolded = () => {
+				setFoldMotionKey((key) => key + 1);
+				setRecentFolded((folded) => {
+					const next = !folded;
+					writeRecentFolded(next);
+					return next;
+				});
+			};
+			const showMoreRecent = () => {
+				setFoldMotionKey((key) => key + 1);
+				setRecentShown((shown) => shown + RECENT_STEP);
+			};
 			const recentVisible = recentFolded ? [] : recentRows.slice(0, recentShown);
 			const recentHidden = recentRows.length - recentVisible.length;
 			for (const node of recentVisible) rowKeys.push(`recent:${node.id}`);
@@ -4612,13 +4621,16 @@ window.__ModuleLoader__.load({
 							type: "button",
 							className: "psb-recent-more",
 							"aria-expanded": false,
-							onClick: () => setRecentShown((shown) => shown + RECENT_STEP),
+							onClick: showMoreRecent,
 							children: t("recent.showMore", { n: Math.min(recentHidden, RECENT_STEP) })
 						}), recentShown > RECENT_LIMIT && (0, react_jsx_runtime.jsx)("button", {
 							type: "button",
 							className: "psb-recent-more",
 							"aria-expanded": true,
-							onClick: () => setRecentShown(RECENT_LIMIT),
+							onClick: () => {
+								setFoldMotionKey((key) => key + 1);
+								setRecentShown(RECENT_LIMIT);
+							},
 							children: t("recent.collapse")
 						})]
 					})
@@ -4638,7 +4650,7 @@ window.__ModuleLoader__.load({
 						label: t("section.sessions"),
 						rowKeys,
 						ready: list.phase === "ready" && workspaceReady && !nativeDragActive,
-						resetKey: JSON.stringify([animationResetKey, watermarkMotionKey]),
+						resetKey: JSON.stringify([animationResetKey, watermarkMotionKey, foldMotionKey]),
 						children: [board, groups.length === 0 && (0, react_jsx_runtime.jsx)(EmptySessions, {
 							rowState,
 							onLeaveArchivedOnly,
