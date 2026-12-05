@@ -1,6 +1,6 @@
 
-When using the shell, you must adhere to the following guidelines:
+Additional shell rules for this deployment:
 
-- When searching for text or files, prefer using `rg` or `rg --files` respectively because `rg` is much faster than alternatives like `grep`. (If the `rg` command is not found, then use alternatives.)
+- Search with the `grep` and `glob` tools, not shell `rg`, `grep`, or `find`. Shell `rg` is acceptable only when the `grep` tool is unavailable in the current scope.
 - Do not use python scripts to attempt to output larger chunks of a file.
-- Parallelize tool calls whenever possible - especially file reads, such as `cat`, `rg`, `sed`, `ls`, `git show`, `nl`, `wc`.
+- Parallelize tool calls whenever possible — issue independent `read`, `glob`, `grep`, and `bash` calls in the same message.

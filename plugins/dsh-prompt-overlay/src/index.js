@@ -111,7 +111,10 @@ export function apply(ctx, config) {
   let loadError
   const loading = loadPromptFiles(promptDir).then(
     (value) => { cache = value },
-    (error) => { loadError = error },
+    (error) => {
+      loadError = error
+      throw error
+    },
   )
 
   // Names verified once; a later assembly reuses the result so the check does

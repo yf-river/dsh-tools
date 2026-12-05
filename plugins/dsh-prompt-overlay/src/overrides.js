@@ -39,21 +39,19 @@ export const OVERRIDES = /** @type {Record<string, OverlayAction>} */ ({
   // ── Team contract (order 600): DSH's shared-task-board rules stay; Codex's
   //    multi-agent guidance is appended. `close_agent` is dropped (DSH has no
   //    such tool); everything else is Codex verbatim.
-  'team:policy': { append: 'team-policy-extra.md' },
+  'team:policy': { append: 'team-policy-extra.md', expectSha256: '3568126e35077421f5e0d0751da70afa01d0b9dcb43c775840ff72c52b576680' },
 
   // ── Tool layer: DSH's per-tool rules stay verbatim. Codex's shell guidance is
-  //    appended to `tool:bash` (rg over grep, no python for file dumps,
-  //    parallelize reads); `multi_tool_use.parallel` is dropped because DSH
+  //    appended to `tool:bash` (grep/glob tools over shell rg, no python for file
+  //    dumps, parallelize reads); `multi_tool_use.parallel` is dropped because DSH
   //    fans out tool calls natively.
-  'tool:bash': { append: 'tool-bash-extra.md' },
+  'tool:bash': { append: 'tool-bash-extra.md', expectSha256: '647bd85ba2e8c2a558ff8902caf03cf83f594bc35ac40ed905a10f61c73ec071' },
 
   // ── Goal contract (order 2400): Codex's completion/blocked/fidelity audits.
   //    Codex's token-budget machinery is dropped — DSH goals are round-capped.
+  //    This section MUST exist: `dsh-tool-goal` ships with every profile that
+  //    enables goals, so it is never listed as optional.
   'tool:goal': { file: 'tool-goal.md' },
-
-  // ── File references: DSH's Web guidance stays (it supports line ranges, which
-  //    Codex forbids); Codex's URI guard is appended.
-  'ui:deliverable-file-references': { append: 'deliverable-uri-guard.md' },
 
   // ── Output contract (order 10200, after every other rule).
   'deployment:persona-suffix': { file: 'persona-suffix.md' },
@@ -93,7 +91,6 @@ export const OPTIONAL_SECTIONS = [
   'tool:ralph',
   'tool:schedule',
   'tool:session-query',
-  'tool:goal',
   'tool:apply_patch',
   'context:file-reference',
 ]
