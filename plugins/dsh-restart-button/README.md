@@ -77,14 +77,20 @@ This half closes that gap. Two moments matter:
 
 | Moment | Action |
 |---|---|
-| Before exiting (and on `SIGTERM`) | Snapshot every Session that is running a Turn or holds an `active` goal |
-| After `appReady`, delayed | For whitelisted Sessions: reopen, re-arm the goal, and queue one notice when a Turn was cut |
+| Before exiting (and on `SIGTERM`) | Snapshot every Session that is running a Turn, holds an `active` goal, or has input queued behind a Turn |
+| After `appReady`, delayed | For whitelisted Sessions: reopen, re-arm the goal, queue one notice when a Turn was cut, and put queued input back in order |
+
+Queued input needs this because disposal clears the inbox with a `canceled`
+splice: without the snapshot a prompt the user queued behind a running Turn is
+durably dropped by the restart itself. Restored messages keep their original
+order and identity; the first one re-enters through `followup` because an
+inbox append alone never wakes an idle Agent.
 
 `config.sessions` decides which of the snapshotted Sessions reopen. `*` matches
 every Session; exact ids and `prefix*` patterns narrow it when a deployment wants
 only some to resume; an empty list records the snapshot and resumes nothing.
-Only Sessions that were running a Turn or holding an `active` goal at exit are in
-the snapshot, so an idle Session is never woken.
+Only Sessions that were running a Turn, holding an `active` goal, or holding
+queued input at exit are in the snapshot, so an idle Session is never woken.
 
 ```yaml
 - id: restart-button

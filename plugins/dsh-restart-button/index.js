@@ -16,10 +16,14 @@
  *
  * A restart closes any running Turn as `interrupted`; that Turn cannot be
  * replayed. What survives is the durable goal. Before exiting, this half writes
- * a snapshot of every Session that was running a Turn or holding an active
- * goal. After the next start it reopens those Sessions, re-arms the goals that
- * the resume edge left disarmed, and — when a Turn was actually cut — queues one
- * notice so the model re-reads the workspace before continuing.
+ * a snapshot of every Session that was running a Turn, holding an active goal,
+ * or holding input queued behind a Turn. After the next start it reopens those
+ * Sessions, re-arms the goals that the resume edge left disarmed, queues one
+ * notice when a Turn was actually cut so the model re-reads the workspace before
+ * continuing, and puts queued input back in its original order.
+ *
+ * Queued input is part of the snapshot because disposal clears the inbox: a
+ * prompt queued behind a running Turn is otherwise dropped by the restart.
  *
  * The resumed set is never implicit: `config.sessions` whitelists exact Session
  * ids or `prefix*` patterns. An empty list records the snapshot and resumes
@@ -75,11 +79,31 @@ function whitelisted(rules, sessionId) {
 }
 
 /**
+ * Snapshot the input a Session has queued but has not run yet.
+ *
+ * Disposal clears the inbox with a `canceled` splice, so a queued prompt is
+ * durably dropped by the restart itself. The messages are ordinary JSON that
+ * already round-tripped the log, so they are copied verbatim and appended back
+ * after the next start.
+ * @param agent - live Agent whose inbox holds the queue.
+ * @returns the pending next-turn messages in queue order.
+ */
+function queuedInput(agent) {
+  try {
+    return agent.inbox.nextTurn.map(message => JSON.parse(JSON.stringify(message)))
+  } catch {
+    // An unreadable projection must not cost the Session its turn snapshot.
+    return []
+  }
+}
+
+/**
  * Collect the Sessions whose work a restart would break.
  *
- * A Session qualifies while it runs a Turn, or while it holds a goal in the
+ * A Session qualifies while it runs a Turn, while it holds a goal in the
  * `active` phase — every live goal is disarmed by the resume edge, so an
- * untouched one would otherwise stall until a human re-armed it.
+ * untouched one would otherwise stall until a human re-armed it — or while it
+ * holds queued input the shutdown would discard.
  * @param ctx - Host context carrying the Agent registry and goal service.
  * @returns one record per qualifying Session, in registry order.
  */
@@ -97,10 +121,12 @@ function collect(ctx) {
       goal = undefined
     }
     const goalActive = goal !== undefined && goal.phase === 'active'
-    if (!turnOpen && !goalActive) continue
+    const queued = queuedInput(agent)
+    if (!turnOpen && !goalActive && queued.length === 0) continue
     records.push({
       sessionId: agent.id,
       turnOpen,
+      ...queued.length === 0 ? {} : { queued },
       ...goal === undefined ? {} : {
         goalId: goal.id,
         goalPhase: goal.phase,
@@ -201,7 +227,31 @@ function resumeNotice(summary) {
 }
 
 /**
- * Reopen whitelisted Sessions, re-arm their goals, and queue the notice.
+ * Put the input a Session had queued back into its inbox.
+ *
+ * An append alone never wakes an idle Agent — the queue is durable state, not a
+ * wake-up — so the first message goes back through `followup` and only the rest
+ * wait in the queue. Messages that arrive here already survived the log's own
+ * JSON round trip; anything without a usable identity is dropped rather than
+ * risking a splice the inbox projection would reject.
+ * @param agent - reopened Agent.
+ * @param queued - snapshot messages in their original queue order.
+ * @returns how many messages the inbox accepted.
+ */
+function restoreQueuedInput(agent, queued) {
+  const pending = queued.filter(message => typeof message?.id === 'string'
+    && Array.isArray(message.content)
+    && message.role === 'user')
+  if (pending.length === 0) return 0
+  const [first, ...rest] = pending
+  agent.followup(first)
+  for (const message of rest) agent.inbox.append('next-turn', message)
+  return pending.length
+}
+
+/**
+ * Reopen whitelisted Sessions, re-arm their goals, queue the notice, and
+ * restore queued input.
  *
  * Every Session is isolated: one failure is logged and the rest still run, and
  * nothing here can stop the application from starting.
@@ -230,9 +280,16 @@ async function restore(ctx, config, snapshotPath, records) {
         continue
       }
       const agent = resolved.agent
+      const queued = Array.isArray(record.queued) ? record.queued : []
       if (record.turnOpen) {
+        // The notice opens the turn the restart cut; queued input then runs in
+        // its original order behind it, as it would have without the restart.
         agent.followup(resumeNotice(snapshotPath))
         journal(ctx, config.dir, 'info', 'queued the interrupted-work notice', sessionId)
+      }
+      const restored = queued.length === 0 ? 0 : restoreQueuedInput(agent, queued)
+      if (restored > 0) {
+        journal(ctx, config.dir, 'info', 'restored queued input', `${String(restored)} message(s)`, sessionId)
       }
       const goal = goals.get(agent)
       if (goal === undefined || goal.phase !== 'active' || goal.activation !== 'disarmed') {
@@ -414,4 +471,4 @@ export function apply(ctx, config) {
 }
 
 /** Test seam: the pure pieces, driven by a fake context in `test/`. */
-export const __test = { collect, restore, whitelisted, resolveConfig, resumeNotice }
+export const __test = { collect, restore, whitelisted, resolveConfig, resumeNotice, queuedInput, restoreQueuedInput }
