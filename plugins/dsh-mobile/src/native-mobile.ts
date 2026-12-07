@@ -31,7 +31,11 @@ export const NATIVE_MOBILE_STYLES = `
     outlive the class on a page that still carries the center column. */
  html.dsh-native-mobile-active :is(input,textarea,[contenteditable="true"],[contenteditable="plaintext-only"],[contenteditable=""]),
  [data-dsh-mobile-center] :is(input,textarea,[contenteditable="true"],[contenteditable="plaintext-only"],[contenteditable=""]) { font-size:max(16px,1em,var(--dsh-content-font-size,1em)) !important; }
- .dsh-mobile-settings_row { display:flex; align-items:center; gap:8px; padding:16px 0; border-bottom:0.5px solid var(--dsw-alias-border-l2); }
+ /* position:relative 是必需的，不是装饰。设置行把「视觉隐藏的绝对定位 checkbox」和开关药丸配在一起；
+    行本身没有定位时，那个 checkbox 的包含块会变成设置面板（上游把面板设成 position:relative + overflow:hidden），
+    于是它落在内容偏移处（最后一行在 2027px），面板 scrollHeight 超过 100dvh，聚焦 checkbox 时浏览器把面板滚到底，
+    而 overflow:hidden 让滚轮和触摸都无法滚回来——DOM 完好、控制台无错，页面却是空白。 */
+ .dsh-mobile-settings_row { position:relative; display:flex; align-items:center; gap:8px; padding:16px 0; border-bottom:0.5px solid var(--dsw-alias-border-l2); }
  .dsh-mobile-settings_rowText { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; padding-right:48px; }
  .dsh-mobile-settings_title { color:var(--dsw-alias-label-primary); font-size:14px; font-weight:400; line-height:22px; }
  .dsh-mobile-settings_desc { color:var(--dsw-alias-label-tertiary); font-size:12px; font-weight:400; line-height:18px; }
@@ -124,7 +128,13 @@ export const NATIVE_MOBILE_STYLES = `
   [data-dsh-mobile-header] [class*="_sessionLogButton"] > * { display:none !important; }
   [data-dsh-mobile-header] [class*="_sessionLogButton"]::after { color:var(--dsw-alias-label-primary, #171a21); content:"Log"; font-size:11px; font-weight:600; }
   html[data-dsh-mobile-language="zh"] [data-dsh-mobile-header] [class*="_sessionLogButton"]::after { content:"日志"; }
-  [data-dsh-mobile-header] [class*="_tabs"] { box-sizing:border-box !important; width:max-content !important; max-width:calc(100% - 58px) !important; min-height:28px !important; height:28px !important; margin-top:0 !important; padding-left:6px !important; padding-right:6px !important; overflow-x:auto; scrollbar-width:none; }
+  /* min-height 而非 height：行内同时写固定 height 时它胜出，第二行标签被裁掉且
+     无法滚到。只留 min-height 让单行情形逐字节不变，同时容得下第二行。 */
+  [data-dsh-mobile-header] [class*="_tabs"] { box-sizing:border-box !important; width:max-content !important; max-width:calc(100% - 58px) !important; min-height:28px !important; margin-top:0 !important; padding-left:6px !important; padding-right:6px !important; overflow-x:auto; scrollbar-width:none; }
+  /* 内层标签列表锁成单行并横向滚动：上游允许换行，再由表头高度裁掉溢出，
+     能滚的列表才保证每个标签都点得到。 */
+  [data-dsh-mobile-header] [class*="_viewTabs"] { flex-wrap:nowrap !important; overflow-x:auto !important; scrollbar-width:none; }
+  [data-dsh-mobile-header] [class*="_viewTabs"]::-webkit-scrollbar { display:none; }
   [data-dsh-mobile-header] [class*="_tab"] { padding-bottom:5px !important; }
   [data-dsh-mobile-header] [class*="_tabs"]::-webkit-scrollbar { display:none; }
   [data-dsh-mobile-sidebar] { position:fixed !important; z-index:240 !important; inset:0 auto 0 0 !important; width:0 !important; overflow:visible !important; }

@@ -1,6 +1,7 @@
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { parseJsonText } from '../json-file.js'
 import { restrictPrivateFile } from '../private-file.js'
 import { canonicalPushEndpoint } from './endpoint.js'
 import type { PushSnapshot } from './contracts.js'
@@ -95,7 +96,7 @@ export class JsonPushStore {
     if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_STATE_BYTES) throw new Error('push state must be a regular file no larger than 4 MiB')
     await restrictPrivateFile(this.file)
     let parsed: unknown
-    try { parsed = JSON.parse(await readFile(this.file, 'utf8')) as unknown } catch (error) { throw new Error('push state is not valid JSON', { cause: error }) }
+    try { parsed = parseJsonText(await readFile(this.file, 'utf8')) as unknown } catch (error) { throw new Error('push state is not valid JSON', { cause: error }) }
     return parsePushSnapshot(parsed)
   }
   async save(snapshot: PushSnapshot): Promise<void> {

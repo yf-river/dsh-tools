@@ -94,6 +94,10 @@ describe('native mobile presentation', () => {
 
   it('keeps touch focus quiet without removing keyboard focus globally', () => {
     expect(NATIVE_MOBILE_STYLES).toContain('-webkit-tap-highlight-color:transparent')
+    // 设置行的开关把「视觉隐藏的绝对定位 checkbox」和药丸配在一起。行没有定位时 checkbox 的
+    // 包含块会变成设置面板（position:relative + overflow:hidden），聚焦它就把面板滚到底且滚不回来，
+    // 页面空白而 DOM 完好。去掉 position:relative 会让这条失败。
+    expect(NATIVE_MOBILE_STYLES).toContain('.dsh-mobile-settings_row { position:relative; display:flex;')
     expect(NATIVE_MOBILE_STYLES).toContain('data-dsh-mobile-input="touch"')
     expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-sidebar] [role="treeitem"] { -webkit-tap-highlight-color:transparent; touch-action:manipulation; }')
     expect(NATIVE_MOBILE_STYLES).toContain('[role="tooltip"] { display:none !important; }')
@@ -110,7 +114,14 @@ describe('native mobile presentation', () => {
     expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-sidebar]:has([data-dsh-mobile-settings]) { width:100vw !important; inset:0 !important; }')
     expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-sidebar]:has([data-dsh-mobile-settings]) > * { width:100vw !important; overflow:visible !important; }')
     expect(NATIVE_MOBILE_STYLES).toContain('min-height:32px !important; height:32px !important')
-    expect(NATIVE_MOBILE_STYLES).toContain('min-height:28px !important; height:28px !important; margin-top:0 !important')
+    // A fixed height alongside min-height wins, so a second line of tabs was
+    // clipped with no way to scroll to it. min-height alone keeps the single-line
+    // case identical and lets a second line exist.
+    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-header] [class*="_tabs"] { box-sizing:border-box !important; width:max-content !important; max-width:calc(100% - 58px) !important; min-height:28px !important; margin-top:0 !important')
+    expect(NATIVE_MOBILE_STYLES).not.toContain('min-height:28px !important; height:28px !important')
+    // The inner list must not wrap: upstream lets it wrap and the header height
+    // then clips the overflow, so a scrollable single line keeps every tab reachable.
+    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_viewTabs"] { flex-wrap:nowrap !important; overflow-x:auto !important; scrollbar-width:none; }')
     expect(NATIVE_MOBILE_STYLES).toContain('[class*="_tab"] { padding-bottom:5px !important; }')
     expect(NATIVE_MOBILE_STYLES).toContain('width:max-content !important; max-width:calc(100% - 58px) !important')
     expect(NATIVE_MOBILE_STYLES).toContain('width:calc(100% - 16px) !important; margin:0 8px !important')

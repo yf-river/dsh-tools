@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { parseJsonText } from './json-file.js'
 import { restrictPrivateFile } from './private-file.js'
 
 /** Versioned durable preference for the resident mobile-access runtime. */
@@ -153,7 +154,7 @@ export class JsonMobileAccessControlStore implements MobileAccessControlStore {
     await restrictPrivateFile(this.file)
     let parsed: unknown
     try {
-      parsed = JSON.parse(await readFile(this.file, 'utf8')) as unknown
+      parsed = parseJsonText(await readFile(this.file, 'utf8')) as unknown
     } catch (error) {
       throw new Error('mobile-access control state is not valid JSON', { cause: error })
     }
