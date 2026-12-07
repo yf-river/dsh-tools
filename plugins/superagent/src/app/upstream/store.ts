@@ -3,8 +3,8 @@ import { readFile, mkdir, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { packagePath } from '../../infra/paths.ts'
-import { PluginStateSchema, RegistrySchema, UpstreamStateSchema,
-  type PluginState, type Registry, type UpstreamState } from './model.ts'
+import { RegistrySchema, SourceStateSchema, UpstreamStateSchema, migrateEntry, migratePluginState,
+  type Registry, type SourceState, type UpstreamState } from './model.ts'
 
 const mode = { mode: 0o600 } as const
 
@@ -15,7 +15,9 @@ export class UpstreamStore {
   constructor(readonly directory: string) {}
 
   private path(name: string): string { return join(this.directory, name) }
-  mirrorDir(id: string): string { return join(this.directory, 'mirrors', `${id}.git`) }
+  mirrorDir(pluginId: string, sourceId: string): string {
+    return join(this.directory, 'mirrors', `${pluginId}.${sourceId}.git`)
+  }
 
   /** 同一时刻只跑一个写事务；失败不会打断后续事务。 */
   async exclusive<T>(work: () => Promise<T>): Promise<T> {
@@ -41,22 +43,35 @@ export class UpstreamStore {
     }
   }
 
-  /** 读取台账；JSON 损坏时抛错而不是静默清空，避免把游标丢掉。 */
+  /** 读取台账；JSON 损坏时抛错而不是静默清空，避免把游标丢掉。旧形状在这里折算。 */
   async state(): Promise<UpstreamState> {
-    const parsed = await this.load('state.json', raw => UpstreamStateSchema.parse(raw), () => UpstreamStateSchema.parse({}))
+    const parsed = await this.load('state.json', raw => {
+      const record = (raw ?? {}) as { plugins?: Record<string, unknown> }
+      const plugins = Object.fromEntries(Object.entries(record.plugins ?? {})
+        .map(([id, value]) => [id, migratePluginState(value)]))
+      return UpstreamStateSchema.parse({ ...(raw as object), plugins })
+    }, () => UpstreamStateSchema.parse({}))
     return { ...parsed, plugins: parsed.plugins ?? {}, runs: parsed.runs ?? [], items: parsed.items ?? [] }
   }
   async saveState(state: UpstreamState): Promise<void> { await this.atomic('state.json', state) }
 
-  /** 首次打开时用随包发布的注册表初始化；之后用户编辑写回同一文件。 */
+  /** 首次打开时用随包发布的注册表初始化；之后用户编辑写回同一文件。旧形状在这里折算。 */
   async registry(): Promise<Registry> {
     const seed = (): Registry => RegistrySchema.parse(JSON.parse(readFileSync(packagePath('assets', 'upstream-seed.json'), 'utf8')) as unknown)
-    return this.load('registry.json', raw => RegistrySchema.parse(raw), seed)
+    return this.load('registry.json', raw => {
+      const record = (raw ?? {}) as { plugins?: unknown[] }
+      return RegistrySchema.parse({ ...(raw as object), plugins: (record.plugins ?? []).map(migrateEntry) })
+    }, seed)
   }
   async saveRegistry(registry: Registry): Promise<void> { await this.atomic('registry.json', registry) }
 
-  /** 缺省的插件状态；旧台账没有该插件时按未配置处理。 */
-  static pluginState(state: UpstreamState, id: string): PluginState {
-    return state.plugins[id] ?? PluginStateSchema.parse({})
+  /** 缺省的上游状态；旧台账没有该上游时按未配置处理。 */
+  static sourceState(state: UpstreamState, pluginId: string, sourceId: string): SourceState {
+    return state.plugins[pluginId]?.sources[sourceId] ?? SourceStateSchema.parse({})
+  }
+  /** 写入一条上游状态，保持其它上游不变。 */
+  static setSourceState(state: UpstreamState, pluginId: string, sourceId: string, value: SourceState): void {
+    const plugin = state.plugins[pluginId] ?? { sources: {} }
+    state.plugins[pluginId] = { sources: { ...plugin.sources, [sourceId]: value } }
   }
 }

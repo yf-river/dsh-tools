@@ -44,7 +44,7 @@ Schema 13 upgrades schema 12 transactionally: external tickets and delivery stat
 
 ## Upstream sync
 
-The **上游同步** tab observes the upstream repositories of forked plugins without merging anything. It keeps a bare mirror and a ledger under `stateDir/upstream/`, lists new upstream commits as items, and lets a person mark them adopted/ignored or create a draft absorption task. Scanning never writes to the plugin directories; a dirty worktree blocks task creation. See [005 Panel](docs/005-panel.md).
+The **上游同步** tab observes the upstream repositories of forked plugins without merging anything. A plugin may track several upstreams (two repos, or one of several subdirectories); each keeps its own bare mirror, cursor and status under `stateDir/upstream/`. It lists new upstream commits as items grouped by directory, and lets a person mark them adopted/ignored or create a draft absorption task whose result is written back when the task is archived. Scanning never writes to the plugin directories; a dirty worktree blocks task creation. Set `upstreamScanMinutes` to scan on a schedule. See [005 Panel](docs/005-panel.md).
 
 ## Documentation
 

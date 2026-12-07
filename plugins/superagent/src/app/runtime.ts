@@ -346,9 +346,15 @@ export class Runtime extends Service implements SourceHost {
     this.upstreamService = new UpstreamService(store, {
       repoRoot: this.machine.upstreamRepoRoot,
       batchSize: () => this.machine.upstreamBatchSize.get(),
+      scanMinutes: () => this.machine.upstreamScanMinutes.get(),
+      taskBucket: id => {
+        try { return this.tasks.detail(id).bucket }
+        catch { return null }
+      },
       git,
       createTask: async input => ({ id: (await this.tasks.create(input)).id }),
     })
+    this.upstreamService.startSchedule(this.stopped.signal)
     return this.upstreamService
   }
 
@@ -370,10 +376,11 @@ export class Runtime extends Service implements SourceHost {
         snapshot: () => runtime.upstream().snapshot(),
         items: query => runtime.upstream().items(query),
         runs: query => runtime.upstream().runs(query),
-        scan: id => runtime.upstream().scan(id),
+        scan: (pluginId, sourceId) => runtime.upstream().scan(pluginId, sourceId),
+        reconcile: () => runtime.upstream().reconcile(),
         mark: body => runtime.upstream().mark(body),
         updateConfig: body => runtime.upstream().updateConfig(body),
-        matchBaseline: id => runtime.upstream().matchBaseline(id),
+        matchBaseline: (pluginId, sourceId) => runtime.upstream().matchBaseline(pluginId, sourceId),
         absorb: body => runtime.upstream().absorb(body),
         exportRegistry: () => runtime.upstream().exportRegistry(),
         importRegistry: body => runtime.upstream().importRegistry(body),

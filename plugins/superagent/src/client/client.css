@@ -702,6 +702,21 @@ button.dt-statcard:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dt-upstream-run[data-status='failed'] { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent); }
 .dt-upstream-sheet-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .dt-upstream-plugin, .dt-upstream-item, .dt-upstream-run { transition: border-color 120ms var(--ds-ease-in-out, ease); }
+/* 路径可能长达十几条：单行截断，完整清单在 title 里。 */
+.dt-upstream-paths { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-upstream-source-label { font: var(--dsw-font-xs-strong-13); color: var(--dsw-alias-label-primary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-upstream-sources { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.dt-upstream-source { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 8px 10px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-module-platform); }
+.dt-upstream-source[data-status='error'] { box-shadow: inset 2px 0 0 var(--dsw-alias-state-error-primary); }
+.dt-upstream-source-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.dt-upstream-source-actions, .dt-upstream-plugin-actions, .dt-upstream-sheet-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.dt-upstream-source-actions { margin-top: 4px; }
+.dt-upstream-groups { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.dt-upstream-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dt-upstream-sheet-source { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; padding: 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); }
+.dt-upstream-sheet-source legend { padding: 0 6px; font: var(--dsw-font-xs-strong-13); color: var(--dsw-alias-label-secondary); }
+.dt-upstream-sheet-source[data-focused='true'] { border-color: var(--dsw-alias-brand-primary); }
 @media (prefers-reduced-motion: reduce) {
 .dt-upstream-plugin, .dt-upstream-item, .dt-upstream-run { transition: none; }
 }
+.dt-upstream-more { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 4px 0 8px; }

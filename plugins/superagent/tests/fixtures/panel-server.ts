@@ -20,6 +20,7 @@ import type { Health } from '../../src/sources/host.ts'
 import type { SourceKind } from '../../src/sources/kind.ts'
 import { testDeployment } from './deployment.ts'
 import type { ItemStatus, PluginView, UpstreamItem, UpstreamRun } from '../../src/app/upstream/model.ts'
+import type { SourceView as UpstreamSourceView } from '../../src/app/upstream/model.ts'
 
 export const MEMBER = 'ou_alice'
 const ALLOWED: Record<string, { id: string; name?: string }[]> = { feishu: [{ id: MEMBER, name: 'Alice' }], github: [{ id: 'alice' }] }
@@ -84,7 +85,9 @@ export interface PanelServer {
   threadPages: (key: string, query: { before?: string; around?: string }) => ThreadPageView | undefined
   person: TicketRow[]; search: Pick<ApiResponse<'GET search'>, 'items' | 'threads'>; history: HistoryView
   upstream: { plugins: PluginView[]; items: UpstreamItem[]; runs: UpstreamRun[]; activeRunId: string
-    lastRun: UpstreamRun | null; repoRoot: string; batchSize: number; scans: string[]
+    lastRun: UpstreamRun | null; repoRoot: string; batchSize: number
+    schedule: { enabled: boolean; intervalMinutes: number; nextAt: string }
+    scans: { pluginId: string; sourceId?: string }[]
     marked: { ids: string[]; status: ItemStatus }[]; absorbs: unknown[] }
   requests: { path: string; method: string; body?: unknown }[]
   /** Requests with undeclared query params or invalid body presence; asserted empty after each test. */
@@ -249,7 +252,8 @@ function initial(): PanelServer {
     upstream: {
       plugins: [upstreamPlugin()], items: [upstreamItem()], runs: [upstreamRun()],
       activeRunId: '', lastRun: upstreamRun(), repoRoot: '/tmp/dsh-superagent-repo', batchSize: 50,
-      scans: [] as string[], marked: [] as { ids: string[]; status: ItemStatus }[], absorbs: [] as unknown[],
+      schedule: { enabled: false, intervalMinutes: 0, nextAt: '' },
+      scans: [] as { pluginId: string; sourceId?: string }[], marked: [] as { ids: string[]; status: ItemStatus }[], absorbs: [] as unknown[],
     },
     history: { current: 3, policyVersion: 'abcdef1234567890', items: [
       { revision: 4, savedAt: '2026-09-23T00:00:00Z', source: 'panel', policyVersion: '9876543210fedcba', policyChanged: true, notified: [],
@@ -273,24 +277,31 @@ type Answer<K extends keyof Api> = ApiResponse<K> | Refusal
 type Route<K extends keyof Api> = { query?: readonly Query<K>[]; answer: (request: Request<K>) => Answer<K> | Promise<Answer<K>> }
   & (Api[K] extends { body: unknown } ? { body: true } : { body?: never })
 const page = <T>(items: T[]) => ({ items, total: items.length, next_offset: null })
+const upstreamSource = (overrides: Partial<UpstreamSourceView> = {}): UpstreamSourceView => ({
+  id: 'default', label: '提示词建议', url: 'https://github.com/studyzy/dsh-suggest-prompt', branch: 'main',
+  subdir: '', baselineSha: 'a'.repeat(40), protectedPaths: [],
+  pluginId: 'dsh-suggest-prompt', localDirectory: '/tmp/dsh-superagent-repo/plugins/dsh-suggest-prompt',
+  cursorSha: 'b'.repeat(40), headSha: 'b'.repeat(40), lastScanAt: '2026-12-02T06:00:00Z', status: 'pending',
+  error: '', activeRunId: '', pending: 1, adopted: 0, ignored: 0, ...overrides,
+})
 const upstreamPlugin = (overrides: Partial<PluginView> = {}): PluginView => ({
   id: 'dsh-suggest-prompt', name: '提示词建议', localPath: 'plugins/dsh-suggest-prompt',
-  upstreamUrl: 'https://github.com/studyzy/dsh-suggest-prompt', upstreamBranch: 'main', upstreamSubdir: '',
-  baselineSha: 'a'.repeat(40), protectedPaths: ['package.json'], enabled: true, note: 'fork',
-  localDirectory: '/tmp/dsh-superagent-repo/plugins/dsh-suggest-prompt', cursorSha: 'b'.repeat(40),
-  headSha: 'b'.repeat(40), lastScanAt: '2026-12-02T06:00:00Z', status: 'pending', error: '', activeRunId: '',
-  pending: 1, adopted: 0, ignored: 0, ...overrides,
+  localDirectory: '/tmp/dsh-superagent-repo/plugins/dsh-suggest-prompt', protectedPaths: ['package.json'],
+  enabled: true, note: 'fork', status: 'pending', pending: 1, adopted: 0, ignored: 0,
+  sources: [upstreamSource()], ...overrides,
 })
 const upstreamItem = (overrides: Partial<UpstreamItem> = {}): UpstreamItem => ({
-  id: `dsh-suggest-prompt:${'c'.repeat(40)}`, pluginId: 'dsh-suggest-prompt', title: 'feat: support new model',
-  summary: 'src/index.ts', paths: ['src/index.ts'], commitShas: ['c'.repeat(40)], firstCommitAt: '2026-12-02T05:00:00Z',
-  lastCommitAt: '2026-12-02T05:00:00Z', verdict: 'open', presence: 'local', confidence: 'high', status: 'open',
-  reason: 'clean', createdAt: '2026-12-02T06:00:00Z', adoptedAt: '', ...overrides,
+  id: `dsh-suggest-prompt:default:${'c'.repeat(40)}`, pluginId: 'dsh-suggest-prompt', sourceId: 'default',
+  title: 'feat: support new model', summary: 'src/index.ts', paths: ['src/index.ts'], commitShas: ['c'.repeat(40)],
+  firstCommitAt: '2026-12-02T05:00:00Z', lastCommitAt: '2026-12-02T05:00:00Z', verdict: 'open', presence: 'local',
+  confidence: 'high', status: 'open', reason: 'clean', createdAt: '2026-12-02T06:00:00Z', adoptedAt: '',
+  taskId: '', resolvedAt: '', ...overrides,
 })
 const upstreamRun = (overrides: Partial<UpstreamRun> = {}): UpstreamRun => ({
-  id: 'run-1', pluginId: 'dsh-suggest-prompt', mode: 'incremental', trigger: 'manual', status: 'completed',
-  baseSha: 'a'.repeat(40), observedHeadSha: 'b'.repeat(40), cursorSha: 'b'.repeat(40), scannedCommits: 1,
-  itemCount: 1, hasMore: false, error: '', startedAt: '2026-12-02T06:00:00Z', completedAt: '2026-12-02T06:00:01Z', ...overrides,
+  id: 'run-1', pluginId: 'dsh-suggest-prompt', sourceId: 'default', mode: 'incremental', trigger: 'manual',
+  status: 'completed', baseSha: 'a'.repeat(40), observedHeadSha: 'b'.repeat(40), cursorSha: 'b'.repeat(40),
+  scannedCommits: 1, itemCount: 1, hasMore: false, error: '', startedAt: '2026-12-02T06:00:00Z',
+  completedAt: '2026-12-02T06:00:01Z', ...overrides,
 })
 const ticketOf = (id: string) =>
   [...server.tickets.open, ...server.person, ...server.tickets.ended].find(ticket => ticket.id === id) ?? server.ticketDetails[id]
@@ -346,31 +357,48 @@ const ROUTES: { [K in keyof Api]: Route<K> } = {
   'DELETE research/:id': { answer: () => ({ removed: true }) },
   // 上游同步：固定一条待吸收条目与一条已完成批次，写操作记进 server 供断言。
   'GET upstream/snapshot': { answer: () => ({ plugins: server.upstream.plugins, activeRunId: server.upstream.activeRunId,
-    lastRun: server.upstream.lastRun, repoRoot: server.upstream.repoRoot, batchSize: server.upstream.batchSize }) },
-  'GET upstream/items': { query: ['pluginId', 'status', 'q', 'limit', 'offset'], answer: ({ query }) => {
+    lastRun: server.upstream.lastRun, repoRoot: server.upstream.repoRoot, batchSize: server.upstream.batchSize,
+    schedule: server.upstream.schedule }) },
+  'GET upstream/items': { query: ['pluginId', 'sourceId', 'status', 'q', 'limit', 'offset'], answer: ({ query }) => {
     const status = query.status ?? 'all'
     const items = server.upstream.items.filter(item => (status === 'all' || item.status === status)
       && (!query.pluginId || item.pluginId === query.pluginId)
+      && (!query.sourceId || item.sourceId === query.sourceId)
       && (!query.q || `${item.title} ${item.paths.join(' ')}`.includes(query.q)))
-    return { items, total: items.length }
+    const counts = new Map<string, number>()
+    for (const item of items) {
+      const key = item.paths[0]?.split('/')[0] ?? '—'
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const groups = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([key, count]) => ({ key, count }))
+    const limit = Number(query.limit ?? 100), offset = Number(query.offset ?? 0)
+    // 与服务端一致：按 limit/offset 截断，total 始终是筛选后的总数。
+    return { items: items.slice(offset, offset + limit), total: items.length, groups, limit }
   } },
-  'GET upstream/runs': { query: ['pluginId', 'limit', 'offset'], answer: ({ query }) => {
-    const runs = server.upstream.runs.filter(run => !query.pluginId || run.pluginId === query.pluginId)
+  'GET upstream/runs': { query: ['pluginId', 'sourceId', 'limit', 'offset'], answer: ({ query }) => {
+    const runs = server.upstream.runs.filter(run => (!query.pluginId || run.pluginId === query.pluginId)
+      && (!query.sourceId || run.sourceId === query.sourceId))
     return { runs, total: runs.length }
   } },
-  'POST upstream/scan': { body: true, answer: ({ body }) => { server.upstream.scans.push(body.pluginId); return server.upstream.runs[0]! } },
+  'POST upstream/scan': { body: true, answer: ({ body }) => {
+    server.upstream.scans.push(body.sourceId === undefined ? { pluginId: body.pluginId } : { pluginId: body.pluginId, sourceId: body.sourceId })
+    return [server.upstream.runs[0]!]
+  } },
   'POST upstream/items/mark': { body: true, answer: ({ body }) => {
     server.upstream.marked.push({ ids: body.ids, status: body.status })
     server.upstream.items = server.upstream.items.map(item => body.ids.includes(item.id) ? { ...item, status: body.status } : item)
     return { updated: body.ids.length }
   } },
   'PUT upstream/config': { body: true, answer: () => ({ plugin: server.upstream.plugins[0]! }) },
-  'POST upstream/match-baseline': { body: true, answer: () => ({ baselineSha: 'a'.repeat(40), score: 0.92, scanned: 12 }) },
+  'POST upstream/match-baseline': { body: true, answer: () => ({ baselineSha: 'a'.repeat(40), score: 0.92, scanned: 12, atHead: false }) },
   'POST upstream/absorb': { body: true, answer: ({ body }) => { server.upstream.absorbs.push(body)
     return { taskId: 'task-upstream-1', prompt: '吸收提示词', dirty: false, warning: '' } } },
-  'GET upstream/registry': { answer: () => ({ version: 1, plugins: server.upstream.plugins.map(({ id, name, localPath,
-    upstreamUrl, upstreamBranch, upstreamSubdir, baselineSha, protectedPaths, enabled, note }) =>
-    ({ id, name, localPath, upstreamUrl, upstreamBranch, upstreamSubdir, baselineSha, protectedPaths, enabled, note })) }) },
+  'GET upstream/registry': { answer: () => ({ version: 2, plugins: server.upstream.plugins.map(plugin => ({
+    id: plugin.id, name: plugin.name, localPath: plugin.localPath, protectedPaths: plugin.protectedPaths,
+    enabled: plugin.enabled, note: plugin.note,
+    upstreams: plugin.sources.map(source => ({ id: source.id, label: source.label, url: source.url,
+      branch: source.branch, subdir: source.subdir, baselineSha: source.baselineSha,
+      protectedPaths: source.protectedPaths })) })) }) },
   'PUT upstream/registry': { body: true, answer: ({ body }) => ({ plugins: body.plugins.length }) },
   'GET tickets/:id': { answer: ({ params }) => server.ticketDetails[params.id] ?? refuse(404, 'Ticket not found') },
   'POST tickets/:id/retry': { answer: ({ params }) => {

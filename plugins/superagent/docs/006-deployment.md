@@ -4,7 +4,7 @@
 
 现有 Web profile 可以直接加载 bundle；无需外部账号或独立端口。stateDir 默认为 DSH_HOME/state/superagent。Router 的模型在诊断设置中配置；任务会话使用 DSH 的模型及用户选择。桌面远程模式要求宿主 Remote 允许 superagentTasks/request，客户端同时加载 bundle UI 并设置 clientOnly: true。
 
-上游同步额外读取三个配置字段：`upstreamRepoRoot`（默认取本包所在目录往上两级，即插件单仓根目录）、`upstreamBatchSize`（默认 50，volatile）、`upstreamGitTimeoutMs`（默认 60000，volatile）。注册表与台账都在 `stateDir/upstream/`，首次打开用随包 `assets/upstream-seed.json` 初始化，可按实例编辑。
+上游同步额外读取四个配置字段：`upstreamRepoRoot`（默认取本包所在目录往上两级，即插件单仓根目录）、`upstreamBatchSize`（默认 50，volatile）、`upstreamGitTimeoutMs`（默认 60000，volatile）、`upstreamScanMinutes`（默认 0 关闭，volatile）。注册表与台账都在 `stateDir/upstream/`，首次打开用随包 `assets/upstream-seed.json` 初始化，可按实例编辑；旧形状（单值 `upstreamUrl`、平铺游标）在读取时折算成一条 id 为 `default` 的上游，无需手工迁移。
 
 升级前备份 SQLite、附件及 bundle 构建产物。schema 13 在同一事务中升级 schema 12，删除旧外部渠道工单和 Outbox，清除优先级/日期属性，保留本地任务及已有 Worker Session 关联。迁移失败事务回滚。版本 12 以前的数据库拒绝启动；不支持降级。
 

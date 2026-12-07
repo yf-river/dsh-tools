@@ -170,7 +170,7 @@ const PromptsQuery = z.object({ revision: count.optional(), offset: count.defaul
 const SourceBlock = z.templateLiteral(['source:', z.string().regex(/^[a-z][a-z0-9-]*$/)])
 const SettingsBlockSchema = z.union([z.enum(['policy', 'eval', 'executor', 'research']), SourceBlock])
 const SaveRequest = z.object({ value: z.unknown(), revision: z.number().int().nonnegative() })
-const PluginIdBody = z.object({ pluginId: z.string().min(1) })
+const PluginIdBody = z.object({ pluginId: z.string().min(1), sourceId: z.string().optional() })
 
 function routes(runtime: HttpHost): Routes {
   const { store } = runtime
@@ -196,13 +196,25 @@ function routes(runtime: HttpHost): Routes {
     'POST research/:id/cancel': ({ params }) => ({ cancelled: runtime.research.cancel(params.id) }),
     'DELETE research/:id': async ({ params }) => ({ removed: await runtime.research.remove(params.id) }),
     // 上游同步：管理页只读台账，git 观察与写台账都在 UpstreamService 内。
-    'GET upstream/snapshot': () => runtime.upstream.snapshot(),
+    'GET upstream/snapshot': async () => {
+      // 快照顺带回写已归档吸收任务，省掉一个只在后台跑的定时器。
+      try {
+        await runtime.upstream.reconcile()
+      } catch (error) { void error /* 回写失败不该挡住页面；下一轮快照会重试 */ }
+      return runtime.upstream.snapshot()
+    },
     'GET upstream/items': ({ query }) => runtime.upstream.items(query),
     'GET upstream/runs': ({ query }) => runtime.upstream.runs(query),
-    'POST upstream/scan': async ({ body }) => runtime.upstream.scan(PluginIdBody.parse(await body()).pluginId),
+    'POST upstream/scan': async ({ body }) => {
+      const { pluginId, sourceId } = PluginIdBody.parse(await body())
+      return runtime.upstream.scan(pluginId, sourceId)
+    },
     'POST upstream/items/mark': async ({ body }) => runtime.upstream.mark(await body()),
     'PUT upstream/config': async ({ body }) => runtime.upstream.updateConfig(await body()),
-    'POST upstream/match-baseline': async ({ body }) => runtime.upstream.matchBaseline(PluginIdBody.parse(await body()).pluginId),
+    'POST upstream/match-baseline': async ({ body }) => {
+      const { pluginId, sourceId } = PluginIdBody.parse(await body())
+      return runtime.upstream.matchBaseline(pluginId, sourceId)
+    },
     'POST upstream/absorb': async ({ body }) => runtime.upstream.absorb(await body()),
     'GET upstream/registry': () => runtime.upstream.exportRegistry(),
     'PUT upstream/registry': async ({ body }) => runtime.upstream.importRegistry(await body()),

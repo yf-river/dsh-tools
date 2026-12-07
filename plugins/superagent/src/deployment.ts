@@ -24,6 +24,8 @@ export const Config = s.object({
     .description('Maximum upstream commits inspected in one sync batch.').volatile(),
   upstreamGitTimeoutMs: s.number().min(1000).max(600000).step(1).default(60000)
     .description('Time limit of one git observation command, in milliseconds.').volatile(),
+  upstreamScanMinutes: s.number().min(0).max(1440).step(1).default(0)
+    .description('Minutes between automatic upstream scans; 0 disables the schedule.').volatile(),
 })
 export type DeploymentConfig = ReturnType<typeof Config>
 export interface Machine {
@@ -34,6 +36,7 @@ export interface Machine {
   upstreamRepoRoot: string
   upstreamBatchSize: Volatile<number>
   upstreamGitTimeoutMs: Volatile<number>
+  upstreamScanMinutes: Volatile<number>
 }
 const MOVED: Record<string, string> = {
   repository: 'on the GitHub Source', branchPrefix: 'in the prepare command of the Execution settings', github: 'on the GitHub Source',
@@ -46,9 +49,9 @@ export function machineOf(config: DeploymentConfig): Machine {
   const unknown = Object.keys(config).filter(key => !(key in (Config.dict ?? {})))
   if (unknown.length) throw new Error(`dsh-superagent configuration has keys it does not use: ${unknown.map(key => MOVED[key] ? `${key} (now ${MOVED[key]})` : key).join(', ')}; docs/006-deployment.md lists the keys`)
   const { stateDir, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs,
-    upstreamRepoRoot, upstreamBatchSize, upstreamGitTimeoutMs } = config
+    upstreamRepoRoot, upstreamBatchSize, upstreamGitTimeoutMs, upstreamScanMinutes } = config
   return { stateDir, promptMaxChars, admissionContextMaxPages, admissionContextTimeoutMs,
-    upstreamRepoRoot, upstreamBatchSize, upstreamGitTimeoutMs }
+    upstreamRepoRoot, upstreamBatchSize, upstreamGitTimeoutMs, upstreamScanMinutes }
 }
 
 /** 部署只使用当前 DSH 实例的本地配置与凭据。 */

@@ -54,12 +54,12 @@ export interface Api {
   'DELETE research/:id': { response: { removed: boolean } }
   // 上游同步：只读观察、人工标记、草稿吸收任务。不写插件目录。
   'GET upstream/snapshot': { response: UpstreamSnapshot }
-  'GET upstream/items': { query?: { pluginId?: string; status?: ItemStatus | 'all'; q?: string; limit?: number; offset?: number }; response: ItemsView }
-  'GET upstream/runs': { query?: { pluginId?: string; limit?: number; offset?: number }; response: RunsView }
-  'POST upstream/scan': { body: { pluginId: string }; response: UpstreamRun }
+  'GET upstream/items': { query?: { pluginId?: string; sourceId?: string; status?: ItemStatus | 'all'; q?: string; limit?: number; offset?: number }; response: ItemsView }
+  'GET upstream/runs': { query?: { pluginId?: string; sourceId?: string; limit?: number; offset?: number }; response: RunsView }
+  'POST upstream/scan': { body: { pluginId: string; sourceId?: string }; response: UpstreamRun[] }
   'POST upstream/items/mark': { body: { ids: string[]; status: ItemStatus }; response: { updated: number } }
-  'PUT upstream/config': { body: { pluginId: string; [key: string]: unknown }; response: { plugin: PluginView } }
-  'POST upstream/match-baseline': { body: { pluginId: string }; response: { baselineSha: string; score: number; scanned: number } }
+  'PUT upstream/config': { body: { pluginId: string; upstreams?: { id?: string; label?: string; url?: string; branch?: string; subdir?: string; baselineSha?: string; protectedPaths?: string[] }[]; [key: string]: unknown }; response: { plugin: PluginView } }
+  'POST upstream/match-baseline': { body: { pluginId: string; sourceId?: string }; response: { baselineSha: string; score: number; scanned: number; atHead: boolean } }
   'POST upstream/absorb': { body: { ids: string[]; requestId: string; copyOnly?: boolean }; response: { taskId?: string; prompt: string; dirty: boolean; warning: string } }
   'GET upstream/registry': { response: Registry }
   'PUT upstream/registry': { body: Registry; response: { plugins: number } }
