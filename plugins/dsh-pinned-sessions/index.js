@@ -50,11 +50,12 @@ const MAX_BODY_BYTES = 256 * 1024
  * @property {readonly BoardGroup[]} groups
  * @property {Readonly<Record<string, readonly string[]>>} members Group id -> ordered Session ids; the empty-string key holds ungrouped pins.
  * @property {Readonly<Record<string, number>>} slotMemory Session id -> the board slot it occupied before joining a group.
+ * @property {boolean} looseCollapsed Whether the ungrouped bucket is folded; absent on records written before it existed.
  */
 
 /** An empty layout, used when the record is absent or unreadable. */
 function emptyLayout() {
-  return { version: RECORD_VERSION, pinboardOrder: [], pinboardGroups: [], pinboardGroupMembers: {}, pinboardSlotMemory: {} }
+  return { version: RECORD_VERSION, pinboardOrder: [], pinboardGroups: [], pinboardGroupMembers: {}, pinboardSlotMemory: {}, looseCollapsed: false }
 }
 
 /**
@@ -155,7 +156,7 @@ function readLayout(value) {
       slotMemory[key] = entry
     }
   }
-  return { version: RECORD_VERSION, pinboardOrder: order, pinboardGroups: groups, pinboardGroupMembers: members, pinboardSlotMemory: slotMemory }
+  return { version: RECORD_VERSION, pinboardOrder: order, pinboardGroups: groups, pinboardGroupMembers: members, pinboardSlotMemory: slotMemory, looseCollapsed: value.looseCollapsed === true }
 }
 
 /**

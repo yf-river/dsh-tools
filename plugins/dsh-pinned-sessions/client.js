@@ -1347,7 +1347,7 @@ window.__ModuleLoader__.load({
 					pinboardGroups: [],
 					pinboardGroupMembers: {},
 					pinboardSlotMemory: {},
-					pinboardCollapsed: {}
+					looseCollapsed: false
 				}),
 				persist: "dsh.workspace.view.v5",
 				actions: {
@@ -1431,6 +1431,10 @@ window.__ModuleLoader__.load({
 					togglePinboardGroup: (d, groupId, collapsed) => {
 						const current = Array.isArray(d.pinboardGroups) ? d.pinboardGroups : [];
 						d.pinboardGroups = current.map((group) => group.id === groupId ? { ...group, collapsed } : group);
+					},
+					/** Fold or unfold the ungrouped bucket; a draft persisted before the field existed reads as expanded. */
+					toggleLooseCollapsed: (d, collapsed) => {
+						d.looseCollapsed = collapsed === true;
 					},
 					/** Assign a Session to a group, or to the board itself when `groupId` is null. */
 					setPinboardGroupOf: (d, sessionId, groupId) => {
@@ -3315,6 +3319,7 @@ window.__ModuleLoader__.load({
 			const order = useStore((s) => s.pinboardOrder ?? []);
 			const groups = useStore((s) => s.pinboardGroups ?? []);
 			const members = useStore((s) => s.pinboardGroupMembers ?? {});
+			const looseCollapsed = useStore((s) => s.looseCollapsed === true);
 			const [dragging, setDragging] = react.useState(null);
 			/* The drag source also lives in a ref: `onDrop` runs on a later event than
 			   `onDragStart`, but a handler captured before React re-rendered would
@@ -3924,8 +3929,20 @@ window.__ModuleLoader__.load({
 							children: [(0, react_jsx_runtime.jsxs)("div", {
 								className: "psb-group-label psb-loose-label",
 								title: t("pinned.ungrouped"),
+								role: "button",
+								tabIndex: 0,
+								"aria-expanded": !looseCollapsed,
+								onClick: () => {
+									actions.toggleLooseCollapsed(!looseCollapsed);
+								},
+								onKeyDown: (event) => {
+									if (event.key !== "Enter" && event.key !== " ") return;
+									event.preventDefault();
+									actions.toggleLooseCollapsed(!looseCollapsed);
+								},
 								children: [(0, react_jsx_runtime.jsx)("span", {
-									className: "psb-loose-mark",
+									className: "psb-chevron",
+									"data-collapsed": looseCollapsed ? "true" : void 0,
 									"aria-hidden": "true",
 									children: (0, react_jsx_runtime.jsx)("svg", {
 										viewBox: "0 0 16 16",
@@ -3935,7 +3952,7 @@ window.__ModuleLoader__.load({
 										stroke: "currentColor",
 										strokeWidth: 1.8,
 										strokeLinecap: "round",
-										children: (0, react_jsx_runtime.jsx)("path", { d: "M3.5 8h9" })
+										children: (0, react_jsx_runtime.jsx)("path", { d: "M4.4 6.4 8 10l3.6-3.6" })
 									})
 								}, "mark"), (0, react_jsx_runtime.jsx)("span", {
 									className: "psb-group-name",
@@ -3944,8 +3961,8 @@ window.__ModuleLoader__.load({
 									className: "psb-group-count",
 									children: grouped.loose.length
 								}, "count")]
-							}, "loose-label"), ...grouped.loose.map((row) => rowElement(row)),
-							grouped.loose.length === 0 ? (0, react_jsx_runtime.jsx)("div", {
+							}, "loose-label"), looseCollapsed ? null : grouped.loose.map((row) => rowElement(row)),
+							!looseCollapsed && grouped.loose.length === 0 ? (0, react_jsx_runtime.jsx)("div", {
 								className: "psb-group-hint",
 								children: t("pinned.emptyGroup")
 							}, "loose-hint") : null,
@@ -7110,7 +7127,7 @@ window.__ModuleLoader__.load({
 		*/
 		const PINBOARD_LAYOUT_ROUTE = "/api/pinned-sessions/layout";
 		/** Layout keys this bundle owns; every one of them belongs in the record. */
-		const PINBOARD_LAYOUT_KEYS = ["pinboardOrder", "pinboardGroups", "pinboardGroupMembers", "pinboardSlotMemory"];
+		const PINBOARD_LAYOUT_KEYS = ["pinboardOrder", "pinboardGroups", "pinboardGroupMembers", "pinboardSlotMemory", "looseCollapsed"];
 		/** Actions that mutate the persisted layout rather than transient view state. */
 		const PINBOARD_LAYOUT_ACTIONS = new Set([
 			"setPinboardOrder",
@@ -7119,6 +7136,7 @@ window.__ModuleLoader__.load({
 			"renamePinboardGroup",
 			"removePinboardGroup",
 			"togglePinboardGroup",
+			"toggleLooseCollapsed",
 			"setPinboardGroupOf",
 			"movePinnedWithinGroup",
 			"forgetPinnedSession",
