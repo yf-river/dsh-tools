@@ -246,8 +246,8 @@ function foldTranscript(session: Session): SuggestPromptTranscriptState {
  * @param maxTranscriptChars - character budget for the kept tail.
  * @returns the bounded transcript, or undefined when the window holds no text.
  */
-function transcriptOf(session: Session, maxRecentTurns: number, maxTranscriptChars: number) {
-  return buildTranscript(foldTranscript(session), maxRecentTurns, maxTranscriptChars)
+function transcriptOf(session: Session, maxRecentTurns: number, maxChars: number, maxBytes = 1_000_000) {
+  return buildTranscript(foldTranscript(session), maxRecentTurns, { maxChars, maxBytes })
 }
 
 async function settle(): Promise<void> {
@@ -377,6 +377,38 @@ describe('buildTranscript', () => {
     const transcript = transcriptOf(session, 3, 4)!
     // Even a single pair exceeds the budget; the newest pair still survives.
     expect(transcript.pairs.map(pair => pair.text)).toEqual(['新'])
+  })
+
+  it('keeps a long CJK answer by cutting it to the byte budget instead of leaving it over the cap', () => {
+    // 2042 CJK characters is 6126 bytes: over maxInputBytes while still far
+    // under maxTranscriptChars. Measuring the tail in characters used to let the
+    // framed prompt pass this stage and then throw at the byte check, which made
+    // every long Chinese answer produce no suggestion at all.
+    const session = Session.create(SessionId('cjk-byte-budget'))
+    appendTurn(session, 1, '偶发超时但没有明显报错，给我一个排查思路', '中'.repeat(2042))
+    const maxBytes = 4096
+    const transcript = buildTranscript(foldTranscript(session), 1, { maxChars: 12_000, maxBytes })!
+    const framed = transcript.pairs
+      .map(pair => `${pair.role === 'user' ? '[User Message]' : '[Assistant Response]'}\n${pair.text}`)
+      .join('\n\n')
+    expect(Buffer.byteLength(framed, 'utf8')).toBeLessThanOrEqual(maxBytes)
+    // The newest pair survives, keeping the answer's tail rather than its head.
+    expect(transcript.pairs).toHaveLength(1)
+    expect(transcript.pairs[0]?.role).toBe('assistant')
+    expect(transcript.pairs[0]?.text.endsWith('中')).toBe(true)
+    expect(transcript.baseSeq).toBe(transcript.sourceMessageSeqs[transcript.sourceMessageSeqs.length - 1])
+  })
+
+  it('drops older pairs before cutting the newest one when the byte budget is tight', () => {
+    const session = Session.create(SessionId('byte-drops-oldest'))
+    appendTurn(session, 1, '旧问题', '旧回答')
+    appendTurn(session, 2, '新问题', '新' + '答'.repeat(400))
+    const transcript = buildTranscript(foldTranscript(session), 3, { maxChars: 12_000, maxBytes: 900 })!
+    expect(transcript.pairs.every(pair => pair.text !== '旧问题')).toBe(true)
+    const framed = transcript.pairs
+      .map(pair => `${pair.role === 'user' ? '[User Message]' : '[Assistant Response]'}\n${pair.text}`)
+      .join('\n\n')
+    expect(Buffer.byteLength(framed, 'utf8')).toBeLessThanOrEqual(900)
   })
 
   it('skips text-less messages and tolerates a missing turn/start boundary', () => {
@@ -1380,5 +1412,47 @@ describe('plugin mount composition', () => {
     await settle()
     expect(adapter.requests).toHaveLength(0)
     expect(domain.puts).toBe(0)
+  })
+})
+describe('storage domain lifecycle', () => {
+  it('retries the open after a rejection instead of caching it for the process lifetime', async () => {
+    // The facility reserves a domain name while `open()` runs, so a competing
+    // opener rejects with `already-open`. Caching that rejection made the
+    // browser read route answer HTTP 400 for the rest of the process's life.
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    const routes = new FetchRouteStandin()
+    ctx.provide('connection', { fetch: routes } as never)
+    const domain = createFakeDomain()
+    const attempts: number[] = []
+    ctx.provide('storageDomain', {
+      async open() {
+        attempts.push(attempts.length + 1)
+        if (attempts.length === 1) throw new Error("domain 'suggest_prompt' is already open")
+        return domain
+      },
+    } as never)
+    contexts.push(ctx)
+    await ctx.plugin(suggestPromptPlugin, CONFIG)
+    await settle()
+
+    // First poll: the open rejects, the route degrades to "no suggestion".
+    await expect(routes.request('retry-open')).resolves.toBeNull()
+    expect(attempts).toHaveLength(1)
+    // Second poll: the slot was cleared, so the open is retried and succeeds.
+    await expect(routes.request('retry-open')).resolves.toBeNull()
+    expect(attempts).toHaveLength(2)
+  })
+
+  it('closes the domain on unload so the next mount can open it again', async () => {
+    const { ctx, domain, routes } = await bench()
+    // Open the domain through the read route, then unload the plugin.
+    await routes.request('release-domain')
+    expect(domain.closes).toBe(0)
+    await ctx.fiber.dispose()
+    await settle()
+    expect(domain.closes).toBe(1)
   })
 })

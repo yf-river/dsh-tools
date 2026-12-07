@@ -153,14 +153,14 @@ describe('buildTranscript over fold state', () => {
   it('returns undefined before any turn completes', () => {
     const session = Session.create(SessionId('no-completed'))
     session.append('turn/start', { turn: 1 })
-    expect(buildTranscript(fold(session), 1, 500)).toBeUndefined()
+    expect(buildTranscript(fold(session), 1, { maxChars: 500, maxBytes: 1_000_000 })).toBeUndefined()
   })
 
   it('selects the completed-turn window the fold retained', () => {
     const session = Session.create(SessionId('window'))
     appendTurn(session, 1, '旧问题', '旧回答')
     appendTurn(session, 2, '新问题', '新回答')
-    const transcript = buildTranscript(fold(session), 1, 500)
+    const transcript = buildTranscript(fold(session), 1, { maxChars: 500, maxBytes: 1_000_000 })
     expect(transcript?.pairs.map(pair => pair.text)).toEqual(['新问题', '新回答'])
   })
 })

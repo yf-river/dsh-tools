@@ -111,11 +111,11 @@ dsh plugin --profile web add @yf-river/dsh-suggest-prompt
 
 | 字段 | 含义 | 默认值 |
 |---|---|---|
-| `maxInputBytes` | 最终框架化用户提示的最大 UTF-8 字节数 | `4096` |
+| `maxInputBytes` | 最终框架化用户提示的最大 UTF-8 字节数，同时也是转录尾部的字节预算（超出时先裁剪，不会直接失败） | `16000` |
 | `maxOutputTokens` | 建议生成输出令牌上限 | `512` |
 | `timeoutMs` | 辅助请求端到端截止时间（毫秒） | `60000` |
 | `maxRecentTurns` | 转录尾部保留的最近完成回合数 | `1`（只取最后一轮的用户输入 + AI 最终回答） |
-| `maxTranscriptChars` | 转录字符预算 | `12000` |
+| `maxTranscriptChars` | 转录尾部的字符预算（次要上限；中文 1 字 = 3 字节，实际以 `maxInputBytes` 为准） | `12000` |
 | `maxSuggestionChars` | 建议的可见字符上限 | `240` |
 | `provider` / `model` | 各自独立覆盖主请求路由的对应字段；省略的字段自动继承主请求路由 | 继承（也可经界面配置） |
 | `acceptKey` | 采纳建议的输入框快捷键 | `Tab`（界面可录制为 `Alt+Slash`、`Ctrl+Enter` 等） |
@@ -145,7 +145,7 @@ dsh plugin --profile web add @yf-river/dsh-suggest-prompt
 ## 模型体验
 
 - **系统提示词**：把模型限定为「以用户口吻预测下一条提示词」，禁止生成内容或元文本，给出具体正反例；回复语言跟随会话（最后一条用户消息含 CJK → `简体中文`，否则 `English`）。
-- **模型看到的输入**：默认只有最后一轮的 `[User Message]` / `[Assistant Response]` 带标签块（已脱敏、受 `maxTranscriptChars` 约束）。
+- **模型看到的输入**：默认只有最后一轮的 `[User Message]` / `[Assistant Response]` 带标签块（已脱敏，受 `maxTranscriptChars` 与 `maxInputBytes` 双重约束，超出时先裁剪尾部）。
 - **免思考**：辅助请求默认携带 `reasoningEffort: off`（DeepSeek 序列化为 `thinking: disabled`），追求快速与低成本；模型不支持时自动去掉该字段重试一次（拒绝发生在任何网络 I/O 之前，几乎无额外开销）。
 - **成本**：自动生成在每个完成回合至多启动一次任务；显式「生成建议」可为无建议的同一回合再次调用。所有调用都受 `maxInputBytes` / `maxOutputTokens` 约束，主 agent 请求不增加任何 token。
 
@@ -295,11 +295,11 @@ The following are provided with defaults by the bundle's own `cordis.patch.yml` 
 
 | Field | Meaning | Default |
 |---|---|---|
-| `maxInputBytes` | Maximum UTF-8 bytes in the final framed user prompt | `4096` |
+| `maxInputBytes` | Maximum UTF-8 bytes in the final framed user prompt; also the byte budget the transcript tail is trimmed to (over-budget input is shortened, not rejected) | `16000` |
 | `maxOutputTokens` | Suggestion output-token cap | `512` |
 | `timeoutMs` | End-to-end auxiliary request deadline (ms) | `60000` |
 | `maxRecentTurns` | Transcript tail keeps at most this many recent completed turns | `1` (only the last turn's user input + assistant final answer) |
-| `maxTranscriptChars` | Transcript character budget | `12000` |
+| `maxTranscriptChars` | Transcript tail character budget (secondary; CJK is 3 bytes per character, so `maxInputBytes` governs the fit) | `12000` |
 | `maxSuggestionChars` | Visible-character cap for the suggestion | `240` |
 | `provider` / `model` | Each independently overrides the matching member of the main request route; omitted members inherit the main route | inherited (also editable from the WebUI) |
 | `acceptKey` | Composer shortcut that adopts a displayed suggestion | `Tab` (recordable in the UI as `Alt+Slash`, `Ctrl+Enter`, ...) |
@@ -327,7 +327,7 @@ The following are provided with defaults by the bundle's own `cordis.patch.yml` 
 ## Model Experience
 
 - **System prompt**: binds the model to predicting the user's next prompt in the user's own voice, forbids generating content or meta-text, and gives concrete examples and anti-examples; the reply language follows the conversation (`简体中文` when the last user message contains CJK, otherwise `English`).
-- **What the model sees**: by default only the last turn, framed as labelled `[User Message]` / `[Assistant Response]` blocks (redacted, bounded by `maxTranscriptChars`).
+- **What the model sees**: by default only the last turn, framed as labelled `[User Message]` / `[Assistant Response]` blocks (redacted; bounded by both `maxTranscriptChars` and `maxInputBytes`, trimmed from the oldest pair first).
 - **No thinking**: the auxiliary request carries `reasoningEffort: off` by default (DeepSeek serializes it as `thinking: disabled`) for speed and low cost; a model that rejects `off` retries once without the field (the rejection happens before any network I/O, so the retry is nearly free).
 - **Cost**: automatic generation starts at most one task per completed turn. An explicit **Suggest** action may call the model again for the same turn when no suggestion exists. All calls are bounded by `maxInputBytes` / `maxOutputTokens`; the main agent request gains zero tokens.
 

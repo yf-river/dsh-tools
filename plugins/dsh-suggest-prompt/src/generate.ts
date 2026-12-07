@@ -209,13 +209,62 @@ export function suggestionLanguage(pairs: readonly TranscriptPair[]): string {
   return 'English'
 }
 
+/** Labels that introduce one pair in the framed prompt, by role. */
+const FRAME_LABELS = { user: '[User Message]', assistant: '[Assistant Response]' } as const
+
+/** Separator between framed pairs. */
+const FRAME_SEPARATOR = '\n\n'
+
 /** Frame the kept pairs as labelled blocks so the model reads them as context. */
 function frameTranscript(pairs: readonly TranscriptPair[]): string {
   const blocks: string[] = []
+  for (const pair of pairs) blocks.push(`${FRAME_LABELS[pair.role]}\n${pair.text}`)
+  return blocks.join(FRAME_SEPARATOR)
+}
+
+/**
+ * UTF-8 bytes {@link frameTranscript} would produce for these pairs.
+ *
+ * The transcript budget is enforced in bytes because {@link Config.maxInputBytes}
+ * is a byte cap: measuring the tail in characters let a CJK conversation sit
+ * under its character budget while the framed prompt was already over the byte
+ * cap, so the byte check rejected every long Chinese answer instead of trimming
+ * it. Both numbers must be in the same unit for either one to bound anything.
+ * @param pairs - pairs to measure.
+ * @returns the framed byte length.
+ */
+function framedBytes(pairs: readonly TranscriptPair[]): number {
+  if (pairs.length === 0) return 0
+  let total = Buffer.byteLength(FRAME_SEPARATOR, 'utf8') * (pairs.length - 1)
   for (const pair of pairs) {
-    blocks.push(pair.role === 'user' ? `[User Message]\n${pair.text}` : `[Assistant Response]\n${pair.text}`)
+    total += Buffer.byteLength(FRAME_LABELS[pair.role], 'utf8') + 1 + Buffer.byteLength(pair.text, 'utf8')
   }
-  return blocks.join('\n\n')
+  return total
+}
+
+/**
+ * Cut text down to fit a UTF-8 byte budget, keeping its end.
+ *
+ * The tail is what a next-prompt prediction needs (the answer's conclusion, the
+ * offer to continue), matching the newest-first order {@link keepTail} uses.
+ * Slicing on code points keeps a multi-byte character or an emoji whole.
+ * @param text - text to cut.
+ * @param budget - byte budget for the result.
+ * @returns the longest tail of `text` within `budget` bytes.
+ */
+function truncateToBytes(text: string, budget: number): string {
+  if (budget <= 0) return ''
+  if (Buffer.byteLength(text, 'utf8') <= budget) return text
+  const chars = Array.from(text)
+  let used = 0
+  let start = chars.length
+  while (start > 0) {
+    const size = Buffer.byteLength(chars[start - 1] ?? '', 'utf8')
+    if (used + size > budget) break
+    used += size
+    start -= 1
+  }
+  return chars.slice(start).join('')
 }
 
 /** One redacted user/assistant exchange line ready for framing. */
@@ -231,12 +280,20 @@ export interface Transcript {
   readonly baseSeq: number
 }
 
-/** Keep the newest pairs while the budget lasts; always keep the newest one. */
-function keepTail(pairs: readonly TranscriptPair[], budget: number): number {
-  let remaining = budget
+/** Bounds a transcript tail must satisfy, matching the two configured limits. */
+export interface TranscriptBudget {
+  /** Character budget for the kept tail ({@link Config.maxTranscriptChars}). */
+  readonly maxChars: number
+  /** Byte budget for the framed prompt ({@link Config.maxInputBytes}). */
+  readonly maxBytes: number
+}
+
+/** Keep the newest pairs while the character budget lasts; always keep the newest one. */
+function keepTail(pairs: readonly TranscriptPair[], maxChars: number): number {
+  let remaining = maxChars
   let kept = 0
   for (const pair of [...pairs].reverse()) {
-    const cost = pair.role.length + pair.text.length + 2
+    const cost = pair.text.length + 2
     if (cost > remaining && kept > 0) break
     kept += 1
     remaining -= cost
@@ -248,22 +305,29 @@ function keepTail(pairs: readonly TranscriptPair[], budget: number): number {
  * Build the model-visible transcript from the retained fold state: user and
  * assistant pairs of the last `maxRecentTurns` completed turns (default 1 —
  * only the last completed turn's user input and assistant final answer),
- * tail-trimmed to `maxTranscriptChars`.
+ * tail-trimmed to the character budget and then to the byte budget.
+ *
+ * Both limits apply, and the byte budget must hold after framing: the caller
+ * rejects a framed prompt over {@link Config.maxInputBytes}, so a transcript
+ * that only respected a character budget would fail there instead of being
+ * trimmed. CJK text is three bytes per character, so the character budget alone
+ * never protected it. The newest pair survives every pass — a prompt with no
+ * transcript has nothing to suggest from — and it is cut from the front when it
+ * alone exceeds the byte budget.
  *
  * The state arrives pre-redacted and pre-filtered from
- * `applyTranscriptProjection`; this function only bounds the window and the
- * character budget. Reading fold state — rather than scanning session history
- * — is what keeps the plugin clear of the deprecated synchronous history
- * readers.
+ * `applyTranscriptProjection`; this function only bounds the window and the two
+ * budgets. Reading fold state — rather than scanning session history — is what
+ * keeps the plugin clear of the deprecated synchronous history readers.
  * @param state - the retained `suggestPromptTranscript` fold state.
  * @param maxRecentTurns - completed-turn tail to include (1 keeps only the last turn).
- * @param maxTranscriptChars - character budget for the kept tail.
+ * @param budget - character and byte bounds for the kept tail.
  * @returns the bounded transcript, or `undefined` when the window holds no text.
  */
 export function buildTranscript(
   state: SuggestPromptTranscriptState,
   maxRecentTurns: number,
-  maxTranscriptChars: number,
+  budget: TranscriptBudget,
 ): Transcript | undefined {
   const lastTurn = state.lastCompletedTurn
   if (lastTurn === 0) return undefined
@@ -272,15 +336,36 @@ export function buildTranscript(
   if (inWindow.length === 0) return undefined
   const pairs: TranscriptPair[] = inWindow.map(entry => ({ role: entry.role, text: entry.text }))
   const sourceMessageSeqs = inWindow.map(entry => entry.seq)
-  const keptCount = keepTail(pairs, Math.max(1, maxTranscriptChars))
+  const keptCount = keepTail(pairs, Math.max(1, budget.maxChars))
   const kept = pairs.slice(pairs.length - keptCount)
   const keptSeqs = sourceMessageSeqs.slice(sourceMessageSeqs.length - keptCount)
+  const fitted = fitToBytes(kept, Math.max(1, budget.maxBytes))
   return {
-    pairs: kept,
-    sourceMessageSeqs: keptSeqs,
-    // keptSeqs is a tail slice, so the newest retained seq is the baseSeq.
+    pairs: fitted,
+    sourceMessageSeqs: keptSeqs.slice(keptSeqs.length - fitted.length),
+    // The seq list is a tail slice, so the newest retained seq is the baseSeq.
     baseSeq: keptSeqs[keptSeqs.length - 1] ?? 0,
   }
+}
+
+/**
+ * Drop or cut pairs until the framed prompt fits the byte budget.
+ *
+ * Drops whole pairs from the oldest end first, then cuts the remaining newest
+ * pair's text from the front. Cutting rather than dropping keeps a long final
+ * answer usable: its tail is exactly the part that suggests what comes next.
+ * @param pairs - newest-last pairs already trimmed to the character budget.
+ * @param maxBytes - byte budget for the framed prompt.
+ * @returns the pairs to send, never empty when `pairs` was not.
+ */
+function fitToBytes(pairs: readonly TranscriptPair[], maxBytes: number): TranscriptPair[] {
+  let kept = [...pairs]
+  while (kept.length > 1 && framedBytes(kept) > maxBytes) kept = kept.slice(1)
+  if (kept.length === 0 || framedBytes(kept) <= maxBytes) return kept
+  const newest = kept[kept.length - 1]
+  if (newest === undefined) return []
+  const overhead = framedBytes([newest]) - Buffer.byteLength(newest.text, 'utf8')
+  return [{ role: newest.role, text: truncateToBytes(newest.text, maxBytes - overhead) }]
 }
 
 /**
@@ -372,7 +457,10 @@ export async function generateSuggestion(
   signal: AbortSignal,
 ): Promise<SuggestPromptStorageRecord | undefined> {
   signal.throwIfAborted()
-  const transcript = buildTranscript(transcriptState, config.maxRecentTurns ?? 1, config.maxTranscriptChars)
+  const transcript = buildTranscript(transcriptState, config.maxRecentTurns ?? 1, {
+    maxChars: config.maxTranscriptChars,
+    maxBytes: config.maxInputBytes,
+  })
   if (transcript === undefined) {
     throw new Error('suggest-prompt: session has no model-visible transcript to suggest from')
   }

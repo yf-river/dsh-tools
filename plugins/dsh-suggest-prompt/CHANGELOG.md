@@ -23,6 +23,27 @@ version it targets.
 
 ### Fixed
 
+- **The browser read route no longer fails permanently after one bad open.** The
+  read handler awaited `storageDomain.open()` with no catch, so any rejection
+  escaped as HTTP 400 on every 700 ms poll and the composer had nothing to
+  render. Worse, the opener cached its promise with `??=`, so a rejection — a
+  competing mount hitting the facility's `already-open` reservation, for
+  instance — stayed cached for the rest of the process: the plugin never retried
+  and never recovered without a restart. The plugin also never closed the domain
+  it opened, which is what leaves that name reserved for the next mount. The
+  slot now clears on rejection, the domain closes with its fiber, and an open
+  failure degrades to "no suggestion right now" plus one warning instead of a
+  failed request.
+- **A long Chinese answer no longer suppresses the suggestion.** The transcript
+  tail was trimmed against `maxTranscriptChars` (characters) while the framed
+  prompt was then rejected against `maxInputBytes` (UTF-8 bytes). Two CJK
+  characters cost six bytes, so the character budget never bound anything and
+  the byte check threw instead of trimming: every assistant answer over roughly
+  1300 Chinese characters lost its suggestion silently, with only one rate-free
+  `logger.warn` to show for it. The tail is now measured and cut in the same
+  unit as the cap — oldest pairs drop first, then the newest pair keeps its tail
+  — and the default `maxInputBytes` rises from 4096 to 16000, roughly one long
+  answer, so ordinary conversations fit without truncation.
 - **The ghost suggestion no longer paints over the composer's attachments row.**
   It was pinned with a fixed `top: calc(10px + 4px)` / `left: 16px` offset, which
   describes only a composer whose editor sits at the card's top edge — the

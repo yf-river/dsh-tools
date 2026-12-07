@@ -97,7 +97,14 @@ interface SessionState {
 
 /** Required LLM and session policy; this plugin adds no defaults. */
 export interface Config {
-  /** Maximum UTF-8 bytes in the final JSON-framed user prompt. */
+  /**
+   * Maximum UTF-8 bytes in the final JSON-framed user prompt.
+   *
+   * Also the byte budget the transcript tail is trimmed to, so the framed
+   * prompt never trips this check instead of being shortened: CJK text costs
+   * three bytes per character and would otherwise blow the cap on an ordinary
+   * long answer. Keep it comfortably above one turn of conversation.
+   */
   readonly maxInputBytes: number
   /** Auxiliary generation output-token cap. */
   readonly maxOutputTokens: number
@@ -105,7 +112,13 @@ export interface Config {
   readonly timeoutMs: number
   /** Transcript tail keeps at most this many recent completed turns (default 1: only the last completed turn). */
   readonly maxRecentTurns?: number
-  /** Transcript tail character budget before JSON framing. */
+  /**
+   * Transcript tail character budget before JSON framing.
+   *
+   * Secondary to {@link Config.maxInputBytes}: two CJK characters cost six
+   * bytes, so this bounds pathological single-pair input while the byte budget
+   * governs how much actually fits.
+   */
   readonly maxTranscriptChars: number
   /** Visible-character cap for the generated suggestion. */
   readonly maxSuggestionChars: number
@@ -245,9 +258,30 @@ async function applyWithProjections(ctx: Context, config: Config): Promise<void>
 
   // Lazy, shared, and single-flight: the RPC handler and the generator both
   // read this promise, so the domain is opened exactly once per plugin mount.
+  //
+  // A rejected open MUST NOT be retained. The facility reserves the domain name
+  // for the whole duration of `open()`, so a competing opener — another fiber
+  // mounting this plugin, or a reload that outlived its predecessor — receives
+  // `already-open` and rejects. Caching that rejection turned one lost race into
+  // a permanent failure: every later read re-awaited the same rejected promise
+  // and the browser route answered HTTP 400 for the rest of the process's life,
+  // which is how the composer showed no suggestion for days after a reload.
+  // Clearing the slot on rejection restores the retry that the reservation
+  // window makes safe.
+  /** Domains this fiber opened, closed when it unloads so the name is reusable. */
+  const openedDomains = new Set<SuggestPromptDomain>()
   let domainPromise: Promise<SuggestPromptDomain> | undefined
   const domain = (): Promise<SuggestPromptDomain> => {
-    domainPromise ??= ctx.storageDomain.open(suggestPromptDomainSpec)
+    domainPromise ??= ctx.storageDomain.open(suggestPromptDomainSpec).then(
+      (opened) => {
+        openedDomains.add(opened)
+        return opened
+      },
+      (error: unknown) => {
+        domainPromise = undefined
+        throw error
+      },
+    )
     return domainPromise
   }
 
@@ -305,7 +339,18 @@ async function applyWithProjections(ctx: Context, config: Config): Promise<void>
     }
     const sessionId = sessionIdOf(body)
     if (sessionId === undefined) return null
-    const opened = await domain()
+    // A store that cannot be opened is "no suggestion right now", not a failed
+    // request: the caller is the composer, which only wants something to show.
+    // Letting the rejection escape answered HTTP 400 on every poll, so a single
+    // transient open failure also blanked the response body the client reads.
+    let opened: SuggestPromptDomain
+    try {
+      opened = await domain()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      ctx.logger.warn(`suggest-prompt: could not open the suggestion store: ${message}`)
+      return null
+    }
     const session = ctx.sessions.get(sessionId)
     if (session !== undefined) {
       if (lifecycleProjection.stateOf(session).running) return null
@@ -478,6 +523,14 @@ async function applyWithProjections(ctx: Context, config: Config): Promise<void>
       state.pending?.controller.abort()
       state.pending = undefined
     }
+    // Release the domain name. The facility reserves it for as long as the
+    // domain is open, so a plugin that never closes leaves the next mount — a
+    // reload, or a second profile entry sharing this domain — rejected with
+    // `already-open`. Closure drains queued writes first, so a suggestion
+    // committed just before unload still lands.
+    const closing = [...openedDomains]
+    openedDomains.clear()
+    for (const opened of closing) void opened.close().catch(() => {})
   })
 
   // The browser read endpoint. `connection.fetch.register` claims an exact

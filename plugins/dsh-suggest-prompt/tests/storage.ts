@@ -35,6 +35,8 @@ export interface FakeStorageDomain {
   deletes: number
   /** Reject every `put` when set — the store-failure path. */
   failWrites?: Error
+  /** Count of `close` calls, to assert the fiber released the domain name. */
+  closes: number
 }
 
 /**
@@ -47,6 +49,7 @@ export function createFakeDomain(): FakeStorageDomain {
     records,
     puts: 0,
     deletes: 0,
+    closes: 0,
     failWrites: undefined as Error | undefined,
   }
   const table: FakeTable = {
@@ -63,6 +66,9 @@ export function createFakeDomain(): FakeStorageDomain {
     },
   }
   return {
+    close: async () => {
+      state.closes += 1
+    },
     table: (name: string) => {
       if (name !== 'sessions') throw new Error(`unexpected table ${name}`)
       return table
@@ -87,6 +93,9 @@ export function createFakeDomain(): FakeStorageDomain {
     },
     set failWrites(value: Error | undefined) {
       state.failWrites = value
+    },
+    get closes() {
+      return state.closes
     },
   }
 }
