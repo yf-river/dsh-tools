@@ -85,9 +85,9 @@ test('空回复和仅推理的正常结束不能冒充回答',async()=>{
 test('拒绝正文可见并保留失败原因，content_filter 不标为成功',async()=>{
  const {assembled,chunks}=await collect([raw({refusal:'无法处理此请求'},'content_filter'),done([{type:'message',content:[{type:'refusal',refusal:'无法处理此请求'}]}])])
  assert.deepEqual(assembled.blocks(),[{type:'text',text:'无法处理此请求'}])
- assert.equal(chunks.at(-1).reason.kind,'error');assert.equal(chunks.at(-1).reason.failure.code,'REFUSAL')
+ assert.equal(chunks.at(-1).reason.kind,'error');assert.equal(chunks.at(-1).reason.failure.code,'CONTENT_REFUSED')
  const filtered=await collect([raw({},'content_filter'),done([])])
- assert.equal(filtered.chunks.at(-1).reason.failure.code,'REFUSAL')
+ assert.equal(filtered.chunks.at(-1).reason.failure.code,'CONTENT_REFUSED')
 })
 test('截断的工具调用不会发出可执行 block-end',async()=>{
  const chunks=[]

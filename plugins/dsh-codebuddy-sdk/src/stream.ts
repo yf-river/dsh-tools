@@ -175,7 +175,9 @@ export async function* translateStep(source: AsyncIterator<ModelEvent>, bridge: 
       const usage = usageOf(rawUsage ?? (fallback && (Number(fallback.inputTokens) > 0 || Number(fallback.outputTokens) > 0) ? fallback : undefined))
       if (usage) yield { type: 'usage', usage }
       if (refusal || stop === 'content_filter') {
-        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'REFUSAL', message: refusal || '模型拒绝了本次请求（content_filter）' } } }
+        // 失败码必须取自 `LLM_FAILURE_CODES`：`REFUSAL` 从未在其中，宿主会把它当成
+        // 未知码，错误分类与重试策略都拿不到语义。`CONTENT_REFUSED` 是内容审核拒绝。
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTENT_REFUSED', message: refusal || '模型拒绝了本次请求（content_filter）' } } }
       } else {
         if (!truncated && !calls.length && !completed.some(item => item.block.type === 'text' && item.block.text.trim())) throw new LlmError('模型正常结束但未返回可用回复', 'EMPTY_RESPONSE')
         yield { type: 'finish', reason: calls.length ? { kind: 'tool-calls' } : truncated ? { kind: 'max-tokens' } : { kind: 'stop' } }
