@@ -6,17 +6,25 @@
  *   createTracker 每个会话的预览状态，以及从会话事件里自动发现「该预览什么」
  */
 
+import { styleElement } from './edits.js'
+import { designWriteScope } from './history.js'
+import { identifyTarget, canonicalPath, matchesTarget, fileEntry } from './design-scope.js'
+import { atomicWrite, createTransactions, fingerprint, readItem, studioError } from './design-transactions.js'
+import { directoryPageSettings, pageSettingsBytes } from './design-page-settings.js'
+import { originalOf, metaOfFile } from './look.js'
+import { readPages, savePages, patchPages, recoverOriginal, fileOriginal } from './page-settings.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tokensOf } from './system.js'
 import { createJsonStringDecoder } from './draft.js'
 
 const HTML_EXT = /\.html?$/i
-const LOCAL_URL = /^(?:https?:\/\/)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{2,5})(\/[^\s]*)?$/i
 // 带主机名的完整地址（含局域网 IP、内网域名）。本机名仍走 LOCAL_URL，这里只认带 host 的写法。
 const REMOTE_URL = /^(https?):\/\/([^\s\/:]+)(?::(\d{2,5}))?(\/[^\s]*)?$/i
+const LOCAL_URL = /^(?:https?:\/\/)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{2,5})(\/[^\s]*)?$/i
 // 命令输出里的本机地址（开发服务器启动时会打印）
 const URL_IN_TEXT = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{2,5})(\/[^\s"'`<>)\]]*)?/gi
 const LIVE_MS = 120000 // 事件时间离现在超过这么久就当是重放历史
@@ -37,9 +45,10 @@ const BG_JOB = /\bbackground job\s+`?([\w.:-]{3,})/i
 const MAX_SCREENS = 60 // 右侧最多显示几屏，再多的收起来并提示（画布同时只挂 24 屏，见 client.js 的 LIVE_MAX）
 const MAX_ROUTES = 300 // 开发服务器的路由先都记着（只为算出收起了几屏）；再多就是写飞了
 
-// 设计类型：决定右侧用什么画幅显示（网页框、手机、小程序、平板、桌面软件窗口、海报、幻灯片、邮件、图表）
-import { KINDS } from './kinds.js'
+// 设计类型：决定右侧用什么画幅显示（网页框、手机、小程序、平板、桌面软件窗口、嵌入式屏幕、海报、幻灯片、邮件、简历、单据证书、数据大屏、图表）
+import { KINDS, sizeFits } from './kinds.js'
 import { mockOf } from './mock.js'
+import { pageUsesComponents, dirReader } from './comp-io.js'
 export { KINDS }
 const KIND_ALIAS = {
   website: 'web', site: 'web', page: 'web', landing: 'web', dashboard: 'web',
@@ -47,12 +56,16 @@ const KIND_ALIAS = {
   mini: 'miniprogram', miniapp: 'miniprogram', weapp: 'miniprogram', wechat: 'miniprogram', 小程序: 'miniprogram',
   pad: 'tablet', ipad: 'tablet',
   pc: 'desktop', electron: 'desktop', tauri: 'desktop', mac: 'desktop', macos: 'desktop', windows: 'desktop', win: 'desktop', 桌面: 'desktop', 桌面软件: 'desktop',
+  hmi: 'embedded', mcu: 'embedded', stm32: 'embedded', lvgl: 'embedded', qml: 'embedded', qt: 'embedded', 嵌入式: 'embedded', 嵌入式屏幕: 'embedded', 工控屏: 'embedded', 中控屏: 'embedded', 'embedded screen': 'embedded',
   social: 'poster', image: 'poster', banner: 'poster', card: 'poster', flyer: 'poster', cover: 'poster',
   slide: 'slides', deck: 'slides', ppt: 'slides', presentation: 'slides',
   mail: 'email', newsletter: 'email', edm: 'email',
-  mindmap: 'diagram', 'mind-map': 'diagram', roadmap: 'diagram', architecture: 'diagram', arch: 'diagram', flowchart: 'diagram', 思维导图: 'diagram', 导图: 'diagram', 脑图: 'diagram', 路线图: 'diagram', 技术路线图: 'diagram', 架构图: 'diagram', 图表: 'diagram',
+  cv: 'resume', 'résumé': 'resume', 简历: 'resume', 履历: 'resume', 个人简历: 'resume',
+  documents: 'document', invoice: 'document', receipt: 'document', quote: 'document', quotation: 'document', certificate: 'document', 'business card': 'document', 单据: 'document', 发票: 'document', 收据: 'document', 报价单: 'document', 证书: 'document', 奖状: 'document', 合同: 'document', 名片: 'document', 单据证书: 'document',
+  dataviz: 'bigscreen', datascreen: 'bigscreen', 'data screen': 'bigscreen', 'big screen': 'bigscreen', 大屏: 'bigscreen', 数据大屏: 'bigscreen', 可视化大屏: 'bigscreen', 驾驶舱: 'bigscreen',
+  mindmap: 'diagram', 'mind-map': 'diagram', roadmap: 'diagram', architecture: 'diagram', arch: 'diagram', flowchart: 'diagram', 思维导图: 'diagram', 导图: 'diagram', 脑图: 'diagram', 路线图: 'diagram', 技术路线图: 'diagram', 架构图: 'diagram', 图表: 'diagram', 路线图与导图: 'diagram', '路线图·导图': 'diagram',
   dsh: 'dshplugin', 'dsh-plugin': 'dshplugin', dshplug: 'dshplugin', harness: 'dshplugin', dsh插件: 'dshplugin', 'dsh 插件': 'dshplugin',
-  frame: 'framed', 外框: 'framed', 自定外框: 'framed', 套外框: 'framed',
+  frame: 'framed', 外框: 'framed', 自定外框: 'framed', 套外框: 'framed', 外壳: 'framed', 自定义外壳: 'framed',
 }
 
 /** 类型名（含常见别名）→ KINDS 里的一个；认不出返回 '' */
@@ -69,12 +82,18 @@ export function parseSize(input) {
   if (!m) return ''
   const w = Number(m[1])
   const h = Number(m[2])
-  if (w < 100 || h < 100 || w > 8000 || h > 8000) return ''
+  // 64 起：嵌入式小屏（160×80、128×64）；别的类型太小的到 look.js / 右侧栏会退回默认画幅
+  if (w < 64 || h < 64 || w > 8000 || h > 8000) return ''
   return `${w}x${h}`
 }
 
 /** 右侧显示的几屏：超过上限时留最新生成的，最早的先收起来。keep：正打开的那屏，不在里面也留着（挤掉最早的一屏） */
-export function listScreens(root, keep = '') {
+/** 写的是不是组件文件（某个目录下 components/ 里的 HTML，#30） */
+const inCompDir = (abs) => path.basename(path.dirname(String(abs || ''))) === 'components'
+/** 下一页正文先到时草稿挂在哪个文件夹：写的是组件（components/x.html）就挂在设计根目录，不挂进 components/ */
+const draftDirOf = (abs) => (inCompDir(abs) ? path.dirname(path.dirname(abs)) : path.dirname(abs))
+
+export function listScreens(root, keep = '', order = manifestOrder(root)) {
   const born = screensByBirth(root)
   let kept = born.slice(-MAX_SCREENS)
   if (keep && !kept.includes(keep)) {
@@ -82,7 +101,7 @@ export function listScreens(root, keep = '') {
     // 按创建顺序放回原位（打开文件夹取的是最早的一屏，别排到最后）；不在顶层的（一般不会有）放最后
     kept = born.includes(keep) ? born.filter((x) => x === keep || kept.includes(x)) : [...kept, keep]
   }
-  return inManifestOrder(root, kept)
+  return inManifestOrder(kept, order)
 }
 
 /**
@@ -106,8 +125,8 @@ export function exportOrder(shown, hidden, order) {
 }
 
 /** 目录里所有的屏。按文件名找、改全套的时候用这个，别漏掉收起来的 */
-export function allScreens(root) {
-  return inManifestOrder(root, screensByBirth(root))
+export function allScreens(root, order = manifestOrder(root)) {
+  return inManifestOrder(screensByBirth(root), order)
 }
 
 /** 顶层的 HTML 文件，按创建时间（= 模型生成的顺序）排 */
@@ -130,22 +149,45 @@ function screensByBirth(root) {
 }
 
 /** 有设计清单（design.json，从设计库来的模板 / 分享过的设计）：按清单里的顺序排，清单外的（模型后加的）按创建时间排在后面 */
-function inManifestOrder(root, names) {
-  const order = manifestOrder(root)
+function inManifestOrder(names, order) {
   if (!order.length) return names
   const rank = new Map(order.map((f, i) => [f.toLowerCase(), i]))
   const listed = names.filter((x) => rank.has(x.toLowerCase())).sort((a, b) => rank.get(a.toLowerCase()) - rank.get(b.toLowerCase()))
   return [...listed, ...names.filter((x) => !rank.has(x.toLowerCase()))]
 }
 
-/** design.json 里 screens 的文件名（读不了、写错了都当没有） */
-export function manifestOrder(root) {
-  let m
+function readDesignManifest(root) {
   try {
-    const raw = fs.readFileSync(path.join(root, 'design.json'), 'utf8')
-    if (raw.length > 256 * 1024) return []
-    m = JSON.parse(raw)
-  } catch { return [] }
+    const file = path.join(root, 'design.json')
+    const st = fs.lstatSync(file)
+    if (!st.isFile() || st.size > 256 * 1024) return null
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch { return null }
+}
+
+function designAccent(root, manifest) {
+  if (typeof manifest?.accent === 'string' && manifest.accent.length <= 128 && manifest.accent.trim()) return manifest.accent.trim()
+  try {
+    const file = path.join(root, 'tokens.css')
+    const st = fs.lstatSync(file)
+    if (!st.isFile() || st.size > 256 * 1024) return ''
+    const vars = tokensOf(fs.readFileSync(file, 'utf8'))
+    const names = Object.keys(vars).filter(n => !/ink|text|fg|on-|soft|veil|line|muted|bg/i.test(n))
+    let key = names.find(n => /(?:^|-)(?:primary|brand)(?:-(?:500|base|main|default))?$/i.test(n)) || names.find(n => /primary|brand|accent/i.test(n))
+    const seen = new Set()
+    while (key && !seen.has(key)) {
+      seen.add(key)
+      const value = vars[key]?.trim() || ''
+      const alias = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value)
+      if (!alias) return value.length <= 128 ? value : ''
+      key = alias[1]
+    }
+  } catch { /* A first draft can precede its stylesheet. */ }
+  return ''
+}
+
+/** design.json 里 screens 的文件名（读不了、写错了都当没有） */
+export function manifestOrder(root, m = readDesignManifest(root)) {
   if (!m || !Array.isArray(m.screens)) return []
   return m.screens.map((s) => (s && typeof s.file === 'string' ? s.file : typeof s === 'string' ? s : '')).filter((f) => f && !/[\\/]/.test(f) && HTML_EXT.test(f)).slice(0, MAX_SCREENS)
 }
@@ -174,7 +216,7 @@ export function fromBashPath(p, platform = process.platform) {
 }
 
 /**
- * @returns {{ kind: 'file', file, root } | { kind: 'proxy', host, scheme, port, path }}
+ * @returns {{ kind: 'file', file, root } | { kind: 'proxy', port, path }}
  * @throws Error 带中文说明
  */
 export function parseTarget(input, cwd = os.homedir()) {
@@ -225,15 +267,16 @@ export function parseTarget(input, cwd = os.homedir()) {
   } else if (!HTML_EXT.test(p)) {
     throw new Error(`只能预览 .html 文件：${p}`)
   }
-  return { kind: 'file', file: p, root: path.dirname(p) }
+  return { kind: 'file', file: p, root: path.dirname(p), ...(st.isDirectory() ? { directory: true } : {}) }
 }
 
 function proxyTarget(port, pathname, host = '127.0.0.1', scheme = 'http') {
   if (!(port >= 1 && port <= 65535)) throw new Error(`端口不对：${port}`)
+  // host / scheme 只有远程目标才有意义；本机目标保持不写，下游据此判断要不要走远程转发。
+  const remote = host !== '127.0.0.1' && host !== 'localhost' && host !== '0.0.0.0' && host !== '::1' && host !== '[::1]'
   return {
     kind: 'proxy',
-    host,
-    scheme,
+    ...(remote ? { host, scheme } : {}),
     port,
     path: pathname.startsWith('/') ? pathname : '/' + pathname,
   }
@@ -248,20 +291,19 @@ export function urlFor(target, origin) {
   return origin + target.path
 }
 
-/** 工具栏上显示的短名字 */
+/** 工具栏上显示的短名字；远程目标用它自己的主机名，本机目标仍显示 localhost */
 export function labelOf(target) {
   if (target.kind === 'file') return path.basename(target.file)
-  const host = target.host || '127.0.0.1'
-  // 本机目标保持原来的 localhost 写法，避免本地开发时标签变成 127.0.0.1。
-  const isLocal = host === '127.0.0.1' || host === '0.0.0.0'
-  const shown = isLocal ? 'localhost' : host
-  return `${shown}:${target.port}${target.path === '/' ? '' : target.path}`
+  // 远程目标写 localhost 会指到访问者自己的机器，误导排查；主机名原样带上
+  const host = target.host && target.host !== '127.0.0.1' ? target.host : 'localhost'
+  return `${host}:${target.port}${target.path === '/' ? '' : target.path}`
 }
 
 export function sameTarget(a, b) {
   if (!a || !b || a.kind !== b.kind) return false
   if (a.kind === 'file') return a.file === b.file
-  return (a.host || '127.0.0.1') === (b.host || '127.0.0.1') && a.port === b.port && a.path === b.path
+  // 不同机器上的同端口是两个目标，只比端口会把它们当成同一个
+  return a.port === b.port && a.path === b.path && (a.host || '') === (b.host || '')
 }
 
 /** 工具参数（JSON 字符串或对象）里的写文件路径；不是写文件返回 '' */
@@ -324,7 +366,7 @@ export function devServerIn(command, text, skipPorts = new Set()) {
 // ── 预览里直接改字：在 HTML 源码的文字部分里找到那一处换掉 ──────────────────────
 
 /** 一份文件内容的指纹（撤销改字时核对文件后来没被别处改过） */
-const sigOf = (text) => crypto.createHash('sha1').update(String(text)).digest('hex').slice(0, 16)
+export const sigOf = (text) => crypto.createHash('sha1').update(String(text)).digest('hex').slice(0, 16)
 
 /** 标签、注释、脚本 / 样式这类不算文字的块；剩下的就是页面上看得到的字 */
 const NOT_TEXT = /<!--[\s\S]*?-->|<(script|style|textarea|noscript|template|title)\b[^>]*>[\s\S]*?<\/\1\s*>|<[^>]*>/gi
@@ -407,9 +449,19 @@ export function replaceText(html, before, after, nth = 0, raw = '') {
 /** 开头标签（属性值里可以有 >）；注释整块跳过，脚本 / 样式 / 模板这类连内容一起跳过（模板里的元素不在页面上；<SCRIPT> 大写也算） */
 const TAG_SCAN = /<!--[\s\S]*?-->|<(script|style|textarea|title|template)\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/\1\s*>|<([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g
-/** 能调的几项；值只许数字、单位、颜色、var(--x) 这类，引号、分号、尖括号一律不收 */
-export const STYLE_PROPS = ['font-size', 'font-weight', 'color', 'background', 'border-radius', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'gap']
-const STYLE_VALUE = /^[\w\s#%.,()+-]{1,80}$/
+/**
+ * 能调的几项（文字、颜色、间距、边框与阴影、布局与尺寸五组）；值只许数字、单位、颜色、var(--x)、关键字这类，
+ * 引号、分号、尖括号、冒号、斜杠、反斜杠一律不收（url(、expression 另外挡）。
+ * 负数（-0.02em）、小数（1.5）、auto、百分比、fit-content、多层阴影（0 4px 12px rgba(0, 0, 0, 0.12)）都收
+ */
+export const STYLE_PROPS = ['font-size', 'font-weight', 'color', 'background', 'border-radius', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'gap',
+  'line-height', 'letter-spacing', 'text-align', 'opacity',
+  'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'border-width', 'border-style', 'border-color', 'box-shadow',
+  'flex-direction', 'justify-content', 'align-items', 'width', 'height']
+const STYLE_VALUE = /^[\w\s#%.,()+-]{1,160}$/
+/** 值最长几个字：阴影（多层的）放宽到 160，别的 80 */
+const styleMax = (prop) => (prop === 'box-shadow' ? 160 : 80)
 
 function attrsOf(s) {
   const out = {}
@@ -467,16 +519,21 @@ function splitDecls(s) {
 
 /**
  * 把 css（属性 → 值，值为空 = 去掉这一条）并进原来的 style（已解开实体的文字）：改过的原地换（同名的几条只留一条），新的放最后；
- * 写 background 时去掉 background-color / -image（不然前后打架）。自定义属性（--x）区分大小写，原样留着。
+ * 写 background 时去掉 background-color / -image，写 border-width / -style / -color 时去掉四边各自的那项（不然前后打架）。
+ * 原来那条后面还写着会盖过它的简写（margin-top 在前、margin 在后；line-height 在前、font 在后）：挪到最后，不然原地换了也白换。
+ * 自定义属性（--x）区分大小写，原样留着。
  */
 export function mergeStyle(style, css) {
   const decls = declsOf(style)
   for (const [k, v] of Object.entries(css || {})) {
     const prop = k.toLowerCase()
-    if (prop === 'background') for (let i = decls.length - 1; i >= 0; i--) if (/^background-(color|image)$/.test(decls[i][0])) decls.splice(i, 1)
-    const i = decls.findIndex(([p]) => p === prop)
+    const kills = KILLS[prop]
+    if (kills) for (let i = decls.length - 1; i >= 0; i--) if (kills.includes(decls[i][0])) decls.splice(i, 1)
+    let i = decls.findIndex(([p]) => p === prop)
     for (let j = decls.length - 1; j > i && i >= 0; j--) if (decls[j][0] === prop) decls.splice(j, 1)
     if (!v) { if (i >= 0) decls.splice(i, 1); continue }
+    const over = OVERRIDERS[prop]
+    if (i >= 0 && over && decls.slice(i + 1).some(([p]) => p !== prop && over.includes(p))) { decls.splice(i, 1); i = -1 }
     if (i >= 0) decls[i][1] = v
     else decls.push([prop, v])
   }
@@ -495,7 +552,7 @@ export function cleanCss(css) {
     const prop = String(k).toLowerCase()
     const val = String(v ?? '').trim()
     if (!STYLE_PROPS.includes(prop)) continue
-    if (val && (!STYLE_VALUE.test(val) || /url\s*\(|expression/i.test(val))) continue
+    if (val && (!STYLE_VALUE.test(val) || val.length > styleMax(prop) || /url\s*\(|expression/i.test(val))) continue
     out[prop] = val
   }
   return Object.keys(out).length ? out : null
@@ -522,19 +579,31 @@ const blankComments = (text) => String(text || '').replace(/\/\*[\s\S]*?\*\//g, 
 function ruleAt(text, sel, n = 0) {
   const want = normSel(sel)
   if (!want || want.length > 400) return null
-  const src = blankComments(text)
-  // HTML 只看 <style> 里面（脚本、正文里像 CSS 的字不算）
+  const raw = String(text || '')
+  // HTML 只看 <style> 里面（脚本、正文里像 CSS 的字不算）；HTML 注释、<script>、<template> 里写着的 <style> 浏览器不当样式表，也不算
+  // （本页同类一起改会照这里找到的位置写回 HTML，不能写进脚本里）。CSS 注释只在这几段里换成空格
   const regions = []
-  if (/<style\b/i.test(src)) {
-    const re = /<style\b[^>]*>/gi
+  let src
+  if (/<style\b/i.test(raw)) {
+    const re = /<!--[\s\S]*?(?:-->|$)|<(script|template|textarea|title|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<style\b[^>]*>/gi
     let m
-    while ((m = re.exec(src))) {
+    let out = ''
+    let last = 0
+    while ((m = re.exec(raw))) {
+      if (!/^<style/i.test(m[0])) continue
       const from = m.index + m[0].length
-      const end = src.slice(from).search(/<\/style\s*>/i)
-      regions.push([from, end < 0 ? src.length : from + end])
-      re.lastIndex = end < 0 ? src.length : from + end
+      const end = raw.slice(from).search(/<\/style\s*>/i)
+      const to = end < 0 ? raw.length : from + end
+      out += raw.slice(last, from) + blankComments(raw.slice(from, to))
+      last = to
+      regions.push([from, to])
+      re.lastIndex = to
     }
-  } else regions.push([0, src.length])
+    src = out + raw.slice(last)
+  } else {
+    src = blankComments(raw)
+    regions.push([0, src.length])
+  }
   let k = 0
   for (const [from, to] of regions) {
     let start = from
@@ -578,41 +647,94 @@ function closeOf(src, brace) {
   return -1
 }
 
-/** 写 background 时一起去掉的（和 mergeStyle 一样：不然前后打架） */
-const killsOf = (props) => new Set(props.flatMap((p) => (p === 'background' ? ['background', 'background-color', 'background-image'] : [p])))
+const SIDES = ['top', 'right', 'bottom', 'left']
+/** 写这一项时顺手去掉的（它们被这一项整个盖住，留着前后打架）：background 去掉 -color / -image；border-width 去掉四边各自的粗细，样式、颜色同理 */
+const KILLS = {
+  background: ['background-color', 'background-image'],
+  'border-width': SIDES.map((s) => `border-${s}-width`),
+  'border-style': SIDES.map((s) => `border-${s}-style`),
+  'border-color': SIDES.map((s) => `border-${s}-color`),
+}
+const killsOf = (props) => new Set(props.flatMap((p) => [p, ...(KILLS[p] || [])]))
 
 /** 行内 style 写了这些，就会盖过样式表里的 p（简写、分写都算） */
 const CORNERS = ['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius']
+/** 只管某一边的边框简写（border-top: 1px solid）和逻辑方向的（border-inline…） */
+const BORDER_SIDES = [...SIDES.map((s) => `border-${s}`), 'border-block', 'border-inline', 'border-block-start', 'border-block-end', 'border-inline-start', 'border-inline-end']
+const borderOver = (c) => [`border-${c}`, 'border', ...BORDER_SIDES, ...SIDES.map((s) => `border-${s}-${c}`),
+  ...['block', 'inline'].flatMap((d) => [`border-${d}-${c}`, `border-${d}-start-${c}`, `border-${d}-end-${c}`])]
+const boxOver = (box, side) => {
+  const axis = side === 'top' || side === 'bottom' ? 'block' : 'inline'
+  const end = side === 'top' || side === 'left' ? 'start' : 'end'
+  return [`${box}-${side}`, box, `${box}-${axis}`, `${box}-${axis}-${end}`]
+}
 const OVERRIDERS = {
   background: ['background', 'background-color', 'background-image'],
   'font-size': ['font-size', 'font'],
   'font-weight': ['font-weight', 'font'],
+  'line-height': ['line-height', 'font'],
   'border-radius': ['border-radius', ...CORNERS],
   gap: ['gap', 'grid-gap', 'row-gap', 'column-gap', 'grid-row-gap', 'grid-column-gap'],
-  'padding-top': ['padding-top', 'padding', 'padding-block', 'padding-block-start'],
-  'padding-right': ['padding-right', 'padding', 'padding-inline', 'padding-inline-end'],
-  'padding-bottom': ['padding-bottom', 'padding', 'padding-block', 'padding-block-end'],
-  'padding-left': ['padding-left', 'padding', 'padding-inline', 'padding-inline-start'],
+  ...Object.fromEntries(['padding', 'margin'].flatMap((box) => SIDES.map((s) => [`${box}-${s}`, boxOver(box, s)]))),
+  'border-width': borderOver('width'),
+  'border-style': borderOver('style'),
+  'border-color': borderOver('color'),
+  'flex-direction': ['flex-direction', 'flex-flow'],
+  'justify-content': ['justify-content', 'place-content'],
+  'align-items': ['align-items', 'place-items'],
+  width: ['width', 'inline-size'],
+  height: ['height', 'block-size'],
 }
-/** 逻辑内边距（跟书写方向走）：拆不准，行内写了就别改共用规则 */
+/** 逻辑内外边距（跟书写方向走）：拆不准，行内写了就别改共用规则 */
 const LOGICAL_PAD = /^padding-(block|inline)(-start|-end)?$/
+const LOGICAL_BOX = { padding: LOGICAL_PAD, margin: /^margin-(block|inline)(-start|-end)?$/ }
+/** 边框只管某一边、逻辑方向的写法：拆不准 */
+const SIDE_BORDER = /^border-(top|right|bottom|left|block|inline)(-start|-end)?(-width|-style|-color)?$/
 const overridersOf = (props) => new Set(props.flatMap((p) => OVERRIDERS[p] || [p]))
+/** 简写 → 拆开处理（或拆不了就退回只改这一处），清行内时不整条去掉 */
+const SPLIT_SHORT = new Set(['padding', 'margin', 'border', 'font', 'flex-flow', 'place-content', 'place-items'])
 
-/** padding 简写拆成上右下左四个值（括号里的空格不拆）；用了 var()/env()、个数不对：null（拆不准） */
-function expandBox(v) {
+const BORDER_STYLES = /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/i
+const BORDER_WIDTH = /^(thin|medium|thick|-?[\d.]+[a-z%]*|calc\(.*\))$/i
+/** border 简写拆成粗细、样式、颜色（没写的给初始值：medium / none / currentcolor）；用了 var()、认不出：null（拆不准） */
+function splitBorder(v) {
   let s = String(v || '').trim()
   const imp = /!\s*important\s*$/i.test(s)
   if (imp) s = s.replace(/!\s*important\s*$/i, '').trim()
-  if (/\b(var|env|attr)\s*\(/i.test(s)) return null
+  if (!s || /\b(var|env|attr)\s*\(/i.test(s)) return null
+  const out = {}
+  for (const tok of wordsOf(s)) {
+    const c = BORDER_STYLES.test(tok) ? 'style' : BORDER_WIDTH.test(tok) ? 'width' : 'color'
+    if (out[c]) return null
+    out[c] = tok
+  }
+  if (/^(inherit|initial|unset|revert|revert-layer)$/i.test(s)) return null
+  const all = { width: out.width || 'medium', style: out.style || 'none', color: out.color || 'currentcolor' }
+  for (const c of Object.keys(all)) if (imp) all[c] += ' !important'
+  return all
+}
+
+/** 按顶层空白拆开（括号里的空格不拆） */
+function wordsOf(s) {
   const t = []
   let depth = 0
   let cur = ''
-  for (const ch of s) {
+  for (const ch of String(s)) {
     if (ch === '(') depth++
     else if (ch === ')') depth = Math.max(0, depth - 1)
     if (/\s/.test(ch) && !depth) { if (cur) t.push(cur); cur = '' } else cur += ch
   }
   if (cur) t.push(cur)
+  return t
+}
+
+/** padding / margin 简写拆成上右下左四个值（括号里的空格不拆）；用了 var()/env()、个数不对：null（拆不准） */
+function expandBox(v) {
+  let s = String(v || '').trim()
+  const imp = /!\s*important\s*$/i.test(s)
+  if (imp) s = s.replace(/!\s*important\s*$/i, '').trim()
+  if (/\b(var|env|attr)\s*\(/i.test(s)) return null
+  const t = wordsOf(s)
   if (t.length < 1 || t.length > 4) return null
   const [a, b = a, c = a, d = b] = t
   return [a, b, c, d].map((x) => (imp ? `${x} !important` : x))
@@ -639,8 +761,10 @@ function putStyle(html, x, a, style) {
 
 /**
  * 共用规则改了 props 以后，页面上那个元素（loc，见 findTag）行内 style 里会盖过它的都去掉（见 OVERRIDERS），不然改了规则这里看着没变。
- * 行内 padding 简写只改了其中几边：拆成四边，只去掉改了的那几边，别的边照旧。
- * 拆不了（简写里用了 var()、个数不对），或行内写了 font 简写又改了字号 / 粗细：{ ok: false, reason: 'inline' }，调用方别改共用规则（改了这里也看不出变化）。
+ * 行内 padding / margin 简写只改了其中几边：拆成四边，只去掉改了的那几边，别的边照旧；
+ * 行内 border 简写只改了粗细 / 样式 / 颜色里的几项：拆成三项，只去掉改了的，别的照旧。
+ * 拆不了（简写里用了 var()、个数不对、只管某一边的边框简写、逻辑方向的写法），或行内写了 font 简写又改了字号 / 粗细 / 行高
+ * （flex-flow / place-content / place-items 同理）：{ ok: false, reason: 'inline' }，调用方别改共用规则（改了这里也看不出变化）。
  * 找不到元素、行内没写：原样给回。
  * @returns {{ ok: true, html } | { ok: false, reason: 'inline' }}
  */
@@ -652,25 +776,45 @@ export function clearInline(html, loc, props) {
   const decls = declsOf(style)
   const has = (p) => decls.some(([q]) => q === p)
   const list = (Array.isArray(props) ? props : []).map((p) => String(p).toLowerCase())
-  if (list.some((p) => p === 'font-size' || p === 'font-weight') && has('font')) return { ok: false, reason: 'inline' }
-  if (list.some((p) => p.startsWith('padding-')) && decls.some(([q]) => LOGICAL_PAD.test(q))) return { ok: false, reason: 'inline' }
+  const inline = { ok: false, reason: 'inline' }
+  if (list.some((p) => p === 'font-size' || p === 'font-weight' || p === 'line-height') && has('font')) return inline
+  if (list.includes('flex-direction') && has('flex-flow')) return inline
+  if (list.includes('justify-content') && has('place-content')) return inline
+  if (list.includes('align-items') && has('place-items')) return inline
   const css = {}
-  const sides = ['top', 'right', 'bottom', 'left']
-  const changed = sides.filter((s) => list.includes(`padding-${s}`))
-  if (changed.length && has('padding')) {
+  // 带 !important 的不让后面不带的盖掉（padding: 8px !important; padding-top: 2px → 上边还是 8px）
+  const imp = (v) => /!\s*important\s*$/i.test(v)
+  for (const box of ['padding', 'margin']) {
+    const changed = SIDES.filter((s) => list.includes(`${box}-${s}`))
+    if (!changed.length) continue
+    if (decls.some(([q]) => LOGICAL_BOX[box].test(q))) return inline
+    if (!has(box)) continue
     // 照先后算出每一边实际的值（后写的赢），简写拆掉、没改的那几边写成分写
-    // 带 !important 的不让后面不带的盖掉（padding: 8px !important; padding-top: 2px → 上边还是 8px）
     const eff = {}
-    const imp = (v) => /!\s*important\s*$/i.test(v)
     const take = (side, v) => { if (eff[side] && imp(eff[side]) && !imp(v)) return; eff[side] = v }
     for (const [p, v] of decls) {
-      if (p === 'padding') { const four = expandBox(v); if (!four) return { ok: false, reason: 'inline' }; sides.forEach((s, i) => take(s, four[i])) }
-      else if (/^padding-(top|right|bottom|left)$/.test(p)) take(p.slice(8), v)
+      if (p === box) { const four = expandBox(v); if (!four) return inline; SIDES.forEach((s, i) => take(s, four[i])) }
+      else if (p.startsWith(box + '-') && SIDES.includes(p.slice(box.length + 1))) take(p.slice(box.length + 1), v)
     }
-    css.padding = ''
-    for (const s of sides) css[`padding-${s}`] = changed.includes(s) ? '' : eff[s] || ''
+    css[box] = ''
+    for (const s of SIDES) css[`${box}-${s}`] = changed.includes(s) ? '' : eff[s] || ''
   }
-  for (const q of overridersOf(list)) if (q !== 'padding' && q !== 'font' && !(q in css)) css[q] = ''
+  const parts = ['width', 'style', 'color']
+  const bchg = parts.filter((c) => list.includes(`border-${c}`))
+  if (bchg.length) {
+    if (decls.some(([q]) => SIDE_BORDER.test(q) && !/^border-(top|right|bottom|left)-(width|style|color)$/.test(q))) return inline
+    if (has('border')) {
+      const eff = {}
+      const take = (c, v) => { if (eff[c] && imp(eff[c]) && !imp(v)) return; eff[c] = v }
+      for (const [p, v] of decls) {
+        if (p === 'border') { const three = splitBorder(v); if (!three) return inline; for (const c of parts) take(c, three[c]) }
+        else if (/^border-(width|style|color)$/.test(p)) take(p.slice(7), v)
+      }
+      css.border = ''
+      for (const c of parts) css[`border-${c}`] = bchg.includes(c) ? '' : eff[c] || ''
+    }
+  }
+  for (const q of overridersOf(list)) if (!SPLIT_SHORT.has(q) && !(q in css)) css[q] = ''
   const next = mergeStyle(style, css)
   if (next === mergeStyle(style, {})) return { ok: true, html }
   return { ok: true, html: putStyle(html, x, a, next) }
@@ -769,6 +913,20 @@ export function inlineOverrides(html, cls, props) {
   return n
 }
 
+/** 这份 HTML 里（注释、脚本、模板里的不算）有几个元素带着 class cls：本页同类一起改的回执里说「本页 N 处」 */
+export function classCount(html, cls) {
+  if (!cls) return 0
+  let n = 0
+  const src = String(html || '')
+  TAG_SCAN.lastIndex = 0
+  for (let m = TAG_SCAN.exec(src); m; m = TAG_SCAN.exec(src)) {
+    if (m[1] || !m[2]) continue
+    const a = attrsOf(m[3] || '')
+    if (a.class && unAttr(a.class.v).split(/\s+/).includes(cls)) n++
+  }
+  return n
+}
+
 /**
  * 把 css 写进页面上那个元素（loc，见 findTag）在源码里的 style 属性。
  * @returns {{ ok: true, html } | { ok: false, reason: 'empty' | 'not-found' }}
@@ -848,23 +1006,116 @@ export function askOf(data) {
     words = words || l
   }
   const sub = subjects.slice(0, 2).join('、') + (subjects.length > 2 ? ' 等' : '')
-  const line = sub && words ? `${sub} · ${words}` : sub ? (sub === '参考图' ? '照参考图改' : `改${sub}`) : words
+  const line = sub && words ? sub + (/[\u3400-\u9fff]/.test(words) ? '，' : ', ') + words : sub ? (sub === '参考图' ? '照参考图改' : `改${sub}`) : words
   return line.length > 40 ? line.slice(0, 40) + '…' : line
 }
 
 /**
  * @param opts.alive (origin) → 这个预览服务器还开着吗（开的太多时旧的会被关掉；发现没了就重开）
  */
-export function createTracker({ open, drafts = null, skipPorts = () => new Set(), now = Date.now, log = () => {}, store = null, history = null, alive = () => true, autoOpen = () => true, beforeRestore = () => {}, trust = () => '', watchTag = () => '' }) {
+export function scopeFor(target) {
+  if (!target) return { pages: [], writableKeys: [], entry: '', assetRoot: '' }
+  if (target.kind === 'proxy') return { pages: [], writableKeys: [], entry: target.path, assetRoot: '' }
+  const entry = fileEntry(target)
+  const pages = target.directory ? allScreens(target.root) : entry ? [entry] : []
+  return { scope: target.scope, pages, entry: pages.includes(entry) ? entry : pages[0] || '', writableKeys: pages, assetRoot: target.root }
+}
+
+export function createTracker({ open, drafts = null, skipPorts = () => new Set(), now = Date.now, log = () => {}, store = null, proxyRoot = null, history = null, alive = () => true, autoOpen = () => true, beforeRestore = () => {}, onWrite = () => {}, transactionBase = null, transactionWrite, resolveDesign = () => null, trust = () => '', watchTag = () => '' }) {
   const states = new Map() // sessionId → state
   const cwds = new Map() // sessionId → 最近一次工具的工作目录
   let saved = {}
   try { saved = (store && store.load()) || {} } catch (e) { log(e) }
   const restoring = new Set()
+  const restoreJobs = new Map()
+  const transactions = createTransactions({ base: transactionBase, log, now, write: transactionWrite })
+  const restorePlans = new Map()
+  const clips = new Map()
+  const opening = new Map()
+  const knownTargets = new Map()
+
+  function accepts(target, key) {
+    if (!matchesTarget(target, key)) return false
+    if (key === target.targetKey || target.kind !== 'file') return true
+    return (knownTargets.get(canonicalPath(target.root))?.size || 0) < 2
+  }
+
+  function metadataFor(id, st) {
+    const target = st.target
+    const scope = scopeFor(target)
+    const db = transactions.load(target.designId)
+    const first = db.initialOwned || st.initialScreens || []
+    const manifest = readDesignManifest(target.root)
+    const archive = history?.latest?.(target)
+    const current = new Set([scope.entry, ...first, ...manifestOrder(target.root, manifest), ...(db.owned || []), ...(st.writtenPages || [])])
+    const written = db.edits.flatMap(edit => edit.files)
+    const managed = [...new Set([...(archive?.managed || []), ...written, ...(st.writtenAssets || []),
+      ...(Array.isArray(manifest?.assets) ? manifest.assets.map(asset => typeof asset === 'string' ? asset : asset?.path).filter(Boolean) : []),
+    ])]
+    const directory = target.directory ? directorySettings(target, true) : null
+    const saved = directory?.settings || {}
+    for (const key of archive?.owned || []) current.add(key)
+    for (const key of Object.keys(saved.screens || {})) current.add(key)
+    for (const key of scope.pages) if (isDesignHtml(path.join(target.root, key))) current.add(key)
+    const owned = scope.pages.filter(key => current.has(key))
+    const available = new Set(scope.pages)
+    const shown = st.screens.filter(key => available.has(key))
+    const visible = new Set(shown)
+    const pages = target.directory ? exportOrder(shown, scope.pages.filter(key => !visible.has(key)), scope.pages) : scope.pages
+    return { ...scope, pages, owned, managed, initial: first, settingsPresent: directory?.present, settingsFile: directory?.file,
+      settings: directory ? saved : pageMetadata(id, st, true), kind: st.kind, size: st.size, view: st.view, display: db.display }
+  }
+
+  function changeScope(id, targetKey) {
+    const st = states.get(id)
+    const t = st?.target
+    if (!t || targetKey !== undefined && !accepts(t, targetKey)) throw studioError('moved', '设计已切换')
+    return [st, t]
+  }
+
+  function publishChange(st, result, { version = true } = {}) {
+    if (!result.change || result.change.afterRev !== st.rev + 1) return result
+    for (const [id, other] of states) {
+      if (other.target?.designId !== st.target.designId) continue
+      other.rev++
+      if (version) other.vrev++
+      refreshScreens(other)
+      const scope = scopeFor(other.target)
+      if (other.target.directory && other.target.file !== (scope.entry ? path.join(other.target.root, scope.entry) : '')) {
+        other.target = { ...other.target, file: scope.entry ? path.join(other.target.root, scope.entry) : '' }
+        other.url = scope.entry ? urlFor(other.target, other.origin) : ''
+        other.label = labelOf(other.target)
+      }
+      persist(id, other)
+    }
+    return result
+  }
+
+  function commit(id, st, change, options = {}) {
+    const result = transactions.update(st.target, { ...change, rev: st.rev })
+    updateFocus(st, result.focus)
+    return publishChange(st, result, options)
+  }
+
+  function updateFocus(st, focus) {
+    if (!focus || !st.target?.directory || path.basename(st.target.file || '') !== focus.from || focus.to === focus.from) return
+    const file = focus.to ? path.join(st.target.root, focus.to) : ''
+    st.target = { ...st.target, file }
+    st.url = file ? urlFor(st.target, st.origin) : ''
+    st.label = labelOf(st.target)
+  }
+
+  const resultState = (id, result) => result.ok && result.change ? { ...result, state: snapshot(id) } : result
+  function writeResult(fn) {
+    try { return fn() } catch (e) {
+      log(e)
+      return { ok: false, reason: e.code || 'backup', error: e.message }
+    }
+  }
 
   function persist(id, st) {
     if (!store) return
-    if (st.target) saved[id] = { target: st.target, source: st.source, design: st.design, kind: st.kind, size: st.size, view: st.view, routes: st.routes, order: st.target.kind === 'file' ? st.screens : undefined, cwd: cwds.get(id) || (saved[id] && saved[id].cwd) || undefined, at: now() }
+    if (st.target) saved[id] = { target: st.target, source: st.source, design: st.design, kind: st.kind, size: st.size, view: st.view, routes: st.routes, proxyDesigns: st.proxyDesigns, initialScreens: st.initialScreens, legacyFitTarget: st.legacyFitTarget || undefined, order: st.target.kind === 'file' ? st.screens : undefined, cwd: cwds.get(id) || (saved[id] && saved[id].cwd) || undefined, at: now() }
     else delete saved[id]
     // 只留最近 200 个会话
     const ids = Object.keys(saved)
@@ -878,15 +1129,47 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
   function restore(id) {
     const rec = saved[id]
     if (!rec || !rec.target || restoring.has(id)) return
-    const t = rec.target
-    if (t.kind === 'file' && !fs.existsSync(t.file)) return
+    const retained = rec.target
+    let input = retained
+    if (retained.kind === 'file' && retained.scope !== 'directory') {
+      const entry = path.basename(retained.file || '')
+      const hadSiblings = [rec.order, rec.initialScreens].some(keys => Array.isArray(keys) && keys.includes(entry) && keys.some(key => key !== entry))
+      // Explicit user-opened single files can live beside a folder with its own history.
+      // Tool/auto openings created by this version always start as folders.
+      if (hadSiblings || ((!retained.scope || rec.source === 'tool' || rec.source === 'auto') &&
+          (history?.legacyEntry?.(retained.root, entry) || typeof readDesignManifest(retained.root)?.from?.zip === 'string'))) {
+        input = { kind: 'file', root: retained.root, file: retained.file, directory: true }
+      }
+    }
+    let t = resolveDesign(input, { restore: true }) || input
+    if (t.kind === 'file') t = { ...t, legacyViewport: retained.legacyViewport || { kind: rec.kind || '', size: rec.size || '' } }
+    if (t.kind === 'file' && !t.directory && t.designId && t.file !== retained.file) {
+      transactions.relocateFile(t.designId, path.basename(retained.file || ''), path.basename(t.file || ''))
+    }
+    if (t.kind === 'file' && !fileEntry(t)) {
+      stateOf(id).missingTarget = t.file
+      stateOf(id).missingDesignId = t.designId || ''
+      if (!t.directory) return
+      const next = allScreens(t.root)[0]
+      if (!next && !fs.existsSync(t.root)) return
+      t = { ...t, file: next ? path.join(t.root, next) : '' }
+    }
     // 以前不分是不是在做设计、自动打开的（比如别的项目的端口）：不是设计稿就不再接着显示
     if (rec.source === 'auto' && !rec.design && !(t.kind === 'file' && isDesignHtml(t.file))) return
     stateOf(id).design = stateOf(id).design || !!rec.design
+    stateOf(id).proxyDesigns = rec.proxyDesigns || (rec.proxyPages && t.kind === 'proxy' ? { [t.port]: rec.proxyPages } : {})
+    const legacyFitTarget = rec.legacyFitTarget || ((!retained.scope || input !== retained || retained.scope === 'directory') && (retained.kind === 'file' ? 'file|' + retained.root : 'proxy|' + retained.port))
     restoring.add(id)
-    setTarget(id, t, { source: rec.source || 'auto', popup: false, kind: rec.kind || '', size: rec.size || '', view: rec.view || '', routes: rec.routes || null, order: rec.order })
+    const job = setTarget(id, t, { source: rec.source || 'auto', popup: false, kind: rec.kind || '', size: rec.size || '', view: rec.view || '', routes: rec.routes || null, order: rec.order, initial: rec.initialScreens, legacyFitTarget, legacyRoot: retained.root, restore: true })
       .catch((e) => log(e))
-      .finally(() => restoring.delete(id))
+      .finally(() => { restoring.delete(id); restoreJobs.delete(id) })
+    restoreJobs.set(id, job)
+  }
+
+  async function readySnapshot(id) {
+    snapshot(id)
+    await restoreJobs.get(id)
+    return snapshot(id)
   }
 
   /** 预览服务器被关了（开的太多，没人连着的旧服务器先关）：照原样重开一个，先试原来的端口（地址不变，右侧栏不用重载） */
@@ -917,9 +1200,9 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
     return st
   }
 
-  function cwdOf(id) {
+  function cwdOf(id, fallback = os.homedir()) {
     // DSH 重启后还没跑过工具时内存里没有，用缓存里记的（右侧栏「转成代码」要靠它找项目）
-    return cwds.get(id) || (saved[id] && saved[id].cwd) || os.homedir()
+    return cwds.get(id) || (saved[id] && saved[id].cwd) || fallback
   }
 
   /**
@@ -948,14 +1231,26 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
     st.hidden = 0
     if (!t) { st.screens = []; return }
     if (t.kind === 'file') {
-      const all = allScreens(t.root)
-      const me = path.basename(t.file)
-      const found = listScreens(t.root, me)
+      const manifest = readDesignManifest(t.root)
+      st.zipPages = typeof manifest?.from?.zip === 'string'
+      const order = manifestOrder(t.root, manifest)
+      st.accent = designAccent(t.root, manifest)
+      const scope = scopeFor(t)
+      const all = scope.pages
+      const me = scope.entry
+      const found = t.directory ? listScreens(t.root, me, order) : all
+      const preferred = transactions.load(t.designId).screenOrder
+      if (preferred) st.screens = preferred.filter(key => found.includes(key))
       // 已经排好的几屏位置不动：编辑器改文件常是写临时文件再换名，创建时间会变，按它重排画布会乱跳
       const list = st.screens.filter((k) => found.includes(k))
-      for (const k of found) if (!list.includes(k)) placeScreen(list, k)
+      for (const k of found) {
+        if (list.includes(k)) continue
+        const later = found.slice(found.indexOf(k) + 1).find(key => list.includes(key))
+        if (found.length === MAX_SCREENS && later && all.includes(k)) list.splice(list.indexOf(later), 0, k)
+        else placeScreen(list, k)
+      }
       st.screens = list
-      st.hidden = Math.max(0, all.length + (all.includes(me) ? 0 : 1) - list.length)
+      st.hidden = Math.max(0, all.length - list.length)
     } else {
       const list = st.routes ? [...st.routes] : []
       if (!list.includes(t.path)) list.unshift(t.path)
@@ -969,31 +1264,88 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
   /** 和现在预览的是不是同一个目录 / 同一个开发服务器（是的话类型、视图这些设置留着） */
   function sameRoot(a, b) {
     if (!a || !b || a.kind !== b.kind) return false
-    return a.kind === 'file' ? a.root === b.root : a.port === b.port
+    return a.designId === b.designId
+  }
+
+  /**
+   * 换了类型、画幅没一起改：记着的画幅新类型收不下（嵌入式 160×80 切到平板）就清掉，回到页面写的；收得下的（网页 180×320 切 App）留着。
+   * 右侧栏的类型菜单和模型的 preview_page 都走这里
+   */
+  function dropUnfitSize(st, kind, size) {
+    if (kind !== undefined && size === undefined && st.size && st.kind && !sizeFits(st.size, st.kind)) st.size = ''
   }
 
   /** 设预览目标并开服务器；popup 为真时让右侧栏弹出来。kind / size / view / routes 不传就沿用（换了目录就清掉） */
-  async function setTarget(id, target, { source, popup = true, kind, size, view, routes, order } = {}) {
+  async function setTarget(id, input, { source, popup = true, kind, size, view, routes, order, initial, legacyFitTarget, legacyRoot, restore = false, model = source === 'tool' } = {}) {
     const st = stateOf(id)
+    const local = input.kind === 'file'
+    const active = st.target
+    if (model && local && active?.scope === 'file' && canonicalPath(input.root) === canonicalPath(active.root)) {
+      input = active
+      source = st.source
+    } else if (local && !restore && !input.designId && (source === 'auto' || model)) {
+      input = { ...input, directory: true }
+    }
+    const known = resolveDesign(input, { restore }) || input
+    const target = identifyTarget(known, { cwd: cwdOf(id), known: known.designId })
+    if (target.kind === 'file' && target.designId === active?.designId && !target.legacyViewport && active.legacyViewport) target.legacyViewport = active.legacyViewport
+    if (target.directory && !target.file) {
+      const next = scopeFor(target).entry
+      if (next) target.file = path.join(target.root, next)
+    }
+    if (target.kind === 'file') {
+      if (!scopeFor(target).entry && !target.directory) throw studioError('gone', '找不到这份设计文件')
+      transactions.recover(target)
+      if (target.directory) {
+        if (legacyRoot && canonicalPath(legacyRoot) === canonicalPath(target.root)) history?.migrateLegacy?.(legacyRoot, target)
+        const db = transactions.load(target.designId)
+        if (!db.initialOwned) {
+          const archived = history?.latest?.(target)
+          const manifest = manifestOrder(target.root)
+          const keys = Array.isArray(initial) ? initial : archived ? archived.owned || [scopeFor(target).entry] :
+            manifest.length ? manifest : scopeFor(target).pages
+          transactions.save(target.designId, { ...db, initialOwned: keys.filter(Boolean) })
+        }
+      }
+    }
+    if (model && active?.scope === 'file' && input === active) return st
+    const ticket = Symbol()
+    opening.set(id, ticket)
     const { origin } = await open(target)
-    const changed = !sameTarget(st.target, target)
+    if (opening.get(id) !== ticket) throw studioError('moved', '设计已切换')
+    opening.delete(id)
+    const changed = !sameTarget(st.target, target) || !sameRoot(st.target, target)
     if (!sameRoot(st.target, target)) {
+      st.legacyFitTarget = legacyFitTarget || ''
+      st.proxyPages = target.kind === 'proxy' ? st.proxyDesigns?.[target.port] || {} : {}
       st.kind = ''
       st.size = ''
       st.view = ''
       st.routes = null
       st.screens = []
+      st.initialScreens = Array.isArray(initial) ? initial : target.kind === 'file' && scopeFor(target).entry ? [scopeFor(target).entry] : []
+      st.writtenPages = new Set()
+      st.writtenAssets = new Set()
     }
     if (Array.isArray(order)) st.screens = order.filter((k) => typeof k === 'string')
     if (kind !== undefined) st.kind = parseKind(kind)
     if (size !== undefined) st.size = parseSize(size)
+    dropUnfitSize(st, kind, size)
     if (view !== undefined) st.view = view === 'canvas' || view === 'single' ? view : ''
     if (routes !== undefined) st.routes = normRoutes(routes)
     // 换到别的目录了：正在写的草稿是原来那套的，不再报（不然新设计里同名的那屏会被它挡住）
     if (st.draft && !(target.kind === 'file' && st.draft.root === target.root)) st.draft = null
+    st.missingTarget = ''
+    st.missingDesignId = ''
+    if (target.kind === 'file') {
+      const root = canonicalPath(target.root)
+      const identities = knownTargets.get(root) || new Set()
+      identities.add(target.designId)
+      knownTargets.set(root, identities)
+    }
     st.target = target
     st.origin = origin
-    st.url = urlFor(target, origin)
+    st.url = target.kind === 'file' && !target.file ? '' : urlFor(target, origin)
     st.label = labelOf(target)
     st.source = source
     if (source === 'tool' || source === 'user') st.design = true // 模型调了预览工具 / 用户自己打开：这个会话就是在做设计
@@ -1002,34 +1354,132 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
     if (changed) st.rev++
     if (popup) st.openRev++
     refreshScreens(st)
-    persist(id, st)
-    return st
-  }
-
-  /** 右侧栏改设置：类型、尺寸、视图，或者换到另一屏（focus = 那一屏的文件名 / 路由） */
-  async function setView(id, { kind, size, view, focus } = {}) {
-    const st = stateOf(id)
-    if (!st.target) throw new Error('还没有在预览的页面')
-    if (kind !== undefined) st.kind = parseKind(kind)
-    if (size !== undefined) st.size = parseSize(size)
-    if (view !== undefined) st.view = view === 'canvas' || view === 'single' ? view : ''
-    if (focus) {
-      const t = st.target
-      const key = String(focus)
-      if (t.kind === 'file') {
-        if (!allScreens(t.root).includes(key) && key !== path.basename(t.file)) throw new Error(`没有这一屏：${key}`)
-        await setTarget(id, { kind: 'file', file: path.join(t.root, key), root: t.root }, { source: st.source, popup: false })
-      } else {
-        if (!key.startsWith('/')) throw new Error(`路由要以 / 开头：${key}`)
-        await setTarget(id, { kind: 'proxy', host: t.host, scheme: t.scheme, port: t.port, path: key }, { source: st.source, popup: false })
-      }
+    if (target.kind === 'file' && target.file && (source === 'tool' || source === 'user')) {
+      const key = path.basename(target.file)
+      try {
+        const doc = pageMetadata(id, st, true)
+        if (doc.screens?.[key]) {
+          const repaired = target.directory ? recoverOriginal(doc, target.root, key, st, history, target) : doc
+          if (repaired !== doc) writeBaseline(id, st, repaired)
+        } else {
+          const meta = metaOfFile(target.file)
+          if (meta || st.kind || st.size) {
+            const first = originalOf(st, meta)
+            // Fixed artworks without a declared size need the live page's content measurement.
+            if (!first.auto) writeBaseline(id, st, patchPages(doc, st.screens, {
+              originals: { [key]: { kind: first.kind, size: first.size.join('x') } }
+            }))
+          }
+        }
+      } catch (e) { log(e) }
     }
     persist(id, st)
     return st
   }
 
+  function directorySettings(target, strict) {
+    return directoryPageSettings(target.root, { strict, isProject: bytes => history?.legacyProjectSettings?.(target, bytes) })
+  }
+
+  function pageMetadata(id, st, strict = false) {
+    const target = st.target
+    const stored = transactions.load(target.designId).settings
+    if (target.kind === 'file') return target.directory ? directorySettings(target, strict).settings : stored || {}
+    if (stored) return stored
+    if (proxyRoot) {
+      const shared = readPages(proxyRoot(cwdOf(id), target.port), strict)
+      if (shared.screens || shared.devices) return shared
+    }
+    return st.proxyPages || {}
+  }
+
+  function writeBaseline(id, st, next) {
+    const target = st.target
+    if (target.directory) atomicWrite(path.join(target.root, directorySettings(target, true).file), pageSettingsBytes(next), 0o644)
+    else {
+      const db = transactions.load(target.designId)
+      transactions.save(target.designId, { ...db, settings: next })
+      if (!transactionBase && target.kind === 'proxy' && proxyRoot) {
+        const root = proxyRoot(cwdOf(id), target.port)
+        fs.mkdirSync(root, { recursive: true })
+        savePages(root, next)
+      }
+    }
+  }
+
+  async function setView(id, { kind, size, view, focus, settings, targetKey, requestId, display, initialSettings = false } = {}) {
+    const [st, target] = changeScope(id, targetKey ?? settings?.target)
+    if (settings && !targetKey && !settings.target) throw studioError('moved', '设计已切换')
+    if (focus && target.kind === 'file' && !scopeFor(target).pages.includes(focus)) throw studioError('scope', `没有这一屏：${focus}`)
+    if (focus && target.kind === 'proxy' && !String(focus).startsWith('/')) throw studioError('scope', `路由要以 / 开头：${focus}`)
+    let result = { ok: true }
+    if (settings || display !== undefined) {
+      const cached = transactions.cached(target, 'settings', requestId)
+      if (cached) return resultState(id, cached)
+      const old = pageMetadata(id, st, true)
+      const keys = target.kind === 'file' ? scopeFor(target).pages : st.screens
+      if (settings && target.kind === 'file' && settings.originals) {
+        const originals = { ...settings.originals }
+        for (const key of Object.keys(originals)) {
+          if (keys.includes(key) && !old.screens?.[key]) originals[key] = fileOriginal(target.root, key, st, originals[key])
+        }
+        settings = { ...settings, originals }
+      }
+      const next = settings ? patchPages(old, keys, settings) : old
+      const changed = JSON.stringify(next) !== JSON.stringify(old)
+      const formal = settings?.page || settings?.devices !== undefined || display !== undefined
+      if (changed && !formal) {
+        writeBaseline(id, st, next)
+      } else if ((changed && formal) || display !== undefined) {
+        // Model initialization of device choices is a baseline, not a manual transaction.
+        const initializing = initialSettings && settings.devices !== undefined && old.devices === undefined
+        if (initializing) {
+          writeBaseline(id, st, next)
+        } else {
+          if (target.kind === 'file' && busyRoot(target.root)) throw studioError('busy', '模型正在写这个设计')
+          const writes = new Map()
+          const metadata = {}
+          if (changed && target.directory) writes.set(directorySettings(target, true).file, pageSettingsBytes(next))
+          else if (changed) metadata.settings = next
+          if (display !== undefined) {
+            const clean = Object.fromEntries(Object.entries(display || {}).filter(([key, value]) => ['dark', 'fit'].includes(key) && typeof value === 'boolean'))
+            metadata.display = { ...transactions.load(target.designId).display, ...clean }
+          }
+          keepVersion(st, '', 'pre', id)
+          const screen = settings?.page
+          const row = next.screens?.[screen]
+          const detail = { screen, page: row?.current || row?.original, ...(settings?.devices !== undefined ? { devices: next.devices } : {}), ...(display !== undefined ? { display: metadata.display } : {}) }
+          result = commit(id, st, { detail, kind: 'settings', label: '页面设置', pages: settings?.page ? [settings.page] : [], writes, settingsFiles: [...writes.keys()], metadata, requestId })
+          if (result.change) {
+            if (!transactionBase && target.kind === 'proxy' && proxyRoot && changed) writeBaseline(id, st, next)
+            keepVersion(st, '页面设置', 'me', id)
+          }
+        }
+      }
+    }
+    if (kind !== undefined) st.kind = parseKind(kind)
+    if (size !== undefined) st.size = parseSize(size)
+    dropUnfitSize(st, kind, size)
+    if (view !== undefined) st.view = view === 'canvas' || view === 'single' ? view : ''
+    if (focus) {
+      const t = st.target
+      const key = String(focus)
+      if (t.kind === 'file') {
+        await setTarget(id, { ...t, file: path.join(t.root, key) }, { source: st.source, popup: false })
+      } else {
+        if (!key.startsWith('/')) throw new Error(`路由要以 / 开头：${key}`)
+        await setTarget(id, { kind: 'proxy', port: t.port, path: key }, { source: st.source, popup: false })
+      }
+    }
+    persist(id, st)
+    return { ...st, ...resultState(id, result) }
+  }
+
   function clear(id) {
     const st = stateOf(id)
+    opening.delete(id)
+    st.missingTarget = ''
+    st.missingDesignId = ''
     st.target = null
     st.draft = null
     st.url = ''
@@ -1042,11 +1492,14 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
   /** 预览服务器报告某个目录里有文件改了：用到这个目录的会话都 rev+1（files：改了哪些，远程看的右侧栏按它决定哪几屏重新打包） */
   function changed(root, files) {
     for (const [id, st] of states) {
-      if (st.target && st.target.kind === 'file' && st.target.root === root) {
+      if (st.target && st.target.kind === 'file' && canonicalPath(st.target.root) === canonicalPath(root)) {
         st.rev++
         st.changedAt = now()
+        if (st.turn) st.progressAt = st.changedAt
         // 文件太多（预览服务器那边已经截断了）就不列：空的 = 不知道改了啥，右侧栏整屏刷新
-        const list = Array.isArray(files) ? files.filter((f) => typeof f === 'string') : []
+        const original = Array.isArray(files) ? files.filter(f => typeof f === 'string') : []
+        const list = st.target.directory ? original : original.filter(key => key === path.basename(st.target.file) || !/^[^/]+\.html?$/i.test(key))
+        if (original.length && !list.length) { st.rev--; continue }
         st.changedFiles = list.length > 50 ? [] : list
         // 最近几批改动（递增序号）：远程看的右侧栏两次轮询之间可能来了好几批，按序号取并集，别只看最后一批
         st.changeN = (st.changeN || 0) + 1
@@ -1054,6 +1507,11 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
         const had = new Set(st.screens) // 这一批之前画布上有哪几屏（下面认「原版是不是这一批刚改名出来的」）
         const before = st.screens.join('\n')
         refreshScreens(st)
+        if (st.target.directory && !st.target.file && st.screens.length) {
+          st.target = { ...st.target, file: path.join(st.target.root, st.screens[0]) }
+          st.url = urlFor(st.target, st.origin)
+          st.label = labelOf(st.target)
+        }
         if (st.screens.join('\n') !== before) persist(id, st)
         // 正开着的那个方向被挪走了（「用这版」：home-a 挪进 drafts、选中的改名成 home）：同名的原版已经在了就换过去，
         // 别在画布上留一格「这一屏打不开」等模型下回预览
@@ -1061,7 +1519,7 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
         // 或者原版是这一批刚出现的（选中的就是开着的这个、直接改名成原版）。
         // 用户自己把 guide-a 改成别的名字、顺手改了早就在的 guide.html，或者 drafts/ 里有上一回的同名旧稿时，都别跳。
         // 这一批改了哪些不知道（太多、列表空的）就不换：留着出错卡，用户点一下重试 / 让模型改
-        const v = list.length && !fs.existsSync(st.target.file) && /^(.+)-[a-z](\.html?)$/i.exec(path.basename(st.target.file))
+        const v = st.target.directory && list.length && !fs.existsSync(st.target.file) && /^(.+)-[a-z](\.html?)$/i.exec(path.basename(st.target.file))
         const dir = v ? path.dirname(st.target.file) : ''
         const base = v && path.join(dir, v[1] + v[2])
         if (base && fs.existsSync(base)) {
@@ -1075,7 +1533,7 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
           // 只算画布认的屏（和 allScreens 同一套筛法）：模型顺手写的 _probe.html、隐藏文件不算
           const renamed = allScreens(dir).some((n) => n !== path.basename(base) && !had.has(rel(path.join(dir, n))) && list.includes(rel(path.join(dir, n))))
           const fresh = list.includes(rel(base)) && (!had.has(rel(base)) || list.some((f) => f.startsWith(draftsRel) && fs.existsSync(path.join(root, f))))
-          if (!renamed && (moved || fresh)) setTarget(id, { kind: 'file', file: base, root }, { source: st.source, popup: false }).catch((e) => log(e))
+          if (!renamed && (moved || fresh)) setTarget(id, { ...st.target, file: base }, { source: st.source, popup: false }).catch((e) => log(e))
         }
       }
     }
@@ -1087,7 +1545,7 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
 
   const absOf = (sessionId, p) => path.resolve(cwdOf(sessionId), p.replace(/^~(?=\/|$)/, os.homedir()))
   // 状态条说「正在写 x」的文件：在现在这套设计的文件夹里；还没有设计时，写什么都算（第一屏还在路上）
-  const ownsFile = (st, abs) => !st.target || (st.target.kind === 'file' && (abs === st.target.file || abs.startsWith(st.target.root + path.sep)))
+  const ownsFile = (st, abs) => !st.target || (st.target.kind === 'file' && (abs === st.target.file || st.target.directory && abs.startsWith(st.target.root + path.sep)))
 
   /**
    * 模型边说边推的流（DSH 的 agent/assistant-stream）。写文件时参数要流好几分钟才到 tool/call，
@@ -1096,6 +1554,7 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
   function stream(sessionId, frame) {
     const st = sessionId && frame ? states.get(sessionId) : null
     if (!st || !st.turn) return
+    if (frame.type === 'chunk' || frame.type === 'start' || frame.type === 'end') st.progressAt = now()
     if (frame.type === 'start' || frame.type === 'end') {
       // 这一次说完了：没写完的页面收尾（在看的 iframe 停在写到的地方）
       if (st.parts) for (const part of st.parts.values()) if (part.draft && drafts) drafts.end(part.draft, part.did)
@@ -1175,7 +1634,7 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
   function settle(sessionId, st, part, abs) {
     part.abs = abs
     part.file = ownsFile(st, abs) ? path.basename(abs) : '-'
-    if (part.file !== '-') st.lastDir = path.dirname(abs)
+    if (part.file !== '-') st.lastDir = draftDirOf(abs)
     if (!part.draft || !part.prov) return
     const d = st.draft
     const cur = !!d && d.serve === part.draft && !d.file
@@ -1200,7 +1659,7 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
     const known = !!part.file
     const over = /(?:^|[^\\])(?:\\\\)*"/.test(rest) // 正文已经流完了（碰到没转义的引号）：不用再等
     if (!known && rest.length < 64 && !over) return // 正文先到：多攒一点再认是不是网页
-    let ok = known ? HTML_EXT.test(part.abs) : /^\s*<(?:!doctype\s+html|html)\b/i.test(rest)
+    let ok = known ? HTML_EXT.test(part.abs) && !inCompDir(part.abs) : /^\s*<(?:!doctype\s+html|html)\b/i.test(rest)
     if (ok && !st.target && !st.design) {
       // 页面开头自己写了设计类型标记（<meta name="dsh-design">）：也是在做设计
       if (/<meta[^>]*dsh-design/i.test(rest)) st.design = true
@@ -1224,6 +1683,7 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
       part.draft = serve
       part.prov = known ? '' : root // 挂在临时名字上的：记着它属于哪个文件夹，名字到了自己核对（不管这时右侧栏在看哪份）
       draft = { file: known ? part.abs : '', serve, root, id: drafts.begin(serve), origin: st.target ? st.origin : '' }
+      if (!st.target) draft.accent = designAccent(root, readDesignManifest(root))
       part.did = draft.id // 草稿编号：之后推、收尾、作废都核对它（同一个文件又开始重写时，旧的不碰新的）
       st.draft = draft
     }
@@ -1259,11 +1719,23 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
         if (userLoadedSkill(d)) st.design = true
         break
       }
+      case 'assistant/message': {
+        if (!live || !st.turn) break
+        const blocks = d.message?.content
+        if (Array.isArray(blocks)) {
+          const text = blocks.filter(b => b?.type === 'text').map(b => b.text).join('').trimEnd()
+          st.textQuestion = !blocks.some(b => b?.type === 'tool-call') && /[？?][”"’')）]*$/.test(text)
+          st.progressAt = now()
+        }
+        break
+      }
       case 'turn/start':
         if (live) {
+          st.textQuestion = false
           st.turn = true
+          st.waitingAccent = ''
           st.end = ''
-          st.turnAt = now() // 右侧栏的状态条从这里开始计时
+          st.progressAt = st.turnAt = now() // 右侧栏的状态条从这里开始计时
           st.tool = ''
           keepVersion(st, '')
         }
@@ -1283,12 +1755,14 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
         if (!(st.draft && st.draft.file && fs.existsSync(st.draft.file))) st.draft = null
         st.asking = false
         if (live) {
-          keepVersion(st, st.ask, 'ai')
+          const v = keepVersion(st, st.ask, 'ai')
+          if (v && v.n > 1) onWrite(st.target)
           st.turns = (st.turns || 0) + 1 // 右侧栏靠它知道「又干完一轮」（很快的一轮轮询看不到 turn 变 true）
         }
         st.ask = '' // 用过就清：下一轮不是用户发起的（没有新的一句话）就不借这一句当名字
         break
       case 'tool/call': {
+        if (live) st.progressAt = now()
         // 加载了设计技能 / 调了预览工具：这个会话在做设计（重放历史时也认，DSH 重启后不丢）
         if (d.name === 'skill' && argsOf(d.arguments).name === DESIGN_SKILL) st.design = true
         if (d.name === 'preview_page') st.design = true
@@ -1304,14 +1778,16 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
         const abs = absOf(sessionId, p)
         if (ownsFile(st, abs)) {
           st.writing = path.basename(abs)
-          st.lastDir = path.dirname(abs) // 下一页要是正文先到，草稿先挂在这个文件夹里
+          st.lastDir = draftDirOf(abs) // 下一页要是正文先到，草稿先挂在这个文件夹里（组件文件挂在设计根目录）
         }
-        if (HTML_EXT.test(abs) && (!st.target || (st.source === 'auto' && st.target.kind === 'file'))) {
+        // 组件文件（#30，components/x.html）不是一屏：先写组件时别把 components/ 当成整套设计打开，第一个真页面才定预览目录
+        if (HTML_EXT.test(abs) && !inCompDir(abs) && (!st.target || (st.source === 'auto' && st.target.kind === 'file'))) {
           st.pendingHtml = abs // 写完（tool/result）再预览，免得打开一个还不存在的文件
         }
         break
       }
       case 'tool/result': {
+        if (live && st.turn) st.progressAt = now()
         if (d.meta && typeof d.meta.cwd === 'string' && d.meta.cwd) {
           cwds.set(sessionId, d.meta.cwd)
           if (st.target && saved[sessionId] && saved[sessionId].cwd !== d.meta.cwd) persist(sessionId, st)
@@ -1325,6 +1801,33 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
         const callId = (d.message && (d.message.toolCallId || (d.message.source && d.message.source.callId))) || d.callId || ''
         const call = callId ? st.calls.get(callId) : null
         if (callId) st.calls.delete(callId)
+        if (!st.target && st.turn && call && !d.message?.isError) {
+          const written = writtenPath(call.name, call.args)
+          if (written && /^(tokens\.css|design\.json)$/.test(path.basename(written))) {
+            const root = path.dirname(absOf(sessionId, written))
+            st.waitingAccent = designAccent(root, readDesignManifest(root))
+          }
+        }
+        if (call && !d.message?.isError && st.target?.kind === 'file') {
+          const written = writtenPath(call.name, call.args)
+          const abs = written && absOf(sessionId, written)
+          if (abs) {
+            const absCanon = path.join(canonicalPath(path.dirname(abs)), path.basename(abs))
+            if (st.target.directory) {
+              const key = path.relative(canonicalPath(st.target.root), absCanon).split(path.sep).join('/')
+              if (key && !key.startsWith('../')) {
+                if (!key.includes('/') && HTML_EXT.test(key)) st.writtenPages?.add(key)
+                else st.writtenAssets?.add(key)
+                onWrite(st.target)
+              }
+            } else if (st.target.file && absCanon === canonicalPath(st.target.file)) {
+              onWrite(st.target)
+            }
+          }
+        }
+        if (call?.name === 'read_design_changes' && !d.message?.isError && !d.cancelled && !d.message?.cancelled) {
+          confirmRead(sessionId, call.args, d.message?.content)
+        }
         if (!call || call.name === ASK_TOOL) st.asking = false
         if (pending && fs.existsSync(pending) && (!st.target || st.source === 'auto') && !(st.target && st.target.file === pending)) {
           // 只有在做设计（加载了设计技能、或页面写了设计类型标记）才自动打开；别的任务写的网页只记下来，不弹
@@ -1356,7 +1859,7 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
         for (const text of texts) {
           const found = devServerIn(command, text, skipPorts())
           if (found) {
-            const t = { kind: 'proxy', host: found.host || '127.0.0.1', scheme: 'http', port: found.port, path: '/' }
+            const t = { kind: 'proxy', port: found.port, path: '/' }
             if (!sameTarget(st.target, t) && autoOpen()) auto(sessionId, t)
             break
           }
@@ -1367,92 +1870,189 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
   }
 
   /** 本地文件预览：存一版（和上一版一样就不存）；存了就让右侧栏刷新版本列表 */
-  function keepVersion(st, label, by = '') {
+  function keepVersion(st, label, by = '', id = [...states].find(([, value]) => value === st)?.[0]) {
     if (!history || !st.target || st.target.kind !== 'file') return null
-    const v = history.snapshot(st.target.root, label, by)
-    if (v) st.vrev++
+    const was = history.skipped ? history.skipped(st.target) : null
+    let v = null
+    try { v = history.snapshot(st.target, label, by, metadataFor(id, st)) } catch (e) { log(e) }
+    const now = history.skipped ? history.skipped(st.target) : null
+    if (v || !was !== !now) st.vrev++ // 存上了、刚变成没存成、或没存成的提示该收起：都重拉
     return v
   }
 
   /** 预览里直接改字：在这一屏（key = 文件名）的 HTML 里把第 nth 处 before 换成 after，改前改后各存一版 */
-  function editText(id, { key, before, after, nth = 0, sig = '', raw = '' } = {}) {
+  function editText(id, { target, targetKey = target, requestId, key, before, after, nth = 0, sig = '', raw = '' } = {}) {
+    if (targetKey !== undefined) {
+      const active = states.get(id)?.target
+      if (!active || active.kind !== 'file' || !accepts(active, targetKey)) return { ok: false, reason: 'moved' }
+      if (!key || !/^[a-f0-9]{16}$/.test(sig)) return { ok: false, reason: 'changed' }
+    }
     const short = String(after).replace(/\s+/g, ' ').trim()
     // sig：撤销时带上改完那一刻文件的样子；之后文件又被别处改过（编辑器、模型）就不撤，免得按旧的「第几处」换错地方
     return rewrite(id, key, (html) => (sig && sigOf(html) !== String(sig) ? { ok: false, reason: 'changed' } : replaceText(html, before, after, Math.max(0, Math.floor(Number(nth) || 0)), typeof raw === 'string' ? raw : '')),
       `改字「${short.length > 16 ? short.slice(0, 16) + '…' : short}」`,
-      { kind: 'text', before: String(before).replace(/\s+/g, ' ').trim().slice(0, 60), after: short.slice(0, 60) })
+      { kind: 'text', before: String(before).replace(/\s+/g, ' ').trim().slice(0, 60), after: short.slice(0, 60) }, requestId)
   }
 
   /** 预览里调样式：把 css 写进这一屏（key）里那个元素（loc，见 findTag）的 style 属性，改前改后各存一版 */
-  function editStyle(id, { key, loc, css, name, imp } = {}) {
+  function editStyle(id, { key, loc, css, name, imp, requestId } = {}) {
     const short = String(name || (loc && loc.tag) || '').trim()
     const clean = cleanCss(css)
-    return rewrite(id, key, (html) => setStyle(html, loc || {}, css, imp), `调样式「${short.length > 24 ? short.slice(0, 24) + '…' : short}」`,
-      { kind: 'style', name: short, css: clean || {}, inline: true })
+    return rewrite(id, key, (html) => loc?.sig && sigOf(html) !== loc.sig ? { ok: false, reason: 'changed' } : setStyle(html, loc || {}, css, imp), `调样式「${styleElement(short)}」`,
+      { kind: 'style', name: short, css: clean || {}, inline: true }, requestId)
   }
 
   /**
    * 调样式写进共用的样式表（各屏一起变）：file 是设计目录里的 .css（调用方已核对过在目录里），把 css 写进第 n 条 sel 规则；
    * 这一屏（key）那个元素（loc）行内 style 里同名的几项去掉（不然盖过样式表，看着没变）。改前改后各存一版。
    * cls：选择器里元素带的那个 class，数一数别的屏还有几处行内写着自己的值（之前直接保存的），告诉用户没跟着变。
+   * page：规则写在这一屏自己的 <style> 里（本页同类一起改）：file 必须就是这一屏的 HTML（真实路径对得上），别的 HTML 一律不写；
+   * 规则和元素在同一份文件里，一次读进来、改规则、清行内，一次落盘、一次版本。只动这一屏，所以单页预览也能用。
    */
-  function editRule(id, { key, loc, file, sel, n = 0, css, name, cls = '' } = {}) {
+  function editRule(id, { key, loc, file, sel, n = 0, css, name, cls = '', page = false, requestId } = {}) {
     const st = states.get(id)
     const t = st && st.target
     if (!t || t.kind !== 'file') return { ok: false, reason: 'not-file' }
     if (busyRoot(t.root)) return { ok: false, reason: 'busy' }
+    const pageSheet = page === true
+    if (!pageSheet && t.scope !== 'directory') return { ok: false, reason: 'scope' }
+    const previous = transactions.cached(t, 'rule', requestId)
+    if (previous) return resultState(id, previous)
     const rootReal = fs.realpathSync(t.root)
     let real = ''
     try { real = fs.realpathSync(String(file || '')) } catch { real = '' }
-    if (!real || !real.startsWith(rootReal + path.sep) || !/\.css$/i.test(real)) return { ok: false, reason: 'no-rule' }
+    if (!real || !real.startsWith(rootReal + path.sep) || !(pageSheet ? HTML_EXT.test(real) : /\.css$/i.test(real))) return { ok: false, reason: 'no-rule' }
     const stat = fs.statSync(real)
-    if (!stat.isFile() || stat.size > 2 * 1024 * 1024) return { ok: false, reason: 'no-rule' }
-    const r = setRuleProps(fs.readFileSync(real, 'utf8'), sel, n, css)
-    if (!r.ok) return r
-    const props = Object.keys(cleanCss(css) || {})
-    // 这一屏那个元素行内同名的去掉（找不到元素、没写过行内就不动）
+    if (Number.isFinite(loc?.pickedAt) && Math.floor(stat.mtimeMs) > loc.pickedAt) return { ok: false, reason: 'changed' }
+    if (!stat.isFile() || stat.size > (pageSheet ? 8 : 2) * 1024 * 1024) return { ok: false, reason: 'no-rule' }
     const screen = String(key || path.basename(t.file))
+    if (!scopeFor(t).writableKeys.includes(screen)) return { ok: false, reason: 'changed' }
     const sfile = path.join(t.root, screen)
-    let html = null
+    let source
+    let screenReal = ''
     try {
-      const sreal = fs.realpathSync(sfile)
-      if (path.dirname(sfile) === t.root && HTML_EXT.test(screen) && sreal.startsWith(rootReal + path.sep)) {
-        const cur = fs.readFileSync(sfile, 'utf8')
-        const x = clearInline(cur, loc || {}, props)
-        if (!x.ok) return x // 行内写法拆不开：共用规则不改，调用方退回只改这一处
-        if (x.html !== cur) html = x.html
-      }
-    } catch { html = null }
-    keepVersion(st, '', 'pre')
-    fs.writeFileSync(real, r.text)
-    if (html != null) fs.writeFileSync(sfile, html)
-    const rel = path.relative(rootReal, real).split(path.sep).join('/')
+      screenReal = fs.realpathSync(sfile)
+      if (path.dirname(sfile) !== t.root || !HTML_EXT.test(screen) || !screenReal.startsWith(rootReal + path.sep) || fs.statSync(screenReal).size > 8 * 1024 * 1024) return { ok: false, reason: 'changed' }
+      source = fs.readFileSync(screenReal, 'utf8')
+    } catch { return { ok: false, reason: 'changed' } }
+    // 本页 <style>：规则文件不是这一屏自己（别的屏、软链接指到别处）就不写
+    if (pageSheet && real !== screenReal) return { ok: false, reason: 'no-rule' }
+    if (loc?.sig && sigOf(source) !== loc.sig) return { ok: false, reason: 'changed' }
+    if (pageUsesComponents(source, dirReader(t.root))) return { ok: false, reason: 'comp' }
+    const props = Object.keys(cleanCss(css) || {})
     const short = String(name || (loc && loc.tag) || '').trim()
-    keepVersion(st, `调样式「${short.length > 20 ? short.slice(0, 20) + '…' : short}」→ ${path.basename(rel)}`, 'me')
+    if (pageSheet) {
+      const r = setRuleProps(source, sel, n, css)
+      if (!r.ok) return r
+      // <style> 里的内容不算标签（findTag 整块跳过），改了规则以后按 loc 照样找得到那个元素
+      const cleaned = clearInline(r.text, loc || {}, props)
+      if (!cleaned.ok) return cleaned
+      const html = cleaned.html
+      const label = `调样式「${styleElement(short)}」→ ${screen} 的 <style>`
+      const count = classCount(html, cls)
+      return writeResult(() => {
+        keepVersion(st, '', 'pre', id)
+        if (!history?.verifyBackup?.(t, [screen])) return { ok: false, reason: 'backup' }
+        const response = { sig: sigOf(html), file: screen, sel: String(sel || ''), others: 0, imp: r.imp || [], scope: 'page', count }
+        const result = commit(id, st, { kind: 'rule', label, pages: [screen], writes: new Map([[screen, html]]), expected: new Map([[screen, fingerprint(source)]]), requestId, response,
+          detail: { name: short, css: cleanCss(css) || {}, sel: String(sel || '').slice(0, 120), file: screen, page: true } })
+        if (result.change) keepVersion(st, label, 'me', id)
+        return resultState(id, result)
+      })
+    }
+    const cssBefore = fs.readFileSync(real, 'utf8')
+    const r = setRuleProps(cssBefore, sel, n, css)
+    if (!r.ok) return r
+    const cleaned = clearInline(source, loc || {}, props)
+    if (!cleaned.ok) return cleaned
+    const html = cleaned.html !== source ? cleaned.html : null
+    const rel = path.relative(rootReal, real).split(path.sep).join('/')
+    const label = `调样式「${styleElement(short)}」→ ${path.basename(rel)}`
+    const writes = new Map([[rel, r.text], ...(html === null ? [] : [[screen, html]])])
     let others = 0
-    for (const k of allScreens(t.root)) {
+    for (const k of scopeFor(t).pages) {
       if (k === screen) continue
       try { if (inlineOverrides(fs.readFileSync(path.join(t.root, k), 'utf8'), cls, props)) others++ } catch { /* 读不了不算 */ }
     }
-    noteEdit(st, { kind: 'rule', files: html != null ? [rel, screen] : [rel], name: short, css: cleanCss(css) || {}, sel: String(sel || '').slice(0, 120), file: rel })
-    return { ok: true, file: rel, sel: String(sel || ''), others, imp: r.imp || [] }
+    return writeResult(() => {
+      keepVersion(st, '', 'pre', id)
+      if (!history?.verifyBackup?.(t, [...writes.keys()])) return { ok: false, reason: 'backup' }
+      const response = { sig: html === null ? loc?.sig : sigOf(html), file: rel, sel: String(sel || ''), others, imp: r.imp || [], scope: 'sheet' }
+      const expected = new Map([[rel, fingerprint(cssBefore)], ...(html === null ? [] : [[screen, fingerprint(source)]])])
+      const result = commit(id, st, { kind: 'rule', label, pages: [screen], writes, expected, requestId, response,
+        detail: { name: short, css: cleanCss(css) || {}, sel: String(sel || '').slice(0, 120), file: rel } })
+      if (result.change) keepVersion(st, label, 'me', id)
+      return resultState(id, result)
+    })
   }
 
-  /**
-   * 用户在右侧栏亲手改了设计文件（调样式、改字、调节滑块、回到某一版）：记在会话上，模型下一步开始前由插件告诉它（见 index.js 的 agent/pre-step），
-   * 免得它凭自己之前写的内容接着改、或做进项目时用旧样子。只留最近 20 条
-   */
-  function noteEdit(st, e) {
-    st.edits = [...(st.edits || []), { at: now(), root: st.target && st.target.root, ...e }].slice(-20)
+  function unreadEdits(id, target = states.get(id)?.target) {
+    if (!target?.designId) return []
+    const db = transactions.load(target.designId)
+    return db.edits.filter(event => event.seq > (db.seen[id] || 0))
   }
 
-  /** 取走这个会话攒着的手改记录（取了就清） */
-  function takeEdits(id) {
-    const st = states.get(id)
-    if (!st || !st.edits || !st.edits.length) return []
-    const out = st.edits
-    st.edits = []
-    return out
+  const readReceipts = new Map()
+  function readChanges(id, { targetKey, from, limit } = {}) {
+    const [st, target] = changeScope(id, targetKey)
+    const entries = unreadEdits(id).map(event => ({ ...event, root: target.root }))
+    const batch = entries.filter(event => !from || event.seq >= from).slice(0, Math.min(10, Math.max(1, Number(limit) || 10)))
+    if (!batch.length) return { entries: [], more: false }
+    const paths = [...new Set(batch.flatMap(event => event.files.filter(key => !(event.settingsFiles || ['page-settings.json']).includes(key))))]
+    let total = 0
+    const fileRows = {}
+    let completeThrough = batch.at(-1).seq
+    for (const key of paths) {
+      try {
+        const item = readItem(target.root, key)
+        const size = item.data?.length || 0
+        const BINARY_EXT = /\.(?:png|jpe?g|gif|webp|bmp|ico|avif|tiff?|pdf|woff2?|ttf|otf|eot|zip|gz|tar|7z|mp3|mp4|mov|webm|wav|ogg|wasm|bin|exe|dll|so|dylib)$/i
+        const isBinary = item.data != null && (BINARY_EXT.test(key) || item.data.includes(0))
+        const text = !isBinary ? (item.data?.toString('utf8') ?? null) : null
+        const isText = !isBinary && (text === null || Buffer.from(text).equals(item.data))
+        if (!isText) {
+          fileRows[key] = { binary: true, path: key, bytes: size, sha256: item.hash, exists: true, hash: item.hash }
+        } else if (!item.hash) {
+          fileRows[key] = { text, exists: false, hash: item.hash }
+          total += size
+        } else if (size <= 4096 && size + total <= 48 * 1024) {
+          fileRows[key] = { text, exists: true, hash: item.hash }
+          total += size
+        } else {
+          const note = `文件较大（${size} 字节），请用文件读取工具按需读取路径：${key}`
+          fileRows[key] = { summary: note, bytes: size, exists: true, hash: item.hash }
+          total += Buffer.byteLength(note)
+        }
+      } catch {
+        fileRows[key] = { unavailable: true }
+        completeThrough = Math.min(completeThrough, batch.find(event => event.files.includes(key)).seq - 1)
+      }
+    }
+    const receipt = crypto.randomUUID()
+    readReceipts.set(receipt, { id, designId: target.designId, root: target.root, from: batch[0].seq, through: completeThrough, expires: now() + 120000 })
+    if (readReceipts.size > 1000) readReceipts.delete(readReceipts.keys().next().value)
+    const db = transactions.load(target.designId)
+    return { receipt, designId: target.designId, targetKey: target.targetKey, entries: batch, more: entries.at(-1).seq > batch.at(-1).seq,
+      files: fileRows, settings: pageMetadata(id, st, true), screens: scopeFor(target).pages, display: db.display || {} }
+  }
+
+  function confirmRead(id, args, content) {
+    const target = states.get(id)?.target
+    if (!target || !matchesTarget(target, args.targetKey)) return
+    const texts = textsOf(content)
+    for (const text of texts) {
+      let output
+      try { output = JSON.parse(text) } catch { continue }
+      const seen = readReceipts.get(output.receipt)
+      if (!seen || seen.id !== id || seen.designId !== target.designId || seen.root !== target.root || now() > seen.expires) continue
+      readReceipts.delete(output.receipt)
+      const db = transactions.load(target.designId)
+      const last = db.seen[id] || 0
+      if (seen.from <= last + 1 && seen.through > last) {
+        db.seen[id] = seen.through
+        transactions.save(target.designId, db)
+      }
+    }
   }
 
   /**
@@ -1460,12 +2060,15 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
    * 开发服务器的页面源码在项目里、不一定是这份 HTML，不在这里改（右侧栏改成让模型去改）。
    * 模型正在干活时不改：它可能正整份重写这个文件，改了也会被盖掉。
    */
-  function rewrite(id, key, fn, label, detail = null) {
+  function rewrite(id, key, fn, label, detail = null, requestId) {
     const st = states.get(id)
     const t = st && st.target
     if (!t || t.kind !== 'file') return { ok: false, reason: 'not-file' }
+    const previous = transactions.cached(t, detail.kind, requestId)
+    if (previous) return resultState(id, previous)
     if (busyRoot(t.root)) return { ok: false, reason: 'busy' }
     const name = String(key || path.basename(t.file))
+    if (!scopeFor(t).writableKeys.includes(name)) return { ok: false, reason: 'no-screen' }
     const file = path.join(t.root, name)
     if (path.dirname(file) !== t.root || !HTML_EXT.test(name) || !fs.existsSync(file)) return { ok: false, reason: 'no-screen' }
     // 软链接指到目录外的不读也不写
@@ -1473,13 +2076,19 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
     try { real = fs.realpathSync(file) } catch { real = '' }
     if (!real.startsWith(fs.realpathSync(t.root) + path.sep)) return { ok: false, reason: 'no-screen' }
     const was = fs.readFileSync(file, 'utf8')
+    // 用了组件的屏（#30）：画面上的字和元素是展开出来的，按「第几处」写回会写到页面别处，交给模型改
+    if (pageUsesComponents(was, dirReader(t.root))) return { ok: false, reason: 'comp', sig: sigOf(was) }
     const r = fn(was)
     if (!r.ok) return r
-    keepVersion(st, '', 'pre')
-    fs.writeFileSync(file, r.html)
-    keepVersion(st, label, 'me')
-    if (detail) noteEdit(st, { ...detail, files: [name] })
-    return { ok: true, file: name, prev: sigOf(was), sig: sigOf(r.html), ...(typeof r.nth === 'number' ? { nth: r.nth } : {}), ...(typeof r.orig === 'string' ? { orig: r.orig } : {}) } // prev / sig：改前 / 改后文件的指纹（撤销改字核对用）
+    const response = { file: name, prev: sigOf(was), sig: sigOf(r.html), ...(typeof r.nth === 'number' ? { nth: r.nth } : {}), ...(typeof r.orig === 'string' ? { orig: r.orig } : {}) }
+    if (was === r.html) return { ok: true, ...response }
+    return writeResult(() => {
+      keepVersion(st, '', 'pre', id)
+      if ((detail?.kind === 'style' || history?.verifyBackup) && !history?.verifyBackup?.(t, [name])) return { ok: false, reason: 'backup' }
+      const result = commit(id, st, { kind: detail.kind, label, pages: [name], detail, writes: new Map([[name, r.html]]), expected: new Map([[name, fingerprint(was)]]), requestId, response })
+      if (result.change) keepVersion(st, label, 'me', id)
+      return resultState(id, result)
+    })
   }
 
   /** 这个目录有没有会话的模型正在干活（它可能正整份重写文件，这时改了会被盖掉）；经软链接打开的同一个目录也算 */
@@ -1494,21 +2103,40 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
    * 改设计目录里的几个文件（调节滑块写回：tokens.css、每屏 <html> 上的属性、tweaks.json）：fn(目录) → { ok, files, … }；
    * 改前改后各存一版。开发服务器的页面、模型正在干活时不改；给了 expectRoot 而现在看的不是它也不改
    */
-  function editDir(id, fn, label, expectRoot) {
+  function editDir(id, fn, label, expectRoot, expectedRev, { targetKey, requestId, effect } = {}) {
     const st = states.get(id)
-    const t = st && st.target
+    const t = st?.target
     if (!t || t.kind !== 'file') return { ok: false, reason: 'not-file' }
-    // 右侧栏发请求时看的是哪套设计：这期间换了设计就别写，免得写进另一套
-    if (expectRoot !== undefined && t.root !== expectRoot) return { ok: false, reason: 'moved' }
+    if (expectRoot !== undefined && (expectRoot || !targetKey) && (!expectRoot || canonicalPath(expectRoot) !== canonicalPath(t.root)) || targetKey && !accepts(t, targetKey)) return { ok: false, reason: 'moved' }
+    if (!t.directory) return { ok: false, reason: 'scope' }
+    const previous = transactions.cached(t, 'dir', requestId)
+    if (previous) return resultState(id, previous)
+    if (expectedRev !== undefined && expectedRev !== st.rev) return { ok: false, reason: 'changed' }
     if (busyRoot(t.root)) return { ok: false, reason: 'busy' }
-    keepVersion(st, '', 'pre')
-    const r = fn(t.root)
-    if (r && r.ok && r.files && r.files.length) {
-      const name = typeof label === 'function' ? label(r) : label
-      keepVersion(st, name, 'me')
-      noteEdit(st, { kind: 'dir', label: String(name || ''), files: r.files.map(String).slice(0, 8), more: Math.max(0, r.files.length - 8) })
+    const writes = new Map()
+    const expected = new Map()
+    keepVersion(st, '', 'pre', id)
+    const remember = key => { if (!expected.has(key)) expected.set(key, readItem(t.root, key).hash) }
+    const planning = {
+      root: t.root,
+      verify: files => {
+        if (!history?.verifyBackup?.(t, files)) return false
+        for (const key of files) remember(key)
+        return true
+      },
+      put: (key, value) => { remember(key); writes.set(key, value) },
+      read: key => writes.has(key) ? writes.get(key) : readItem(t.root, key).data,
     }
-    return r
+    const r = designWriteScope.run(planning, () => fn(t.root))
+    if (!r?.ok || !writes.size) return r
+    const name = typeof label === 'function' ? label(r) : label
+    const pages = scopeFor(t).pages.filter(key => writes.has(key))
+    const result = commit(id, st, { kind: 'dir', label: String(name || ''), pages, writes, expected, requestId, response: r })
+    if (result.change) {
+      effect?.(t.root)
+      keepVersion(st, name, 'me', id)
+    }
+    return resultState(id, result)
   }
 
   /** 这套设计的模拟数据：{ fp, err }，没有 mock.json 给 null */
@@ -1520,21 +2148,198 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
   function versions(id) {
     const st = states.get(id)
     if (!history || !st || !st.target || st.target.kind !== 'file') return []
-    return history.list(st.target.root)
+    return history.list(st.target)
+  }
+  /** 最近一次版本没存成的原因（目录太大）；没有给 null */
+  function versionSkip(id) {
+    const st = states.get(id)
+    if (!history || !history.skipped || !st || !st.target || st.target.kind !== 'file') return null
+    return history.skipped(st.target)
   }
 
   /** 回到某一版：现在的先存一版，再写回那一版的文件（目录监听会让预览自己刷新） */
   function restoreVersion(id, n, want = {}) {
-    const st = states.get(id)
-    if (!history || !st || !st.target || st.target.kind !== 'file') throw new Error('这个预览没有版本记录')
-    const root = st.target.root
-    // 右侧栏说的是哪个项目、哪一次存的版：换过项目以后再点旧消息上的「重试」，别把同号的版本写进现在这个项目
-    if (want.root && want.root !== root) throw new Error('已经换了项目，这一版不在现在开着的项目里')
-    if (want.at && !history.list(root).some((x) => x.n === Number(n) && Number(x.at) === Number(want.at))) throw new Error('这一版已经不在了')
-    const r = history.restore(root, n, { before: (html) => beforeRestore(root, html) })
-    st.vrev++
-    if (r && r.restored) noteEdit(st, { kind: 'restore', n: Number(n), count: r.restored })
-    return r
+    const [st, t] = changeScope(id, want.targetKey)
+    if (!history || t.kind !== 'file') throw studioError('scope', '这个预览没有版本记录')
+    if (want.root && canonicalPath(want.root) !== canonicalPath(t.root)) throw studioError('moved', '已经换了项目')
+    if (want.targetKey && (!Number.isFinite(Number(want.at)) || !Number(want.at))) throw studioError('gone', '缺少版本时间')
+    const cached = want.op !== 'plan' && transactions.cached(t, 'restore', want.requestId)
+    if (cached) return resultState(id, cached)
+    if (busyRoot(t.root)) throw studioError('busy', '模型正在写这个设计，请稍后还原')
+    const version = history.find(t, n, want.at || undefined)
+    if (!version) throw studioError('gone', '这一版已经不在了')
+    const scope = metadataFor(id, st)
+    const plan = history.plan(t, version, scope)
+    const db = transactions.load(t.designId)
+    const metadata = { display: plan.display }
+    const focus = path.basename(t.file || '')
+    const fallback = !plan.screens.includes(focus) ? plan.screens[0] || '' : focus
+    if (!t.directory) metadata.settings = plan.settings
+    if (t.directory && JSON.stringify(scope.pages) !== JSON.stringify(plan.screens)) metadata.screenOrder = plan.screens
+    const signature = fingerprint(JSON.stringify([t.designId, canonicalPath(t.root), version.n, version.at, scope.pages, scope.owned,
+      scope.settings, db.display, scope.pages.map(key => [key, readItem(t.root, key).hash]), plan.hashes, plan.skipped, plan.missing]))
+    if (want.op === 'plan') {
+      const planId = crypto.randomUUID()
+      restorePlans.set(planId, { id, signature, expires: now() + 300000 })
+      if (restorePlans.size > 200) restorePlans.delete(restorePlans.keys().next().value)
+      const { overwrite, add, archive } = plan
+      return { ok: true, planId, overwrite, add, archive, settingsFiles: plan.settingsFiles, skipped: plan.skipped, missing: plan.missing, screens: plan.screens,
+        displayChanged: JSON.stringify(db.display ?? null) !== JSON.stringify(plan.display),
+        settingsChanged: !t.directory && JSON.stringify(db.settings ?? null) !== JSON.stringify(plan.settings) }
+    }
+    if (want.targetKey || want.planId) {
+      const approved = restorePlans.get(want.planId)
+      if (!approved || approved.id !== id || approved.signature !== signature || now() > approved.expires) throw studioError('changed', '还原范围已更新，请重新预览')
+    }
+    let saved
+    try {
+      saved = history.take(t, '回退前', true, '', scope)
+      const originals = [...plan.writes.keys()].filter(key => readItem(t.root, key).data !== null)
+      if (!history.verifyBackup(t, originals)) throw Error('备份校验失败')
+    } catch (e) { throw studioError('backup', '还原前无法存档：' + e.message) }
+    const hashes = history.versionHtmlHashes(t, version)
+    if (!plan.writes.size && Object.entries(metadata).every(([key, value]) => JSON.stringify(db[key] ?? null) === JSON.stringify(value))) {
+      beforeRestore(t.root, hashes)
+      return { ok: true, restored: 0, skipped: plan.skipped, missing: plan.missing, saved }
+    }
+    const result = commit(id, st, { kind: 'restore', label: `回到第 ${n} 版`, pages: plan.screens, writes: plan.writes, settingsFiles: plan.settingsFiles, expected: new Map(plan.hashes.map(([key, before]) => [key, before])), metadata,
+      beforeOrder: scope.pages, detail: { n, count: plan.writes.size }, focus: { before: focus, after: fallback }, response: { restored: plan.writes.size, skipped: plan.skipped, missing: plan.missing, saved }, requestId: want.requestId,
+      beforeWrite: () => beforeRestore(t.root, hashes) })
+    if (result.change) keepVersion(st, `回到第 ${n} 版`, 'me', id)
+    return resultState(id, result)
+  }
+
+  function replay(id, body) {
+    return writeResult(() => {
+      const [st, t] = changeScope(id, body.targetKey || '')
+      const cached = transactions.cached(t, 'replay', body.requestId)
+      if (cached) return resultState(id, cached)
+      if (t.kind === 'file' && busyRoot(t.root)) throw studioError('busy', '模型正在写这个设计')
+      if (!['undo', 'redo'].includes(body.direction)) throw studioError('scope', '无效的重放方向')
+      const result = transactions.replay(t, { ...body, rev: st.rev, beforeWrite: writes => t.kind === 'file' ?
+        beforeRestore(t.root, [...writes].filter(([key, value]) => value && HTML_EXT.test(key)).map(([, value]) => fingerprint(value.data || value))) : undefined })
+      updateFocus(st, result.focus)
+      publishChange(st, result)
+      if (result.change && result.change.kind !== 'layout') keepVersion(st, (body.direction === 'undo' ? '撤销：' : '重做：') + result.change.label, 'me', id)
+      return resultState(id, result)
+    })
+  }
+
+  function position(value) {
+    if (!value || !Number.isFinite(value.x) || !Number.isFinite(value.y) || Math.abs(value.x) > 1000000 || Math.abs(value.y) > 1000000) throw studioError('scope', '无效的屏幕位置')
+    return { x: value.x, y: value.y }
+  }
+
+  function layout(id, body) {
+    return writeResult(() => {
+      const [st, t] = changeScope(id, body.targetKey || '')
+      const cached = transactions.cached(t, 'layout', body.requestId)
+      if (cached) return resultState(id, cached)
+      if (body.version || t.scope === 'proxy' || t.kind !== 'file') throw studioError('scope', '这份排布只读')
+      const db = transactions.load(t.designId)
+      if (body.expectedLayoutRev !== db.layoutRev) throw studioError('changed', '画布排布已更新')
+      const accepted = scopeFor(t).pages
+      const positions = { ...db.positions }
+      const pages = Object.keys(body.positions || {})
+      for (const key of pages) {
+        if (!accepted.includes(key)) throw studioError('scope', '找不到这一屏：' + key)
+        if (body.positions[key] === null) delete positions[key]
+        else positions[key] = position(body.positions[key])
+      }
+      return resultState(id, commit(id, st, { kind: 'layout', label: '移动屏幕', pages, metadata: { positions }, requestId: body.requestId }, { version: false }))
+    })
+  }
+
+  function screenop(id, body) {
+    return writeResult(() => {
+      const [st, t] = changeScope(id, body.targetKey || '')
+      const operation = 'screen-' + body.op
+      const cached = transactions.cached(t, operation, body.requestId)
+      if (cached) return resultState(id, cached)
+      if (body.version || body.v || t.kind !== 'file' || !['copy', 'paste', 'remove'].includes(body.op)) throw studioError('scope', '这一屏只读')
+      if (body.expectedRev !== st.rev) throw studioError('changed', '设计已更新')
+      const scope = metadataFor(id, st)
+      const keys = Array.isArray(body.keys) ? [...new Set(body.keys)] : []
+      if (keys.some(key => !scope.pages.includes(key))) throw studioError('scope', '选择中有不可用的屏')
+      if (body.op !== 'paste' && !keys.length) throw studioError('scope', '请先选择屏')
+      const db = transactions.load(t.designId)
+      if (body.op === 'copy') {
+        const clipId = crypto.randomUUID()
+        const rows = scope.pages.filter(key => keys.includes(key)).map(key => ({ key, hash: readItem(t.root, key).hash, position: db.positions[key] }))
+        clips.set(clipId, { designId: t.designId, rows, expires: now() + 30 * 60 * 1000 })
+        if (clips.size > 200) clips.delete(clips.keys().next().value)
+        return { ok: true, clipId, keys: rows.map(row => row.key), designId: t.designId }
+      }
+      if (!t.directory) throw studioError('scope', '请先打开设计文件夹')
+      if (busyRoot(t.root)) throw studioError('busy', '模型正在写这个设计')
+      const settings = { ...scope.settings, screens: { ...scope.settings.screens } }
+      const positions = { ...db.positions }
+      const writes = new Map()
+      const expected = new Map()
+      const newKeys = []
+      if (body.op === 'remove') {
+        for (const key of keys) {
+          if (!scope.owned.includes(key)) throw studioError('scope', '无法确认文件归属：' + key)
+          const original = readItem(t.root, key)
+          if (!original.data) throw studioError('changed', key + ' 已移除')
+          expected.set(key, original.hash)
+          writes.set(key, null)
+          delete settings.screens[key]
+          delete positions[key]
+        }
+      } else {
+        const clip = clips.get(body.clipId)
+        if (!clip || clip.designId !== t.designId || clip.expires < now()) throw studioError('gone', '剪贴板里的屏已失效')
+        for (const row of clip.rows) {
+          const source = readItem(t.root, row.key)
+          if (source.hash !== row.hash || !source.data) throw studioError('changed', row.key + ' 已更新')
+          const ext = path.extname(row.key)
+          const name = row.key.slice(0, -ext.length)
+          let num = 1
+          let key
+          do { key = name + '-copy' + (num === 1 ? '' : '-' + num) + ext; num++ }
+          while (writes.has(key) || fs.lstatSync(path.join(t.root, key), { throwIfNoEntry: false }))
+          expected.set(key, null)
+          writes.set(key, { data: source.data, mode: source.mode })
+          if (settings.screens[row.key]) settings.screens[key] = settings.screens[row.key]
+          if (row.position) positions[key] = { x: row.position.x + 32, y: row.position.y + 32 }
+          newKeys.push(key)
+        }
+      }
+      const settingsFiles = []
+      if (JSON.stringify(settings.screens) !== JSON.stringify(scope.settings.screens || {})) {
+        writes.set(scope.settingsFile, pageSettingsBytes(settings))
+        settingsFiles.push(scope.settingsFile)
+      }
+      const screenOrder = [...scope.pages.filter(key => writes.get(key) !== null), ...newKeys]
+      const owned = [...new Set([...(db.owned || []), ...scope.owned, ...newKeys])]
+      keepVersion(st, '', 'pre', id)
+      const originals = [...writes.keys()].filter(key => readItem(t.root, key).data !== null)
+      if (!history?.verifyBackup?.(t, originals)) throw studioError('backup', '屏文件备份校验失败')
+      const oldFocus = path.basename(t.file || '')
+      const nextFocus = screenOrder.includes(oldFocus) ? oldFocus : screenOrder[0] || ''
+      const change = commit(id, st, { kind: operation, label: newKeys.length ? '粘贴屏幕' : '移除屏幕', pages: newKeys.length ? newKeys : keys,
+        writes, settingsFiles, expected, beforeOrder: scope.pages, metadata: { screenOrder, owned, positions }, focus: { before: oldFocus, after: nextFocus }, requestId: body.requestId, response: { newKeys } })
+      if (change.change) keepVersion(st, change.change.label, 'me', id)
+      return resultState(id, change)
+    })
+  }
+
+  async function relocate(moved, location) {
+    if (moved.file) transactions.relocateFile(moved.designId, path.basename(location || ''), path.basename(moved.file))
+    for (const [id, rec] of Object.entries(saved)) {
+      if (rec.target?.designId !== moved.designId && !moved.aliases?.includes(rec.target?.directory ? rec.target.root : rec.target?.file)) continue
+      const target = resolveDesign(rec.target, { restore: true })
+      if (!target) continue
+      saved[id] = { ...rec, target }
+      const st = states.get(id)
+      if (st?.target?.designId === moved.designId) {
+        await setTarget(id, target, { source: st.source, popup: false, restore: true })
+        st.rev++
+        st.vrev++
+      }
+    }
+    if (store) store.save(saved)
   }
 
   /** 正在写的那页：预览服务器上的草稿地址 + 它在设计里的名字（和 screens 的 key 一样） */
@@ -1554,28 +2359,36 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
     const mt = rec && /<meta\b[^>]*\bname\s*=\s*["']?dsh-design\b[^>]*>/i.exec(rec.text.slice(0, 6000))
     const mc = mt && /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(mt[0])
     // lump：写完了、而且是整段一下子到的（右侧栏放完这份再换真文件；一路流着写的落地就换）
-    return { key: d.file ? relOf(d.file) : '', url: `${d.origin}/${sv.split('/').map(encodeURIComponent).join('/')}?__ddp_draft=${d.id}`, live, lump: !!(live && rec.done && rec.lump), meta: mc ? (mc[1] ?? mc[2] ?? '').slice(0, 80) : '' }
+    return { ...(d.accent ? { accent: d.accent } : {}), key: d.file ? relOf(d.file) : '', url: `${d.origin}/${sv.split('/').map(encodeURIComponent).join('/')}?__ddp_draft=${d.id}`, live, lump: !!(live && rec.done && rec.lump), meta: mc ? (mc[1] ?? mc[2] ?? '').slice(0, 80) : '' }
   }
 
   function snapshot(id) {
     const st = states.get(id)
     if (!(st && st.target)) restore(id)
     else if (st.origin && !alive(st.origin)) revive(id, st)
+    const progressAt = st?.progressAt || st?.turnAt || 0
     const turnFor = st && st.turn && st.turnAt ? Math.max(0, now() - st.turnAt) : 0
-    if (!st || !st.target) return { target: null, rev: st ? st.rev : 0, openRev: st ? st.openRev : 0, turn: st ? st.turn : false, turnFor, tool: (st && st.turn && st.tool) || '', turns: st ? st.turns || 0 : 0, end: (st && st.end) || '', ho: (st && st.ho) || null, asking: !!(st && st.asking), writing: (st && st.turn && st.writing) || '', lines: (st && st.turn && st.lines) || 0, draft: draftOf(st), hint: st && st.hint && fs.existsSync(st.hint) ? st.hint : '', loading: restoring.has(id) }
+    if (!st || !st.target) return { ...(st?.turn && st.waitingAccent && !st.draft ? { accent: st.waitingAccent } : {}), missingTarget: states.get(id)?.missingTarget || '', missingDesignId: st?.missingDesignId || '', target: null, rev: st ? st.rev : 0, openRev: st ? st.openRev : 0, turn: st ? st.turn : false, turnFor, progressAt, textQuestion: !!st?.textQuestion, tool: (st && st.turn && st.tool) || '', turns: st ? st.turns || 0 : 0, end: (st && st.end) || '', ho: (st && st.ho) || null, asking: !!(st && st.asking), writing: (st && st.turn && st.writing) || '', lines: (st && st.turn && st.lines) || 0, draft: draftOf(st), hint: st && st.hint && fs.existsSync(st.hint) ? st.hint : '', loading: restoring.has(id) }
     const { target, url, label, source, rev, openRev, turn, writing, changedAt, kind, size, view, origin } = st
     const file = target.kind === 'file'
+    const db = transactions.load(target.designId)
+    const scope = scopeFor(target)
     return {
-      target: file
-        ? { kind: 'file', file: target.file, root: target.root }
-        : { kind: 'proxy', host: target.host, scheme: target.scheme, port: target.port, path: target.path },
+      pageSettings: pageMetadata(id, st),
+      designId: target.designId, targetKey: target.targetKey, scope: target.scope, legacyFitTarget: st.legacyFitTarget || undefined,
+      layoutRev: db.layoutRev, positions: db.positions, display: db.display || {},
+      pages: scope.pages, entry: scope.entry, assetRoot: scope.assetRoot, writableKeys: scope.writableKeys,
+      zipPages: file && !!st.zipPages,
+      rootBusy: file && busyRoot(target.root),
+      ...(file && st.accent ? { accent: st.accent } : {}),
+      target: file ? { kind: 'file', file: target.file, root: target.root, designId: target.designId, targetKey: target.targetKey, scope: target.scope, ...(target.directory ? { directory: true } : {}) } : { kind: 'proxy', ...(target.host ? { host: target.host, scheme: target.scheme } : {}), port: target.port, path: target.path, designId: target.designId, targetKey: target.targetKey, scope: target.scope },
       url,
       label,
       source,
       rev,
       openRev,
       turn,
-      turnFor,
+      turnFor, progressAt, textQuestion: !!st.textQuestion,
       tool: (turn && st.tool) || '',
       turns: st.turns || 0,
       end: st.end || '',
@@ -1595,7 +2408,8 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
       trust: file ? trust() : '', // 「哪些算别人做的」的指纹：所有会话共用，远程看的右侧栏按它作废留着的打包结果
       watch: file ? watchTag(target.root) : '', // 预览服务器有没有在监听这个目录（开始 / 停止监听就变）：画布缩略图按它重新要（停了就得自己定时再要）
       mock: file ? mockInfo(target.root) : null, // 模拟数据（#30）：有 mock.json 才有；fp 变了右侧栏的「数据」面板重新连
-      focus: file ? path.basename(target.file) : target.path,
+      focus: file ? (target.file ? path.basename(target.file) : '') : target.path,
+      missingTarget: file && !target.directory && !scope.entry ? target.file : '',
       hidden: st.hidden || 0, // 超过上限收起来的屏数
       maxScreens: MAX_SCREENS,
       screens: st.screens.map((key) => ({
@@ -1615,7 +2429,7 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
     const t = st && st.target
     if (!t || t.kind !== 'file') return [] // 不看 st.hidden：刚加的屏目录监听还没报上来时，现扫的才准
     const on = new Set(st.screens)
-    return allScreens(t.root).filter((k) => !on.has(k))
+    return scopeFor(t).pages.filter((k) => !on.has(k))
   }
 
   /** handoff_design 真写好了交接包：记下是哪套设计（步骤条：这轮还在跑就是「模型在做」） */
@@ -1624,5 +2438,5 @@ export function createTracker({ open, drafts = null, skipPorts = () => new Set()
     st.ho = { root: String(root || ''), at: now(), end: st.turn ? null : 'done' }
   }
 
-  return { observe, stream, setTarget, setView, clear, changed, snapshot, cwdOf, stateOf, versions, markHandoff, restoreVersion, editText, editStyle, editRule, editDir, takeEdits, hiddenScreens, keepVersion: (id, label) => keepVersion(stateOf(id), label) }
+  return { scopeFor, accepts, readySnapshot, relocate, unreadEdits, readChanges, replay, layout, screenop, observe, stream, setTarget, setView, clear, changed, snapshot, cwdOf, stateOf, versions, versionSkip, markHandoff, restoreVersion, editText, editStyle, editRule, editDir, hiddenScreens, keepVersion: (id, label) => keepVersion(stateOf(id), label) }
 }

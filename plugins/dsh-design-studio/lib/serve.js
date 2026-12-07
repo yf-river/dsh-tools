@@ -14,8 +14,12 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { sigOf } from './core.js'
+import { readDropFolder } from './drop-folder.js'
 import http from 'node:http'
+import https from 'node:https'
 import net from 'node:net'
+import tls from 'node:tls'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tokenize } from './gallery/html.js'
@@ -23,6 +27,8 @@ import { FRAME_MAIN, SLOT_BOX } from './slot.js'
 import { STATE_RE, statesOfHtml } from './states.js'
 import { MOCK_FILE, MOCK_MAX, mockOf, mockScript, mockBridge, parseMock } from './mock.js'
 import { libFontIdOf } from './fonts.js'
+import { dirReader, versionReader, expandPreview } from './comp-io.js'
+import { catalog } from './components.js'
 
 export const INTERNAL = '/__dsh_design__/'
 const PICKER_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'picker.js')
@@ -37,8 +43,6 @@ const DRAFT_LUMP = 1500
 const MAX_SERVERS = 8
 const MAX_HTML = 8 * 1024 * 1024 // 要注入脚本的 HTML 最多读这么大
 const UP_HOSTS = ['127.0.0.1', '::1'] // 开发服务器可能只听其中一个
-// 视为「本机」的主机名。其余主机名按远程目标处理，直接连过去不再探测。
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'])
 const DEBOUNCE_MS = 120
 
 export const MIME = {
@@ -54,6 +58,7 @@ export const MIME = {
   '.xml': 'application/xml; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.bmp': 'image/bmp',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.gif': 'image/gif',
@@ -76,6 +81,10 @@ const EXPORTS = /^(exports([\\/][^\\/]+\.(png|pdf|pptx|html))?|refs([\\/][^\\/]+
 const IGNORED = /(^|[\\/])(\.git|node_modules|\.DS_Store|\.next|\.cache|\.turbo)([\\/]|$)/
 const ANNOTATIONS = /^annotations\.json(\.[0-9a-z]+\.tmp)?$/i // 业务标注（DSH 写文件时先写 .tmp 再改名）：右侧栏靠轮询跟上，页面用不到它，别一改就整屏刷新
 const HANDOFF = /^handoff([\\/]|$)/i // 转成代码的交接包（说明和截图）：不算设计改了，也别在截图时把页面刷掉
+
+/** 只认本机名 + 自己的端口（防 DNS 重绑定：外站把域名解析到 127.0.0.1 也进不来） */
+// 视为「本机」的主机名。其余主机名按远程目标处理，直接连过去不再探测。
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'])
 
 /**
  * 只认自己的主机名 + 自己的端口（防 DNS 重绑定：外站把域名解析过来也进不来）。
@@ -100,7 +109,47 @@ export function hostOk(host, port, extraHosts = []) {
 export const ERR_CATCHER = '<script>(()=>{if(window.__dshErrs)return;const L=window.__dshErrs=[];const add=(x)=>{if(L.length<30)L.push(x)};' +
   'addEventListener("error",(e)=>{const t=e.target;if(t&&t!==window&&t.tagName){const h=t.href;add({res:1,tag:t.tagName.toLowerCase(),src:String(t.currentSrc||t.src||(h&&typeof h.baseVal==="string"?h.baseVal:h)||"").slice(0,300)})}' +
   'else add({msg:String(e.message||"").slice(0,300),src:String(e.filename||"").slice(0,300),line:e.lineno||0})},true);' +
-  'addEventListener("unhandledrejection",(e)=>{const r=e.reason;add({msg:String((r&&r.message)||r).slice(0,300),src:"",line:0})})})()</script>'
+  'addEventListener("unhandledrejection",(e)=>{const r=e.reason;add({msg:String((r&&r.message)||r).slice(0,300),src:"",line:0})})})();(' + installHistoryKeys.toString() + ')()</script>'
+
+// 在设计自己的脚本之前收下专用端口。普通消息监听器读不到端口，页面也不能指定撤销方向。
+function installHistoryKeys() {
+  if (parent === window || !window.MessagePort || Object.hasOwn(window, '__dshForwardHistoryKey')) return
+  const send = Function.call.bind(MessagePort.prototype.postMessage)
+  const close = Function.call.bind(MessagePort.prototype.close)
+  const read = key => Function.call.bind(Object.getOwnPropertyDescriptor(MessageEvent.prototype, key).get)
+  const sourceOf = read('source'), dataOf = read('data'), portsOf = read('ports')
+  const stop = Function.call.bind(Event.prototype.stopImmediatePropagation)
+  const phase = Function.call.bind(Object.getOwnPropertyDescriptor(Event.prototype, 'eventPhase').get)
+  let port, stroke, redo, repeat
+  addEventListener('message', e => {
+    if (!e.isTrusted || sourceOf(e) !== parent) return
+    const data = dataOf(e)
+    if (data?.dshDesign !== 1 || data.type !== 'historyPort') return
+    stop(e)
+    if (port) close(port)
+    port = portsOf(e)[0]
+  }, true)
+  addEventListener('pointerdown', e => {
+    if (port && e.isTrusted) send(port, 'pointerdown')
+  }, true)
+  addEventListener('keydown', e => {
+    stroke = null
+    if (!port || !e.isTrusted || e.isComposing || e.keyCode === 229 || e.altKey || !(e.metaKey || e.ctrlKey)) return
+    const key = e.key.toLowerCase()
+    if (key !== 'z' && !(key === 'y' && e.ctrlKey)) return
+    if (e.composedPath().some(el => el.isContentEditable || !el.readOnly && (el.matches?.('textarea,[role=textbox]:not([aria-readonly=true])') ||
+        el.tagName === 'INPUT' && !['range','color','button','submit','reset','checkbox','radio','file','image','hidden'].includes(el.type)))) return
+    stroke = e
+    redo = e.shiftKey || key === 'y'
+    repeat = e.repeat
+  }, true)
+  Object.defineProperty(window, '__dshForwardHistoryKey', { value: e => {
+    if (!stroke || e !== stroke || !port || !phase(e)) return false
+    stroke = null
+    if (!repeat) send(port, redo)
+    return true
+  } })
+}
 
 /**
  * 一页多状态（#30）：地址带 ?state=paid、页面 <meta name="dsh-states"> 里写了 paid → 开画前把 <html data-state> 设成它（不闪默认状态）。
@@ -124,13 +173,76 @@ export function headInsert(html, tag) {
  * 在 </body> 前（没有就在末尾）插入选取脚本，<head> 最前面放报错记录。
  * nonce：别人做的设计（设计库来的）加了「只准带这个记号的脚本跑」的规矩，我们自己的两段脚本带上它；data-strict 让 picker 拦外链
  */
-export function injectPicker(html, { nonce = '', url = '', mock = null } = {}) {
+export function injectPicker(html, { nonce = '', url = '', mock = null, sig = '' } = {}) {
   const n = nonce ? ` nonce="${nonce}"` : ''
-  const tag = `<script src="${INTERNAL}picker.js"${n}${nonce ? ' data-strict="1"' : ''}></script>`
+  const tag = `<script src="${INTERNAL}picker.js"${n}${sig ? ` data-edit-sig="${sig}"` : ''}${nonce ? ' data-strict="1"' : ''}></script>`
   const i = html.toLowerCase().lastIndexOf('</body>')
   // 模拟数据（#30）：设计目录里有 mock.json 就每屏都带上（数据里的 < 都转义了，替换 nonce 碰不到它）
   const lead = ERR_CATCHER + stateScript(html, url) + mockScript(mock)
   return headInsert(i >= 0 ? html.slice(0, i) + tag + html.slice(i) : html + tag, nonce ? lead.replaceAll('<script>', `<script${n}>`) : lead)
+}
+
+const VOID_TAGS = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '))
+const COMP_PAGE_CSS = '<style>html,body{min-height:0!important;height:auto!important;overflow:visible!important}body{margin:0!important;padding:16px!important}</style>'
+
+/** 一页的 <head>（到 </head> 为止，没有就补一个）和 <body> 开头标签 */
+function headAndBody(html, toks) {
+  let headEnd = -1
+  let bodyTag = '<body>'
+  for (const t of toks) {
+    if (headEnd < 0 && t.type === 'endtag' && t.tag.name === 'head') headEnd = t.end
+    if (t.type === 'tag' && t.tag.name === 'body') { if (headEnd < 0) headEnd = t.start; bodyTag = html.slice(t.start, t.end); break }
+  }
+  let head = headEnd > 0 ? html.slice(0, headEnd) : '<!doctype html><html><head><meta charset="utf-8">'
+  if (!/<\/head>\s*$/i.test(head)) head += '</head>'
+  return { head, bodyTag }
+}
+
+/** 从 i 号标签起的一整段（含里面同名嵌套的）；自闭合、空元素就是它自己 */
+function elementAt(html, toks, i) {
+  const t = toks[i]
+  if (t.tag.selfClosing || VOID_TAGS.has(t.tag.name)) return html.slice(t.start, t.end)
+  let depth = 0
+  for (let j = i; j < toks.length; j++) {
+    const u = toks[j]
+    if (u.type === 'tag' && u.tag.name === t.tag.name && !u.tag.selfClosing) depth++
+    else if (u.type === 'endtag' && u.tag.name === t.tag.name && --depth === 0) return html.slice(t.start, u.end)
+  }
+  return ''
+}
+
+const pageOf = (head, bodyTag, piece) => head.replace(/<\/head>\s*$/i, COMP_PAGE_CSS + '</head>') + '\n' + bodyTag + '\n' + piece + '\n</body></html>'
+
+/**
+ * 组件墙（2.0），展开前：拿一屏当底，只留 <head>（样式、字体照这屏）和这屏第一次用 <c-名> 的那一整段（含里面嵌的）；
+ * 这屏没用到就摆 fallback（默认一个空的 <c-名></c-名>）。<body> 自己的属性留着（有的样式挂在 body 的 class 上）
+ */
+export function compPage(html, name, fallback = '') {
+  const tag = 'c-' + name
+  const toks = tokenize(html)
+  const { head, bodyTag } = headAndBody(html, toks)
+  let piece = ''
+  for (let i = 0; i < toks.length && !piece; i++) if (toks[i].type === 'tag' && toks[i].tag.name === tag) piece = elementAt(html, toks, i)
+  return pageOf(head, bodyTag, piece || fallback || `<${tag}></${tag}>`)
+}
+
+/**
+ * 组件墙（2.0），展开后：整屏已经展开好，找第一个 data-dsh-c="名" 的元素（嵌在别的组件里的也算，参数都是算好的），
+ * 连同各组件的 <style data-dsh-comp-css> 一起摆出来。找不到给 ''
+ */
+export function compPageExpanded(html, name) {
+  const toks = tokenize(html)
+  let piece = ''
+  for (let i = 0; i < toks.length && !piece; i++) {
+    const t = toks[i]
+    // data-dsh-cs：外层组件的根就是里层组件时，这个元素同时属于几个组件
+    if (t.type === 'tag' && t.tag.attrs.some((a) => (a.name === 'data-dsh-c' && a.value === name) || (a.name === 'data-dsh-cs' && String(a.value || '').split(/\s+/).includes(name)))) piece = elementAt(html, toks, i)
+  }
+  if (!piece) return ''
+  const { head, bodyTag } = headAndBody(html, toks)
+  // 组件样式展开时已经放进 <head>（页面自己的样式前面，页面能覆盖它）：已经在的不再往后补，不然排到页面样式后面，页面的覆盖就失效了
+  const css = toks.filter((t) => t.type === 'tag' && t.tag.name === 'style' && t.tag.attrs.some((a) => a.name === 'data-dsh-comp-css')).map((t) => elementAt(html, toks, toks.indexOf(t))).filter((x) => !head.includes(x)).join('')
+  return pageOf(head.replace(/<\/head>\s*$/i, css + '</head>'), bodyTag, piece)
 }
 
 /**
@@ -208,6 +320,35 @@ export function resolveInRoot(root, pathname) {
   if (!inRoot(root, real)) return null
   return { abs, real }
 }
+
+/** 文件在设计目录里的相对路径（报错用；真实路径对不上就给文件名） */
+function relOf(root, file) {
+  try {
+    const r = path.relative(fs.realpathSync(root), file).split(path.sep).join('/')
+    return r && !r.startsWith('..') ? r : path.basename(file)
+  } catch { return path.basename(file) }
+}
+
+/** 正在写的页面里第一个组件标签（#30） */
+const COMP_TAG = /<c-[a-z]/i
+/** 写到一半的页面里第一个真正的 <c-…>（注释、<script>、<style> 里提到的不算）；from 之前是已经放出去的（只用来认是不是在注释里）。没有给 null */
+function compTagAt(buf, from = 0) {
+  const re = /<c-[a-z]/gi
+  re.lastIndex = from
+  let m
+  while ((m = re.exec(buf))) {
+    const before = buf.slice(0, m.index)
+    const inside = (s, open, close) => s.search(new RegExp(`${open}(?![\\s\\S]*${close})`, 'i')) >= 0
+    if (inside(before, '<!--', '-->')) continue
+    const bare = before.replace(/<!--[\s\S]*?-->/g, '') // 注释里提到的 <script> 不算
+    if (inside(bare, '<script\\b', '</script') || inside(bare, '<style\\b', '</style')) continue
+    return m
+  }
+  return null
+}
+/** 草稿停在组件前时挂的一句（固定在画面顶上，深浅色都看得清） */
+// 草稿停在第一个组件前时挂的一句（ddp-draft-wait：draft-page.js 的鼠标、刷色不碰它；--ddp-k 跟画布缩放，缩小了字不变小）
+const compWait = (en) => `<ddp-draft-wait data-dsh-comp-wait style="position:fixed;left:50%;top:12px;transform:translateX(-50%) scale(var(--ddp-k,1));transform-origin:50% 0;z-index:2147483647;padding:6px 12px;border-radius:999px;background:rgba(20,20,24,.82);color:#fff;font:13px/1.4 system-ui,sans-serif;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.2)">${en ? 'This page uses components; it shows in full once written' : '这页用了组件，写完显示完整页面'}</ddp-draft-wait>`
 
 function send(res, code, body, headers = {}) {
   res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...headers })
@@ -340,17 +481,39 @@ export function draftInjector(tag) {
 }
 
 export function createHub({ log = () => {}, onChange = () => {}, onWatch = () => {}, onUnwatch = () => {}, history = null, parents = () => [], strict = null, drafts = null, skipAnnots = () => false, fontFile = () => null, bindHost = () => '127.0.0.1' } = {}) {
+  // bindHost 可能每次调都有开销，缓存一份；取不到就空数组。
+  let bindHostCache = null
+  function bindHostList() {
+    if (bindHostCache) return bindHostCache
+    try {
+      const one = String(bindHost() || '')
+      bindHostCache = one && one !== '127.0.0.1' ? [one] : []
+    } catch (e) {
+      log(e)
+      bindHostCache = []
+    }
+    return bindHostCache
+  }
   const strictHtml = (buf) => { try { return !!(strict && strict.html && strict.html(buf)) } catch (e) { log(e); return true } }
   const strictRoot = (dir) => { try { return !!(strict && strict.root && strict.root(dir)) } catch (e) { log(e); return true } }
   const strictVer = (dir) => { try { return !!(strict && strict.versions && strict.versions(dir)) } catch (e) { log(e); return true } }
 
-  /** 发一份 HTML：别人做的加硬规矩（CSP + nonce），我们的脚本照常注入；mock：这个设计的模拟数据（没有给 null） */
-  function sendHtml(res, req, buf, type, force = false, mock = null) {
-    if (force || strictHtml(buf)) {
-      const nonce = crypto.randomBytes(16).toString('base64')
-      return send(res, 200, req.method === 'HEAD' ? '' : injectPicker(defang(buf.toString('utf8')), { nonce, url: req.url, mock }), { 'Content-Type': type, 'Content-Security-Policy': strictCsp(nonce), ...STRICT_HEADERS })
+  /**
+   * 发一份 HTML：别人做的加硬规矩（CSP + nonce），我们的脚本照常注入；mock：这个设计的模拟数据（没有给 null）。
+   * read：从哪读组件（#30，设计目录或某一版的快照）；给了就先把 <c-…> 展开。别人做的按原始字节认（展开前），展开后再去脚本
+   */
+  function sendHtml(res, req, buf, type, force = false, mock = null, read = null, page = '') {
+    const strict = force || strictHtml(buf)
+    const sig = read ? sigOf(buf) : ''
+    let text = buf.toString('utf8')
+    if (read && req.method !== 'HEAD') {
+      try { text = expandPreview(text, read, page).html } catch (e) { log(e) }
     }
-    send(res, 200, req.method === 'HEAD' ? '' : injectPicker(buf.toString('utf8'), { url: req.url, mock }), { 'Content-Type': type })
+    if (strict) {
+      const nonce = crypto.randomBytes(16).toString('base64')
+      return send(res, 200, req.method === 'HEAD' ? '' : injectPicker(defang(text), { nonce, url: req.url, mock, sig }), { 'Content-Type': type, 'Content-Security-Policy': strictCsp(nonce), ...STRICT_HEADERS })
+    }
+    send(res, 200, req.method === 'HEAD' ? '' : injectPicker(text, { url: req.url, mock, sig }), { 'Content-Type': type })
   }
   const servers = new Map() // key → entry
 
@@ -364,20 +527,6 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     const all = [...servers.values()].sort((a, b) => a.used - b.used)
     const victim = all.find((e) => !e.sockets.size && !e.clients.size) || all[0]
     if (victim) close(victim.key)
-  }
-
-  // bindHost 可能每次调都有开销，缓存一份；取不到就空数组。
-  let bindHostCache = null
-  function bindHostList() {
-    if (bindHostCache) return bindHostCache
-    try {
-      const one = String(bindHost() || '')
-      bindHostCache = one && one !== '127.0.0.1' ? [one] : []
-    } catch (e) {
-      log(e)
-      bindHostCache = []
-    }
-    return bindHostCache
   }
 
   function parentOrigins() {
@@ -400,7 +549,9 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     const hit = resolveInRoot(entry.root, pathname)
     if (!hit) return send(res, 403, 'forbidden')
     let want = ''
-    try { want = new URL(req.url, 'http://x').searchParams.get('__ddp_draft') || '' } catch { /* route 里已经验过 */ }
+    let en = false
+    try { const sp = new URL(req.url, 'http://x').searchParams; want = sp.get('__ddp_draft') || ''; en = sp.get('lang') === 'en' } catch { /* route 里已经验过 */ }
+    if (entry.target?.scope === 'file' && path.basename(hit.abs) !== path.basename(entry.target.file)) return send(res, 404, 'not in design')
     const got = drafts.get(hit.abs)
     // 地址里的编号对得上才给：同一个文件又开始重写（别的会话、或下一次写）时，旧框子拿到的是真文件，不串到新的那份
     const d = got && String(got.id) === want ? got : null
@@ -412,7 +563,7 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     let ended = false
     // 一大段一下子到：排着队一截截放，看着还是一段段长出来的；<head> 里的样式看不见，一口气给。
     // step 是 0 = 没在排队，来多少吐多少
-    const q = { buf: '', body: false, src: false, timer: null, step: 0, big: false }
+    const q = { buf: '', body: false, src: false, timer: null, step: 0, big: false, comp: false, seen: '' } // seen：已经放出去的（认注释、脚本用）
     const spread = (len) => Math.max(DRAFT_STEP, Math.ceil(len / DRAFT_SPREAD))
     const stop = () => {
       ended = true
@@ -437,10 +588,24 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
       }
       if (q.body && q.step && n === q.buf.length) n = Math.min(n, q.step)
       if (n < q.buf.length && /[\ud800-\udbff]/.test(q.buf[n - 1] || '')) n++ // 别把表情切成两半
+      // 用了组件（#30）：边写边看看不了（<c-…> 要整页写完才展开），放到第一个组件前停下，挂一句「写完显示完整页面」，
+      // 写完右侧栏换成真文件（展开好的）。末尾半截的「<c」「<c-」先留着，下一块到了再认
+      const cm = compTagAt(q.seen + q.buf, q.seen.length)
+      const ci = cm ? cm.index - q.seen.length : -1
+      let held = false
+      if (cm && ci < n) { n = ci; q.comp = true }
+      else if (!q.src) { const tail = /<(?:c-?)?$/i.exec(q.buf.slice(0, n)); if (tail) { n = tail.index; held = !n } }
       const s = inj.push(q.buf.slice(0, n))
-      q.buf = q.buf.slice(n)
+      if (!q.comp) q.seen += q.buf.slice(0, n)
+      q.buf = q.comp ? '' : q.buf.slice(n)
       try { if (s) res.write(s) } catch (e) { log(e) }
-      if (q.buf) q.timer = setTimeout(pump, DRAFT_TICK)
+      if (q.comp) {
+        stop()
+        try { res.end(inj.flush() + compWait(en)) } catch (e) { log(e) }
+        return
+      }
+      if (q.buf && !held) q.timer = setTimeout(pump, DRAFT_TICK)
+      else if (held) { /* 只剩半截「<c」：等下一块到了 out() 再叫 */ }
       else if (!q.src) q.step = 0 // 放完了：之后又是一点点流的，来多少吐多少
       else {
         stop()
@@ -482,7 +647,7 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
       if (err) return send(res, 500, 'picker missing')
       const cfg = JSON.stringify({ live: entry.kind === 'file', parents: parentOrigins() })
       // 外框槽位在哪（和 compare_design 同一份量法）：「和做出来的比」把真页面盖在槽位上
-      send(res, 200, `window.__DSH_DESIGN__=${cfg};\nwindow.__DSH_DESIGN_SLOT__=()=>${SLOT_BOX};\nwindow.__DSH_DESIGN_MAIN__=()=>${FRAME_MAIN};\n${src}`, { 'Content-Type': 'text/javascript; charset=utf-8' })
+      send(res, 200, `window.__DSH_DESIGN__=${cfg};\nwindow.__DSH_READ_FOLDER__=${readDropFolder};\nwindow.__DSH_DESIGN_SLOT__=()=>${SLOT_BOX};\nwindow.__DSH_DESIGN_MAIN__=()=>${FRAME_MAIN};\n${src}`, { 'Content-Type': 'text/javascript; charset=utf-8' })
     })
   }
 
@@ -501,6 +666,11 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
   function serveFile(req, res, entry, pathname) {
     const hit = resolveInRoot(entry.root, pathname)
     if (!hit) return send(res, 403, 'forbidden')
+    if (entry.target?.scope === 'file') {
+      const requested = path.relative(entry.root, hit.abs).split(path.sep).join('/')
+      const page = path.basename(entry.target.file)
+      if ((!requested || /\.html?$/i.test(requested)) && requested !== page && !requested.startsWith('components/')) return send(res, 404, 'not in design')
+    }
     let file = hit.real
     if (file) {
       let st
@@ -510,6 +680,10 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
         try { file = fs.realpathSync(path.join(file, 'index.html')) } catch { file = null }
         if (file && !inRoot(entry.root, file)) return send(res, 403, 'forbidden')
       }
+    }
+    if (file && entry.target?.scope === 'file' && /\.html?$/i.test(file)) {
+      const rel = path.relative(fs.realpathSync(entry.root), file).split(path.sep).join('/')
+      if (rel !== path.basename(entry.target.file) && !rel.startsWith('components/')) return send(res, 404, 'not in design')
     }
     // 字体库的字体（#31）：dsh-fonts/<库 id>.woff2 不在了（复制设计时漏了、手动删了），从字体库缓存给，和导出、历史预览一样
     if (!file) {
@@ -531,9 +705,29 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     const ext = path.extname(file).toLowerCase()
     const type = MIME[ext] || 'application/octet-stream'
     if (ext === '.html' || ext === '.htm') {
+      // 组件墙（2.0）：/<屏>.html?__ddp_comp=<名>：只摆这一屏第一次用这个组件的那段，样式照这屏的 <head>（相对地址照常对得上）
+      const cq = /[?&]__ddp_comp=([a-z][a-z0-9-]{0,40})(?:&|$)/.exec(req.url)
+      const read = dirReader(entry.root)
+      if (cq && !read(`components/${cq[1]}.html`)) return send(res, 404, 'no such component')
       fs.readFile(file, (err, buf) => {
         if (err) return send(res, 500, '读不了这个文件')
-        sendHtml(res, req, buf, type, false, mockOf(entry.root))
+        const page = relOf(entry.root, file)
+        if (cq) {
+          // 别人做的按原始字节认（裁剪、展开之前），照样上硬规矩；先整屏展开，按算好参数的真实例摆，没有再摆一个默认的
+          const force = strictHtml(buf)
+          let out = ''
+          try {
+            const src = buf.toString('utf8')
+            out = req.method === 'HEAD' ? src : compPageExpanded(expandPreview(src, read, page).html, cq[1])
+            if (!out) {
+              const it = catalog(read, [cq[1]])[0]
+              const args = it && !it.error ? it.params.filter((p) => p.required).map((p) => ` ${p.name}="${p.name}"`).join('') : ''
+              out = expandPreview(compPage(src, cq[1], `<c-${cq[1]}${args}></c-${cq[1]}>`), read, page).html
+            }
+          } catch (e) { log(e); return send(res, 500, 'component preview failed') }
+          return sendHtml(res, req, Buffer.from(out), type, force, mockOf(entry.root), null, page)
+        }
+        sendHtml(res, req, buf, type, false, mockOf(entry.root), read, page)
       })
       return
     }
@@ -579,7 +773,7 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     const m = /^\/__dsh_design__\/v\/(\d+)\/(.*)$/.exec(pathname)
     let rel = ''
     try { rel = m ? decodeURIComponent(m[2]) : '' } catch { rel = '' }
-    let file = m && history && !rel.split('/').includes('..') ? history.fileOf(entry.root, Number(m[1]), rel) : null
+    let file = m && history && !rel.split('/').includes('..') ? history.fileOf(entry.target || entry.root, Number(m[1]), rel) : null
     // 字体库的字体不进版本记录（#31）：旧版本要的从字体库缓存拿（目录里列着、下载好了的才给）
     if (!file && m && libFontIdOf(rel)) { try { file = fontFile(libFontIdOf(rel)) } catch (e) { log(e) } }
     if (!file) return send(res, 404, 'no such version file')
@@ -588,7 +782,7 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     fs.readFile(file, (err, buf) => {
       if (err) return send(res, 404, 'no such version file')
       // 装好的别人的设计系统：旧版本里的页面一律加规矩
-      if (ext === '.html' || ext === '.htm') return sendHtml(res, req, buf, type, strictVer(entry.root), versionMock(entry.root, Number(m[1])))
+      if (ext === '.html' || ext === '.htm') return sendHtml(res, req, buf, type, strictVer(entry.root), versionMock(entry.target || entry.root, Number(m[1])), versionReader(history, entry.target || entry.root, Number(m[1])), rel || 'index.html')
       const extra = strictRoot(entry.root) ? { 'X-Content-Type-Options': 'nosniff', ...(ext === '.svg' ? { 'Content-Security-Policy': STRICT_SVG_CSP } : {}) } : {}
       res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin', ...extra })
       res.end(req.method === 'HEAD' ? undefined : buf)
@@ -620,11 +814,11 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     let timer = null
     let last = ''
     const batch = new Set()
-    const lost = () => { try { onUnwatch(entry.key) } catch (e) { log(e) } }
+    const lost = () => { try { onUnwatch(entry.watchKey) } catch (e) { log(e) } }
     try {
       const w = fs.watch(entry.root, { recursive: true }, (_type, name) => {
         const rel = String(name || '')
-        if (IGNORED.test(rel) || /(^|[\\/])\./.test(rel) || EXPORTS.test(rel) || HANDOFF.test(rel) || (skipAnnots() && ANNOTATIONS.test(rel))) return
+        if (rel === 'page-settings.json' || IGNORED.test(rel) || /(^|[\\/])\./.test(rel) || EXPORTS.test(rel) || HANDOFF.test(rel) || (skipAnnots() && ANNOTATIONS.test(rel))) return
         last = rel
         batch.add(rel.split(path.sep).join('/'))
         clearTimeout(timer)
@@ -633,7 +827,7 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
           const files = batch.size > 50 ? [] : [...batch]
           batch.clear()
           for (const c of entry.clients) c.write(`event: change\ndata: ${JSON.stringify({ file: last, files })}\n\n`)
-          try { onChange(entry.key, path.join(entry.root, last), files) } catch (e) { log(e) }
+          try { onChange(entry.watchKey, path.join(entry.root, last), files) } catch (e) { log(e) }
         }, DEBOUNCE_MS)
       })
       entry.watcher = w
@@ -643,7 +837,7 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
         try { w.close() } catch { /* 已经关了 */ }
         if (entry.watcher === w) { entry.watcher = null; lost() }
       })
-      try { onWatch(entry.key) } catch (e) { log(e) }
+      try { onWatch(entry.watchKey) } catch (e) { log(e) }
     } catch (e) {
       log(e)
       entry.watcher = null
@@ -658,9 +852,8 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
    * 先试 127.0.0.1 再试 ::1，连得上的记下来（连不上了再重新找）
    */
   function upHost(entry) {
-    // 远程目标（带显式 host 且不是本机名）直接用它的主机，不做 127.0.0.1/::1 探测。
-    const remote = entry.host && !LOCAL_HOSTS.has(String(entry.host).toLowerCase())
-    if (remote) return Promise.resolve(entry.host)
+    // 远程目标：主机名由用户给定，不做本机探测。
+    if (entry.remoteHost) return Promise.resolve(entry.remoteHost)
     if (entry.upHost) return Promise.resolve(entry.upHost)
     return new Promise((resolve) => {
       let i = 0
@@ -679,13 +872,11 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
 
   /** 发往开发服务器的头：Host / Origin / Referer 换回它自己的，免得被它的「只认本机名」挡掉 */
   function upstreamHeaders(headers, entry) {
-    const remote = entry.host && !LOCAL_HOSTS.has(String(entry.host).toLowerCase())
-    const scheme = entry.scheme || 'http'
-    // 远程目标要按它自己的主机名发 Host，否则对方站点可能按 Host 拒绝或走错虚拟主机。
-    const upstreamHost = remote ? `${entry.host}:${entry.port}` : `localhost:${entry.port}`
-    const out = { ...headers, host: upstreamHost }
+    // 远程目标用它自己的主机名；本机目标固定写 localhost:port（探测出的 ::1 / 127.0.0.1 只用于建连，不当 Host 头）。
+    const out = { ...headers, host: entry.remoteHost ? `${entry.remoteHost}:${entry.port}` : `localhost:${entry.port}` }
     const mine = entry.origin
-    const theirs = `${scheme}://${upstreamHost}`
+    // 远程目标要按它自己的 scheme 与主机名改 Origin / Referer，否则对方会按错来源拒绝。
+    const theirs = entry.remoteHost ? `${entry.scheme}://${entry.remoteHost}:${entry.port}` : `http://localhost:${entry.port}`
     if (out.origin === mine) out.origin = theirs
     if (typeof out.referer === 'string' && out.referer.startsWith(mine)) out.referer = theirs + out.referer.slice(mine.length)
     return out
@@ -701,7 +892,8 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
   function forward(req, res, entry, headers, host) {
     if (res.destroyed) return // 浏览器已经走了
     let gone = false
-    const up = http.request({ host, port: entry.port, method: req.method, path: req.url, headers }, (upRes) => {
+    const client = entry.scheme === 'https' ? https : http
+    const up = client.request({ host, port: entry.port, method: req.method, path: req.url, headers }, (upRes) => {
       const h = { ...upRes.headers }
       delete h['x-frame-options']
       if (typeof h.location === 'string') h.location = h.location.replace(/^https?:\/\/(localhost|127\.0\.0\.1):\d+/i, entry.origin)
@@ -744,9 +936,10 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     })
     up.on('error', () => {
       if (gone) return
+      const where = entry.remoteHost ? `${entry.remoteHost}:${entry.port}` : `localhost:${entry.port}`
       entry.upHost = ''
       if (res.headersSent) return res.destroy()
-      const html = errorPage(`连不上 localhost:${entry.port}`, '开发服务器可能还没启动，起来后这里会自动刷新。', true, 'down')
+      const html = errorPage(`连不上 ${where}`, '开发服务器可能还没启动，起来后这里会自动刷新。', true, 'down')
       send(res, 502, html, { 'Content-Type': 'text/html; charset=utf-8' })
     })
     req.pipe(up)
@@ -759,7 +952,7 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
   }
 
   function pipeSocket(req, socket, head, entry, host) {
-    const up = net.connect(entry.port, host, () => {
+    const onConnect = () => {
       const headers = upstreamHeaders(req.headers, entry)
       let raw = `${req.method} ${req.url} HTTP/${req.httpVersion}\r\n`
       for (const [k, v] of Object.entries(headers)) {
@@ -769,7 +962,11 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
       if (head && head.length) up.write(head)
       up.pipe(socket)
       socket.pipe(up)
-    })
+    }
+    // https 目标要先过 TLS 再发明文请求行；http 目标保持原来的裸 TCP。
+    const up = entry.scheme === 'https'
+      ? tls.connect({ port: entry.port, host, servername: host }, onConnect)
+      : net.connect(entry.port, host, onConnect)
     // 一头断了（含预览服务器被关、开发服务器停了）另一头也关，不留挂着的连接
     const done = () => { up.destroy(); socket.destroy() }
     up.on('error', done)
@@ -825,10 +1022,8 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
    * @returns { key, origin }
    */
   async function open(target, { port: want = 0 } = {}) {
-    // key 必须带 host：不同机器上同端口是不同的目标，只按端口会串台。
-    const key = target.kind === 'file'
-      ? `file:${path.resolve(target.root)}`
-      : `proxy:${target.host || '127.0.0.1'}:${target.port}`
+    const watchKey = target.kind === 'file' ? `file:${path.resolve(target.root)}` : `proxy:${target.host || '127.0.0.1'}:${target.port}`
+    const key = target.designId && target.kind === 'file' ? watchKey + '|' + target.designId : watchKey
     const have = servers.get(key)
     if (have) {
       touch(have)
@@ -838,12 +1033,16 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     }
     evict()
     const entry = {
-      key,
+      key, watchKey, target: target.designId && target.kind === 'file' ? target : null,
       kind: target.kind,
       root: target.kind === 'file' ? path.resolve(target.root) : null,
       port: target.kind === 'proxy' ? Number(target.port) : null,
-      host: target.kind === 'proxy' ? (target.host || '127.0.0.1') : null,
-      scheme: target.kind === 'proxy' ? (target.scheme || 'http') : null,
+      // 远程目标（内网/公网地址）不走本机回环：主机名由用户给定，也就跳过本机端口探测。
+      // 本机目标留空，维持原来的 127.0.0.1/localhost 探测。两者分开存，因为 upHost
+      // 会在连不上时被清空重试，而 remoteHost 是配置事实、不该被清。
+      remoteHost: target.kind === 'proxy' && target.host ? target.host : '',
+      upHost: '',
+      scheme: target.kind === 'proxy' && target.scheme ? target.scheme : 'http',
       clients: new Set(),
       sockets: new Set(),
       watcher: null,
@@ -865,8 +1064,6 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     servers.set(key, entry)
     const listen = (p) => new Promise((resolve, reject) => {
       server.once('error', reject)
-      // 绑定地址决定浏览器能不能连上：DSH 被远程访问时，预览也必须听在对外地址上，
-      // 否则 iframe 指向 127.0.0.1 会落到访问者自己机器。取不到时回落回环，保持原行为。
       let host = '127.0.0.1'
       try { host = String(bindHost() || '127.0.0.1') } catch (e) { log(e) }
       server.listen(p, host, () => {
@@ -878,9 +1075,9 @@ export function createHub({ log = () => {}, onChange = () => {}, onWatch = () =>
     entry.ready = (wanted ? listen(wanted).catch(() => listen(0)) : listen(0)).then(() => {
       entry.listenPort = server.address().port
       // origin 必须是浏览器可达的地址，否则 iframe 加载不到。
-      let host = '127.0.0.1'
-      try { host = String(bindHost() || '127.0.0.1') } catch (e) { log(e) }
-      entry.origin = `http://${host}:${entry.listenPort}`
+      let originHost = '127.0.0.1'
+      try { originHost = String(bindHost() || '127.0.0.1') } catch (e) { log(e) }
+      entry.origin = `http://${originHost}:${entry.listenPort}`
     })
     try {
       await entry.ready

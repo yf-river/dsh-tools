@@ -1,8 +1,9 @@
 /**
  * 我的作品库（设计库 › 我的作品）和「哪些文件是别人做的」的记录。
  *
- *   <库>/works.json   { format: 1, works: [{ dir, title, kind, screens, added, updated, seen, pinned, hidden, hiddenAt, trust, hashes, pastHashes, from }] }
+ *   <库>/works.json   { format: 1, works: [{ dir, title, kind, screens, added, updated, seen, pinned, trial, hidden, hiddenAt, trust, hashes, pastHashes, from }] }
  *     trust：'market'（设计库市场来的）/ 'zip'（拖进来的 zip）/ 不写（自己做的）
+ *     trial：市场模板试用中；编辑或手动保留后移除
  *     hidden：用户「移出列表」了（只藏记录，不动文件夹，trust 也留着：藏起来的照样按别人做的预览）；
  *             之后又在这个目录上做设计（seen 比 hiddenAt 新）就重新显示
  *     hashes：别人做的那些 HTML 落地时的 sha256；文件内容还和它一样，预览时就加硬规矩（不准跑脚本、不准联网、不准跳走），
@@ -17,6 +18,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { directoryId, fileId } from './design-scope.js'
 
 /** 一套装好的设计系统最多记多少个旧页面哈希（去重后；只有退回旧版、或就地更新时才会加） */
 export const PAST_MAX = 4000
@@ -50,7 +52,7 @@ function realOf(p) {
   return path.resolve(p)
 }
 
-export function createLibrary({ dir = LIBRARY_DIR, log = () => {} } = {}) {
+export function createLibrary({ dir = LIBRARY_DIR, log = () => {}, beforeMove = () => {} } = {}) {
   const file = path.join(dir, 'works.json')
   let cache = null
   let cacheKey = ''
@@ -75,6 +77,15 @@ export function createLibrary({ dir = LIBRARY_DIR, log = () => {} } = {}) {
         try { fs.copyFileSync(file, `${file}.bad-${Date.now()}`) } catch { /* 算了 */ }
       }
     }
+    let upgraded = false
+    for (const w of data.works) {
+      if (w.designId && w.workId) continue
+      w.scope = w.file ? 'file' : 'directory'
+      w.designId ||= w.file ? fileId(realOf(w.file)) : directoryId(path.resolve(w.dir))
+      w.workId ||= w.designId.split('-').at(-1)
+      upgraded = true
+    }
+    if (upgraded) { save(data); return cache }
     cache = data
     cacheKey = key
     hashSet = null
@@ -123,6 +134,66 @@ export function createLibrary({ dir = LIBRARY_DIR, log = () => {} } = {}) {
     return hashSet.size > 0 && hashSet.has(sha256(buf))
   }
 
+  /**
+   * 2.0 项目规矩：这套设计（按目录）的 rules.md 是不是别人的设计带来的、原样没改（buf = 现在的内容，没有给 null）。
+   * 只比这套自己记下的（别的设计里一模一样的字不算）。新装的落地时记了 rules.md 的哈希（包里没有记空串）；
+   * 旧版本装的没记过：2.0 之前没有项目规矩，第一次看到时目录里已有的 rules.md 只可能是包里带的（或市场更新写的），
+   * 补记它的哈希；那时没有就记空串，以后用户写的都算用户的。设计系统更新前那几版的也算（pastHashes）
+   */
+  function rulesFromPackage(root, buf) {
+    const w = get(root)
+    if (!w || (w.trust !== 'market' && w.trust !== 'zip')) {
+      // 没登记成导入的、却带着导入来源（导入的设计整个复制了一份、拿到别的电脑上；设计系统 system.json 记着市场来源）：
+      // 核对不了是不是原样，规矩先当模板作者的；用户在右侧栏存过这一版就算采纳（adoptRules）。自己从头做的设计没有来源记录，算用户的
+      if (!buf) return false
+      if (w && mineOf(w).includes(sha256(buf))) return false
+      return importedFrom(root)
+    }
+    const key = Object.keys(w.hashes || {}).find((k) => /^rules\.md$/i.test(k))
+    let rec = key ? w.hashes[key] : null
+    if (rec === null) {
+      let cur = null
+      try { cur = fs.readFileSync(path.join(root, 'rules.md')) } catch { /* 没有 */ }
+      rec = cur ? sha256(cur) : ''
+      put(root, { hashes: { ...(w.hashes || {}), 'rules.md': rec } })
+    }
+    if (!buf) return false
+    const h = sha256(buf)
+    return (!!rec && rec === h) || (Array.isArray(w.pastHashes) && w.pastHashes.flat().includes(h))
+  }
+
+  /** 用户采纳过的几版规矩的哈希（旧数据是一个字符串） */
+  function mineOf(w) {
+    const m = w && w.rulesMine
+    return Array.isArray(m) ? m : typeof m === 'string' && m ? [m] : []
+  }
+
+  /**
+   * 目录里写着从哪导入的吗：design.json 的 from（导入时写的）、system.json 的 market（装设计系统时写的）。
+   * 带 BOM 的也认；文件在、却解析不了的，看原文里有没有这个键（宁可当模板的，别把作者的话当用户要求）
+   */
+  function importedFrom(root) {
+    const obj = (f, k) => {
+      let raw
+      try { raw = fs.readFileSync(path.join(root, f), 'utf8').replace(/^\uFEFF/, '') } catch { return false }
+      try { const m = JSON.parse(raw); return !!m && typeof m[k] === 'object' && m[k] !== null && !Array.isArray(m[k]) } catch { return new RegExp(`"${k}"\\s*:\\s*\\{`).test(raw) }
+    }
+    return obj('design.json', 'from') || obj('system.json', 'market')
+  }
+
+  /** 用户在右侧栏存了这套的规矩：记下这一版（带导入来源的副本，存过的那版算用户采纳的） */
+  function adoptRules(root) {
+    let buf = null
+    try { buf = fs.readFileSync(path.join(root, 'rules.md')) } catch { /* 清空了 */ }
+    const w = get(root)
+    if (w && (w.trust === 'market' || w.trust === 'zip')) return // 登记过的导入按落地时的哈希认，改过就是用户的
+    if (!buf) return // 清空了：下次有人写的规矩照样先看来源
+    const h = sha256(buf)
+    const mine = mineOf(w).filter((x) => x !== h)
+    // 存过的每一版都记着（最多 50 版）：从版本里退回自己存过的旧版，还认得是自己的
+    put(root, { rulesMine: [...mine, h].slice(-50) })
+  }
+
   /** 这个目录（或它里面）是别人做的设计吗（SVG 当页面打开时也加规矩） */
   function strictRoot(root) {
     index()
@@ -161,7 +232,7 @@ export function createLibrary({ dir = LIBRARY_DIR, log = () => {} } = {}) {
   /** 找一套（按目录） */
   function get(d) {
     const r = realOf(d)
-    return load().works.find((w) => realOf(w.dir) === r) || null
+    return load().works.find(w => w.file ? realOf(w.file) === r : realOf(w.dir) === r) || null
   }
 
   /** 记一套（有就合并）：别人做的要带 trust 和 hashes */
@@ -169,9 +240,10 @@ export function createLibrary({ dir = LIBRARY_DIR, log = () => {} } = {}) {
     const data = load()
     const r = realOf(d)
     const now = Date.now()
-    let w = data.works.find((x) => realOf(x.dir) === r)
+    let w = data.works.find(x => x.file ? realOf(x.file) === r : realOf(x.dir) === r)
     if (!w) {
-      w = { dir: path.resolve(d), added: now }
+      const designId = newId(data.works, directoryId(r))
+      w = { dir: path.resolve(d), designId, workId: designId.split('-').at(-1), scope: 'directory', added: now }
       data.works.push(w)
     }
     for (const [k, v] of Object.entries(info || {})) {
@@ -183,6 +255,35 @@ export function createLibrary({ dir = LIBRARY_DIR, log = () => {} } = {}) {
     return w
   }
 
+  const newId = (works, preferred) => works.some(w => w.designId === preferred)
+    ? preferred.split('-')[0] + '-' + crypto.randomBytes(8).toString('hex') : preferred
+
+  function resolveTarget(target, { restore = false } = {}) {
+    if (target.kind !== 'file') return target
+    const r = realOf(target.root)
+    const file = target.file ? path.join(r, path.basename(target.file)) : ''
+    const records = load().works
+    const byCurrent = w => w.file ? !target.directory && file && realOf(w.file) === file : target.directory && realOf(w.dir) === r
+    const byAlias = w => restore && w.aliases?.includes(w.file ? file : r) && (w.file ? !target.directory : target.directory)
+    const legacyMarket = restore && !target.scope && !target.designId && file && records.find(w =>
+      !w.file && w.trust === 'market' && realOf(w.dir) === r && Object.hasOwn(w.hashes || {}, path.basename(file)))
+    const w = records.find(w => w.designId === target.designId) || legacyMarket || records.find(byCurrent) || records.find(byAlias)
+    if (!w) {
+      const preferred = target.directory ? directoryId(r) : fileId(file)
+      return { ...target, designId: newId(records, preferred) }
+    }
+    const root = realOf(w.dir) === r ? path.resolve(target.root) : w.dir
+    let entry = file && path.join(root, path.basename(file))
+    if (w.file) entry = path.join(root, path.basename(w.file))
+    else if (!entry || !fs.existsSync(entry)) {
+      let list
+      try { list = fs.readdirSync(root, { withFileTypes: true }) } catch { list = [] }
+      const first = list.find(d => d.isFile() && /^[^._].*\.html?$/i.test(d.name))
+      entry = first ? path.join(root, first.name) : ''
+    }
+    return { ...target, root, file: entry, directory: !w.file, designId: w.designId }
+  }
+
   /** 移出列表：只藏起来（不动文件夹；别人做的那份信任记录要留着，不然藏起来的设计就按普通预览了） */
   function hide(d) {
     const w = get(d)
@@ -191,33 +292,51 @@ export function createLibrary({ dir = LIBRARY_DIR, log = () => {} } = {}) {
     return true
   }
 
+  function promote(target) {
+    if (!target) return false
+    const r = realOf(target)
+    const data = load()
+    const i = data.works.findIndex(w => w.trial && realOf(w.file || w.dir) === r)
+    if (i < 0) return false
+    const works = data.works.slice()
+    const w = { ...works[i], updated: Date.now() }
+    delete w.trial
+    works[i] = w
+    save({ ...data, works })
+    return true
+  }
+
   /**
    * 设计台缓存里记着的会话（tracker 的 saved：会话 → { target, source, design, kind, at }）→ 补进作品库：
    * 本地文件、在做设计（模型调了预览工具 / 用户自己打开 / 记着 design）、目录还在、不是家目录或根目录
-   * 已有的只更新最近一次看到的时间；藏起来的、后来又做过的重新显示。有变化才写盘
+   * 已有的只更新最近一次看到的时间；藏起来的、后来又做过的重新显示。打开试用作品不改变 trial。有变化才写盘
    */
   function sync(saved, { home = os.homedir() } = {}) {
     const data = load()
-    const byReal = new Map(data.works.map((w) => [realOf(w.dir), w]))
     const homeReal = realOf(home)
     let changed = false
     for (const rec of Object.values(saved || {})) {
-      const t = rec && rec.target
-      if (!t || t.kind !== 'file' || typeof t.root !== 'string') continue
+      const t = rec?.target
+      if (t?.kind !== 'file' || typeof t.root !== 'string') continue
       if (!(rec.design || rec.source === 'tool' || rec.source === 'user')) continue
       const r = realOf(t.root)
       if (r === homeReal || path.dirname(r) === r) continue
       const at = Number(rec.at) || 0
-      let w = byReal.get(r)
+      const directory = t.directory || (!t.scope && !t.designId)
+      const location = directory ? r : t.file && realOf(t.file)
+      if (!location) continue
+      const sameLocation = w => directory ? !w.file && realOf(w.dir) === r : w.file && realOf(w.file) === location
+      let w = data.works.find(w => t.designId && w.designId === t.designId) || data.works.find(sameLocation)
+      if (!w && !t.designId) w = data.works.find(w => w.aliases?.includes(location))
       if (!w) {
-        try { if (!fs.statSync(r).isDirectory()) continue } catch { continue }
-        w = { dir: r, added: at || Date.now(), seen: at, ...(rec.kind ? { kind: rec.kind } : {}) }
+        try { if (directory ? !fs.statSync(r).isDirectory() : !fs.statSync(location).isFile()) continue } catch { continue }
+        const designId = t.designId || newId(data.works, directory ? directoryId(r) : fileId(location))
+        w = { dir: r, ...(directory ? {} : { file: location }), designId, workId: designId.split('-').at(-1),
+          scope: directory ? 'directory' : 'file', added: at || Date.now(), seen: at, ...(rec.kind ? { kind: rec.kind } : {}) }
         data.works.push(w)
-        byReal.set(r, w)
         changed = true
         continue
       }
-      // 最近看到的时间一分钟内不重复写（每次切屏、换视图都会记一次）
       if (at > (w.seen || 0) + 60000 || (w.hidden && at > (w.hiddenAt || 0))) {
         w.seen = at
         if (rec.kind && !w.kind) w.kind = rec.kind
@@ -233,17 +352,45 @@ export function createLibrary({ dir = LIBRARY_DIR, log = () => {} } = {}) {
   function move(from, to) {
     const data = load()
     const r = realOf(from)
-    const w = data.works.find((x) => realOf(x.dir) === r)
-    if (!w) return null
+    const i = data.works.findIndex(x => realOf(x.file || x.dir) === r)
+    if (i < 0) return null
+    const previous = data.works[i]
     const t = realOf(to)
-    data.works = data.works.filter((x) => x === w || realOf(x.dir) !== t)
-    w.dir = path.resolve(to)
-    w.updated = Date.now()
+    const stat = (p) => {
+      try { return fs.statSync(p, { bigint: true }) } catch { return null }
+    }
+    const target = stat(t)
+    const occupied = data.works.some((other, j) => {
+      if (j === i) return false
+      if (!!other.file !== !!previous.file) return false
+      const otherDir = realOf(other.file || other.dir)
+      if (otherDir === t) return true
+      // 在不区分大小写的卷上，realpath 仍可能保留调用者提供的拼写。
+      if (!target?.ino) return false
+      const otherStat = stat(otherDir)
+      return otherStat?.dev === target.dev && otherStat.ino === target.ino
+    })
+    if (occupied) {
+      throw Object.assign(new Error('所选目录已有作品，请重新选择。'), { code: 'workDestinationConflict' })
+    }
+    beforeMove(previous, t)
+    const w = { ...previous, dir: previous.file ? path.dirname(path.resolve(to)) : path.resolve(to), ...(previous.file ? { file: path.resolve(to) } : {}),
+      aliases: [...new Set([...(previous.aliases || []), r])].filter(alias => alias !== t), updated: Date.now() }
     delete w.hidden
     delete w.hiddenAt
-    save(data)
+    const works = data.works.slice()
+    works[i] = w
+    save({ ...data, works })
     return w
   }
 
-  return { strictHtml, strictRoot, strictVersions, trustRev, addPast, get, put, hide, move, sync, list: () => load().works.slice(), file }
+  function stagePast(root, hashes) {
+    if (!hashes.length) return
+    const w = get(root)
+    const previous = w?.pastHashes
+    if (!addPast(root, hashes)) return
+    return () => put(root, { pastHashes: previous })
+  }
+
+  return { resolveTarget, stagePast, strictHtml, rulesFromPackage, adoptRules, strictRoot, strictVersions, trustRev, addPast, get, put, hide, promote, move, sync, list: () => load().works.slice(), file }
 }

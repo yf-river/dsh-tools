@@ -3,6 +3,8 @@
  *   node test/test-skill.mjs
  *
  * 技能文件都在、提到的参考文件都有；提供者交出来的东西过得了 DSH 技能服务的校验；
+ * 技能分两层：SKILL.md 是每次都发的精简总控（不超过 7000 字符），细则在 references/ 里按需读——
+ *   每一篇都从 SKILL.md 找得到、互相提到的不断链、写到「读某篇的某一节」的那一节真的在；
  * 技能那行（DSH 有技能服务时）把提供者挂上；工具那行挂 preview_page 和 check_design，工作台没开时说清楚；
  * check_design 经轮询（checkReq）交给右侧栏、右侧栏 POST /api/check 交回来，右侧栏没开就超时说明；
  * 自动打开预览那行开关得了；bundle patch 里每行都对得上包的入口，设计模式带齐标准模式的插件和这两行。
@@ -35,8 +37,48 @@ function check(name, ok, extra = '') {
 const dir = designSkill.resourceBase.path
 const body = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8')
 check('SKILL.md 在', body.length > 1000)
+check('技能覆盖六种工作台标签，加入对话后等用户发送',
+  ['〔新设计〕', '〔模板参考〕', '〔用设计系统新建〕', '〔换风格补齐〕', '〔抽组件〕', '〔组件 名称〕'].every(tag => body.includes('- ' + tag))
+  && body.includes('发送后才处理'))
 const refs = [...new Set(body.match(/references\/[\w-]+\.md/g) || [])]
 check('提到的参考文件都在', refs.length >= 5 && refs.every((r) => fs.existsSync(path.join(dir, r))), refs.join(','))
+
+// 两层结构：SKILL.md 只留每次开工都要用的主干，细则拆在 references/ 里按需读
+const refDir = path.join(dir, 'references')
+const refFiles = fs.readdirSync(refDir).filter((f) => f.endsWith('.md'))
+const refText = Object.fromEntries(refFiles.map((f) => [f, fs.readFileSync(path.join(refDir, f), 'utf8')]))
+check('SKILL.md 是精简的总控（不超过 7000 字符）', body.length <= 7000, String(body.length))
+check('SKILL.md 末尾不留空行（载入时后面还要接设计系统那一节）', /\n$/.test(body) && !/\n\n$/.test(body))
+const orphans = refFiles.filter((f) => !body.includes('references/' + f))
+check('references/ 里每一篇都从 SKILL.md 找得到（没有孤儿文档）', refFiles.length >= 20 && orphans.length === 0, orphans.join(','))
+const linked = (text) => (text.match(/references\/[\w-]+\.md/g) || []).map((r) => r.slice('references/'.length))
+// 设计目录里用户自己的文件（rules.md、HANDOFF.md 这些）不是参考文档，同名不算断链
+const notAReference = new Set(['SKILL.md', 'rules.md', 'ATTRIBUTION.md', 'HANDOFF.md', 'DESIGN.md'])
+const bare = refFiles.flatMap((f) => [...refText[f].matchAll(/`([\w-]+\.md)`/g)].map((m) => m[1]))
+const broken = [...new Set([...refFiles.flatMap((f) => linked(refText[f])), ...linked(body), ...bare])].filter((f) => !notAReference.has(f) && !refFiles.includes(f))
+check('references/ 之间互相提到的都在（没有断链）', broken.length === 0, broken.join(','))
+const section = /(references\/[\w-]+\.md)`「([^」]+)」/g
+const dangling = [
+  ...refFiles.flatMap((f) => [...refText[f].matchAll(section)].map((m) => [f, m[1], m[2]])),
+  ...[...body.matchAll(section)].map((m) => ['SKILL.md', m[1], m[2]]),
+].filter(([, file, name]) => !fs.readFileSync(path.join(dir, file), 'utf8').includes(name))
+check('写到「读某篇的某一节」的，那一节真的在', dangling.length === 0, JSON.stringify(dangling))
+check('工具结果里让模型去查的还在：技能里有「自查」清单、「调节滑块」',
+  /^## 自查/m.test(body) && body.includes('调节滑块'))
+check('设计功底在 craft.md：原则、中文排版、别有「AI 味」、风格卡',
+  ['## 设计原则', '## 中文排版', '## 别有「AI 味」', '## 风格卡', '## 自查清单', 'tabular-nums', '运动能量'].every((x) => refText['craft.md'].includes(x)))
+check('低频流程在 workflow-extra.md：三个方向、适配设备、配图字体、手改、滑块、项目规矩、标记大全、检查修法、分享、转成代码、改现有项目、原生小程序写回',
+  ['## 新做设计', '## 适配设备', '## 配图与字体', '## 用户在工作台里手改过', '## 调节滑块', '## `rules.md`', '标记大全', '## 改检查出来的问题', '## 准备分享', '## 转成代码', '## 改现有的前端项目', '## 原生小程序', 'home-a.html', '`framework` 填 `same`'].every((x) => refText['workflow-extra.md'].includes(x)))
+check('Home Assistant 参考：主题变量、卡片、sections 网格、实体状态色',
+  ['--primary-color', 'ha-card', 'Sections', '--state-'].every((x) => refText['homeassistant.md'].includes(x)))
+{
+  const app = fs.readFileSync(path.join(dir, 'references', 'app.md'), 'utf8')
+  const devices = [['标准手机', '390×844'], ['大折叠内屏', '884×1104'], ['平板竖屏', '820×1180']]
+  check('App 技能入口能按尺寸辨认三种设备，细则为每种设备展示一种布局并要求逐设备看图',
+    devices.every(([name, size]) => body.includes(size + ' ' + name) && app.split('\n').some(line => line.includes(name) && line.includes(size))) &&
+    new Set([...app.matchAll(/grid-template-areas:\s*([^;]+);/g)].map(match => match[1])).size >= devices.length &&
+    app.includes('look_design') && app.includes('check_design'))
+}
 check('六种类型都讲到', ['web', 'app', 'tablet', 'poster', 'slides', 'email'].every((k) => body.includes('`' + k + '`')))
 check('起手的设计变量模板在', /--color-primary/.test(fs.readFileSync(path.join(dir, 'tokens.css'), 'utf8')))
 check('图表：类型表里有 diagram，指向细则；diagram.css 在、四种图都有、没有脚本', body.includes('`diagram`') && body.includes('references/diagram.md') && (() => { const css = fs.readFileSync(path.join(dir, 'diagram.css'), 'utf8'); return ['.mm-root', '.tr-row', '.rm-bar', '.ar-layer'].every((x) => css.includes(x)) && !/<script|javascript:|@import|url\(/i.test(css) })())
@@ -78,7 +120,7 @@ check('工作台本体不再自己挂技能（交给技能那行）', mounted.le
 // 工具那行：挂 preview_page；工作台关着时调用会说清楚
 const tools = []
 toolRow.apply({ tools: { register: (t) => tools.push(t) } })
-check('工具那行挂上 preview_page、check_design、look_design、extract_design_system、handoff_design、compare_design、find_photos、use_fonts、pick_style、save_frame', tools.map((x) => x.name).join() === 'preview_page,check_design,look_design,extract_design_system,handoff_design,compare_design,find_photos,use_fonts,pick_style,save_frame' && tools[0].parameters.required.includes('target') && tools[3].parameters.required.includes('sources') && tools[5].parameters.required.includes('url'))
+check('工具那行挂上 preview_page、check_design、look_design、extract_design_system、handoff_design、compare_design、find_photos、find_icons、use_icons、use_fonts、pick_style、save_frame', tools.map((x) => x.name).join() === 'preview_page,read_design_changes,check_design,look_design,extract_design_system,handoff_design,compare_design,find_photos,find_icons,use_icons,use_fonts,pick_style,save_frame' && tools[0].parameters.required.includes('target') && tools.find(x => x.name === 'extract_design_system').parameters.required.includes('sources') && tools.find(x => x.name === 'compare_design').parameters.required.includes('url'))
 const saved = studio.tracker
 studio.tracker = null
 let msg = ''
@@ -92,6 +134,7 @@ studio.tracker = saved
 // check_design 走一圈：模型调工具 → 轮询里出现 checkReq → 右侧栏交回结果 → 工具拿到那段字
 {
   const routes = {}
+  const events = {}
   const disposers = []
   const live = [] // DSH 里活着的会话（插件问会话目录用）
   apply({
@@ -99,7 +142,7 @@ studio.tracker = saved
     effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers.push(d) },
     webServer: { register: (r) => { routes[r.path.split('/').pop()] = r.handler; return () => {} }, getOrigin: () => 'http://127.0.0.1:1' },
     tools: { register: () => {} },
-    on: () => {},
+    on: (event, handler) => { events[event] = handler },
     get: (name) => (name === 'sessions' ? { list: () => live } : null),
   })
   const call = (name, method, url, body) => new Promise((resolve) => {
@@ -156,6 +199,81 @@ studio.tracker = saved
     } finally { studio.check = real; studio.tracker = realTracker }
   })()
   check('check_design：右侧栏开着但预览没回应 → 到点说清楚没量成', /没回应/.test(noReply.text), noReply.text)
+  // Current design and saved user settings travel with the next real model step.
+  {
+    const first = path.join(fakeHome, 'opened-a')
+    const next = path.join(fakeHome, 'opened-b')
+    for (const dir of [first, next]) {
+      fs.mkdirSync(dir)
+      // 屏按创建时间排：两个文件隔开一点再建（Windows 上同一瞬间建的分不出先后，会按名字排）
+      for (const key of ['home.html', 'detail.html']) {
+        fs.writeFileSync(path.join(dir, key), '<meta name="dsh-design" content="app 390x844"><title>测试</title>')
+        await new Promise((r) => setTimeout(r, 50))
+      }
+    }
+    const session = 'sDesignNotice'
+    const modelExec = { agent: { session: { id: session } } }
+    const api = (route, body) => call(route, 'POST', '/x', { session, ...body })
+    const request = (id, content) => ({ id, role: 'user', source: { kind: 'user' }, content })
+    const step = async user => (await events['agent/pre-step'](modelExec, async () => ({ kind: 'enter', messages: [user] }))).messages
+    const note = m => m.slice(1).map(n => n.content[0].text).join('\n')
+    const open = await api('open', { target: first })
+    const user = request('u1', '改首页')
+    const initial = await step(user)
+    check('从旧稿打开后，普通编辑请求附上设计目录和当前屏，保留用户原消息', open.code === 200 && initial[0] === user
+      && note(initial).includes(first) && note(initial).includes('home.html') && initial[1]?.source.form === 'notice')
+    check('同一模型步骤重复进入时，当前设计通知不重复', (await step(user)).length === 1)
+    const key = 'file|' + first
+    const baseline = await api('view', { settings: { target: key, originals: { 'detail.html': { kind: 'app', size: '390x844' } } } })
+    check('首次记录界面原值不发手改通知', baseline.code === 200 && !note(await step(request('u2', '看看这个设计'))).includes('保存页面设置'))
+    const settings = { target: key, page: 'detail.html', current: { kind: 'tablet', size: '820x1180' }, devices: ['820x1180', '884x1104'] }
+    const edited = await api('view', { settings })
+    const sameUser = request('u3', '接着改详情')
+    const after = note(await step(sameUser))
+    check('右侧保存类型、尺寸、设备，立刻进模型下一步的手改通知', edited.code === 200 && after.includes('保存页面设置') && after.includes('detail.html: tablet / 820x1180')
+      && after.includes('820x1180、884x1104'))
+    const preserved = await previewTool.execute({ target: path.join(first, 'detail.html'), devices: ['390x844'] }, modelExec)
+    check('模型显式传入不同设备时保留用户设置，并告知实际设备', preserved.text.includes('已保留用户设置') && preserved.text.includes('820x1180、884x1104')
+      && realTracker.snapshot(session).pageSettings.devices.join() === '820x1180,884x1104')
+    await api('view', { settings: { target: key, devices: [] } })
+    const keptOff = await previewTool.execute({ target: path.join(first, 'detail.html'), devices: ['390x844'] }, modelExec)
+    check('用户关闭多设备后，模型仍不能用空列表覆盖回开启', keptOff.text.includes('未开启多设备') && realTracker.snapshot(session).pageSettings.devices.length === 0)
+    const manual = await api('open', { target: next })
+    const selected = await api('view', { selection: { target: 'file|' + next, screen: 'detail.html' } })
+    const switched = note(await step(request('u4', '改刚选中的这屏')))
+    check('切项目后仅注入新设计和已选屏，原项目设置留在原项目', manual.code === 200 && selected.code === 200
+      && switched.includes(next) && switched.includes('当前屏：detail.html') && !switched.includes(first) && !switched.includes('未开启多设备'))
+    await api('view', { selection: { target: 'file|' + first, screen: '' } })
+    check('旧设计迟到的点选不能清空当前选中屏', note(await step(request('u4a', '继续当前设计'))).includes('当前屏：detail.html'))
+    await api('view', { selection: { target: 'file|' + next, screen: '' } })
+    check('取消画布选择后恢复当前预览屏提示', note(await step(request('u4b', '继续当前设计'))).includes('当前屏：home.html'))
+    check('新建设计标签不会混入之前手动打开的设计', (await step(request('u5', '[New design system project] Create one'))).length === 1)
+    const init = await previewTool.execute({ target: path.join(next, 'home.html'), devices: ['390x844'] }, modelExec)
+    check('新设计首次预览可以初始化设备', init.text.includes('390x844') && realTracker.snapshot(session).pageSettings.devices.join() === '390x844')
+    await api('open', { target: first })
+    const back = note(await step(request('u6', '继续之前的设计')))
+    check('切回原作品后送出仍待同步的用户修改', back.includes(first) && back.includes('保存页面设置') && back.includes('未开启多设备'))
+    await api('close')
+    check('关闭设计后不注入旧项目上下文', (await step(request('u7', '聊新问题'))).length === 1)
+  }
+  // A reference follows the requested session. New-design uploads use the independent cache.
+  {
+    const root = path.join(fakeHome, 'reference-project')
+    fs.mkdirSync(root)
+    fs.writeFileSync(path.join(root, 'index.html'), '<title>Reference test</title>')
+    const session = 'refs'
+    const entered = await call('open', 'POST', '/x', { session, target: root })
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j70cAAAAASUVORK5CYII='
+    const ref = (extra = {}) => call('ref', 'POST', '/x', { session, data, name: 'reference.png', ...extra })
+    const saved = await ref({ targetKey: entered.body.targetKey, root })
+    const newDesign = await ref({ newDesign: true })
+    const late = await ref({ targetKey: 'directory-0000000000000000' })
+    check('参考图：设计内保存、带图新建走各自目录，拒绝错误会话目标', entered.code === 200 && saved.code === 200
+      && saved.body.path === path.join(root, 'refs', 'reference.png')
+      && newDesign.code === 200 && newDesign.body.path.startsWith(path.join(fakeHome, '.dsh', 'cache', 'dsh-design-studio', 'refs') + path.sep)
+      && fs.readFileSync(saved.body.path).toString('base64') === data && fs.readFileSync(newDesign.body.path).toString('base64') === data
+      && late.code === 409 && late.body.error === 'designChanged', JSON.stringify([saved.body, newDesign.body, late.body]))
+  }
   // 调样式找行号：浏览器给的规则（样式表地址 + 选择器 + 第几条）→ 项目里的文件和行号
   {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-locate-')))
@@ -223,10 +341,14 @@ for (const sub of ['auto', 'offline', 'annotations', 'tool', 'skill', 'preset'])
   })
   check(`${sub} 那行有中英文名字和说明`, ok)
 }
-check('有设计模式', /- id: preset-design\n\s+name: dsh-design-studio\/preset\n/.test(patch) && /\n\s+id: design\n/.test(patch))
+// 本 fork 去掉「设计模式」预设：它照抄标准模式的整套插件清单，DSH 一变就得跟着改，
+// 而我们只在默认模式里挂预览工具和设计技能。这里断言它确实不在，防止升级时被带回来。
+check('预设区段已移除（本 fork 定制）', !/- id: preset-design/.test(patch) && !/\n\s+id: design\n/.test(patch))
 const need = ['dsh-persona', 'dsh-tool-bash', 'dsh-tool-pwsh', 'dsh-tool-fs', 'dsh-tool-fs-search', 'dsh-skill-filesystem', 'dsh-tool-skill', 'dsh-plan-mode', 'dsh-compaction-basic', 'dsh-tool-subagent', 'dsh-tool-ask-user', 'dsh-tool-todo', 'dsh-tool-web']
-check('设计模式带齐标准模式的工具', need.every((n) => patch.includes(`'@deepseek-ai/${n}'`)))
-check('设计模式挂了预览工具和设计技能', /name: dsh-design-studio\/tool\n\s+- id: design-skill\n\s+name: dsh-design-studio\/skill\s*$/.test(patch))
+// 预设没了，标准模式的工具由 DSH 自己的模式提供；本插件不再列它们。
+check('不重复注册标准模式的工具', need.every((n) => !patch.includes(`'@deepseek-ai/${n}'`)))
+// 预览工具与设计技能挂在 bundle 顶层，不再嵌套在预设里。
+check('预览工具和设计技能挂在顶层', /- id: dsh-design-studio-tool\n\s+name: dsh-design-studio\/tool\n\s+- id: dsh-design-studio-skill\n\s+name: dsh-design-studio\/skill\s*$/.test(patch))
 // 设计模式那行自己不引 @deepseek-ai/*（用 link: 装在 DSH 目录外面时找不到），照官方预设的样子注册
 {
   const src = fs.readFileSync(path.join(root, 'lib', 'preset.js'), 'utf8')

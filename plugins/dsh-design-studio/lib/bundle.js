@@ -40,15 +40,17 @@ const DATA_IMG = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/i
  * 运行时设 src / href 这类地址时查表。地址从设计目录根算；读不到的不进表（预览里本来也是坏的）。
  * 同一张图（img/a.jpg、./img/a.jpg 写法不同也算）只放一份、只算一次大小。
  * over：有这个文件、但太大换不下的放进这里（调用方据此报错，不能悄悄留个坏图）；
- * isBig(rel)：read 给了 null 是因为文件太大（不是没有）——这种也算换不下
+ * isBig(rel)：read 给了 null 是因为文件太大（不是没有）——这种也算换不下；
+ * gone：数据里写了这张图、设计目录里却没有的放进这里：{ rel, paths: 写在数据的哪些路径上（下标记成 [*]） }
  */
-export function dataAssets(data, read, max = 8 * 1024 * 1024, over = null, isBig = null) {
+export function dataAssets(data, read, max = 8 * 1024 * 1024, over = null, isBig = null, gone = null) {
   let left = max
   let nodes = 0
   const done = new Map() // 相对路径 → data: 地址（换不下 / 没有：''）
+  const goneAt = new Map() // 没有的图 → 写在数据的哪些路径上（acts[1].cover 这种，记真下标；调用方据此判断是不是绑到了 src：绑的是列表别名 / 变量下标就对所有下标，写死 [0] 就只对 [0]）
   const f = {}
   const r = {}
-  const one = (s) => {
+  const one = (s, at) => {
     if (Object.prototype.hasOwnProperty.call(r, s)) return
     const ref = localRef(s)
     if (!ref || !DATA_IMG.test(ref)) return
@@ -64,18 +66,21 @@ export function dataAssets(data, read, max = 8 * 1024 * 1024, over = null, isBig
         d = `data:${t};base64,${buf.toString('base64')}`
         left -= d.length
       } else if (over && (buf || (isBig && isBig(rel)))) over.push(rel)
+      else if (gone && !buf && !(isBig && isBig(rel))) goneAt.set(rel, new Set()) // 数据里写了、文件却没有（#30 组件 :cover 这类动态图）：调用方报出来
       done.set(rel, d)
     }
+    if (at && goneAt.has(rel)) goneAt.get(rel).add(at) // 全记（walk 总共最多 2 万个节点）：只截报错里展示的条数
     const d = done.get(rel)
     if (d) { f[rel] = d; r[s] = rel }
   }
-  const walk = (v, depth) => {
+  const walk = (v, depth, at) => {
     if (++nodes > 20000 || depth > 40) return
-    if (typeof v === 'string') { if (v.length < 600) one(v); return }
-    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return }
-    if (v && typeof v === 'object') for (const k of Object.keys(v)) walk(v[k], depth + 1)
+    if (typeof v === 'string') { if (v.length < 600) one(v, at); return }
+    if (Array.isArray(v)) { v.forEach((x, i) => walk(x, depth + 1, `${at}[${i}]`)); return }
+    if (v && typeof v === 'object') for (const k of Object.keys(v)) walk(v[k], depth + 1, at ? at + '.' + k : k)
   }
-  walk(data, 0)
+  walk(data, 0, '')
+  if (gone) for (const [rel, paths] of goneAt) gone.push({ rel, paths: [...paths] })
   return { f, r }
 }
 const escScript = (s) => String(s).replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--')
@@ -171,6 +176,7 @@ export function bundle(html, { key, read, tail = '', base = '', lead = '', max =
     return ref ? dataOf(join(from, ref)) || url : url
   }
   // 样式表里的 url(…) 和 @import（bare：url() 不加引号，行内 style 用——base64 里没有引号、括号、空白）
+  let imported = 0 // 展开过几个 @import：展开后的 <style> 里分不清哪条声明原来在哪个文件
   const css = (text, from, depth = 0, bare = false) => String(text)
     .replace(/@import\s+(?:url\(\s*)?(["']?)([^"')\s;]+)\1\s*\)?([^;]*);/gi, (m, q, url, media) => {
       const ref = localRef(url)
@@ -179,6 +185,7 @@ export function bundle(html, { key, read, tail = '', base = '', lead = '', max =
       const buf = get(rel)
       if (!buf || !spend(buf.length, rel)) return m
       const inner = css(buf.toString('utf8').replace(/^\ufeff/, ''), rel, depth + 1)
+      imported++
       return media.trim() ? `@media ${media.trim()}{${inner}}` : inner
     })
     .replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]+))\s*\)/gi, (m, u1, u2, u3) => {
@@ -230,7 +237,10 @@ export function bundle(html, { key, read, tail = '', base = '', lead = '', max =
       const buf = get(rel)
       if (!buf || !spend(buf.length, rel)) return tag
       const media = /\bmedia\s*=\s*(["'])([^"']*)\1/i.exec(tag)
-      return `<style data-href="${escAttr(href)}"${media ? ` media="${escAttr(media[2])}"` : ''}>${css(buf.toString('utf8').replace(/^\ufeff/, ''), rel).replace(/<\/style/gi, '<\\/style')}</style>`
+      const n0 = imported
+      const body = css(buf.toString('utf8').replace(/^\ufeff/, ''), rel).replace(/<\/style/gi, '<\\/style')
+      // data-imports：里面展开了 @import（试穿认不出变量原来写在哪个文件，不写回）
+      return `<style data-href="${escAttr(href)}"${imported > n0 ? ' data-imports' : ''}${media ? ` media="${escAttr(media[2])}"` : ''}>${body}</style>`
     })
     // 页面里的 <style>：url() 相对这一屏
     .replace(/(<style\b(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/style\s*>)/gi, (m, a, body, b) => (/\bdata-href=/.test(a) ? m : a + css(body, key) + b))
@@ -325,8 +335,8 @@ export function bundle(html, { key, read, tail = '', base = '', lead = '', max =
 }
 
 /** picker 和它的配置，内联成一个 <script>（parents：右侧栏所在的那个源；href：这一屏原来的地址） */
-export function inlinePicker(src, parent, href = '', nonce = '') {
-  const cfg = JSON.stringify({ live: false, remote: true, href, parents: parent ? [parent] : [], strict: !!nonce })
+export function inlinePicker(src, parent, href = '', nonce = '', sig = '') {
+  const cfg = JSON.stringify({ live: false, remote: true, href, sig, parents: parent ? [parent] : [], strict: !!nonce })
   return `<script${nonce ? ` nonce="${nonce}"` : ''}>window.__DSH_DESIGN__=${escScript(cfg)};\n${escScript(src)}</script>`
 }
 

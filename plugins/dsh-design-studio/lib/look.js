@@ -8,7 +8,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { KIND_SIZE, KINDS as KIND_LIST, META_ALIAS } from './kinds.js'
+import { KIND_SIZE, KINDS as KIND_LIST, META_ALIAS, PAPER, minSide, sizeFits } from './kinds.js'
 import { stateName } from './states.js'
 export { KIND_SIZE }
 
@@ -29,8 +29,8 @@ const TABLET_H = { 744: 1133, 768: 1024, 810: 1080, 820: 1180, 834: 1194, 1024: 
 
 export const MAX_SCREENS = 12 // check_design 一次最多量几屏
 export const MAX_SIZES = 4 // 最多几种尺寸
-export const MAX_SHOTS = 8 // look_design 一次最多几张图
-export const MAX_CROPS = 4 // check_design 一次最多附几张问题的局部截图
+export const MAX_SHOTS = 4 // look_design 一次最多几张图
+export const MAX_CROPS = 2 // check_design 一次最多附几张问题的局部截图
 
 /** 页面里 <meta name="dsh-design" content="app"> / "poster 1080x1920" → { kind, size }（和右侧栏 client.js 的 parseMeta 一样） */
 export function parseMeta(content) {
@@ -43,27 +43,29 @@ export function parseMeta(content) {
   return out
 }
 
-/** 'WxH' / 宽度数字 → [w, h]；不认识的给 null */
+/** 'WxH' / 宽度数字 → [w, h]；不认识的给 null。每边最小按类型（kinds.js minSide：嵌入式 64，别的 100，和右侧栏一样） */
 export function sizeOf(v, kind) {
   const s = String(v == null ? '' : v).trim().toLowerCase()
+  const min = minSide(kind)
   let m = /^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/.exec(s)
   if (m) {
     const w = +m[1], h = +m[2]
-    return w >= 200 && h >= 200 && w <= 4000 && h <= 6000 ? [w, h] : null
+    return sizeFits(`${w}x${h}`, kind) ? [w, h] : null
   }
   m = /^(\d{2,5})(px)?$/.exec(s)
   if (!m) return null
   const w = +m[1]
-  if (w < 200 || w > 4000) return null
+  if (w < min || w > 8000) return null
   const [dw, dh] = KIND_SIZE[kind] || KIND_SIZE.web
   if ((kind === 'app' || kind === 'miniprogram') && PHONE_H[w]) return [w, PHONE_H[w]]
   if (kind === 'tablet' && TABLET_H[w]) return [w, TABLET_H[w]]
-  if (kind === 'app' || kind === 'miniprogram' || kind === 'tablet' || kind === 'poster' || kind === 'slides') return [w, Math.round((w * dh) / dw)]
+  if (kind === 'app' || kind === 'miniprogram' || kind === 'tablet' || kind === 'poster' || kind === 'slides' || kind === 'bigscreen' || PAPER[kind]) return sizeOf(`${w}x${Math.round((w * dh) / dw)}`, kind)
   return [w, dh]
 }
 
-// 定死画面的类型：页面比默认画幅大（写死了 1440×810 又没写进 meta）就按页面实际大小。比例不像一页的（几页竖着堆的）不算。图表：图多大画幅多大
-const AUTO_RATIO = { slides: [1.2, 2.4], poster: [0.45, 2.5], diagram: [0.3, 4] }
+// 定死画面的类型：页面比默认画幅大（写死了 1440×810 又没写进 meta）就按页面实际大小。比例不像一页的（几页竖着堆的）不算。图表：图多大画幅多大。
+// 纸张（简历、单据证书）：竖版一律 A4（内容撑长了也不跟，不然导出的 PDF 不是 A4）；单据证书只认出横版证书，画幅就是横过来的 A4
+const AUTO_RATIO = { slides: [1.2, 2.4], poster: [0.45, 2.5], diagram: [0.3, 4], bigscreen: [1.3, 4], document: [1.3, 1.6] }
 
 /** 各屏量到的实际大小 → 'WxH'（都没比默认大：''）。和右侧栏 client.js 的 autoSize 一样 */
 export function autoSize(list, kind) {
@@ -80,14 +82,23 @@ export function autoSize(list, kind) {
     H = Math.max(H, h)
   }
   if (!W) return ''
+  if (PAPER[kind]) return `${dh}x${dw}` // 横版证书：正好横过来的 A4，量到多大都不跟
   // 一组屏共用一个画幅：别的屏量不出比默认大（正好默认大小的也报不出来），画幅不能比默认小，不然它们被裁
   return list.length > 1 ? `${Math.max(W, dw)}x${Math.max(H, dh)}` : `${W}x${H}`
 }
 
 /** 设计稿是哪类、多大：preview_page 给的 → 页面里的 <meta name="dsh-design"> → 默认网页 */
+export function originalOf(snap, content) {
+  const meta = parseMeta(content)
+  const kind = meta.kind || (KIND_LIST.includes(snap.kind) ? snap.kind : 'web')
+  const size = sizeOf(meta.size, kind) || sizeOf(snap.size, kind)
+  return { kind, size: size || KIND_SIZE[kind], auto: !size && !!AUTO_RATIO[kind] }
+}
+
 export function designOf(snap, readHead) {
   let meta = { kind: '', size: '' }
-  if (!snap.kind || !snap.size) {
+  // 记着的画幅这个类型收不下（网页模板清单写了 160x80）：当没写，照样去读页面写的
+  if (!snap.kind || !snap.size || !sizeOf(snap.size, snap.kind)) {
     try { meta = parseMeta(readHead() || '') } catch { /* 读不到就按默认 */ }
   }
   const kind = KIND_LIST.includes(snap.kind) ? snap.kind : meta.kind || 'web'
@@ -97,6 +108,12 @@ export function designOf(snap, readHead) {
 }
 
 /** 本地 HTML 文件里 dsh-design 那个 meta 的内容（只读开头一段） */
+export function designMeta(head) {
+  const tag = /<meta\b[^>]*\bname\s*=\s*["']?dsh-design["']?[^>]*>/i.exec(head)
+  const c = tag && /\bcontent\s*=\s*(["'])([^"']*)\1/i.exec(tag[0])
+  return c ? c[2] : ''
+}
+
 export function metaOfFile(file) {
   let fd
   try {
@@ -104,9 +121,7 @@ export function metaOfFile(file) {
     const buf = Buffer.alloc(16384)
     const n = fs.readSync(fd, buf, 0, buf.length, 0)
     const head = buf.subarray(0, n).toString('utf8')
-    const tag = /<meta\b[^>]*\bname\s*=\s*["']?dsh-design["']?[^>]*>/i.exec(head)
-    const c = tag && /\bcontent\s*=\s*(["'])([^"']*)\1/i.exec(tag[0])
-    return c ? c[2] : ''
+    return designMeta(head)
   } catch {
     return ''
   } finally {
@@ -122,15 +137,16 @@ export function pickScreens(snap, names, max) {
   const list = []
   const missing = []
   for (const n of names.slice(0, 40)) {
-    const hit = all.find((s) => norm(s.key) === norm(n) || norm(s.label) === norm(n))
+    const raw = String(n || '').trim().replace(/^\.?\//, '')
+    const hit = all.find((s) => s.key === raw) || all.find((s) => norm(s.key) === norm(n) || norm(s.label) === norm(n))
     if (!hit) missing.push(String(n).slice(0, 60))
     else if (!list.includes(hit)) list.push(hit)
   }
   return { list: list.slice(0, max), missing, more: Math.max(0, list.length - max) }
 }
 
-/** 截图的缩放：长边放大到 1568 像素左右（模型看图的常用上限），最多 2 倍 */
-export const scaleFor = (w, h) => Math.max(1, Math.min(2, Math.round((1568 / Math.max(w, h)) * 100) / 100))
+/** 截图的缩放：长边放大到 1024 像素左右，最多 2 倍（兼顾清晰度与上下文 token 成本） */
+export const scaleFor = (w, h) => Math.max(1, Math.min(2, Math.round((1024 / Math.max(w, h)) * 100) / 100))
 
 const READY = 'new Promise((r) => { const t = Date.now(); (function w() { if (window.__dshDesign || Date.now() - t > 4000) r(!!window.__dshDesign); else setTimeout(w, 50) })() })'
 
@@ -160,7 +176,7 @@ const MAX_RULES = 12
 
 export async function measureAll(browser, { screens, sizes, kind, dark, fetcher = globalThis.fetch, locate = null, annots = null }) {
   const jobs = []
-  for (const sc of screens) for (const [w, h] of sizes) jobs.push({ sc, w, h })
+  for (const sc of screens) for (const [w, h] of sc.checkSizes || sizes) jobs.push({ sc, w, h })
   const gone = new Map() // 地址 → Promise<是不是 404>（几屏、几种尺寸指着同一页只问一次）
   const isGone = (url) => {
     if (!gone.has(url)) {
@@ -182,7 +198,7 @@ export async function measureAll(browser, { screens, sizes, kind, dark, fetcher 
         if (info && info.title) row.title = String(info.title).slice(0, 40)
         if (dark && !darkOk) row.noDark = true
         if (page.pseudo) await page.pseudo().catch(() => 0) // 伪元素的真实框（量不到就按样式推）
-        const r = await page.eval(`window.__dshDesign.check(${JSON.stringify(kind)})`)
+        const r = await page.eval(`window.__dshDesign.check(${JSON.stringify(sc.checkKind || kind)})`)
         row.issues = Array.isArray(r && r.issues) ? r.issues : []
         row.metrics = (r && r.metrics) || null
         if (locate) {
@@ -422,9 +438,11 @@ const TYPE = {
   tiny: '字太小', img: '图片没加载出来', fonts: '字号太杂', distort: '图片被拉变形', long: '一行太长', wrap: '文字被挤断行',
   covered: '被固定栏压住', tight: '离固定栏太近', jserr: '页面脚本报错', missing: '文件没载出来', deadlink: '跳到的页面不存在', mockmiss: '模拟数据里没有这个字段',
   capsule: '被小程序胶囊挡住', island: '被灵动岛挡住', homebar: '伸进底部横条区', tabbar: '标签栏项太多', navbar: '没有导航栏',
-  winctl: '被窗口按钮挡住', dgsize: '图比画幅大', dgli: '导图节点写法不对', dgmany: '一层放太多', dgbar: '横条超出时间轴', dgtext: '节点字太多', dgsmall: '字偏小', dglink: '箭头没对着模块', frame: '外框被改动',
+  winctl: '被窗口按钮挡住', dgsize: '图比画幅大', dgli: '导图节点写法不对', dgmany: '一层放太多', dgbar: '横条超出时间轴', dgtext: '节点字太多', dgsmall: '字偏小', dglink: '箭头没对着模块', frame: '外壳被改动',
+  emfit: '整屏放不下', emfx: '板子上画不出来', emfont: '字体太多',
 }
 const EDGE = { top: '顶栏', bottom: '底栏' }
+const EMFX = { backdrop: '毛玻璃（backdrop-filter）', filter: '滤镜（filter）', blend: '混合模式（mix-blend-mode）', tshadow: '文字阴影（text-shadow）', shadow: '多层或内阴影（box-shadow）', grad: '复杂渐变（径向、锥形、斜向或三种以上颜色）', '3d': '3D 变换', clip: '裁切形状（clip-path）', mask: '遮罩（mask）' }
 const WHAT = { css: '样式表', script: '脚本', font: '字体', link: '文件', video: '视频', audio: '音频', source: '媒体', iframe: '内嵌页' }
 
 const PROP = { color: '文字颜色', 'font-size': '字号', position: '定位' }
@@ -452,13 +470,13 @@ export function detailOf(it) {
     case 'hscroll': return `伸出屏幕 ${it.px}px`
     case 'clipped': return `被切掉 ${it.px}px`
     case 'overflow': return `伸出框 ${it.px}px`
-    case 'overlap': return `和 ${it.other}「${String(it.otherText || '').slice(0, 20)}」叠在一起${causeText(it.cause)}`
+    case 'overlap': return `和 ${it.other}${it.otherText ? `「${String(it.otherText).slice(0, 20)}」` : ' '}叠在一起${causeText(it.cause)}`
     case 'deadlink': return `指向 ${it.src}，这个文件不存在（404）：补上这一屏，或改成已有的屏`
     case 'contrast': return `${it.fg} 配 ${it.bg}，${it.ratio}:1（要 ≥ ${it.need}:1）`
     case 'tap': return `${it.w}×${it.h}（至少 ${it.min}×${it.min}）`
     case 'tiny': return `${it.size}px（至少 ${it.min}px）`
     case 'img': return String(it.src || '')
-    case 'fonts': return `一屏用了 ${(it.sizes || []).length} 种字号：${(it.sizes || []).join(' / ')}`
+    case 'fonts': return `一屏用了 ${(it.sizes || []).length} 种字号：${(it.sizes || []).join(' / ')}${it.max === 4 ? '（嵌入式屏幕最多 4 种：每个字号要单独转一份字库，占 Flash；相近的并成一档）' : ''}`
     case 'distort': return `原图 ${it.nw}×${it.nh}，显示成 ${it.w}×${it.h}（用 object-fit: cover 或改尺寸）`
     case 'long': return `一行约 ${it.chars} 字（最好 ≤ ${it.max}）`
     case 'wrap': return `折成了 ${it.lines} 行（给它更多宽度、white-space: nowrap 或缩短文字）`
@@ -470,20 +488,23 @@ export function detailOf(it) {
     case 'tabbar': return `标签栏有 ${it.n} 项（最多 5 项；小程序 tabBar 超过 5 项微信直接报错）：留最常用的几项，其余放进「我的」或首页入口`
     case 'navbar': return `顶上 y ${it.t}–${it.b}（导航栏那条）是空的：小程序每屏都有导航栏——一级页放标题或品牌 / 搜索（让开右上角胶囊），二级页标题居中、左边加返回；启动页、全屏大图可以不管`
     case 'winctl': return it.os === 'win'
-      ? `伸进右上角的最小化 / 最大化 / 关闭按钮 ${it.px}px（外框画的、盖在页面上面，在最右边 138px、y 0–32：标题栏右边空出这块）`
-      : `伸进左上角红绿灯 ${it.px}px（外框画的、盖在页面上面，在 x 20–72、y 20–32：工具栏 / 侧栏顶上左边空出 80px，标题、按钮从 x 80 以后放）`
+      ? `伸进右上角的最小化 / 最大化 / 关闭按钮 ${it.px}px（外壳画的、盖在页面上面，在最右边 138px、y 0–32：标题栏右边空出这块）`
+      : `伸进左上角红绿灯 ${it.px}px（外壳画的、盖在页面上面，在 x 20–72、y 20–32：工具栏 / 侧栏顶上左边空出 80px，标题、按钮从 x 80 以后放）`
     case 'jserr': return `${it.msg}${it.src ? `（${it.src}${it.line ? `:${it.line}` : ''}）` : ''}`
     case 'missing': return `${WHAT[it.what] || '文件'} ${it.src} 载不出来（路径写错了，或者文件不在）`
     case 'mockmiss': return `用到了 ${it.paths}，mock.json 里没有（显示出来是空的）：拼错了就改对，漏写了就补进 mock.json`
     case 'frame': {
       const dsh = /^dsh\//.test(String(it.frame || ''))
-      const from = dsh ? '技能目录 frames/dsh/' : '外框库（~/.dsh/design-frames/）'
-      if (it.what === 'asset') return `外框的文件 ${it.got} 被改了（和外框库里的不一样）：外框的样式文件、assets/ 都只能原样复制（${from}）。重新复制一份盖回去，插件自己的样式、图放别的文件`
-      if (it.what === 'nosig') return `外框（${it.frame}）没登记，查不了有没有被改：先调 save_frame 把外框存进外框库，再从库里用复制命令原样复制进设计目录`
+      const from = dsh ? '技能目录 frames/dsh/' : '外壳库（~/.dsh/design-frames/）'
+      if (it.what === 'asset') return `外壳的文件 ${it.got} 被改了（和外壳库里的不一样）：外壳的样式文件、assets/ 都只能原样复制（${from}）。重新复制一份盖回去，插件自己的样式、图放别的文件`
+      if (it.what === 'nosig') return `外壳（${it.frame}）没登记，查不了有没有被改：先调 save_frame 把外壳存进外壳库，再从库里用复制命令原样复制进设计目录`
       return it.what === 'style'
-        ? `外框的样式被改了：${it.sel} 的 ${it.prop} 应该是 ${it.want}，现在是 ${it.got}。多半是插件样式写了 body / * / button 这种不带前缀的选择器，或者改了${dsh ? ' dsh-shell.css' : '外框的样式文件'}：插件样式都从 [data-slot="main"] 开头，${dsh ? 'dsh-shell.css' : '外框的样式文件'}从${from}重新原样复制`
-        : `外框（${it.frame}）的结构或文字被改了：外框只能原样复制（${from}），插件只写 data-slot 里面。重新复制外框，再把槽位里的内容放回去`
+        ? `外壳的样式被改了：${it.sel} 的 ${it.prop} 应该是 ${it.want}，现在是 ${it.got}。多半是插件样式写了 body / * / button 这种不带前缀的选择器，或者改了${dsh ? ' dsh-shell.css' : '外壳的样式文件'}：插件样式都从 [data-slot="main"] 开头，${dsh ? 'dsh-shell.css' : '外壳的样式文件'}从${from}重新原样复制`
+        : `外壳（${it.frame}）的结构或文字被改了：外壳只能原样复制（${from}），插件只写 data-slot 里面。重新复制外壳，再把槽位里的内容放回去`
     }
+    case 'emfit': return `页面有 ${it.h}px 高，屏幕只有 ${it.vh}px：板子上整屏不滚动，放不下的会被切掉。删减内容、改小间距，或拆到下一屏 / 标签页里；真要滚的列表放进固定高度、overflow: auto 的容器`
+    case 'emfx': return `用了 ${(it.fx || []).map((c) => EMFX[c] || c).join('、')}：LVGL（单片机）画不出来或很慢，转代码时还原不了。换成纯色、上下 / 左右两色渐变、一层外阴影；要光感就用浅色块代替`
+    case 'emfont': return `这屏用了 ${it.n} 种字体（${it.names}）：板子上每种字体、每个字号都要单独转字库，占 Flash。整套只用一种字体（数字可以多一种等宽数字字体）`
     case 'dgsize': return `图有 ${it.w}×${it.h}，画幅只有 ${it.vw}×${it.vh}：把 meta 改成 diagram ${it.w}x${it.h}（preview_page 的 size 也改），或者删减节点、改小间距`
     case 'dgli': return '字直接写在 li 里，或者 li 的第一个孩子不是 <span class="mm-node">：连线会对不上，改成 <li><span class="mm-node">…</span><ul>…</ul></li>'
     case 'dgmany': return it.what === 'box' ? `一行 ${it.n} 个框（最多 ${it.max} 个）：拆成两行，或者合并几个` : `这一层 ${it.n} 个分支（最多 ${it.max} 个）：合并几个、往下多分一层，或者拆成两张图`
@@ -499,9 +520,10 @@ const sizeText = (w, h) => `${w}×${h}`
 const nameOf = (r) => `${r.state ? stateName(r.base || r.key, r.state, r.stateLabel) : r.key}${r.title && r.title !== r.key ? `「${r.title}」` : ''}`
 
 /** 一种尺寸下这一屏量出来的样子：页面多高、固定栏多高、离内容多远 */
-function metricsLine(m) {
+function metricsLine(m, noScroll = false) {
   if (!m) return ''
-  const parts = [m.page > m.h + 1 ? `页面高 ${m.page}（比屏幕高，要滚动，正常）` : `页面高 ${m.page}（一屏放得下）`]
+  // 嵌入式屏幕整屏不滚动（体检报了「整屏放不下」）：别再说「要滚动，正常」
+  const parts = [m.page > m.h + 1 ? `页面高 ${m.page}（比屏幕高，${noScroll ? '整屏放不下' : '要滚动，正常'}）` : `页面高 ${m.page}（一屏放得下）`]
   if (m.areas) parts.push(`里面有 ${m.areas} 块能单独滚的区域`)
   for (const b of m.bars || []) {
     const gap = b.gap == null ? '' : b.gap < 0 ? `，压住内容 ${-b.gap}px` : `，${b.edge === 'bottom' ? '滚到底时' : ''}离内容 ${b.gap}px`
@@ -584,7 +606,8 @@ export function formatMeasure(rows, { sizes, where, missing = [], more = 0, dark
       : failed
         ? `量成的都没问题，但有 ${failed} 次没量成（见下），这次检查不完整。`
         : '没发现问题：下面每屏每种尺寸都量过、都通过了（要滚动的屏看「滚到底时离内容」，是正数就没被压住）。'
-  const lines = [`用无头浏览器按真实尺寸量了 ${keys.length} 屏 × ${sizes.length} 种尺寸（${sz}${dark ? '，深色' : ''}）${where ? `，设计目录 ${where}` : ''}。${status}`]
+  const coverage = rows.length === keys.length * sizes.length ? `${keys.length} 屏 × ${sizes.length} 种尺寸` : `${keys.length} 屏，共 ${rows.length} 个页面视口`
+  const lines = [`用无头浏览器按真实尺寸量了 ${coverage}（${sz}${dark ? '，深色' : ''}）${where ? `，设计目录 ${where}` : ''}。${status}`]
   if (compared) lines.push(`比上次（同样的屏和尺寸）：修好 ${fixed} 个，新出 ${fresh.size} 个${fresh.size ? '（清单里标了「新」）' : ''}。`)
   if (crops.length) lines.push(`严重的问题附了 ${crops.length} 张局部截图（图 1${crops.length > 1 ? `–${crops.length}` : ''}，真实渲染，按发现时的尺寸和滚动位置截的；红框是出问题的元素，框上标了差多少；叠在一起的另一个是橙色虚线框${crops.some((c) => c.type === 'covered') ? '；被栏压住的那几张把栏调成了半透明，透出下面被压住的字' : ''}${crops.some((c) => c.type === 'capsule') ? '；小程序右上角的胶囊画成了半透明，透出下面被挡住的东西' : ''}；要看整屏用 look_design）。`)
   if (missing.length) lines.push(`没找到这几屏：${missing.join('、')}`)
@@ -594,7 +617,7 @@ export function formatMeasure(rows, { sizes, where, missing = [], more = 0, dark
     lines.push('', nameOf(mine.find((r) => r.title) || mine[0]))
     for (const r of mine) {
       if (r.error) lines.push(`  ${sizeText(r.w, r.h)}：没量成（${r.error}）`)
-      else lines.push(`  ${sizeText(r.w, r.h)}：${metricsLine(r.metrics)}${r.noDark ? '；这一屏没有深色样式，量的是浅色' : ''}`)
+      else lines.push(`  ${sizeText(r.w, r.h)}：${metricsLine(r.metrics, (r.issues || []).some((it) => it.type === 'emfit'))}${r.noDark ? '；这一屏没有深色样式，量的是浅色' : ''}`)
     }
     const seen = new Map()
     for (const r of mine) {

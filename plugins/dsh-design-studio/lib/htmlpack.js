@@ -11,6 +11,8 @@
  * 测试里逐项比着，改一边另一边会报。
  */
 
+import { designMeta, parseMeta, sizeOf, KIND_SIZE } from './look.js'
+import { portablePages } from './page-settings.js'
 import crypto from 'node:crypto'
 import { bundle, dataAssets, strictMeta } from './bundle.js'
 import { defang } from './serve.js'
@@ -18,6 +20,8 @@ import { followsMock, statesOfHtml } from './states.js'
 import { MOCK_FILE, mockExpr, mockOfBuf, mockRuntime } from './mock.js'
 
 /** 每屏的 <base>：一个不存在的地址（.invalid 不会被解析），屏里的相对链接都落在它下面，小脚本据此认出「站内跳转」 */
+import { expandFormal, compError } from './comp-io.js'
+
 export const PACK_ORIGIN = 'https://ddp-pack.invalid'
 export const PACK_MAX = 150 * 1024 * 1024 // 整个文件的上限（字符数）：再大浏览器打开就很慢了
 export const PACK_SCREENS = 1000 // 画布只显示 60 屏，导出要全部（#29：有人的设计 400 多屏）；真正拦的是 PACK_MAX
@@ -32,9 +36,13 @@ export const FRAME = {
   miniprogram: { pad: 11, top: 0, r: 55, ir: 44, island: 11, capsule: 1 },
   tablet: { pad: 14, top: 0, r: 34, ir: 21 },
   desktop: { pad: 0, top: 0, r: 12, ir: 12, win: 1 },
+  embedded: { pad: 12, top: 0, r: 14, ir: 3 },
   poster: { pad: 0, top: 0, r: 6, ir: 6 },
   slides: { pad: 0, top: 0, r: 8, ir: 8 },
   email: { pad: 0, top: 0, r: 10, ir: 10 },
+  resume: { pad: 0, top: 0, r: 2, ir: 2 },
+  document: { pad: 0, top: 0, r: 2, ir: 2 },
+  bigscreen: { pad: 0, top: 0, r: 8, ir: 8 },
   diagram: { pad: 0, top: 0, r: 8, ir: 8 },
   dshplugin: { pad: 0, top: 0, r: 10, ir: 10 },
   framed: { pad: 0, top: 0, r: 10, ir: 10 },
@@ -42,10 +50,10 @@ export const FRAME = {
 export const CAP = { top: 48, right: 7, w: 87, h: 32 }
 export const LIGHTS = { x: 20, y: 20, d: 12, gap: 8 }
 export const WINBTN = { w: 46, h: 32 }
-/** 有外壳可开关的类型（手机、平板、桌面软件、网页浏览器框） */
-export const FRAMED = { app: 1, miniprogram: 1, tablet: 1, desktop: 1, web: 1 }
-/** 画幅定死的类型：放映时可以放大铺满（幻灯片、海报） */
-export const FIXED = { poster: 1, slides: 1, diagram: 1, dshplugin: 1, framed: 1 }
+/** 有外壳可开关的类型（手机、平板、桌面软件、嵌入式屏幕、网页浏览器框） */
+export const FRAMED = { app: 1, miniprogram: 1, tablet: 1, desktop: 1, embedded: 1, web: 1 }
+/** 画幅定死的类型：放映时可以放大铺满（幻灯片、海报、简历、单据证书、数据大屏） */
+export const FIXED = { poster: 1, slides: 1, diagram: 1, dshplugin: 1, framed: 1, embedded: 1, resume: 1, document: 1, bigscreen: 1 }
 
 // ── 和 picker.js 同一份（测试比着）：哪些元素点了会跳页 ─────────────────────────
 export const LINK_SEL = 'a[href], [data-href], [data-to], [onclick]'
@@ -368,10 +376,11 @@ function player() {
     const ok = /^[A-Za-z0-9_-]{1,32}$/.test(state) && (C.screens[i].states || []).includes(state) // 这屏写了的状态才设
     return C.stateMark ? out.split(C.stateMark).join(JSON.stringify(ok ? state : '')) : out
   }
+  let shellPref = null
   let shell = !!C.shellDefault
   // 看的人开关过外壳就记着（每份演示自己记：别的演示点过不影响这份导出时定的默认）
   const SHELL_KEY = 'ddp-pack-shell-' + C.token // 每份演示自己记（直接双击打开的本地文件共用一份 localStorage）
-  try { const v = localStorage.getItem(SHELL_KEY); if (C.framed && (v === '1' || v === '0')) shell = v === '1' } catch { /* 存不了 */ }
+  try { const v = localStorage.getItem(SHELL_KEY); if (v === '1' || v === '0') shellPref = v === '1' } catch { /* 存不了 */ }
   let cur = -1
   let curState = ''
   let seq = 0
@@ -553,7 +562,13 @@ function player() {
     $('next').disabled = i === N - 1
     const s = C.screens[i]
     document.title = C.title && C.title !== s.label ? `${s.label} · ${C.title}` : s.label
-    if (!dev) build()
+    const viewport = s.viewport
+    const changed = !dev || C.kind !== viewport.kind || C.w !== viewport.w || C.h !== viewport.h || C.os !== viewport.os
+    Object.assign(C, viewport)
+    wasCompact = compact()
+    shell = shellPref ?? viewport.shellDefault
+    $('shell').hidden = !C.framed
+    if (changed) build()
     decorate()
     const hash = pendingHash
     pendingHash = ''
@@ -604,7 +619,7 @@ function player() {
   $('next').addEventListener('click', () => go(cur + 1))
   sel.addEventListener('change', () => { document.body.classList.remove('open'); go(Number(sel.value)) })
   $('shell').addEventListener('click', () => {
-    shell = !shell
+    shellPref = shell = !shell
     try { localStorage.setItem(SHELL_KEY, shell ? '1' : '0') } catch { /* 存不了 */ }
     rebuild()
   })
@@ -638,7 +653,7 @@ function player() {
 }
 
 const STRINGS = {
-  zh: { prev: '上一屏', next: '下一屏', shell: '外壳', shellTip: '套上手机 / 浏览器外壳', full: '全屏', exitFull: '退出全屏', of: '{i} / {n}', notIn: '这一屏不在演示里：{p}', menu: '换屏', screens: '选屏', reset: '重置数据', resetTip: '演示里点过、填过的都回到开始', resetDone: '数据回到开始了' },
+  zh: { prev: '上一屏', next: '下一屏', shell: '设备框', shellTip: '套上手机 / 浏览器的设备框', full: '全屏', exitFull: '退出全屏', of: '{i} / {n}', notIn: '这一屏不在演示里：{p}', menu: '换屏', screens: '选屏', reset: '重置数据', resetTip: '演示里点过、填过的都回到开始', resetDone: '数据回到开始了' },
   en: { prev: 'Previous', next: 'Next', shell: 'Device frame', shellTip: 'Show the phone / browser frame', full: 'Full screen', exitFull: 'Exit full screen', of: '{i} / {n}', notIn: 'This screen isn\'t in the demo: {p}', menu: 'Screens', screens: 'Pick a screen', reset: 'Reset data', resetTip: 'Undo everything tapped and typed in this demo', resetDone: 'Data is back to the start' },
 }
 
@@ -665,9 +680,9 @@ body{background:var(--stage);color:var(--fg);font:14px/1.4 -apple-system,BlinkMa
 .fit{position:relative;flex:none}
 .dev{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.14),0 18px 48px rgba(0,0,0,.2)}
 .dev.fill{position:absolute;inset:0;box-shadow:none;border-radius:0}
-.dev.k-app,.dev.k-miniprogram,.dev.k-tablet{background:#0e0e12;box-shadow:inset 0 0 0 1.5px #2b2b33,0 0 0 1px rgba(0,0,0,.45),0 24px 60px rgba(0,0,0,.3)}
-.dev.bare,.dev.fill.k-app,.dev.fill.k-miniprogram,.dev.fill.k-tablet{background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.14),0 18px 48px rgba(0,0,0,.2)}
-.dev.fill.k-app,.dev.fill.k-miniprogram,.dev.fill.k-tablet{box-shadow:none}
+.dev.k-app,.dev.k-miniprogram,.dev.k-tablet,.dev.k-embedded{background:#0e0e12;box-shadow:inset 0 0 0 1.5px #2b2b33,0 0 0 1px rgba(0,0,0,.45),0 24px 60px rgba(0,0,0,.3)}
+.dev.bare,.dev.fill.k-app,.dev.fill.k-miniprogram,.dev.fill.k-tablet,.dev.fill.k-embedded{background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.14),0 18px 48px rgba(0,0,0,.2)}
+.dev.fill.k-app,.dev.fill.k-miniprogram,.dev.fill.k-tablet,.dev.fill.k-embedded{box-shadow:none}
 .dev.k-desktop{box-shadow:0 0 0 .5px rgba(0,0,0,.3),0 22px 60px rgba(0,0,0,.28)}
 .dev.fill.k-desktop{box-shadow:none}
 .fit.all{position:absolute;inset:0}
@@ -724,14 +739,91 @@ function tweakFonts(ids, libFont) {
 }
 
 /**
+ * 展开后的页面里 data-mock-attr 绑到 src / srcset / poster 的数据路径（照 dataAssets 的写法：acts[*].cover、photos[*]、profile.cover）。
+ * 列表别名还原成列表路径（data-mock-each="a in acts" → a.cover 是 acts[*].cover），["x"] 当 .x，数字和下标变量当 [*]
+ */
+function srcPaths(html) {
+  const dec = (v) => v.replace(/&quot;/g, '"').replace(/&#0*39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+  // 注释掉的不算；脚本、样式里的 < 别当成标签
+  const text = String(html).replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<(script|style)\b(?:"[^"]*"|'[^']*'|[^'">])*>[\s\S]*?<\/\1\s*>/gi, '')
+  const ID = '[\\p{L}_$][\\p{L}\\p{N}_$]*' // 字段名、别名可以是中文
+  const EACH = new RegExp(`^\\s*(${ID})\\s*(?:,\\s*(${ID})\\s*)?\\s+in\\s+([\\s\\S]+?)\\s*$`, 'u')
+  const PATH = new RegExp(`${ID}(?:\\s*(?:\\.\\s*${ID}|\\[\\s*(?:\\d+|"[^"]*"|'[^']*'|${ID})\\s*\\]))*`, 'gu')
+  const VOID = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i
+  const TAG = /<(\/?)([A-Za-z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g
+  const ATTR = /([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g
+  // 按位置找：每个 data-mock-each 的别名管它直属 <template> 的内容；别名在最里层那个列表里找
+  const eaches = [] // { start（each 元素在哪，列表表达式按它外面那层算）, inner, end（模板内容的范围）, alias, idx, list }
+  const binds = [] // { at, value }
+  const stack = []
+  for (const m of text.matchAll(TAG)) {
+    const name = m[2].toLowerCase()
+    if (m[1]) {
+      const i = stack.findLastIndex((s) => s.name === name)
+      if (i >= 0) for (const s of stack.splice(i)) if (s.scope) s.scope.end = m.index
+      continue
+    }
+    // 列表别名只在它直属的 <template> 里管用（预览只把模板内容按每一项克隆；<template> 外面的兄弟元素用外层数据）
+    const top = stack[stack.length - 1]
+    let scope = null
+    let inert = false
+    if (name === 'template' && top && top.each && !top.each.used) {
+      top.each.used = true
+      scope = { ...top.each, inner: m.index + m[0].length, end: text.length }
+      eaches.push(scope)
+    } else if (name === 'template') inert = true // 别的 <template>（列表里的备用模板等）不显示，里面绑的图不算
+    let each = null
+    for (const a of m[3].matchAll(ATTR)) {
+      const k = a[1].toLowerCase()
+      const v = dec(a[2] ?? a[3] ?? a[4] ?? '')
+      if (k === 'data-mock-each') { const e = EACH.exec(v); if (e) each = { start: m.index, alias: e[1], idx: e[2] || null, list: e[3] } }
+      else if (k === 'data-mock-attr' && !stack.some((x) => x.inert)) binds.push({ at: m.index, value: v })
+    }
+    if (!VOID.test(name) && !/\/\s*$/.test(m[3])) stack.push({ name, each, scope, inert })
+  }
+  const scopeOf = (head, at) => {
+    let best = null
+    for (const e of eaches) if (e.inner <= at && at < e.end && (e.alias === head || e.idx === head) && (!best || e.start > best.start)) best = e
+    return best
+  }
+  // 一个路径表达式 → 数据里的完整路径：别名还原成「列表[*]」，["键"] → .键（键里的空格留着），[0] 留着，变量下标 → [*]
+  const norm = (expr, at, depth) => {
+    if (depth > 8) return ''
+    const head = new RegExp(`^${ID}`, 'u').exec(expr)[0]
+    if (/^(?:null|undefined|true|false|NaN|Infinity)$/.test(head)) return ''
+    const SEG = new RegExp(`\\s*(?:\\.\\s*(${ID})|\\[\\s*(?:"([^"]*)"|'([^']*)'|(\\d+)|${ID})\\s*\\])`, 'uy')
+    SEG.lastIndex = head.length
+    let rest = ''
+    for (let m; (m = SEG.exec(expr));) rest += m[1] != null ? '.' + m[1] : (m[2] ?? m[3]) != null ? '.' + (m[2] ?? m[3]) : m[4] != null ? `[${+m[4]}]` : '[*]'
+    const e = scopeOf(head, at)
+    if (!e) return head + rest
+    if (e.idx === head && e.alias !== head) return '' // 下标别名：是个数字
+    const lm = String(e.list).match(PATH)
+    const b = lm ? norm(lm[0], e.start, depth + 1) : '' // 列表表达式按 each 元素外面那层算
+    return b ? b + '[*]' + rest : ''
+  }
+  const out = new Set()
+  for (const { at, value } of binds) {
+    for (const part of value.split(';')) {
+      const b = /^\s*(?:src|srcset|poster)\s*:\s*([\s\S]*)$/i.exec(part)
+      if (!b) continue
+      // 单独的字符串（'' 之类）不是路径；["键"] 整段留着（连着几个也不拆）
+      const expr = b[1].replace(/\[\s*(?:"[^"]*"|'[^']*')\s*\]|(['"])(?:\\.|(?!\1)[^\\])*\1/g, (s, q) => (q ? '' : s))
+      for (const p of expr.match(PATH) || []) { const n = norm(p, at, 0); if (n) out.add(n) }
+    }
+  }
+  return out
+}
+
+/**
  * 打一份演示包。
  * screens：[{ key, label, top }]（top：顶栏是深色，外壳上的胶囊 / 窗口按钮画白的）
  * dark：右侧栏开着「深色」；scheme：右侧栏当时的系统深浅色（'dark' / 'light'），没开「深色」时页面按它显示
  * read(rel)：设计目录里的文件（Buffer，读不到 null）；strictOf(page)：这屏是不是别人做的（加硬规矩：只跑我们的脚本）
  * libFont(id)：外观面板里选了还没存的字体库字体 → { family, weights, data }
- * 回 { html, missing: [没读到的屏], count, skipped: [有、但太大没放进去的文件] }
+ * 回 { html, missing: [没读到的屏], count, skipped: [有、但太大没放进去的文件], gone: [mock.json 里写了、文件却没有的图] }
  */
-export function buildPack({ screens, read, bigOf = null, strictOf = () => false, kind, w, h, os = '', dark = false, scheme = 'light', tweak = null, title = '', lang = 'zh', fit = false, libFont = () => null }) {
+export function buildPack({ screens, viewports, read, bigOf = null, strictOf = () => false, kind, w, h, os = '', dark = false, scheme = 'light', tweak = null, title = '', lang = 'zh', fit = false, libFont = () => null }) {
   kind = FRAME[kind] ? kind : 'web'
   const S = STRINGS[lang === 'en' ? 'en' : 'zh']
   const token = 'ddpA' + crypto.randomBytes(5).toString('hex') + '_'
@@ -741,7 +833,7 @@ export function buildPack({ screens, read, bigOf = null, strictOf = () => false,
   const script = (src, strict) => `<script${strict ? ` nonce="${nonce}"` : ''}>${src.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--')}</script>`
   const shimSrc = `(${storeShim})(${storeMark});`
   const stateMark = `/*ddpT${token}*/''` // 放一屏时换成这屏的状态（#30）
-  const navSrc = (strict) => `(${navScript})(${JSON.stringify({ ...navCfg, strict })}, ${stateMark});`
+  const navSrc = (strict, screenKind) => `(${navScript})(${JSON.stringify({ ...navCfg, pages: !!FIXED[screenKind], strict })}, ${stateMark});`
   // 模拟数据（#30）：设计目录里有 mock.json 就每屏放运行时（在存储替身后面、跳屏监听前面：点了又改数据又跳屏的先存好），
   // 数据本身整套只放一份在播放器的配置里，放一屏时填进记号那里
   const mk = mockOfBuf(read(MOCK_FILE), !!(bigOf && bigOf(MOCK_FILE)))
@@ -753,7 +845,9 @@ export function buildPack({ screens, read, bigOf = null, strictOf = () => false,
   const mockSrc = mk ? `(${mockRuntime})(${mockExpr},${JSON.stringify({ v: mk.fp, scope: mockScope, err: mk.err })},${mockMark},${mockAMark});` : ''
   // 数据里写的本地图片（头像、商品图）：演示是单个文件，没有设计目录可读——换成 data: 地址的表，整套只放一份
   const mockOver = []
-  const mockAssets = mk ? dataAssets(mk.data, read, 60 * 1024 * 1024, mockOver, bigOf) : null
+  const mockGone = [] // 数据里写了、文件没有的图 { rel, keys }：组件绑到 src 的整份不出（下面），其余照样导出、结果里列出来
+  const bound = new Map() // 用了组件的屏里绑到 src 的数据路径 → [屏]
+  const mockAssets = mk ? dataAssets(mk.data, read, 60 * 1024 * 1024, mockOver, bigOf, mockGone) : null
   if (mockOver.length) { const e = new Error('imgTooBig'); e.code = 'imgTooBig'; throw e } // 数据里绑的图换不下：不悄悄留成坏图
   const mode = dark ? 'dark' : scheme === 'dark' ? 'media' : 'light'
   const schemeSrc = `(${schemeScript})(${JSON.stringify(mode)});`
@@ -765,12 +859,35 @@ export function buildPack({ screens, read, bigOf = null, strictOf = () => false,
   const missing = []
   const skipped = new Set() // 有、但太大放不进去的文件（单个超过 12 MB、一屏加起来超过 SCREEN_MAX）：导出照样出，但要告诉用户缺了哪些
   const readPage = (rel) => { const b = read(rel); if (!b && bigOf && bigOf(rel)) skipped.add(rel); return b }
+  if (read.hasCompDir) readPage.hasCompDir = read.hasCompDir
   let total = mk ? JSON.stringify(mk.data).length + JSON.stringify(mockAssets).length : 0
+  let settings = {}
+  const rawSettings = read('page-settings.json')
+  if (rawSettings) settings = portablePages(JSON.parse(rawSettings.toString('utf8')), screens.map(s => s.key)).screens
+  const compBad = [] // 组件有错的屏（#30）
   for (const s of screens.slice(0, PACK_SCREENS)) {
     const page = read(s.key)
     if (!page) { missing.push(s.key); continue }
+    const row = settings[s.key] || {}
+    const declaration = designMeta(page.toString('utf8', 0, 16384))
+    const meta = parseMeta(declaration)
+    const saved = viewports?.[s.key]
+    const desktopOS = saved ? saved.os : /\b(?:windows|win(?:10|11)?)\b/i.test(declaration) ? 'win' : /\b(?:mac|macos)\b/i.test(declaration) ? '' : os === 'win' ? 'win' : ''
+    const screenKind = saved?.kind || row.current?.kind || meta.kind || row.original?.kind || kind
+    const dims = saved && !saved.auto ? [saved.w, saved.h] : sizeOf(row.current?.size || meta.size || row.original?.size, screenKind) || (screenKind === kind ? [w, h] : KIND_SIZE[screenKind])
+    const viewport = { kind: screenKind, os: desktopOS, w: dims[0], h: dims[1], frame: frameOf(screenKind, ...dims), framed: !!FRAMED[screenKind], fixed: !!FIXED[screenKind], shellDefault: !!FRAMED[screenKind] && (screenKind !== 'web' || !!fit) }
     const strict = !!strictOf(page)
-    const text = page.toString('utf8').replace(/^﻿/, '')
+    // 组件（#30）：先展开；有错就整份不出（攒齐哪几屏有错，最后抛 compErr），不出带红框或缺块的演示
+    let text
+    try {
+      const ex = expandFormal(page.toString('utf8').replace(/^﻿/, ''), readPage, s.key)
+      text = ex.html
+      if (ex.comp && mockGone.length) for (const k of srcPaths(text)) { if (!bound.has(k)) bound.set(k, []); bound.get(k).push(s.key) }
+    } catch (e) {
+      if (e.code !== 'compErr') throw e
+      compBad.push(...e.pages)
+      continue
+    }
     const base = PACK_ORIGIN + '/' + s.key.split('/').map(encodeURIComponent).join('/')
     let out = bundle(strict ? defang(text) : text, {
       key: s.key,
@@ -778,7 +895,7 @@ export function buildPack({ screens, read, bigOf = null, strictOf = () => false,
       max: SCREEN_MAX,
       onSkip: (rel) => skipped.add(rel),
       base,
-      lead: (strict ? strictMeta(nonce) : '') + script(shimSrc + mockSrc + navSrc(strict), strict),
+      lead: (strict ? strictMeta(nonce) : '') + script(shimSrc + mockSrc + navSrc(strict, screenKind), strict),
       tail: script(schemeSrc, strict),
     })
     // 大的 data: 地址（图片、字体、脚本）挪出来单独存，几屏共用的只存一份
@@ -792,7 +909,20 @@ export function buildPack({ screens, read, bigOf = null, strictOf = () => false,
     if (total > PACK_MAX) { const e = new Error('tooBig'); e.code = 'tooBig'; throw e }
     parts.push(`<script type="application/json" id="ddp-s-${list.length}">${jsonTag(out)}</script>`)
     const states = statesOfHtml(text).map((x) => x.name) // 这屏写了哪几个状态（#30）：放这屏时只设写了的
-    list.push({ key: s.key, label: String(s.label || s.key).slice(0, 80), top: !!s.top, ...(strict ? { strict: true } : null), ...(states.length ? { states } : null), ...(states.length && mk && followsMock(text) ? { follow: true } : null) })
+    list.push({ key: s.key, viewport, label: String(s.label || s.key).slice(0, 80), top: !!s.top, ...(strict ? { strict: true } : null), ...(states.length ? { states } : null), ...(states.length && mk && followsMock(text) ? { follow: true } : null) })
+  }
+  if (compBad.length) throw compError(compBad)
+  // 组件绑到 src 的图（:cover 这类）在设计目录里没有：整份不出，说哪张图、哪个字段、哪几屏（方案：正式导出不出坏图）
+  // 绑定路径里的 [*]（列表别名、变量下标）对上任何下标；写死的 [0] 只对 [0]
+  const keys = [...bound.keys()].map((k) => ({ k, re: new RegExp('^' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\[\\\*\\\]/g, '\\[\\d+\\]') + '$') }))
+  const keyOf = (p) => (keys.find((x) => x.re.test(p)) || {}).k
+  const imgBad = mockGone.map((g) => ({ ...g, hits: g.paths.map((p) => [p, keyOf(p)]).filter((h) => h[1]) })).filter((g) => g.hits.length)
+  if (imgBad.length) {
+    const at = (g) => `${g.rel}（mock 里的 ${g.hits[0][0]}，用在 ${[...new Set(bound.get(g.hits[0][1]))].slice(0, 3).join('、')}）`
+    const e = new Error(`组件绑的图在设计目录里找不到：${imgBad.slice(0, 3).map(at).join('；')}${imgBad.length > 3 ? ` 等 ${imgBad.length} 张` : ''}`)
+    e.code = 'imgMissing'
+    e.files = imgBad.map((g) => g.rel)
+    throw e
   }
   if (!list.length) { const e = new Error('noScreens'); e.code = 'noScreens'; throw e }
 
@@ -824,5 +954,5 @@ export function buildPack({ screens, read, bigOf = null, strictOf = () => false,
     + assets.map((a, i) => `<script type="application/json" id="ddp-a-${i}">${jsonTag(a)}</script>`).join('')
     + `<script>(${player})()</script>`
     + '</body></html>\n'
-  return { html, missing, count: list.length, skipped: [...skipped] }
+  return { html, missing, count: list.length, skipped: [...skipped], gone: mockGone.map((g) => g.rel) }
 }

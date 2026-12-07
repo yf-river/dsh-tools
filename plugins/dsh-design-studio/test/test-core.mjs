@@ -5,8 +5,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { designWriteScope } from '../lib/history.js'
 import { pathToFileURL } from 'node:url'
-import { createTracker, parseTarget, fromBashPath, serverUrlIn, devServerIn, replaceText, setStyle, mergeStyle, cleanCss, urlFor, labelOf, parseKind, parseSize, listScreens, allScreens, findRule, setRuleProps, inlineOverrides, clearInline, exportOrder } from '../lib/core.js'
+import { createHistory } from '../lib/history.js'
+import { sigOf, createTracker, parseTarget, fromBashPath, serverUrlIn, devServerIn, replaceText, setStyle, mergeStyle, cleanCss, urlFor, labelOf, sameTarget, parseKind, parseSize, listScreens, allScreens, findRule, setRuleProps, inlineOverrides, clearInline, exportOrder } from '../lib/core.js'
 import { editsNotice, noticeMessage, langOf } from '../lib/edits.js'
 
 let pass = 0
@@ -39,6 +41,8 @@ t = parseTarget('http://192.168.40.247:18090/#/env')
 check('内网地址 → 远程代理', t.kind === 'proxy' && t.host === '192.168.40.247' && t.port === 18090 && t.path === '/#/env')
 t = parseTarget('https://example.com')
 check('外网地址 → 远程代理', t.kind === 'proxy' && t.host === 'example.com' && t.scheme === 'https' && t.port === 443)
+t = parseTarget('localhost:5173')
+check('本机地址不带 host 字段（维持回环语义）', t.kind === 'proxy' && t.host === undefined)
 check('地址乱写 → 报错', /地址格式看不懂/.test(throws(() => parseTarget('http://'))))
 t = parseTarget(index)
 check('HTML 绝对路径（带中文和空格）', t.kind === 'file' && t.file === index && t.root === site)
@@ -87,6 +91,11 @@ check('不存在 → 拒', /找不到/.test(throws(() => parseTarget(path.join(s
 check('端口越界 → 拒', /端口不对/.test(throws(() => parseTarget('99999'))))
 check('urlFor：文件名编码', urlFor({ kind: 'file', file: index, root: site }, 'http://127.0.0.1:9') === 'http://127.0.0.1:9/index.html')
 check('labelOf：开发服务器', labelOf({ kind: 'proxy', port: 5173, path: '/a' }) === 'localhost:5173/a')
+check('labelOf：回环地址仍显示 localhost', labelOf({ kind: 'proxy', host: '127.0.0.1', port: 5173, path: '/a' }) === 'localhost:5173/a')
+check('labelOf：远程目标显示真实主机名', labelOf({ kind: 'proxy', host: '192.168.40.247', port: 18090, path: '/#/workbench' }) === '192.168.40.247:18090/#/workbench')
+check('sameTarget：不同主机同端口不是同一个目标', !sameTarget({ kind: 'proxy', host: '192.168.40.247', port: 18090, path: '/' }, { kind: 'proxy', host: '192.168.1.5', port: 18090, path: '/' }))
+check('sameTarget：同主机同端口是同一个目标', sameTarget({ kind: 'proxy', host: '192.168.40.247', port: 18090, path: '/' }, { kind: 'proxy', host: '192.168.40.247', port: 18090, path: '/' }))
+check('sameTarget：本机与远程同端口不是同一个目标', !sameTarget({ kind: 'proxy', port: 5173, path: '/' }, { kind: 'proxy', host: '192.168.40.247', port: 5173, path: '/' }))
 
 // ── serverUrlIn ──
 check('命令输出里找开发服务器地址', serverUrlIn('  VITE v5  ready\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: http://192.168.1.2:5173/').port === 5173)
@@ -253,12 +262,24 @@ check('模型出错 → end=error', tracker.snapshot(SID).end === 'error', track
   const menu = path.join(gen, 'menu.html')
   skill(tk, S3)
   o('turn/start', {})
+  fs.mkdirSync(gen, { recursive: true })
+  const palette = (name, content) => {
+    const file = path.join(gen, name)
+    o('tool/call', { name: 'write', callId: 'palette', arguments: { file_path: file } })
+    fs.writeFileSync(file, content)
+    o('tool/result', { callId: 'palette', message: {} })
+  }
+  palette('tokens.css', ':root { --brand: var(--ink-prune); --ink-prune: #660874; }')
+  check('第一屏 HTML 尚未开始，tokens.css 已生效的主色用于等待动画', !snap().draft && snap().accent === '#660874')
+  palette('design.json', JSON.stringify({ accent: '#6b3e26' }))
+  check('首屏等待时 manifest 主色覆盖 tokens', snap().accent === '#6b3e26')
   fr({ type: 'start' })
   delta(0, '{"file_path":"' + jp(menu) + '","con', 'write')
   check('草稿：路径到了、正文还没开头 → 还没有草稿', snap().draft === null && !drafts.get(menu))
   delta(0, 'tent":"<!doctype html>\n<h1>巷口')
   await wait()
   const d1 = snap().draft
+  check('正在写第一屏的草稿也回传生效的主色', d1?.accent === '#6b3e26')
   check('草稿：正文开头一到 → 给这个文件夹开预览服务器，快照里带草稿地址（名字和屏的 key 一样）', !!d1 && d1.key === 'menu.html' && d1.url === 'http://127.0.0.1:42000/menu.html?__ddp_draft=1' && opens.length === 1 && opens[0].root === gen, JSON.stringify({ d1, opens }))
   check('草稿：第一屏的草稿开始流 → 右侧栏弹一次（openRev 变了）', snap().openRev === 1, JSON.stringify(snap().openRev))
   check('草稿：内容是还原过的（JSON 转义变回换行）', drafts.get(menu).text === '<!doctype html>\n<h1>巷口', JSON.stringify(drafts.get(menu).text))
@@ -672,11 +693,14 @@ check('坏事件不往外抛', !threw)
 check('类型：认得标准名', parseKind('app') === 'app' && parseKind('Slides') === 'slides')
 check('类型：常见别名', parseKind('mobile') === 'app' && parseKind('ppt') === 'slides' && parseKind('social') === 'poster' && parseKind('website') === 'web')
 check('类型：认不出 → 空', parseKind('banana') === '' && parseKind('') === '')
+check('类型：简历、单据证书、数据大屏和它们的别名', ['resume', 'Resume', 'cv', '简历', '履历', '个人简历'].every((k) => parseKind(k) === 'resume') && ['document', 'Documents', 'invoice', 'quote', 'certificate', '发票', '证书', '奖状', '名片', '单据证书'].every((k) => parseKind(k) === 'document') && ['bigscreen', 'dataviz', 'data screen', '大屏', '数据大屏', '驾驶舱'].every((k) => parseKind(k) === 'bigscreen'))
 check('类型：小程序和它的别名（miniapp 以前算 App）', ['miniprogram', 'MiniProgram', '小程序', 'weapp', 'miniapp', 'wechat'].every((k) => parseKind(k) === 'miniprogram'))
-check('类型：图表和它的别名（思维导图、路线图、架构图）', ['diagram', 'Diagram', 'mindmap', '思维导图', '导图', 'roadmap', '路线图', '技术路线图', 'architecture', '架构图', '图表'].every((k) => parseKind(k) === 'diagram'))
+check('类型：图表和它的别名（思维导图、路线图、架构图）', ['diagram', 'Diagram', 'mindmap', '思维导图', '导图', 'roadmap', '路线图', '技术路线图', 'architecture', '架构图', '图表', '路线图·导图', '路线图与导图'].every((k) => parseKind(k) === 'diagram'))
+check('类型：界面上的新叫法「自定义外壳」「外壳」也认成 framed', ['自定义外壳', '外壳', '套外框'].every((k) => parseKind(k) === 'framed'))
 check('类型：桌面软件和它的别名；dashboard 还是网页', ['desktop', 'Desktop', '桌面软件', 'electron', 'tauri', 'windows', 'mac'].every((k) => parseKind(k) === 'desktop') && parseKind('dashboard') === 'web')
 check('尺寸：x / × 都认', parseSize('1080x1920') === '1080x1920' && parseSize(' 1080 × 1350 ') === '1080x1350')
-check('尺寸：太小 / 乱写 → 空', parseSize('10x10') === '' && parseSize('big') === '')
+check('尺寸：太小 / 乱写 → 空', parseSize('10x10') === '' && parseSize('60x60') === '' && parseSize('big') === '')
+check('尺寸：嵌入式小屏 128×64、160×80 记得住', parseSize('128x64') === '128x64' && parseSize('160x80') === '160x80')
 
 const appDir = path.join(tmp, 'app')
 fs.mkdirSync(appDir)
@@ -813,6 +837,21 @@ t7.changed(appDir)
 await t7.setView('s7', { view: 'canvas', kind: 'poster', size: '1080x1920' })
 s = t7.snapshot('s7')
 check('右侧栏改类型 / 尺寸 / 视图', s.kind === 'poster' && s.size === '1080x1920' && s.view === 'canvas')
+await t7.setView('s7', { kind: 'embedded', size: '160x80' })
+await t7.setView('s7', { kind: 'tablet' })
+s = t7.snapshot('s7')
+check('嵌入式小屏 160x80 换成平板：手改的画幅平板收不下 → 清掉，回到页面写的', s.kind === 'tablet' && s.size === '', JSON.stringify({ kind: s.kind, size: s.size }))
+await t7.setView('s7', { kind: 'embedded', size: '480x272' })
+await t7.setView('s7', { kind: 'web' })
+check('嵌入式 480x272 换成网页：收得下就留着', t7.snapshot('s7').size === '480x272')
+await t7.setView('s7', { kind: 'web', size: '180x320' })
+await t7.setView('s7', { kind: 'app' })
+check('网页 180x320 换成 App：菜单收得下（每边 100 起）就留着', t7.snapshot('s7').size === '180x320')
+await t7.setView('s7', { kind: 'embedded', size: '160x80' })
+await t7.setTarget('s7', t7.snapshot('s7').target, { source: 'tool', popup: false, kind: 'tablet' })
+check('模型 preview_page 切成平板、没给尺寸：160x80 平板收不下 → 也清掉（和菜单一样）', t7.snapshot('s7').kind === 'tablet' && t7.snapshot('s7').size === '', JSON.stringify({ kind: t7.snapshot('s7').kind, size: t7.snapshot('s7').size }))
+await t7.setView('s7', { view: 'canvas', kind: 'poster', size: '1080x1920' })
+s = t7.snapshot('s7')
 await t7.setView('s7', { focus: 'detail.html', view: 'single' })
 s = t7.snapshot('s7')
 check('换到另一屏：地址跟着换，类型留着', s.focus === 'detail.html' && s.url === 'http://127.0.0.1:7/detail.html' && s.kind === 'poster' && s.view === 'single')
@@ -885,7 +924,9 @@ fs.mkdirSync(editDir)
 fs.writeFileSync(path.join(editDir, 'a.html'), '<h1>旧标题</h1><p>旧标题</p>')
 fs.writeFileSync(path.join(editDir, 'b.html'), '<h1>B</h1>')
 const snaps = []
-const tE = createTracker({ open: async () => ({ origin: 'http://127.0.0.1:11' }), history: { snapshot: (root, label) => { snaps.push(label); return { n: snaps.length } }, list: () => [] } })
+const editHistory = createHistory({ base: path.join(tmp, 'edit-history') })
+const tE = createTracker({ open: async () => ({ origin: 'http://127.0.0.1:11' }), history: { ...editHistory,
+  snapshot: (root, label, by) => { snaps.push(label); return editHistory.snapshot(root, label, by) } } })
 check('改字：没在预览的会话不改', tE.editText('sE', { key: 'a.html', before: '旧标题', after: '新' }).reason === 'not-file')
 await tE.setTarget('sE', parseTarget(path.join(editDir, 'a.html')), { source: 'tool' })
 let er = tE.editText('sE', { key: 'a.html', before: '旧标题', after: '新标题', nth: 1 })
@@ -917,7 +958,7 @@ check('改字：这轮干完又能改', tE.editText('sE', { key: 'b.html', befor
   const n0 = snaps.length
   const moved = tE.editDir('sE', () => { ran++; return { ok: true, files: ['x'] } }, '调节', path.join(tmp, 'another-design'))
   check('调节写回：右侧栏看的是另一套设计（中途换了）→ 不写', moved.ok === false && moved.reason === 'moved' && ran === 0 && snaps.length === n0, JSON.stringify(moved))
-  const same = tE.editDir('sE', (root) => { ran++; return { ok: root === editDir, files: ['x'] } }, '调节', editDir)
+  const same = tE.editDir('sE', root => { ran++; designWriteScope.getStore().put('x.txt', 'content'); return { ok: root === editDir, files: ['x.txt'] } }, '调节', editDir)
   check('调节写回：还是同一套 → 写，存版本', same.ok === true && ran === 1 && snaps.length === n0 + 2)
   check('快照里带设计目录（右侧栏写回时带上）', tE.snapshot('sE').target.root === editDir)
 }
@@ -954,7 +995,7 @@ await tE.setTarget('sE', parseTarget(path.join(editDir, 'c.html')), { source: 't
 snaps.length = 0
 er = tE.editStyle('sE', { key: 'c.html', loc: { tag: 'button', n: 0, total: 1, cls: ['go'] }, css: { 'border-radius': '20px' }, name: 'button.go' })
 check('调样式：写回文件，改前改后各存一版', er.ok && fs.readFileSync(path.join(editDir, 'c.html'), 'utf8').includes('<button class="go" style="border-radius: 20px">') &&
-  JSON.stringify(snaps) === JSON.stringify(['', '调样式「button.go」']), JSON.stringify([er, snaps]))
+  JSON.stringify(snaps) === JSON.stringify(['', '调样式「按钮」']), JSON.stringify([er, snaps]))
 check('调样式：找不到元素就说找不到（右侧栏改成交给模型）', tE.editStyle('sE', { key: 'c.html', loc: { tag: 'a', n: 0, total: 1 }, css: { color: 'red' } }).reason === 'not-found')
 check('调样式：目录外的文件不改', tE.editStyle('sE', { key: '../index.html', loc: { tag: 'p', n: 0, total: 1 }, css: { color: 'red' } }).reason === 'no-screen')
 // 别的会话预览同一个目录、它的模型正在干活：这边也不写（会被它整份重写盖掉）
@@ -1093,7 +1134,7 @@ check('调样式：它干完又能写', tE.editStyle('sE', { key: 'c.html', loc:
   fs.writeFileSync(path.join(dir, 'home.html'), '<link rel="stylesheet" href="app.css"><a class="voicebtn" style="background: #111; font-size: 12px">说话</a>')
   fs.writeFileSync(path.join(dir, 'talk.html'), '<link rel="stylesheet" href="app.css"><a class="voicebtn" style="background-color: #222">说话</a>')
   fs.writeFileSync(path.join(dir, 'list.html'), '<link rel="stylesheet" href="app.css"><a class="voicebtn">说话</a>')
-  const tk = createTracker({ open: async () => ({ origin: 'http://127.0.0.1:42300' }) })
+  const tk = createTracker({ open: async () => ({ origin: 'http://127.0.0.1:42300' }), history: editHistory })
   await tk.setTarget('rule', { kind: 'file', file: path.join(dir, 'home.html'), root: dir }, { source: 'tool' })
   const w = tk.editRule('rule', { key: 'home.html', loc: { tag: 'a', n: 0, total: 1, cls: ['voicebtn'] }, file: path.join(dir, 'app.css'), sel: '.voicebtn', n: 0, css: { background: '#e8843c' }, name: 'a.voicebtn', cls: 'voicebtn' })
   const cssNow = fs.readFileSync(path.join(dir, 'app.css'), 'utf8')
@@ -1104,11 +1145,11 @@ check('调样式：它干完又能写', tE.editStyle('sE', { key: 'c.html', loc:
   // 手改记录：调样式（规则 / 行内）、改字都记下，取一次就清
   tk.editStyle('rule', { key: 'list.html', loc: { tag: 'a', n: 0, total: 1, cls: ['voicebtn'] }, css: { color: '#fff' }, name: 'a.voicebtn' })
   tk.editText('rule', { key: 'list.html', before: '说话', after: '按住说话' })
-  const got = tk.takeEdits('rule')
+  const got = tk.unreadEdits('rule')
   check('手改记录：规则、行内、改字三条，带文件和目录', got.length === 3 && got[0].kind === 'rule' && got[0].files.includes('app.css') && got[1].kind === 'style' && got[1].files[0] === 'list.html' && got[2].kind === 'text' && got[2].after === '按住说话' && got.every((e) => e.root === dir), JSON.stringify(got))
-  check('手改记录：取过就清', tk.takeEdits('rule').length === 0 && tk.takeEdits('nobody').length === 0)
+  check('手改记录：查看未读不消费，其他会话没有当前设计时不返回', tk.unreadEdits('rule').length === 3 && tk.unreadEdits('nobody').length === 0)
   const fail = tk.editText('rule', { key: 'list.html', before: '没有这句', after: 'x' })
-  check('手改记录：没改成的不记', !fail.ok && tk.takeEdits('rule').length === 0)
+  check('手改记录：没改成的不记', !fail.ok && tk.unreadEdits('rule').length === 3)
 
   const note = editsNotice(got, 'zh')
   check('给模型的说明：每条一行、叫它先重读文件、别改回去', note && /app\.css 的 \.voicebtn 规则：background: #e8843c/.test(note.text) && /list\.html：调样式「a\.voicebtn」→ color: #fff（写在这个元素的行内 style 上）/.test(note.text) && /改字「说话」→「按住说话」/.test(note.text) && /先重新读/.test(note.text) && /别把这些改回去/.test(note.text) && note.summary === '用户在设计工作台里手改了 3 处', note && note.text)
@@ -1122,11 +1163,204 @@ check('调样式：它干完又能写', tE.editStyle('sE', { key: 'c.html', loc:
   const fw = tk.editRule('rule', { key: 'pad.html', loc: { tag: 'b', n: 0, total: 1, cls: ['voicebtn'] }, file: path.join(dir, 'app.css'), sel: '.voicebtn', n: 0, css: { 'font-size': '18px' }, name: 'b.voicebtn', cls: 'voicebtn' })
   check('各屏一起改：行内 font 简写盖着字号 → inline，样式表一个字都不动（右侧栏退回只改这一处）', fw.reason === 'inline' && fs.readFileSync(path.join(dir, 'app.css'), 'utf8') === cssBefore)
   fs.unlinkSync(path.join(dir, 'pad.html'))
-  tk.takeEdits('rule')
+  tk.unreadEdits('rule')
   check('给模型的说明：没有手改就不说', editsNotice([], 'zh') === null)
   const msg = noticeMessage(note, 'id-1')
   check('通知消息：和 DSH 的通知一样的形状，冻住', msg.id === 'id-1' && msg.role === 'user' && msg.source.kind === 'design-studio' && msg.source.form === 'notice' && msg.source.summary === note.summary && msg.content[0].text === note.text && Object.isFrozen(msg) && Object.isFrozen(msg.content[0]))
   check('说明的语言：看用户这一轮说的话', langOf([{ source: { kind: 'user' }, content: [{ type: 'text', text: 'build it into the app' }] }]) === 'en' && langOf([{ source: { kind: 'user' }, content: '做进项目' }]) === 'zh' && langOf([]) === 'zh')
+}
+
+// ── 调样式第 2 波：排版级属性、margin / border / font 简写、本页 <style> 同类一起改 ──
+{
+  check('新属性：行高、字间距、对齐、不透明度、外边距、描边、阴影、flex 对齐、宽高都收', JSON.stringify(Object.keys(cleanCss({ 'line-height': '1.5', 'letter-spacing': '-0.02em', 'text-align': 'center', opacity: '0.85', 'margin-top': '-4px', 'margin-left': 'auto',
+    'border-width': '2px', 'border-style': 'dashed', 'border-color': 'var(--line)', 'box-shadow': '0 4px 12px rgba(0, 0, 0, 0.12)', 'flex-direction': 'column', 'justify-content': 'space-between', 'align-items': 'center', width: '100%', height: 'fit-content' }))) ===
+    JSON.stringify(['line-height', 'letter-spacing', 'text-align', 'opacity', 'margin-top', 'margin-left', 'border-width', 'border-style', 'border-color', 'box-shadow', 'flex-direction', 'justify-content', 'align-items', 'width', 'height']))
+  const longShadow = '0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.08), 0 12px 32px rgba(15, 23, 42, 0.12)'
+  check('阴影：多层的放宽到 160 个字，none / var() 都收；别的属性还是 80', longShadow.length > 80 && cleanCss({ 'box-shadow': longShadow })?.['box-shadow'] === longShadow && cleanCss({ 'box-shadow': 'none' }) && cleanCss({ 'box-shadow': 'var(--shadow-md)' }) &&
+    cleanCss({ 'box-shadow': '0 0 0 ' + 'rgba(0, 0, 0, 0.1), '.repeat(12) + '0 0 1px red' }) === null && cleanCss({ width: 'calc(' + '1px + '.repeat(16) + '1px)' }) === null)
+  check('注入照样挡：引号、分号、尖括号、url(、expression、冒号、斜杠、反斜杠、!important、花括号', ['red"', "0 0 1px red'", '1px;color:red', '<b>', 'url(x.png)', 'expression(alert(1))', 'EXPRESSION (1)', 'a:b', '1px/2px', 'expr\\65ssion(1)', '1px !important', '0 0 1px {x}'].every((v) => cleanCss({ 'box-shadow': v, width: v }) === null))
+  check('mergeStyle：写 margin-top 而原来的 margin-top 后面还有 margin 简写 → 挪到最后（不然白写）', mergeStyle('margin-top: 4px; margin: 8px 0', { 'margin-top': '20px' }) === 'margin: 8px 0; margin-top: 20px' && mergeStyle('margin: 8px 0; margin-top: 4px', { 'margin-top': '20px' }) === 'margin: 8px 0; margin-top: 20px')
+  check('mergeStyle：写 line-height 而后面有 font 简写 → 挪到最后；写 border-width 去掉四边各自的粗细', mergeStyle('line-height: 1; font: 600 14px/1.2 a', { 'line-height': '1.6' }) === 'font: 600 14px/1.2 a; line-height: 1.6' &&
+    mergeStyle('border-top-width: 3px; border: 1px solid red', { 'border-width': '2px' }) === 'border: 1px solid red; border-width: 2px')
+  const L = { tag: 'a', n: 0, total: 1, cls: ['k'] }
+  const m1 = clearInline('<a class="k" style="margin: 4px auto; color: red">x</a>', L, ['margin-top'])
+  check('清行内：margin 简写拆四边，只去掉改了的那边（auto 照留）', m1.ok && m1.html === '<a class="k" style="color: red; margin-right: auto; margin-bottom: 4px; margin-left: auto">x</a>', m1.html)
+  check('清行内：margin 用了 var() / 逻辑方向（margin-inline）→ inline', clearInline('<a class="k" style="margin: var(--m)">x</a>', L, ['margin-left']).reason === 'inline' && clearInline('<a class="k" style="margin-inline: 4px">x</a>', L, ['margin-left']).reason === 'inline')
+  const b1 = clearInline('<a class="k" style="border: 1px solid red; color: blue">x</a>', L, ['border-width'])
+  check('清行内：border 简写拆成三项，只去掉改了的粗细（样式、颜色照留）', b1.ok && b1.html === '<a class="k" style="color: blue; border-style: solid; border-color: red">x</a>', b1.html)
+  const b2 = clearInline('<a class="k" style="border: 2px dashed !important">x</a>', L, ['border-color'])
+  check('清行内：border 简写没写颜色 → 照 currentcolor 补上（不然露出样式表里的颜色），!important 跟着', b2.ok && b2.html.includes('border-width: 2px !important') && b2.html.includes('border-style: dashed !important') && !b2.html.includes('border-color'), b2.html)
+  const b3 = clearInline('<a class="k" style="border: 1px solid">x</a>', L, ['border-style'])
+  check('清行内：border 简写里没写的颜色给 currentcolor', b3.ok && b3.html === '<a class="k" style="border-width: 1px; border-color: currentcolor">x</a>', b3.html)
+  check('清行内：border-top 这种只管一边的简写、border 里用了 var() → inline', clearInline('<a class="k" style="border-top: 1px solid red">x</a>', L, ['border-width']).reason === 'inline' && clearInline('<a class="k" style="border: 1px solid var(--line)">x</a>', L, ['border-width']).reason === 'inline')
+  const b4 = clearInline('<a class="k" style="border-left-width: 4px; border-top-color: red">x</a>', L, ['border-width'])
+  check('清行内：四边各自的粗细去掉，别的边框分写照留', b4.ok && b4.html === '<a class="k" style="border-top-color: red">x</a>', b4.html)
+  check('清行内：font 简写又改行高 → inline；flex-flow / place-items 同理', clearInline('<a class="k" style="font: 14px/1 a">x</a>', L, ['line-height']).reason === 'inline' && clearInline('<a class="k" style="flex-flow: row wrap">x</a>', L, ['flex-direction']).reason === 'inline' && clearInline('<a class="k" style="place-items: center">x</a>', L, ['align-items']).reason === 'inline')
+  check('清行内：宽高、阴影、不透明度直接去掉（inline-size 也算宽）', clearInline('<a class="k" style="inline-size: 30px; box-shadow: none; opacity: .5; color: red">x</a>', L, ['width', 'box-shadow', 'opacity']).html === '<a class="k" style="color: red">x</a>')
+  check('inlineOverrides：行内 margin / border 简写也算盖过', inlineOverrides('<a class="k" style="margin: 0">x</a>', 'k', ['margin-top']) === 1 && inlineOverrides('<a class="k" style="border: 0">x</a>', 'k', ['border-color']) === 1 && inlineOverrides('<a class="k" style="color: red">x</a>', 'k', ['border-color']) === 0)
+  const r1 = setRuleProps('.c { border: 1px solid red !important; border-top-width: 3px; margin: 0 auto; }', '.c', 0, { 'border-width': '2px', 'margin-top': '12px' })
+  check('写规则：border-width 去掉四边各自的粗细、border 简写带 !important 就跟着带；margin-top 写在最后', r1.ok && !r1.text.includes('border-top-width') && /border-width: 2px !important;/.test(r1.text) && r1.text.indexOf('margin-top: 12px;') > r1.text.indexOf('margin: 0 auto;') && r1.imp.join() === 'border-width', r1.text)
+  // 页面 <style> 的规则：HTML 注释、<script>、<template> 里写着的 <style> 不算（浏览器不当样式表，也不能写进去）
+  const page = '<!-- <style>.card{color:red}</style> --><script>const s = "<style>.card{}</style>"</script><template><style>.card{}</style></template><style>/* .card{} */\n.card { padding: 8px; }\n</style><div class="card">a</div>'
+  check('找规则：HTML 注释 / 脚本 / 模板里的 <style> 不算，第 0 条就是真正的 <style> 里那条', findRule(page, '.card', 0) === 2 && findRule(page, '.card', 1) === 0)
+  const r2 = setRuleProps(page, '.card', 0, { 'padding-top': '20px' })
+  check('写规则：写进真正的 <style>，注释、脚本、模板一个字都不动', r2.ok && r2.text.startsWith('<!-- <style>.card{color:red}</style> --><script>const s = "<style>.card{}</style>"</script><template><style>.card{}</style></template><style>/* .card{} */\n.card { padding: 8px; padding-top: 20px; }'), r2.text)
+}
+{
+  // 本页 <style> 同类一起改：规则和元素在同一份 HTML，一次读写、一次落盘、一次版本
+  const dir = fs.mkdtempSync(path.join(tmp, 'page-rule-'))
+  const html = '<!doctype html><html><head><style>\n.card {\n  padding: 8px;\n  border-radius: 8px;\n}\n</style></head><body><div class="card" style="padding: 4px 6px; color: red">A</div><div class="card">B</div><div class="card">C</div></body></html>'
+  fs.writeFileSync(path.join(dir, 'home.html'), html)
+  fs.writeFileSync(path.join(dir, 'other.html'), '<style>.card{padding:1px}</style><div class="card">X</div>')
+  fs.writeFileSync(path.join(dir, 'app.css'), '.card { padding: 2px; }\n')
+  const writes = []
+  const snaps = []
+  const hist = { ...editHistory, snapshot: (root, label, by) => { snaps.push(label); return editHistory.snapshot(root, label, by) } }
+  const tk = createTracker({ open: async () => ({ origin: 'http://127.0.0.1:42301' }), history: hist })
+  await tk.setTarget('pg', { kind: 'file', file: path.join(dir, 'home.html'), root: dir }, { source: 'tool' })
+  const loc = { tag: 'div', n: 0, total: 3, cls: ['card'], sig: sigOf(html) }
+  check('本页同类：没说是本页 <style>（page）的 HTML 照旧不写', tk.editRule('pg', { key: 'home.html', loc, file: path.join(dir, 'home.html'), sel: '.card', css: { 'padding-top': '20px' } }).reason === 'no-rule')
+  check('本页同类：说是本页、但文件是别的屏 / .css → 不写（绝不越界写别的 HTML）', tk.editRule('pg', { key: 'home.html', loc, file: path.join(dir, 'other.html'), page: true, sel: '.card', css: { 'padding-top': '20px' } }).reason === 'no-rule' &&
+    tk.editRule('pg', { key: 'home.html', loc, file: path.join(dir, 'app.css'), page: true, sel: '.card', css: { 'padding-top': '20px' } }).reason === 'no-rule' && fs.readFileSync(path.join(dir, 'other.html'), 'utf8').includes('padding:1px'))
+  snaps.length = 0
+  const before = editHistory.list ? editHistory.list({ kind: 'file', file: path.join(dir, 'home.html'), root: dir }).length : -1
+  const w = tk.editRule('pg', { key: 'home.html', loc, file: path.join(dir, 'home.html'), page: true, sel: '.card', n: 0, css: { 'padding-top': '20px', 'box-shadow': '0 4px 12px rgba(0, 0, 0, 0.08)' }, name: 'div.card', cls: 'card' })
+  const now = fs.readFileSync(path.join(dir, 'home.html'), 'utf8')
+  check('本页同类：规则写进 <style>、这个元素行内的 padding 只去掉上边（右下左照留），一次写完', w.ok && w.file === 'home.html' && w.scope === 'page' && w.count === 3 && w.others === 0 &&
+    now.includes('.card {\n  padding: 8px;\n  border-radius: 8px;\n  padding-top: 20px;\n  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);\n}') && now.includes('<div class="card" style="color: red; padding-right: 6px; padding-bottom: 4px; padding-left: 6px">A</div>') && w.sig === sigOf(now), JSON.stringify({ w, now }))
+  check('本页同类：一次版本（改前一版 + 改后一版，和别的调样式一样），标题说是本页 <style>', JSON.stringify(snaps) === JSON.stringify(['', '调样式「区块」→ home.html 的 <style>']), JSON.stringify(snaps))
+  const got = tk.unreadEdits('pg')
+  check('本页同类：手改记录一条，记着文件、规则、改了什么、是本页', got.length === 1 && got[0].kind === 'rule' && got[0].files.join() === 'home.html' && got[0].sel === '.card' && got[0].page === true && got[0].css['padding-top'] === '20px', JSON.stringify(got))
+  check('本页同类：别的屏、共用 .css 一个字都没动', fs.readFileSync(path.join(dir, 'other.html'), 'utf8') === '<style>.card{padding:1px}</style><div class="card">X</div>' && fs.readFileSync(path.join(dir, 'app.css'), 'utf8') === '.card { padding: 2px; }\n')
+  check('本页同类：文件改过（sig 对不上）→ changed，不写', tk.editRule('pg', { key: 'home.html', loc, file: path.join(dir, 'home.html'), page: true, sel: '.card', css: { color: 'blue' } }).reason === 'changed')
+  // 单页预览也能用（只动这一屏）；行内 font 简写盖着行高 → inline，文件不动
+  const solo = fs.mkdtempSync(path.join(tmp, 'page-solo-'))
+  const one = '<style>.b{line-height:1}</style><p class="b" style="font: 14px/1 a">x</p><p class="b">y</p>'
+  fs.writeFileSync(path.join(solo, 'one.html'), one)
+  await tk.setTarget('solo', parseTarget(path.join(solo, 'one.html')), { source: 'tool' })
+  const sl = { tag: 'p', n: 0, total: 2, cls: ['b'], sig: sigOf(one) }
+  check('本页同类：行内 font 简写盖着行高 → inline，HTML 一个字都不动', tk.editRule('solo', { key: 'one.html', loc: sl, file: path.join(solo, 'one.html'), page: true, sel: '.b', css: { 'line-height': '1.6' } }).reason === 'inline' && fs.readFileSync(path.join(solo, 'one.html'), 'utf8') === one)
+  const ok2 = tk.editRule('solo', { key: 'one.html', loc: { ...sl, n: 1 }, file: path.join(solo, 'one.html'), page: true, sel: '.b', css: { 'line-height': '1.6' } })
+  check('本页同类：同名的旧值去掉、新值写在规则最后，只改了 <style>', ok2.ok && fs.readFileSync(path.join(solo, 'one.html'), 'utf8') === '<style>.b{ line-height: 1.6; }</style><p class="b" style="font: 14px/1 a">x</p><p class="b">y</p>', fs.readFileSync(path.join(solo, 'one.html'), 'utf8'))
+}
+
+{
+  const open = async () => ({ origin: 'http://127.0.0.1:42000' })
+  const dir = fs.mkdtempSync(path.join(tmp, 'settings-'))
+  for (const key of ['home.html','map.html']) fs.writeFileSync(path.join(dir,key), '<html></html>')
+  const tk = createTracker({ open })
+  await tk.setTarget('one',parseTarget(dir),{})
+  const target = 'file|' + dir
+  const original = {kind:'diagram',size:'1460x1100'}, app = {kind:'app',size:'390x844'}
+  await tk.setView('one',{settings:{target, originals:{'map.html':original,'home.html':app}}})
+  await tk.setView('one',{settings:{target,page:'map.html',originals:{'map.html':app},current:app,devices:['390x844','884x1104','820x1180']}})
+  const next = createTracker({ open })
+  await next.setTarget('two',parseTarget(dir),{})
+  const saved = next.snapshot('two').pageSettings
+  check('不同会话重开设计后仍能读到设备与最初的画幅',saved.devices.length === 3 && saved.screens['map.html'].original.size === original.size)
+  check('改一屏保留同设计其他屏及其原值',saved.screens['map.html'].current.kind === 'app' && !saved.screens['home.html'].current)
+  let rejected = false
+  try { await next.setView('two',{settings:{target, page:'map.html',current:original,expected:original}}) } catch { rejected = true }
+  check('过期撤销保留更新过的设置',rejected && next.snapshot('two').pageSettings.screens['map.html'].current.kind === 'app')
+  await next.setView('two',{settings:{target, page:'map.html',current:original,expected:app}})
+  check('撤销按整组还原类型与画幅', next.snapshot('two').pageSettings.screens['map.html'].current.size === original.size)
+  await next.setView('two',{settings:{target,page:'map.html',current:original,followSource:true}})
+  check('恢复源声明后保留原值并跟随后续 HTML 修改', !next.snapshot('two').pageSettings.screens['map.html'].current && next.snapshot('two').pageSettings.screens['map.html'].original.size === original.size)
+  const store = { data:{}, load(){return structuredClone(this.data)}, save(data){this.data=structuredClone(data)} }
+  const proxyRoot = (_cwd, port) => path.join(dir,'dev',String(port))
+  const dev = createTracker({open,store,proxyRoot})
+  const setup = {kind:'proxy',port:5173,path:'/'}
+  await dev.setTarget('dev',setup,{source:'tool'})
+  await dev.setView('dev',{settings:{target:'proxy|5173',originals:{'/':app},devices:['390x844','820x1180']}})
+  await dev.setTarget('dev',{...setup,port:5174},{source:'tool'})
+  check('不同开发服务器使用各自的页面设置', !dev.snapshot('dev').pageSettings.devices)
+  const reopened = createTracker({open,store,proxyRoot})
+  reopened.snapshot('dev')
+  await new Promise(resolve => setTimeout(resolve,0))
+  await reopened.setTarget('dev',setup,{source:'tool'})
+  check('重新打开插件后还能找回先前的开发服务器与设备', reopened.snapshot('dev').pageSettings.devices?.length === 2)
+  await reopened.setTarget('another-session',setup,{source:'tool'})
+  check('同项目的新会话可读同一开发服务器的原始类型和设备', reopened.snapshot('another-session').pageSettings.screens['/'].original.kind === 'app' && reopened.snapshot('another-session').pageSettings.devices.length === 2)
+}
+
+{
+  const open = async () => ({ origin: 'http://127.0.0.1:42001' })
+  const history = createHistory({ base: path.join(tmp, 'source-history') })
+  const tk = createTracker({ open, history })
+  const legacy = { kind: 'app', size: '390x844' }
+  const original = { kind: 'tablet', size: '820x1180' }
+  const html = '<meta name="dsh-design" content="tablet 820x1180"><p>Hello</p>'
+  const roots = ['first', 'second'].map(k => fs.realpathSync(fs.mkdtempSync(path.join(tmp, k))))
+  for (const root of roots) fs.writeFileSync(path.join(root, 'page.html'), html)
+  const file = root => parseTarget(root)
+  const source = { target: 'file|' + roots[0], key: 'page.html', sig: sigOf(html), before: 'Hello', after: 'Edited' }
+  const first = history.snapshot(roots[0], 'initial')
+  await tk.setTarget('edit', file(roots[0]), { source: 'user', ...legacy })
+  check('首次打开认本屏 HTML 原值，同时保留旧菜单选中的类型', tk.snapshot('edit').pageSettings.screens['page.html'].original.kind === original.kind && tk.snapshot('edit').kind === legacy.kind)
+  await tk.setTarget('edit', file(roots[1]), { source: 'user' })
+  check('同名且字节完全一样的另一套设计拒绝旧画布改字', tk.editText('edit', source).reason === 'moved' && fs.readFileSync(file(roots[1]).file, 'utf8') === html)
+  await tk.setTarget('edit', file(roots[0]), { source: 'user' })
+  fs.appendFileSync(file(roots[0]).file, '<!-- newer -->')
+  check('首次改字也校验呈现时的原文件指纹', tk.editText('edit', source).reason === 'changed')
+  await tk.setTarget('writer', file(roots[0]), {})
+  tk.observe('writer', { type: 'turn/start', time: Date.now(), data: {} })
+  const blocked = throws(() => tk.restoreVersion('edit', first.n, { root: roots[0], at: first.at }))
+  check('另一会话写同目录时前端可见忙碌，服务端拒绝还原', tk.snapshot('edit').rootBusy && !!blocked && fs.readFileSync(file(roots[0]).file, 'utf8').includes('newer'))
+  tk.observe('writer', { type: 'turn/end', time: Date.now(), data: {} })
+  check('释放目录后可以还原确切版本', !tk.snapshot('edit').rootBusy && tk.restoreVersion('edit', first.n, { root: roots[0], at: first.at }).restored > 0)
+  for (const root of roots) {
+    const current = { kind: 'poster', size: '1000x1400' }
+    fs.writeFileSync(path.join(root,'page-settings.json'),JSON.stringify({ screens: { 'page.html': { original: legacy, current } } }))
+    await tk.setTarget('edit', file(root), { source:'user', ...legacy })
+    const row = tk.snapshot('edit').pageSettings.screens['page.html']
+    check(root === roots[0] ? '有初始快照才纠正旧原值并保留当前覆盖' : '无初始快照保留来源不明的原值及覆盖', row.original.kind === (root === roots[0] ? original.kind : legacy.kind) && row.current.kind === current.kind)
+  }
+}
+
+// ── readChanges 瘦身守卫：大文本返回摘要，二进制只返元数据不给 base64 ──
+{
+  const open = async () => ({ origin: 'http://127.0.0.1:42002' })
+  const history = createHistory({ base: path.join(tmp, 'changes-slim-history') })
+  const tk = createTracker({ open, history })
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmp, 'changes-slim-')))
+  fs.mkdirSync(path.join(dir, 'assets'), { recursive: true })
+  const bigHtml = '<meta name="dsh-design" content="web"><p>Hello</p>' + 'x'.repeat(6000)
+  fs.writeFileSync(path.join(dir, 'big.html'), bigHtml)
+  fs.writeFileSync(path.join(dir, 'small.html'), '<meta name="dsh-design" content="web"><p>Small</p><img src="assets/pic.png"><img src="assets/utf8.png">')
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0xff, 0xfe])
+  const utf8ImgBytes = Buffer.from('BMxxxxvalidutf8img', 'utf8')
+  fs.writeFileSync(path.join(dir, 'assets', 'pic.png'), pngBytes)
+  fs.writeFileSync(path.join(dir, 'assets', 'utf8.png'), utf8ImgBytes)
+  const snap0 = history.snapshot(dir, 'v1')
+  await tk.setTarget('slim', parseTarget(dir), { source: 'tool' })
+  tk.editText('slim', { key: 'big.html', before: 'Hello', after: 'World' })
+  tk.editText('slim', { key: 'small.html', before: 'Small', after: 'Tiny' })
+  fs.writeFileSync(path.join(dir, 'assets', 'pic.png'), Buffer.concat([pngBytes, Buffer.from([1, 2, 3])]))
+  fs.writeFileSync(path.join(dir, 'assets', 'utf8.png'), Buffer.from('BMxxxxchanged', 'utf8'))
+  tk.restoreVersion('slim', snap0.n, { root: dir, at: snap0.at })
+  const targetKey = 'file|' + dir
+  const batch = tk.readChanges('slim', { targetKey, limit: 10 })
+  check('readChanges 瘦身：小文本内联正文，大文本(>4KB)给摘要不塞全文',
+    typeof batch.files['small.html']?.text === 'string' && !batch.files['big.html']?.text && /按需读取/.test(batch.files['big.html']?.summary || '') && batch.files['big.html']?.bytes > 4096,
+    JSON.stringify({ small: batch.files['small.html'], big: batch.files['big.html'] }))
+  const pic = batch.files['assets/pic.png']
+  const utf8Img = batch.files['assets/utf8.png']
+  check('readChanges 瘦身：二进制文件（含可合法 UTF-8 往返的图像扩展名）不给 base64 或正文，只返 binary/path/bytes/sha256',
+    pic && pic.binary === true && !('base64' in pic) && !('text' in pic) && pic.path === 'assets/pic.png' && pic.bytes === pngBytes.length && typeof pic.sha256 === 'string' && pic.exists === true &&
+    utf8Img && utf8Img.binary === true && !('text' in utf8Img) && utf8Img.bytes === utf8ImgBytes.length,
+    JSON.stringify({ pic, utf8Img }))
+}
+
+{
+  const mkEv = (file) => [{ kind: 'rule', files: [file], name: 'div.card', file, sel: '.card', css: { 'border-radius': '12px' } }]
+  const zhHtml = editsNotice(mkEv('home.html'), 'zh')?.text || ''
+  const zhCss = editsNotice(mkEv('app.css'), 'zh')?.text || ''
+  const enHtml = editsNotice(mkEv('home.html'), 'en')?.text || ''
+  const enCss = editsNotice(mkEv('app.css'), 'en')?.text || ''
+  check('调样式记录文案：本页 <style> 写本页一起变，共用 .css 写各屏一起变（中英）',
+    zhHtml.includes('本页用这条规则的元素一起变') && zhCss.includes('用这条规则的各屏一起变') &&
+    enHtml.includes('matching elements on this screen change') && enCss.includes('every screen using that rule changes'),
+    JSON.stringify({ zhHtml, zhCss, enHtml, enCss }))
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

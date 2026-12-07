@@ -21,7 +21,7 @@ function check(name, ok, extra = '') {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ddp-doc-'))
 process.env.HOME = tmp
 process.env.USERPROFILE = tmp
-const { jpegInfo, makePdf, makePptx, zip, crc32, slideSize, pageLinks } = await import('../lib/doc.js')
+const { jpegInfo, makePdf, makePptx, zip, crc32, slideSize, pageLinks, paperPt } = await import('../lib/doc.js')
 
 // 16×8 的 JPEG
 const JPG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAIABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDIooor5E/SD//Z', 'base64')
@@ -57,6 +57,11 @@ const link = /\/Subtype \/Link \/Rect \[([\d. ]+)\] \/Border \[0 0 0\] \/Dest \[
 check('PDF：按钮做成链接，点了跳到第二页（坐标换成 pt、上下翻过来）', link && link[1] === '15 72 277.5 108' && Number(link[2]) === pageObj(1), link && link.slice(1).join(' | '))
 check('PDF：第一页登记了这个链接', new RegExp(`${pageObj(0)} 0 obj\\n<< /Type /Page [^\\n]*/Annots \\[\\d+ 0 R\\]`).test(lp))
 check('PDF：每屏一条书签，中文名用 UTF-16', /\/Type \/Catalog \/Pages \d+ 0 R \/Outlines \d+ 0 R/.test(lp) && /\/Type \/Outlines [^>]*\/Count 2/.test(lp) && lp.includes('/Title <FEFF99969875> /Parent') && lp.includes('/Title (Menu)'))
+// 简历、单据证书（A4 794×1123，横版证书 1123×794）：一屏一页，纸张正好是标准 A4，链接跟着换算
+const a4 = makePdf([{ jpg: JPG, w: 794, h: 1123, links: [{ x: 0, y: 1063, w: 794, h: 60, to: 1 }] }, { jpg: JPG, w: 1123, h: 794 }, { jpg: JPG, w: 794, h: 1123 }]).toString('latin1')
+check('PDF：简历、证书一屏一页，纸张是标准 A4（竖版、横版）', (a4.match(/\/Type \/Page\b/g) || []).length === 3 && (a4.match(/\/MediaBox \[0 0 595\.28 841\.89\]/g) || []).length === 2 && a4.includes('/MediaBox [0 0 841.89 595.28]') && a4.includes('q 595.28 0 0 841.89 0 0 cm'))
+check('PDF：A4 页上的链接按纸张换算', a4.includes('/Rect [0 0 595.28 44.98]'), (a4.match(/\/Rect \[[^\]]+\]/g) || []).join())
+check('paperPt：差 1px 也算 A4，别的尺寸照 0.75 算', JSON.stringify(paperPt(795, 1122)) === '[595.28,841.89]' && JSON.stringify(paperPt(1123, 794)) === '[841.89,595.28]' && paperPt(1280, 720) === null && paperPt(1080, 1350) === null)
 check('PDF：只有一页不加书签', !makePdf([{ jpg: JPG, w: 10, h: 10, title: 'x' }]).toString('latin1').includes('/Outlines'))
 
 // ── zip ──
@@ -167,7 +172,7 @@ const call = (name, body) => new Promise((resolve, reject) => {
 const site = path.join(tmp, 'site')
 fs.mkdirSync(site)
 fs.writeFileSync(path.join(site, 'home.html'), '<!doctype html><title>首页</title><p>hi</p>')
-const opened = await call('open', { session: 's1', target: path.join(site, 'home.html') })
+const opened = await call('open', { session: 's1', target: site })
 check('接口：先打开一个设计目录', opened.status === 200, JSON.stringify(opened.body))
 const page = { jpg: JPG.toString('base64'), w: 390, h: 844, title: '首页', links: [{ x: 0, y: 0, w: 100, h: 40, to: 1 }] }
 let r = await call('doc', { session: 's1', format: 'pdf', name: '咖啡/外带 App', pages: [page, page] })
@@ -242,10 +247,11 @@ check('接口：页面尺寸不像话就按图片的一半算', r.status === 200
     const t = new Date(Date.now() - (100 - i) * 1000)
     fs.utimesSync(f, t, t)
   }
-  await call('open', { session: 'm1', target: path.join(many, 's64.html') })
+  const openedMany = await call('open', { session: 'm1', target: many })
+  await call('view', { session: 'm1', targetKey: openedMany.body.targetKey, focus: 's64.html' })
   r = await call('hidden', { session: 'm1' })
   const hid = (r.body.list || []).filter((x) => x.hidden)
-  check('收起来的屏：给导出用的全部 65 屏，按先后、带标题和这套设计的 key，最早的 5 屏标着收起来', r.status === 200 && r.body.target === `file|${many}` && r.body.list.length === 65 && r.body.list[0].key === 's00.html' && r.body.list[0].title === '第 0 屏' && r.body.list[64].key === 's64.html' && hid.length === 5 && hid[4].key === 's04.html', JSON.stringify(r.body).slice(0, 300))
+  check('收起来的屏：给导出用的全部 65 屏，按先后、带标题和这套设计的 key，最早的 5 屏标着收起来', r.status === 200 && r.body.target === openedMany.body.targetKey && r.body.list.length === 65 && r.body.list[0].key === 's00.html' && r.body.list[0].title === '第 0 屏' && r.body.list[64].key === 's64.html' && hid.length === 5 && hid[4].key === 's04.html', JSON.stringify(r.body).slice(0, 300))
   fs.renameSync(path.join(many, 's02.html'), path.join(many, 's02b.html'))
   r = await call('hidden', { session: 'm1' })
   check('收起来的屏：改了名的马上认（不靠右侧栏记的）', r.body.list.some((x) => x.key === 's02b.html') && !r.body.list.some((x) => x.key === 's02.html') && r.body.list.length === 65, JSON.stringify(r.body.list.slice(0, 6)))
@@ -267,6 +273,23 @@ check('接口：页面尺寸不像话就按图片的一半算', r.status === 200
   check('各屏一起改核对：别的屏（收起来的也算）有不一样的 → 不勾；没有这个 class 的 → 不勾', diff && r.body.same === false, JSON.stringify(r.body))
   r = await call('sharecheck', { session: 'm1', cls: 'a"b', sig: 'A|pill' })
   check('各屏一起改核对：class 名不像样 → 不勾', r.status === 200 && r.body.same === false)
+  // 本页 <style> 同类一起改（第 2 波）：href 是正在改的这一屏 → 写它自己的 <style>；指到别的屏的 HTML → no-rule，一个字不写
+  {
+    const pgHtml = '<!doctype html><style>.tag{padding:4px}</style><i class="tag">a</i><i class="tag">b</i>'
+    fs.writeFileSync(path.join(many, 's12.html'), pgHtml)
+    const s13 = '<!doctype html><style>.tag{padding:1px}</style><i class="tag">z</i>'
+    fs.writeFileSync(path.join(many, 's13.html'), s13)
+    const origin = new URL(openedMany.body.url).origin
+    const body = (href, key = 's12.html') => ({ session: 'm1', targetKey: openedMany.body.targetKey, key, loc: { tag: 'i', n: 0, total: 2, cls: ['tag'] }, css: { 'padding-top': '10px' }, name: 'i.tag', rule: { href, sel: '.tag', n: 0, cls: 'tag' } })
+    r = await call('style', body(origin + '/s13.html'))
+    const away = r.body.reason === 'no-rule' && fs.readFileSync(path.join(many, 's13.html'), 'utf8') === s13 && fs.readFileSync(path.join(many, 's12.html'), 'utf8') === pgHtml
+    r = await call('style', body(origin + '/s12.html', '../s12.html'))
+    const dotdot = r.body.ok !== true && fs.readFileSync(path.join(many, 's12.html'), 'utf8') === pgHtml
+    check('本页同类：规则地址是别的屏的 HTML、key 带路径 → 不写（绝不越界写别的 HTML）', away && dotdot, JSON.stringify(r.body))
+    r = await call('style', body(origin + '/s12.html?state=open#top'))
+    const now = fs.readFileSync(path.join(many, 's12.html'), 'utf8')
+    check('本页同类：规则地址就是正在改的这一屏 → 写进它的 <style>，回执标 page、带本页同类几处', r.body.ok === true && r.body.scope === 'page' && r.body.count === 2 && now === '<!doctype html><style>.tag{padding:4px; padding-top: 10px; }</style><i class="tag">a</i><i class="tag">b</i>', JSON.stringify({ ok: r.body.ok, scope: r.body.scope, count: r.body.count, reason: r.body.reason }) + now)
+  }
   // 超过 1000 屏：只给前 1000，cut 说后面有几屏没给（右侧栏提示）
   for (let i = 65; i < 1003; i++) fs.writeFileSync(path.join(many, `t${String(i).padStart(4, '0')}.html`), '<p>x</p>')
   r = await call('hidden', { session: 'm1' })

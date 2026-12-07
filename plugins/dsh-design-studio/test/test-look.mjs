@@ -10,11 +10,12 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { EventEmitter } from 'node:events'
 import { PassThrough, Writable } from 'node:stream'
-import { autoSize, fitSize, parseMeta, sizeOf, designOf, metaOfFile, pickScreens, scaleFor, formatMeasure, issueSnapshot, formatShots, detailOf, measureAll, shootAll, pickCrops, cropIssues } from '../lib/look.js'
+import { autoSize, fitSize, parseMeta, sizeOf, designOf, metaOfFile, pickScreens, scaleFor, formatMeasure, issueSnapshot, formatShots, detailOf, measureAll, shootAll, pickCrops, cropIssues, MAX_SHOTS, MAX_CROPS } from '../lib/look.js'
 import { findBrowser, frameReader, createBrowser } from '../lib/browser.js'
-import { checkTool, lookTool, studio } from '../lib/index.js'
+import { previewTool, readDesignChangesTool, checkTool, lookTool, systemTool, handoffTool, compareTool, photoTool, findIconsTool, useIconsTool, fontTool, styleTool, frameTool, studio } from '../lib/index.js'
 import { createHub } from '../lib/serve.js'
 import { findRule } from '../lib/core.js'
 
@@ -31,11 +32,18 @@ check('meta：phone 是 app 的别名', parseMeta('phone').kind === 'app')
 check('尺寸：只写宽度，App 按真机高', JSON.stringify(sizeOf('375', 'app')) === '[375,667]' && JSON.stringify(sizeOf(430, 'app')) === '[430,932]')
 check('尺寸：WxH 原样', JSON.stringify(sizeOf('430x932', 'app')) === '[430,932]' && JSON.stringify(sizeOf('1080×1920', 'poster')) === '[1080,1920]')
 check('尺寸：不常见的宽度按这一类的宽高比；网页高用默认', JSON.stringify(sizeOf('500', 'app')) === '[500,1082]' && JSON.stringify(sizeOf('1440px', 'web')) === '[1440,800]')
+check('嵌入式小屏：每边 64 起（0.96 寸 160×80、竖屏 172×320）；别的类型 100 起（和右侧栏一样）', JSON.stringify(sizeOf('160x80', 'embedded')) === '[160,80]' && JSON.stringify(sizeOf('172x320', 'embedded')) === '[172,320]' && sizeOf('160x80', 'web') === null && JSON.stringify(sizeOf('180x320', 'app')) === '[180,320]' && sizeOf('60x60', 'embedded') === null && JSON.stringify(designOf({ kind: 'embedded' }, () => 'embedded 240x135')) === '{"kind":"embedded","size":[240,135]}')
+check('记着的画幅这个类型收不下（网页 160x80）→ 用页面写的 960x640', JSON.stringify(designOf({ kind: 'web', size: '160x80' }, () => 'web 960x640')) === '{"kind":"web","size":[960,640]}')
 check('尺寸：认不出 / 太小太大给 null', sizeOf('abc', 'app') === null && sizeOf('50', 'app') === null && sizeOf('9000x100', 'web') === null && sizeOf('', 'web') === null)
 check('小程序：meta 和只给宽度的尺寸（按手机的高）', parseMeta('miniprogram').kind === 'miniprogram' && parseMeta('weapp 375x667').size === '375x667' && sizeOf('375', 'miniprogram').join('x') === '375x667' && sizeOf('414', 'miniprogram').join('x') === '414x896' && JSON.stringify(designOf({ kind: 'miniprogram' }, () => '')) === '{"kind":"miniprogram","size":[375,812]}')
 check('类型尺寸：preview_page 给了 app → 390×844', JSON.stringify(designOf({ kind: 'app' }, () => '')) === '{"kind":"app","size":[390,844]}')
 check('类型尺寸：没给就看页面里的 meta', JSON.stringify(designOf({}, () => 'poster 1080x1920')) === '{"kind":"poster","size":[1080,1920]}')
 check('画幅探测：幻灯片比默认大就按页面', autoSize([[1440, 810]], 'slides') === '1440x810' && autoSize([[1280, 720]], 'slides') === '' && autoSize([null, [1440, 810], [1200, 700]], 'slides') === '1440x810' && autoSize([[1440, 650]], 'slides') === '1440x650' && autoSize([null, [1440, 650]], 'slides') === '1440x720')
+check('简历、单据证书、数据大屏：meta 别名和尺寸', parseMeta('简历').kind === 'resume' && parseMeta('cv').kind === 'resume' && parseMeta('发票').kind === 'document' && parseMeta('certificate 1123x794').size === '1123x794' && parseMeta('驾驶舱').kind === 'bigscreen' && parseMeta('大屏 3840x2160').size === '3840x2160')
+check('简历、单据证书默认 A4 794×1123，数据大屏 1920×1080', JSON.stringify(designOf({ kind: 'resume' }, () => '').size) === '[794,1123]' && JSON.stringify(designOf({ kind: 'document' }, () => '').size) === '[794,1123]' && JSON.stringify(designOf({ kind: 'bigscreen' }, () => '').size) === '[1920,1080]' && JSON.stringify(designOf({}, () => 'document 1123x794').size) === '[1123,794]')
+check('只写宽度：纸张按 A4 比例、大屏按 16:9', JSON.stringify(sizeOf('794', 'resume')) === '[794,1123]' && JSON.stringify(sizeOf('1123', 'document')) === '[1123,1588]' && JSON.stringify(sizeOf('3840', 'bigscreen')) === '[3840,2160]' && JSON.stringify(sizeOf('1123x794', 'document')) === '[1123,794]')
+check('画幅探测：横版证书单屏、多屏都认（正好横过来的 A4）；竖版纸张一律 A4，撑长、放大都不跟', autoSize([[1123, 794]], 'document') === '1123x794' && autoSize([null, [1123, 794], [1123, 794]], 'document') === '1123x794' && autoSize([[1200, 850]], 'document') === '1123x794' && autoSize([[794, 1123]], 'resume') === '' && autoSize([[900, 1273]], 'resume') === '' && autoSize([[794, 1300]], 'resume') === '' && autoSize([[794, 1300]], 'document') === '' && autoSize([[794, 3000]], 'resume') === '')
+check('画幅探测：大屏比默认大按页面，竖长的、正好默认的不算', autoSize([[2560, 1440]], 'bigscreen') === '2560x1440' && autoSize([[1920, 1080]], 'bigscreen') === '' && autoSize([[1920, 3000]], 'bigscreen') === '')
 check('画幅探测：几页竖着堆的、比例不像一页的不算；只管幻灯片和海报', autoSize([[1440, 2430]], 'slides') === '' && autoSize([[1440, 810]], 'web') === '' && autoSize([[1080, 1920]], 'poster') === '1080x1920' && autoSize([[1080, 2700]], 'poster') === '' && autoSize([[9000, 5000]], 'slides') === '' && autoSize([['a', 1]], 'slides') === '')
 check('画幅探测：写了尺寸的不量', !designOf({}, () => 'slides 1440x810').auto && !designOf({ size: '1600x900' }, () => 'slides').auto && designOf({}, () => 'slides').auto === true && !designOf({}, () => 'app').auto)
 {
@@ -53,7 +61,14 @@ check('挑屏：不给就全部', pickScreens(snap, [], 12).list.length === 3)
 }
 check('挑屏：超过上限的数出来', pickScreens(snap, [], 2).more === 1)
 check('挑屏：单页预览（没有 screens）就是那一页', pickScreens({ url: 'http://x/a', focus: '/a', screens: [] }, [], 12).list[0].url === 'http://x/a')
-check('截图缩放：手机放大到长边约 1568，网页 1.23 倍，大图不缩', scaleFor(390, 844) === 1.86 && scaleFor(1280, 800) === 1.23 && scaleFor(3000, 3000) === 1)
+check('截图缩放：目标长边 1024，超大图不缩', scaleFor(390, 844) === 1.21 && scaleFor(480, 320) === 2 && scaleFor(1280, 800) === 1 && scaleFor(3000, 3000) === 1)
+check('截图张数上限降为 4 / 2', MAX_SHOTS === 4 && MAX_CROPS === 2)
+{
+  const allTools = [previewTool, readDesignChangesTool, checkTool, lookTool, systemTool, handoffTool, compareTool, photoTool, findIconsTool, useIconsTool, fontTool, styleTool, frameTool]
+  const totalJson = allTools.reduce((n, t) => n + JSON.stringify({ name: t.name, description: t.description, parameters: t.parameters }).length, 0)
+  const totalDesc = allTools.reduce((n, t) => n + t.description.length, 0)
+  check('13 个工具 schema 瘦身守卫（总 JSON <= 6500，总说明 <= 1000）', totalJson <= 6500 && totalDesc <= 1000, `json=${totalJson} desc=${totalDesc}`)
+}
 check('问题细节：底栏压住，给出底部至少再留多少（压住的 + 16）', /滚到底还被底栏 nav 压住 52px（给内容留出栏的高度：底部至少再留 68px，用 padding-bottom/.test(detailOf({ type: 'covered', edge: 'bottom', bar: 'nav', px: 52 })))
 check('问题细节：脚本报错带文件和行号', detailOf({ type: 'jserr', msg: 'x is not defined', src: 'app.js', line: 3 }) === 'x is not defined（app.js:3）')
 check('问题细节：叠字带可能的原因（负 margin / 绝对定位）', detailOf({ type: 'overlap', other: 'p.a', otherText: '作者', cause: { sel: '.row', prop: 'margin-top', value: '-26px' } }).endsWith('（可能是 .row 的 margin-top: -26px）') && /\.price 用了绝对定位 position: absolute/.test(detailOf({ type: 'overlap', other: 'x', cause: { sel: '.price', prop: 'position', value: 'absolute' } })))
@@ -286,7 +301,17 @@ const pageEval = (opts = {}) => (expr) => {
   check('关浏览器：不肯自己退的到点强杀；关的途中新来的等它退了再开一个', closingNow === true && stuckLog.killed === 'SIGKILL' && during === 'ran' && opened === 2, JSON.stringify({ closingNow, killed: stuckLog.killed, during, opened }))
   stuckLog.stuck = false
   sb.destroy()
+  // Windows 也先让它自己关（#35）
+  const softLog = []
+  const softInner = fakeLaunch(softLog, pageEval())
+  const sw = createBrowser({ bin: '/fake/chrome', platform: 'win32', idleMs: 10, launch: softInner })
+  await sw.withPage({ url: 'http://127.0.0.1:9/a.html', w: 100, h: 100 }, async () => 'x')
+  await new Promise((r) => setTimeout(r, 120))
+  check('关浏览器（Windows）：先让它自己关（Browser.close），自己退了就不强杀', softLog.some((x) => x.method === 'Browser.close') && !softLog.killed && sw.running() === false, JSON.stringify({ killed: softLog.killed, running: sw.running() }))
+  check('Windows：不让 Edge 把无头网页登记进 Alt+Tab（#35）；别的系统不加', softLog.args.includes('--disable-features=msWindowTabManagerPublic') && softLog.args.filter((a) => a.startsWith('--disable-features=')).length === 1 && !stuckLog.args.some((a) => a.startsWith('--disable-features=')))
+  sw.destroy()
   const winLog = []
+  winLog.stuck = true // 不肯自己退的那种：到点按进程树杀
   const winInner = fakeLaunch(winLog, pageEval())
   let winOpened = 0
   const wb = createBrowser({ bin: '/fake/chrome', platform: 'win32', idleMs: 10, launch: (...a) => {
@@ -341,6 +366,17 @@ const pageEval = (opts = {}) => (expr) => {
   check('check_design：每屏 × 每种尺寸各开一个页面', JSON.stringify(sizes) === '["375x667","375x667","430x932","430x932"]', JSON.stringify(sizes))
   const r0 = await checkTool.execute({}, exec)
   check('check_design：不给尺寸按设计的尺寸量全部屏', r0.text.includes('3 屏 × 1 种尺寸（390×844）'), r0.text)
+  {
+    const devices = ['375x667','390x844','344x882','884x1104','820x1180']
+    studio.tracker.snapshot = () => ({ ...snap, pageSettings: { devices, screens: {
+      'cart.html': { original: { kind: 'poster', size: '1080x1350' } }
+    } } })
+    const before = log.length
+    await checkTool.execute({ screens: ['home','cart'], images: false }, exec)
+    const measured = log.slice(before).filter(x => x.method === 'Emulation.setDeviceMetricsOverride').map(x => x.params.width+'x'+x.params.height)
+    check('体检默认量齐五个选定设备，固定画幅只量一次', measured.length === 6 && [...devices,'1080x1350'].every(x => measured.includes(x)), measured.join(','))
+    studio.tracker.snapshot = () => snap
+  }
   const none = await checkTool.execute({ screens: ['nope'] }, exec)
   check('check_design：要量的屏都没有 → 说现在有哪几屏', /没找到要量的屏：nope。现在有：home\.html、detail\.html、cart\.html/.test(none.text), none.text)
 
@@ -356,7 +392,7 @@ const pageEval = (opts = {}) => (expr) => {
   const ckBlocks = checkTool.output.render({}, ck)
   const cropShot = log.filter((x) => x.method === 'Page.captureScreenshot').pop()
   const cropMetrics = log.filter((x) => x.method === 'Emulation.setDeviceMetricsOverride').pop().params
-  check('check_design 附图：按截图缩放重开一页，截问题那一块', cropMetrics.width === 375 && cropMetrics.deviceScaleFactor === 2 && cropShot && JSON.stringify(cropShot.params.clip) === '{"x":0,"y":520,"width":375,"height":147,"scale":1}', JSON.stringify([cropMetrics, cropShot && cropShot.params]))
+  check('check_design 附图：按截图缩放重开一页，截问题那一块', cropMetrics.width === 375 && cropMetrics.deviceScaleFactor === scaleFor(375, 667) && cropShot && isDeepStrictEqual(cropShot.params.clip, { x: 0, y: 520, width: 375, height: 147, scale: 1 }), JSON.stringify([cropMetrics, cropShot && cropShot.params]))
   check('check_design 附图：图存进附件库、引用在结果里，render 出文字 + 图', Array.isArray(ck.images) && ck.images.length === 1 && ckBlocks.length === 2 && ckBlocks[1].type === 'image' && saved.length === 1 && saved[0].mediaType === 'image/jpeg', JSON.stringify(ck))
   check('check_design 附图：清单里那条写「看图 1」', ck.text.includes('严重的问题附了 1 张局部截图') && /压住 40px.*（看图 1）/.test(ck.text), ck.text)
   const evals = log.filter((x) => x.method === 'Runtime.evaluate' && x.params.expression.includes('.crop(')).map((x) => x.params.expression)
@@ -381,8 +417,22 @@ const pageEval = (opts = {}) => (expr) => {
   const el = await lookTool.execute({ screens: ['home'], selector: 'nav.tab' }, exec, ctx)
   const clip = log.filter((x) => x.method === 'Page.captureScreenshot').pop().params.clip
   check('look_design：selector 只截那个元素（四周留 8px）', /元素/.test(el.text) && clip.x === 2 && clip.y === 692 && clip.width === 316 && clip.height === 96, JSON.stringify(clip))
+  check('pickScreens：精确 key 优先于去扩展名匹配（cart.htm 在前时点选 cart.html 仍中 cart.html）',
+    pickScreens({ screens: [{ key: 'cart.htm', url: 'http://x/cart.htm' }, { key: 'cart.html', url: 'http://x/cart.html' }] }, ['cart.html'], 4).list[0]?.key === 'cart.html')
   const bad = await lookTool.execute({ size: 'huge' }, exec, ctx)
   check('look_design：认不出的尺寸说清楚', /认不出尺寸「huge」/.test(bad.text), bad.text)
+  // 默认聚焦屏与画布选屏联动、空数组 screens: [] 同不传
+  {
+    const prevSel = studio.selectedFocus
+    studio.selectedFocus = () => 'cart.html'
+    const defSel = await lookTool.execute({}, exec, ctx)
+    const emptyArr = await lookTool.execute({ screens: [] }, exec, ctx)
+    studio.selectedFocus = prevSel
+    check('look_design：画布点选 cart.html 后，不传 screens 与传 screens:[] 均默认截选中屏并列出未截屏',
+      defSel.images?.length === 1 && /cart\.html/.test(defSel.text) && /未截屏：home\.html/.test(defSel.text) &&
+      emptyArr.images?.length === 1 && /cart\.html/.test(emptyArr.text) && /未截屏：home\.html/.test(emptyArr.text),
+      JSON.stringify({ def: defSel.text, empty: emptyArr.text }))
+  }
   const nofile = await lookTool.execute({ screens: ['home'] }, exec, { get: () => null })
   const files = (nofile.text.match(/(?:[A-Za-z]:\\|\/)[^\n]+\.jpg/g) || [])
   check('look_design：附件库用不了 → 存成文件告诉模型在哪', files.length === 1 && fs.existsSync(files[0]), nofile.text)
@@ -421,6 +471,10 @@ if (!bin) {
     // 调样式改了槽位本身的内边距、插件里用了同名的 .dsh-head：都不算外框被改；外框根节点字号被盖：算；插件里 12px 的小按钮：报点击区太小
     fs.writeFileSync(path.join(site, 'fr-slot.html'), filled.replace('<div data-slot="main">', '<div data-slot="main" class="pomo-wrap" style="padding-left: 24px">').replace('<section class="pomo">', '<header class="dsh-head" style="height: 48px">番茄钟设置</header><section class="pomo">'))
     fs.writeFileSync(path.join(site, 'fr-root.html'), filled.replace('</head>', '<style>.dsh-app { font-size: 18px }</style>\n</head>'))
+    // 嵌入式屏幕：合规的一屏什么都不报；超高、毛玻璃、文字阴影、径向 / 斜向渐变、3 种字体、6 种字号、30px 的按钮都报
+    const emHead = '<!doctype html><html><head><meta charset="utf-8"><meta name="dsh-design" content="embedded"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101418;color:#e8edf2;font-family:Arial,sans-serif}button{font-family:inherit}'
+    fs.writeFileSync(path.join(site, 'em-ok.html'), emHead + '.top{height:48px;display:flex;align-items:center;padding:0 16px;font-size:18px;background:#1b2128}.main{display:flex;gap:16px;padding:16px}.card{flex:1;height:300px;border-radius:12px;background:linear-gradient(180deg,#1f2933,#161c22);box-shadow:0 4px 12px rgba(0,0,0,.4);padding:16px;font-size:14px}.big{font-size:48px}button{width:120px;height:48px;font-size:18px;border:0;border-radius:8px;background:#1f5fd0;color:#fff}</style></head><body><div class="top">咖啡机</div><div class="main"><div class="card"><div class="big">92.5</div>水温</div><div class="card">选饮品<br><button>开始</button></div></div></body></html>')
+    fs.writeFileSync(path.join(site, 'em-bad.html'), emHead + '.glass{backdrop-filter:blur(12px);height:60px;font-size:13px}.glow{text-shadow:0 0 8px #0ff;font-size:15px;font-family:Georgia,serif}.rad{height:80px;background:radial-gradient(circle,#345,#123);font-size:17px;font-family:Courier,monospace}.diag{height:80px;background:linear-gradient(135deg,#345,#123);font-size:19px}.tall{height:400px;font-size:21px;display:flex;align-items:flex-end}button{width:30px;height:30px;font-size:23px}</style></head><body><div class="glass">毛玻璃</div><div class="glow">发光字</div><div class="rad">径向</div><div class="diag">斜向</div><button>+</button><div class="tall">很高</div></body></html>')
     fs.writeFileSync(path.join(site, 'fr-tap.html'), filled.replace('<section class="pomo">', '<section class="pomo"><button style="width: 12px; height: 12px; padding: 0; border: 0" aria-label="设置"></button>'))
   }
   // 图表：四种样图（fixtures/diagram）+ 技能目录里的 tokens.css、diagram.css；再加一张写错的
@@ -487,6 +541,12 @@ li{padding:14px 0;list-style:none}.tab{position:absolute;left:0;right:0;bottom:0
   fs.writeFileSync(path.join(site, 'clean.html'), `<!doctype html><html><head><meta charset="utf-8"><title>干净</title>
 <style>body{margin:0;font:15px/1.4 sans-serif}main{padding:16px 16px 120px}nav{position:fixed;bottom:0;left:0;right:0;height:83px;background:#fafafa}nav a{display:inline-block;width:60px;height:48px}</style></head>
 <body><main>${Array.from({ length: 20 }, (_, i) => `<p>段落 ${i + 1}</p>`).join('')}<p>最后一段离底栏够远</p></main><nav><a href="home.html">首页</a></nav></body></html>`)
+  // 底栏中间凸出一个「+」圆钮：栏本身没压住最后一行，凸出来的圆钮压住了；栏里「记一笔」也被圆钮盖住一截
+  fs.writeFileSync(path.join(site, 'fab.html'), `<!doctype html><html><head><meta charset="utf-8"><title>圆钮</title>
+<style>body{margin:0;font:15px/1.4 sans-serif}main{padding:16px 16px 96px}p{margin:0;padding:12px 0;text-align:center}p:last-child{padding:0}
+nav{position:fixed;bottom:0;left:0;right:0;height:83px;background:#fafafa}.add{position:absolute;left:50%;top:-24px;width:56px;height:56px;margin-left:-28px;border-radius:50%;background:#222}
+.lb{position:absolute;left:0;right:0;top:28px;text-align:center;font-size:12px}</style></head>
+<body><main>${Array.from({ length: 20 }, (_, i) => `<p>段落 ${i + 1}</p>`).join('')}<p>圆钮下面这一行</p></main><nav><span class="lb">记一笔</span><a class="add" href="home.html"></a></nav></body></html>`)
   fs.writeFileSync(path.join(site, 'neg.css'), '/* 价格行 */\n.row { display: flex; gap: 8px }\n.row {\n  margin-top: -24px;\n}\n')
   fs.writeFileSync(path.join(site, 'neg.html'), `<!doctype html><html><head><meta charset="utf-8"><title>负边距</title><link rel="stylesheet" href="neg.css">
 <style>body{margin:0;padding:24px;font:16px/1.4 sans-serif}.author{margin:0}</style></head><body><p class="author">石黑一雄 著 · 宋佥 译</p><div class="row"><span class="price">¥68</span><span>精装 392 页</span></div></body></html>`)
@@ -854,7 +914,7 @@ document.getElementById('f').src = q.get('src')
 </script></body></html>`)
   const hub = createHub({ parents: () => [] })
   const entry = await hub.open({ kind: 'file', root: site })
-  const screens = ['home.html', 'shell.html', 'clean.html'].map((key) => ({ key, url: `${entry.origin}/${key}`, label: key }))
+  const screens = ['home.html', 'shell.html', 'clean.html', 'fab.html'].map((key) => ({ key, url: `${entry.origin}/${key}`, label: key }))
   const b = createBrowser({ bin })
   try {
     const t0 = Date.now()
@@ -869,6 +929,7 @@ document.getElementById('f').src = q.get('src')
     check('真浏览器：App 壳（内容在能滚的 main 里、底栏绝对定位）滚到底也被压住', at('shell.html', 375).issues.some((x) => x.type === 'covered' && x.text.includes('壳里最后一行')) && at('shell.html', 375).metrics.areas === 1, JSON.stringify(at('shell.html', 375)))
     check('真浏览器：内容滚动时从底栏下面过不算文字叠在一起（只在滚到底还被压住时报 covered）', [375, 390].every((w) => !types(at('home.html', w)).includes('overlap')) && !types(at('clean.html', 375)).includes('overlap'), JSON.stringify([at('home.html', 375).issues, at('clean.html', 375).issues]))
     check('真浏览器：跳到不存在的页面（cart.html）报一次，存在的（home.html）不报；几种尺寸都算、不标尺寸', ['home.html'].every((k) => [390, 375].every((w) => at(k, w).issues.filter((x) => x.type === 'deadlink').map((x) => x.src).join() === 'cart.html')) && !types(at('clean.html', 375)).includes('deadlink'), JSON.stringify(at('home.html', 390).issues.filter((x) => x.type === 'deadlink')))
+    check('真浏览器：底栏凸出来的圆钮压住最后一行报压住、盖住栏里「记一笔」报叠字；没凸块的干净页不报', at('fab.html', 375).issues.some((x) => x.type === 'covered' && x.text.includes('圆钮下面')) && at('fab.html', 375).issues.some((x) => x.type === 'overlap' && x.text.includes('记一笔')) && !types(at('clean.html', 390)).includes('overlap'), JSON.stringify(at('fab.html', 375).issues))
     check('真浏览器：留够了底边距的页面不报压住', !types(at('clean.html', 375)).includes('covered') && !types(at('clean.html', 375)).includes('tight'), JSON.stringify(at('clean.html', 375).issues))
     console.log(`  （量 6 个页面用了 ${Date.now() - t0}ms）`)
 
@@ -883,13 +944,24 @@ document.getElementById('f').src = q.get('src')
 
     const shots = await shootAll(b, { screens: screens.slice(0, 2), size: [375, 667], at: 'bottom' })
     const dim = (buf) => { for (let i = 2; i < buf.length - 9;) { const len = buf.readUInt16BE(i + 2); if (buf[i + 1] >= 0xc0 && buf[i + 1] <= 0xc2) return [buf.readUInt16BE(i + 7), buf.readUInt16BE(i + 5)]; i += 2 + len } return null }
-    check('真浏览器：截图是 JPEG，按缩放放大（375×667 → 长边约 1568）', shots.length === 2 && shots.every((s) => s.jpg && s.jpg[0] === 0xff && s.jpg[1] === 0xd8) && JSON.stringify(dim(shots[0].jpg)) === '[750,1334]', JSON.stringify(shots.map((s) => [s.error, s.jpg && dim(s.jpg)])))
+    const expW = Math.round(375 * scaleFor(375, 667)), expH = Math.round(667 * scaleFor(375, 667))
+    check('真浏览器：截图是 JPEG，按缩放放大（375×667 → 长边约 1024）', shots.length === 2 && shots.every((s) => s.jpg && s.jpg[0] === 0xff && s.jpg[1] === 0xd8) && JSON.stringify(dim(shots[0].jpg)) === JSON.stringify([expW, expH]), JSON.stringify(shots.map((s) => [s.error, s.jpg && dim(s.jpg)])))
     const el = await shootAll(b, { screens: screens.slice(0, 1), size: [390, 844], at: 'top', selector: 'nav' })
     check('真浏览器：元素裁剪只截那一块（底栏 390×83，上面留 8px，不伸出视口）', el[0].jpg && JSON.stringify(dim(el[0].jpg)) === JSON.stringify([Math.round(390 * scaleFor(390, 844)), Math.round(91 * scaleFor(390, 844))]), JSON.stringify(el[0].jpg && dim(el[0].jpg)))
     const more = await measureAll(b, { screens: ['clip.html', 'front.html'].map((key) => ({ key, url: `${entry.origin}/${key}`, label: key })), sizes: [[390, 844]], kind: 'app' })
     const clipRow = more.find((r) => r.key === 'clip.html'), frontRow = more.find((r) => r.key === 'front.html')
     check('真浏览器：被外层裁掉、本来就看不见的字伸到底栏位置，不算压住', clipRow && !clipRow.issues.some((x) => x.type === 'covered'), JSON.stringify(clipRow && clipRow.issues))
     check('真浏览器：画在底栏上面的字不算压住，也不报「压住内容」', frontRow && !frontRow.issues.some((x) => x.type === 'covered') && frontRow.metrics.bars.every((x) => x.gap === null || x.gap >= 0), JSON.stringify(frontRow && [frontRow.issues, frontRow.metrics]))
+    {
+      const em = await measureAll(b, { screens: ['em-ok.html', 'em-bad.html'].map((key) => ({ key, url: `${entry.origin}/${key}`, label: key })), sizes: [[800, 480]], kind: 'embedded' })
+      const ok = em.find((r) => r.key === 'em-ok.html'), bad = em.find((r) => r.key === 'em-bad.html')
+      const ty = (r, t) => (r ? r.issues.filter((x) => x.type === t) : [])
+      check('真浏览器嵌入式：合规的一屏（两色竖向渐变、一层阴影、4 种字号、48 高的按钮）什么都不报', ok && ok.issues.length === 0, JSON.stringify(ok && ok.issues))
+      const fx = ty(bad, 'emfx').flatMap((x) => x.fx)
+      check('真浏览器嵌入式：超高报「整屏放不下」（严重），毛玻璃、文字阴影、径向和斜向渐变都报「画不出来」', ty(bad, 'emfit').length === 1 && ty(bad, 'emfit')[0].sev === 2 && ty(bad, 'emfit')[0].vh === 480 && ['backdrop', 'tshadow', 'grad'].every((c) => fx.includes(c)) && ty(bad, 'emfx').filter((x) => x.fx.includes('grad')).length === 2, JSON.stringify(bad && bad.issues.map((x) => [x.type, x.fx || x.h])))
+      check('真浏览器嵌入式：字号超过 4 种、字体超过 2 种、800 宽屏按钮不到 44 都报', ty(bad, 'fonts').length === 1 && ty(bad, 'fonts')[0].max === 4 && ty(bad, 'emfont').length === 1 && ty(bad, 'emfont')[0].n === 3 && ty(bad, 'tap').some((x) => x.min === 44), JSON.stringify(bad && bad.issues.map((x) => [x.type, x.n, x.min])))
+      check('嵌入式：给模型的字说清画不出来的是什么、怎么换', /毛玻璃（backdrop-filter）/.test(detailOf({ type: 'emfx', fx: ['backdrop'] })) && /删减内容/.test(detailOf({ type: 'emfit', h: 700, vh: 480 })) && /最多 4 种/.test(detailOf({ type: 'fonts', sizes: [12, 14, 16, 18, 20], max: 4 })))
+    }
     const miniScreens = ['mini.html', 'mini-ok.html'].map((key) => ({ key, url: `${entry.origin}/${key}`, label: key }))
     const mp = await measureAll(b, { screens: miniScreens, sizes: [[375, 812]], kind: 'miniprogram' })
     const capOf = (r) => (r ? r.issues.filter((x) => x.type === 'capsule') : [])

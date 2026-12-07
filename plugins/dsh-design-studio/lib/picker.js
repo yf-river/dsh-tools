@@ -19,6 +19,7 @@
   if (window.__dshDesignPicker) return
   window.__dshDesignPicker = true
 
+  let uiLang = /^en\b/i.test(navigator.language) ? 'en' : 'zh'
   const cfg = window.__DSH_DESIGN__ || {}
   // 只和 DSH 说话：外层的源得是服务端给的那几个（桌面版 dsh-app://app、DSH 网页端）。
   // 别的网站把预览嵌进去：当没有外层（不发消息、也不听它的），页面照常显示
@@ -41,6 +42,7 @@
   const STRICT = !!cfg.strict || !!(document.currentScript && document.currentScript.getAttribute('data-strict') === '1')
   const SEED_KEY = '__dsh_design_seed__'
   // 远程看（右侧栏把这一屏打包放进沙盒 iframe 的 srcdoc，location 是 about:srcdoc）：这一屏原本的地址由右侧栏给
+  const editSig = cfg.sig || document.currentScript?.getAttribute('data-edit-sig') || ''
   const HERE = cfg.remote && typeof cfg.href === 'string' ? cfg.href : ''
   const here = () => HERE || location.href
   const hereUrl = () => { try { return new URL(here()) } catch { return location } }
@@ -105,17 +107,30 @@
     if (took || pageTakes(e)) { took = false; return }
     e.preventDefault()
     const files = []
-    for (const x of [...(dt.items || [])].slice(0, 20)) {
+    for (const x of [...(dt.items || [])]) {
       if (x.kind !== 'file') continue
       // 文件夹只有 entry 分得出来，得在 drop 里同步取
-      let dir = false
-      try { const en = typeof x.webkitGetAsEntry === 'function' ? x.webkitGetAsEntry() : null; dir = !!(en && en.isDirectory) } catch { dir = false }
-      let f = null
-      try { f = x.getAsFile() } catch { f = null }
-      if (f) files.push({ f, dir })
+      let entry
+      try { entry = x.webkitGetAsEntry?.() } catch { /* regular file */ }
+      const f = x.getAsFile()
+      if (f || entry?.isDirectory) files.push({ f: f || new File([], entry.name), dir: !!entry?.isDirectory, entry })
     }
-    // File 能直接跟着消息过去（桌面版照样拿得到它的真实路径）
-    post({ type: 'dropIn', files })
+    // Desktop opens the original path. Read directory contents only if a web client requests them.
+    for (const origin of parentOrigins) {
+      const ports = []
+      const payload = files.map(({ f, dir, entry }) => {
+        if (!dir) return { f }
+        const { port1, port2 } = new MessageChannel()
+        port1.onmessage = async () => {
+          try { port1.postMessage({ files: await window.__DSH_READ_FOLDER__(entry) }) }
+          catch (err) { port1.postMessage({ error: String(err.message || err) }) }
+          finally { port1.close() }
+        }
+        ports.push(port2)
+        return { f, dir, port: port2 }
+      })
+      parentWin?.postMessage({ dshDesign: 1, type: 'dropIn', files: payload }, origin, ports)
+    }
   }
   // 页面在 window 上挂的整页上传常常比这里晚注册（type=module 的脚本、框架挂载后）：每次事件在捕获阶段把上面两个摘下来重挂，
   // 排到 window 冒泡监听的最后，页面的处理（不管什么时候挂的）都先跑完，才看它接没接。
@@ -219,6 +234,42 @@
     return out
   }
 
+  /** React 19 开发版记录的是创建元素时的堆栈。取第一处业务源码文件（不带编译后行号，避免与源码行偏移），过滤打包产物。 */
+  function reactStackFile(fiber) {
+    try {
+      const debug = fiber._debugStack
+      const stack = typeof debug === 'string' ? debug : debug?.stack
+      if (typeof stack !== 'string') return ''
+      for (const raw of stack.split('\n')) {
+        const frame = raw.trim()
+        const v8 = /^at\s+/.test(frame)
+        const body = v8 ? frame.replace(/^at\s+(?:async\s+)?/, '') : frame
+        const named = v8 ? /^(.*?) \((.*)\)$/.exec(body) : /^([^@]*)@(.*)$/.exec(body)
+        if (!v8 && !named) continue
+        const fn = named?.[1] || ''
+        if (/(?:^|[.\s])jsxDEV\w*\b|<anonymous>/.test(fn)) continue
+        const loc = /^(.+?):([1-9]\d*):\d+$/.exec(named ? named[2] : body)
+        if (!loc) continue
+        let file = loc[1].split(/[?#]/, 1)[0]
+        if (/^(?:https?|file):\/\//i.test(file)) {
+          try {
+            const url = new URL(file)
+            file = decodeURIComponent(url.pathname)
+            if (url.protocol === 'file:' && url.hostname) file = `//${url.hostname}${file}`
+          } catch { continue }
+          file = file.replace(/^\/@fs\/+/, '/').replace(/^\/([a-z]:[\\/])/i, '$1')
+        } else {
+          file = file.replace(/^webpack(?:-internal)?:\/\/[^/]*\/(?:\([^/]+\)\/)?/i, '')
+        }
+        if (!/^(?:[a-z]:[\\/])?[^:<>,]+\.(?:[cm]?[jt]sx?|vue|svelte|mdx)$/i.test(file)) continue
+        if (/(?:^|[\\/])(?:node_modules|react-dom(?=[._\\/]|$)|react[\\/]jsx-dev-runtime|react_jsx-dev-runtime|_next)(?:[\\/._]|$)|^\/static\/js\/.+\.[cm]?js$/i.test(file)) continue
+        if (/(?:\.chunk|(?:^|[\\/.-])bundle)\.[cm]?js$|^\/assets\/[^/]+-[A-Za-z0-9_-]{6,}\.[cm]?js$/i.test(file)) continue
+        return file
+      }
+    } catch { /* 开发工具的堆栈属性也可能读不了 */ }
+    return ''
+  }
+
   /** 组件和源码位置：React（开发版）、Vue、Svelte 能拿到就给 */
   function sourceOf(el) {
     try {
@@ -227,10 +278,25 @@
         let f = el[fiberKey]
         let file = ''
         let comp = ''
+        const fibers = []
         for (let i = 0; f && i < 40; i++, f = f.return) {
+          fibers.push(f)
           if (!file && f._debugSource) file = `${f._debugSource.fileName}:${f._debugSource.lineNumber}`
           if (!comp && typeof f.type === 'function') comp = f.type.displayName || f.type.name || ''
           if (file && comp) break
+        }
+        if (!file) {
+          try {
+            const seen = new Set()
+            for (const fiber of fibers) {
+              for (let owner = fiber; owner && !seen.has(owner) && seen.size < 40; owner = owner._debugOwner) {
+                seen.add(owner)
+                file = reactStackFile(owner)
+                if (file) break
+              }
+              if (file) break
+            }
+          } catch { /* 沿 _debugOwner 读不到时仍保留已拿到的组件名 */ }
         }
         if (comp || file) return { framework: 'React', component: comp, file }
       }
@@ -326,7 +392,7 @@
     host = document.createElement('dsh-design-picker')
     host.style.setProperty('--k', K)
     const root = host.attachShadow({ mode: 'closed' })
-    root.innerHTML = `<style>${STYLE}</style><div class="layer"></div><div class="box"></div><div class="tag"></div><div class="hint">点选一个元素，或拖出一块区域 · Esc 取消</div>`
+    root.innerHTML = `<style>${STYLE}</style><div class="layer"></div><div class="box"></div><div class="tag"></div><div class="hint">${uiLang === 'en' ? 'Click an element or drag a region. Esc cancels.' : '点选一个元素或拖出一块区域，Esc 取消'}</div>`
     ui = {
       layer: root.querySelector('.layer'),
       box: root.querySelector('.box'),
@@ -430,12 +496,13 @@
       const el = under(e.clientX, e.clientY)
       if (!el || el === document.body) return
       rip(e.clientX, e.clientY)
-      styleSelect(el)
-      post({ type: 'stylePick', payload: { ...styleInfo(el), href: here() } })
+      pickStyleEl(el)
       return
     }
     let payload
+    let sel = null
     if (wasDrag && b.width > 6 && b.height > 6) {
+      if (selectMode) clearSel(false) // 拖框：之前点住的元素不再算选中，区域直接进对话
       const els = elementsIn(b)
       payload = {
         kind: 'region',
@@ -446,36 +513,173 @@
       pin({ left: b.left + scrollX, top: b.top + scrollY, width: b.width, height: b.height }, null, '区域')
     } else {
       const el = under(e.clientX, e.clientY)
+      // 选择工具：点到空白（body、html）= 收起右侧栏的操作条、不再选中
+      if (selectMode && (!el || el === document.body || el === document.documentElement)) { clearSel(true); return }
       if (!el) return
       payload = { kind: 'element', ...describe(el) }
       rip(e.clientX, e.clientY)
       place(el.getBoundingClientRect(), 'done')
       pin(null, el, nameOf(el))
+      if (selectMode) {
+        // 先选住，等右侧栏元素旁的操作条（改字、样式、问 AI）说做什么；记下能改的那段字，改字时不用再点一次
+        selectedEl = el
+        selNode = textIn(el, e.clientX, e.clientY)
+        const b = selBox(el)
+        sel = { box: b, text: !!selNode, comp: usesComps() }
+        lastSelSig = `${b.left},${b.top},${b.width},${b.height}|${innerWidth}x${innerHeight}`
+        watchSel(true)
+      }
     }
-    stop(false)
-    post({ type: 'picked', payload: { ...payload, href: here(), title: document.title, viewport: { w: innerWidth, h: innerHeight } } })
+    post({ type: 'picked', context:pickContext, ...(sel ? { sel } : {}), payload: { ...payload, sourceSig:editSig, href: here(), title: document.title, viewport: { w: innerWidth, h: innerHeight } } })
+  }
+
+  // ── 选择工具（选中暂停 + 指定动作）─────────────────────────────────────────
+  //
+  // 右侧栏发 pick 时带 select: true：点一个元素只选住它（留虚线框），把它在页面视口里的框报上去，
+  // 右侧栏在元素旁边浮出操作条；用户点了哪个，右侧栏再发 selAct（text / style / ask / clear）。
+  // 不带 select 的 pick、text、style 消息照旧（老的点选、改字、调样式一个都不变）
+
+  let selectMode = false
+  let selectedEl = null
+  let selNode = null // 选中元素里拿来改字的那段文字节点（指针下面那段优先）
+  let selTick = 0
+  let lastSelSig = ''
+  let selRO = null
+  let selMO = null
+
+  function selBox(el) {
+    const r = el.getBoundingClientRect()
+    const n = (v) => Math.round(v * 10) / 10
+    return { left: n(r.left), top: n(r.top), width: n(r.width), height: n(r.height) }
+  }
+
+  /** 页面滚动、窗口变了、或页内布局变动：选中的元素挪了位置，告诉右侧栏把操作条跟过去（一帧最多报一次，没变不发） */
+  function onSelMove() {
+    if (selTick) return
+    selTick = requestAnimationFrame(() => {
+      selTick = 0
+      if (!selectedEl || !selectedEl.isConnected) return
+      const box = selBox(selectedEl)
+      const vp = { w: innerWidth, h: innerHeight }
+      const sig = `${box.left},${box.top},${box.width},${box.height}|${vp.w}x${vp.h}`
+      if (sig === lastSelSig) return
+      lastSelSig = sig
+      post({ type: 'selBox', box, vp })
+    })
+  }
+  function watchSel(on) {
+    for (const ev of ['scroll', 'resize']) {
+      removeEventListener(ev, onSelMove, true)
+      if (on) addEventListener(ev, onSelMove, { capture: true, passive: true })
+    }
+    if (selRO) { selRO.disconnect(); selRO = null }
+    if (selMO) { selMO.disconnect(); selMO = null }
+    if (!on) { lastSelSig = ''; return }
+    if (typeof ResizeObserver === 'function') {
+      selRO = new ResizeObserver(onSelMove)
+      if (selectedEl) selRO.observe(selectedEl)
+      if (document.body) selRO.observe(document.body)
+      if (document.documentElement) selRO.observe(document.documentElement)
+    }
+    if (typeof MutationObserver === 'function' && document.body) {
+      selMO = new MutationObserver((list) => {
+        if (list.some((m) => m.target !== host && !(host && host.contains && host.contains(m.target)))) onSelMove()
+      })
+      selMO.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
+    }
+  }
+
+  /** 不再选中；tell = 页面里收起的（Esc、点空白），告诉右侧栏把操作条也收了 */
+  function clearSel(tell) {
+    selectedEl = null
+    selNode = null
+    watchSel(false)
+    unpin()
+    hide()
+    if (tell) post({ type: 'selNone', context: pickContext })
+  }
+
+  /** 选中元素里拿来改字的那段：指针 (x, y) 下面那段优先，没有就取它里面第一段看得见的字 */
+  function textIn(el, x, y) {
+    if (!el) return null
+    if (x != null && y != null) {
+      let node = null
+      // 选取层盖在页面上面：量字的时候先让它不接指针，量完放回去
+      if (ui) ui.layer.style.pointerEvents = 'none'
+      try { node = textAt(x, y) } catch { node = null } finally { if (ui) ui.layer.style.pointerEvents = '' }
+      if (node && el.contains(node)) return node
+    }
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const p = n.parentElement
+      if (!p || NO_TEXT.test(p.tagName) || !normWs(n.data) || !p.getClientRects().length) continue
+      return n
+    }
+    return null
+  }
+
+  /** 调样式选中一个元素：留虚线框，把文件里的样子报给右侧栏（点选和操作条的「样式」共用） */
+  function pickStyleEl(el) {
+    styleSelect(el)
+    const cel = usesComps() && el.closest ? el.closest('[data-dsh-c]') : null
+    post({ type: 'stylePick', payload: { ...baseInfo(el), href: here(), ...(usesComps() ? { comp: cel ? String(cel.getAttribute('data-dsh-c') || '').slice(0, 64) || true : true } : {}) } })
+  }
+
+  /** 操作条上点了哪个：text = 对选住的那段字直接就地改；style = 选中它调样式；ask = 已加入对话；clear = 右侧栏收起了操作条 */
+  function selAct(act) {
+    if (act === 'clear') { clearSel(false); return }
+    const el = selectedEl && selectedEl.isConnected ? selectedEl : null
+    const node = selNode
+    selectedEl = null
+    selNode = null
+    watchSel(false)
+    if (!el || act === 'ask') return // 问 AI：虚线框留着，和点选加入对话之后一样
+    if (act === 'text') {
+      if (!textEdit) setTextEdit(true, false)
+      unpin()
+      const n = node && node.isConnected && el.contains(node) && normWs(node.data) ? node : textIn(el)
+      if (n) beginEdit(n)
+    } else if (act === 'style') {
+      if (!styleOn) setStyleMode(true)
+      pickStyleEl(el)
+    }
   }
 
   function onKey(e) {
-    if (e.key === 'Escape' && picking) {
+    if (picking && ['Enter',' '].includes(e.key)) return blockActivation(e)
+    if (e.key === 'Escape' && picking && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault()
-      stop(true)
+      // 选择工具里选住了一个元素：Esc 先收起操作条、不再选中；再按一次才退出
+      if (selectMode && selectedEl) clearSel(true)
+      else stop(true)
     }
   }
 
-  function start(hint = true) {
+  function blockActivation(e) {
+    if (!picking) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }
+  let pickContext
+  function start(hint = true, context, select = false) {
+    pickContext = context
+    selectMode = !!select
     if (picking) return
     picking = true
     if (!styleOn) unpin()
     mount(hint)
     addEventListener('keydown', onKey, true)
+    for (const event of ['click','submit','auxclick']) addEventListener(event, blockActivation, true)
   }
 
   /** cancelled: 用户按了 Esc / 外面点了取消；false 时留一下选中框再收 */
   function stop(cancelled) {
     if (!picking) return
     picking = false
+    // 选择工具收起：虚线框一起收；选住的元素先留着（紧接着的 selAct 改字 / 样式要用）
+    if (selectMode) { watchSel(false); unpin() }
     removeEventListener('keydown', onKey, true)
+    for (const event of ['click','submit','auxclick']) removeEventListener(event, blockActivation, true)
     if (cancelled) {
       unmount()
       post({ type: 'cancelled', style: styleOn }) // style：调样式里按了 Esc（右侧栏退出调样式）
@@ -594,10 +798,10 @@
 @keyframes pin-in{from{opacity:0;transform:scale(1.12)}}
 .ck{position:absolute;pointer-events:none;border:calc(2px * var(--k, 1)) solid #f59e0b;border-radius:4px;background:rgba(245,158,11,.08)}
 .ck.hi{border-color:#e5484d;background:rgba(229,72,77,.08)}
-.ck b{position:absolute;left:calc(-9px * var(--k, 1));top:calc(-9px * var(--k, 1));min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;
-  background:#f59e0b;color:#fff;font:700 11px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;text-align:center;
-  transform:scale(var(--k, 1));transform-origin:0 0;box-shadow:0 2px 6px rgba(0,0,0,.25)}
-.ck.hi b{background:#e5484d}
+.ck>i{position:absolute;left:calc(-9px * var(--k, 1));top:calc(-9px * var(--k, 1));display:flex;gap:3px;transform:scale(var(--k, 1));transform-origin:0 0} /* 同一个元素有几条问题：序号并排，不叠在一起 */
+.ck b{display:block;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;
+  background:#f59e0b;color:#fff;font:700 11px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.ck b.hi{background:#e5484d}
 .ck.on{animation:ck-on 1.2s ease-out}
 .ck.on b{animation:ck-pop .7s cubic-bezier(.2,.8,.2,1)}
 @keyframes ck-pop{25%,75%{scale:1.3}50%{scale:1}}
@@ -697,7 +901,7 @@
       b.style.animationDelay = i * 80 + 'ms'
       if (i === 0) {
         const t = document.createElement('span')
-        t.textContent = els.length > 1 ? `已更新 · ${els.length} 处` : '已更新'
+        t.textContent = uiLang === 'en' ? `Updated ${els.length} ${els.length === 1 ? 'item' : 'items'}` : `已更新 ${els.length} 处`
         b.append(t)
       }
       root.append(b)
@@ -1029,7 +1233,7 @@
     const b = document.createElement('div')
     b.className = 'pin'
     const t = document.createElement('span')
-    t.textContent = '已选 · ' + text
+    t.textContent = uiLang === 'en' ? `Selected “${text}”` : `已选「${text}」`
     b.append(t)
     root.append(b)
     pinned = { node: b, el, rect }
@@ -1324,13 +1528,13 @@
     const meta = document.querySelector('meta[name="dsh-design"]')
     const err = document.querySelector('meta[name="dsh-error"]') // 预览服务器给的出错页（文件没了 / 开发服务器连不上）
     post({
-      type: 'ready',
+      type: 'ready', sourceSig:editSig,
       title: document.title,
       err: err ? String(err.getAttribute('content') || 'missing').slice(0, 20) : '',
       href: here(),
       meta: meta ? String(meta.getAttribute('content') || '').slice(0, 80) : '',
       ...statesNow(),
-      tokens: tokensOf(),
+      tokens: firstTokens(),
       links: firstLinks(),
       dark: hasDark(),
       natural: naturalSize(),
@@ -1362,8 +1566,11 @@
   }
 
   function tokensOf() {
-    const out = []
-    const seen = new Set()
+    // 同一个变量几处都写了：记页面上真正生效的那条（:root 压过 html、!important 压过普通、一样时后写的赢），
+    // href / alias / noTry 都按它——试穿换风格只写那一份。先把所有声明收齐再比，加载顺序怎样都一样
+    const best = new Map() // 变量 → { k, href, raw, noTry }
+    const order = [] // 顶层写过的变量（按第一次出现），只在 @media 里写的不报
+    const top = new Set()
     const cs = getComputedStyle(document.documentElement)
     let faces = null
     // 字体变量：打头的字体有没有 @font-face（外观面板据此判断选字体库的同名字体要不要存）
@@ -1373,21 +1580,92 @@
       if (!faces) faces = fontFaces()
       return faces.has((m[1] || m[2]).trim().toLowerCase())
     }
+    const ROOT_SEL = /(^|,)\s*(:root|html)\s*(,|$)/
+    // nested：写在现在生效的 @media / @supports 里（手机宽度下覆盖主色）；mixed：和别的选择器写在一起（html, .checkout）。
+    // 生效的是这两种时记 noTry：保存试穿只改得了单写 :root / html 的顶层那条，改了也不是屏幕上这个颜色，试穿不碰它
+    const take = (r, href, nested) => {
+      const sel = r.selectorText || ''
+      if (!ROOT_SEL.test(sel)) return
+      const spec = /(^|,)\s*:root\s*(,|$)/.test(sel) ? 1 : 0
+      const mixed = !sel.split(',').every((x) => /^\s*(:root|html)\s*$/.test(x))
+      for (let i = 0; i < r.style.length; i++) {
+        const name = r.style[i]
+        if (!name.startsWith('--')) continue
+        const raw = r.style.getPropertyValue(name).trim()
+        const k = spec + (r.style.getPropertyPriority(name) === 'important' ? 2 : 0)
+        if (!nested && !top.has(name)) { top.add(name); order.push(name) }
+        const b = best.get(name)
+        if (b && k < b.k) continue
+        best.set(name, { k, href, raw, noTry: nested || mixed })
+      }
+    }
+    // CSS 层里（@import … layer(x)、@layer 块）带 !important 的变量：层里的 !important 压得过层外的，生效的是哪条比不清，
+    // 这几个变量记 noTry（试穿不碰，免得写进没生效的那份文件）。层里的普通声明压不过层外的，不用管
+    const layeredImp = new Set()
+    // 远程预览打包时展开过 @import 的样式表（<style data-imports>）：里面的声明原来在哪个文件分不清，按入口文件写会写错地方
+    const blurred = new Set()
+    const isLayer = (r) => typeof CSSLayerBlockRule !== 'undefined' && r instanceof CSSLayerBlockRule
+    const lay = (list, depth) => {
+      if (!list || depth >= 6) return
+      for (const r of list) {
+        if (r.style) {
+          if (!ROOT_SEL.test(r.selectorText || '')) continue
+          for (let i = 0; i < r.style.length; i++) {
+            const name = r.style[i]
+            if (name.startsWith('--') && r.style.getPropertyPriority(name) === 'important') layeredImp.add(name)
+          }
+          continue
+        }
+        try { lay(r.styleSheet ? r.styleSheet.cssRules : r.cssRules, depth + 1) } catch { /* 别的源的读不了 */ }
+      }
+    }
+    const walk = (list, href, nested, depth) => {
+      for (const r of list) {
+        if (r.style) { take(r, href, nested); continue }
+        // @import 进来的样式表：按它自己的地址记（层叠顺序就在 @import 这个位置）。
+        // 放进 CSS 层的（@import … layer(x)）和 @layer 块一样不按先后比：层里的普通声明压不过层外的，只记带 !important 的（见 lay）
+        if (r.styleSheet && depth < 4) {
+          if (r.layerName != null) { lay([r], depth); continue }
+          try {
+            const mq = r.media && r.media.mediaText
+            if (!mq || matchMedia(mq).matches) walk(r.styleSheet.cssRules, sheetHref(r.styleSheet), nested, depth + 1)
+          } catch { /* 别的源的读不了 */ }
+          continue
+        }
+        if (!r.cssRules || depth >= 4) continue
+        if (isLayer(r)) { lay(r.cssRules, depth); continue }
+        let on = false
+        try {
+          if (r.media && typeof r.media.mediaText === 'string') on = matchMedia(r.media.mediaText).matches
+          else if (typeof r.conditionText === 'string' && !r.media) on = CSS.supports(r.conditionText)
+        } catch { on = false }
+        if (on) walk(r.cssRules, href, true, depth + 1)
+      }
+    }
     for (const sheet of document.styleSheets) {
       let rules
       try { rules = sheet.cssRules } catch { continue } // 别的源的样式表读不了
+      // 现在不生效的样式表（media="print"、关掉的）不算：试穿存的是屏幕上看到的那份
+      if (sheet.disabled) continue
+      try { const mq = sheet.media && sheet.media.mediaText; if (mq && !matchMedia(mq).matches) continue } catch { /* 认不出的 media 照算 */ }
       const href = sheetHref(sheet)
-      for (const r of rules) {
-        if (out.length >= MAX_TOKENS) return out
-        if (!r.style || !/(^|,)\s*(:root|html)\s*(,|$)/.test(r.selectorText || '')) continue
-        for (let i = 0; i < r.style.length && out.length < MAX_TOKENS; i++) {
-          const name = r.style[i]
-          if (!name.startsWith('--') || seen.has(name)) continue
-          seen.add(name)
-          const value = (cs.getPropertyValue(name) || r.style.getPropertyValue(name)).trim()
-          if (value) out.push({ name, value: clip(value, 160), href, ...(/^\s*["']/.test(value) && face(value) ? { face: true } : null) })
-        }
-      }
+      try { if (sheet.ownerNode && sheet.ownerNode.hasAttribute('data-imports')) blurred.add(href) } catch { /* 照算 */ }
+      walk(rules, href, false, 0)
+    }
+    const out = []
+    for (const name of order) {
+      if (out.length >= MAX_TOKENS) break
+      const b = best.get(name)
+      const value = (cs.getPropertyValue(name) || b.raw).trim()
+      if (!value) continue
+      out.push({
+        name, value: clip(value, 160), href: b.href,
+        ...(/^\s*["']/.test(value) && face(value) ? { face: true } : null),
+        // alias：写的值里引用了别的变量（--primary: var(--brand)、--shadow: 0 2px 8px var(--c)）——试穿换风格时不动它
+        ...(/var\(/i.test(b.raw) ? { alias: true } : null),
+        ...(b.noTry || layeredImp.has(name) || blurred.has(b.href) ? { noTry: true } : null),
+        ...(tweakVars.has(name) ? { tweaked: true } : null), // 正在试穿 / 拖滑块：value 是临时值
+      })
     }
     return out
   }
@@ -1401,7 +1679,14 @@
   let styleEl = null
   let styleOrig = null // 选中时 style 属性的原样（null = 原来没有）
 
-  const STYLE_KEYS = ['font-size', 'font-weight', 'color', 'background', 'border-radius', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'gap']
+  // 和 core.js 的 STYLE_PROPS 一字不差（五组：文字、颜色、间距、边框与阴影、布局与尺寸）
+  const STYLE_KEYS = ['font-size', 'font-weight', 'color', 'background', 'border-radius', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'gap',
+    'line-height', 'letter-spacing', 'text-align', 'opacity',
+    'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+    'border-width', 'border-style', 'border-color', 'box-shadow',
+    'flex-direction', 'justify-content', 'align-items', 'width', 'height']
+  /** 简写里用了 var()：分写读出来是空的，得看简写本身（border 简写里的变量多半是颜色，只算给描边颜色） */
+  const shortOf = (k) => (k === 'background' ? 'background-color' : k.startsWith('padding-') ? 'padding' : k.startsWith('margin-') ? 'margin' : k === 'border-color' ? 'border' : k === 'flex-direction' ? 'flex-flow' : '')
 
   /** 这些属性在样式表里是不是用设计变量写的（按出现顺序取最后一条，不算优先级，只用来在面板上标出来） */
   function varsOf(el) {
@@ -1421,8 +1706,7 @@
     }
     const take = (style) => {
       for (const k of STYLE_KEYS) {
-        const raw = style.getPropertyValue(k) || (k === 'background' ? style.getPropertyValue('background-color') : '') ||
-          (k.startsWith('padding-') ? style.getPropertyValue('padding') : '')
+        const raw = style.getPropertyValue(k) || (shortOf(k) ? style.getPropertyValue(shortOf(k)) : '')
         if (!raw) continue
         const m = /var\(\s*(--[\w-]+)/.exec(raw)
         if (m) out[k] = m[1]
@@ -1496,22 +1780,30 @@
     return { cls, cnt: hits.length, uni: splitList(sel).length === 1 && hits.every((x) => sig(x) === me), sig: me.slice(0, 300) }
   }
   // 面板上的几项各看哪些写法（简写也算）
+  // border 简写、border-top 这种只管一边的在 CSSOM 里都展开成分写：看上边那一项就都算上
   const LONGHANDS = {
-    'font-size': ['font-size', 'font'], 'font-weight': ['font-weight', 'font'], color: ['color'], background: ['background', 'background-color'],
+    'font-size': ['font-size', 'font'], 'font-weight': ['font-weight', 'font'], 'line-height': ['line-height', 'font'], color: ['color'], background: ['background', 'background-color'],
     'border-radius': ['border-radius', 'border-top-left-radius'], gap: ['gap', 'row-gap', 'column-gap'],
     'padding-top': ['padding', 'padding-top'], 'padding-right': ['padding', 'padding-right'], 'padding-bottom': ['padding', 'padding-bottom'], 'padding-left': ['padding', 'padding-left'],
+    'margin-top': ['margin', 'margin-top'], 'margin-right': ['margin', 'margin-right'], 'margin-bottom': ['margin', 'margin-bottom'], 'margin-left': ['margin', 'margin-left'],
+    'border-width': ['border', 'border-width', 'border-top-width'], 'border-style': ['border', 'border-style', 'border-top-style'], 'border-color': ['border', 'border-color', 'border-top-color'],
+    'flex-direction': ['flex-direction', 'flex-flow'], 'justify-content': ['justify-content', 'place-content'], 'align-items': ['align-items', 'place-items'],
   }
+  /** 插件自己塞进页面的 <style>（隐藏滚动条、深色预览抄出来的那份）：不是源码里的，不能当本页规则写回 */
+  const ownSheet = (own) => !!(own && own.getAttribute && (own.hasAttribute('data-dsh-design') || own.id === '__dsh_design_dark__'))
   /**
    * 每项样式（STYLE_KEYS）现在由哪条规则决定：按 !important、优先级、先后挑出胜出的那条，
    * 给 { sel, href, n }（n：同一份样式表里同样选择器的第几条，服务端按它在源码里找行号）；
    * 元素上的行内 style 盖过它就是 { inline: true, ...被盖过的那条 }。只看生效的 @media；层（@layer）不细算。
-   * keys 默认是调样式面板那几项；体检找原因时只问一项（如 margin-top）
+   * keys 默认是调样式面板那几项；体检找原因时只问一项（如 margin-top）。
+   * 规则写在这一页自己的 <style> 里：带 page: true（右侧栏的「本页同类 N 处」写回这一屏的 HTML）。
+   * raw：给了就把胜出的那条（行内的优先）原样写法填进去（宽高要知道写的是 auto / 100% 还是像素，计算值看不出来）
    */
-  function rulesOf(el, keys = STYLE_KEYS) {
+  function rulesOf(el, keys = STYLE_KEYS, raw = null) {
     const best = {}
     let order = 0
     // maybe：在 @layer / @container 这类没细算的块里，结论只是「大概」
-    const scan = (rules, href, counts, active, maybe) => {
+    const scan = (rules, href, counts, active, maybe, page) => {
       for (const r of rules) {
         if (r.cssRules && !r.selectorText) {
           let on = active
@@ -1519,7 +1811,7 @@
           if (r.media) on = on && matchMedia(r.media.mediaText).matches
           else if (typeof CSSSupportsRule !== 'undefined' && r instanceof CSSSupportsRule) on = on && CSS.supports(r.conditionText)
           else unsure = true
-          scan(r.cssRules, href, counts, on, unsure)
+          scan(r.cssRules, href, counts, on, unsure, page)
           continue
         }
         if (!r.style || !r.selectorText) continue
@@ -1537,7 +1829,7 @@
             if (!r.style.getPropertyValue(L)) continue
             const imp = r.style.getPropertyPriority(L) === 'important'
             const b = best[k]
-            if (!b || imp > b.imp || (imp === b.imp && (spec > b.spec || (spec === b.spec && order >= b.order)))) best[k] = { sel: r.selectorText, href, n, imp, spec, order, maybe }
+            if (!b || imp > b.imp || (imp === b.imp && (spec > b.spec || (spec === b.spec && order >= b.order)))) best[k] = { sel: r.selectorText, href, n, imp, spec, order, maybe, page, raw: r.style.getPropertyValue(k) }
             break
           }
         }
@@ -1546,48 +1838,95 @@
     // 页面里的几段 <style> 合起来数（服务端在整个 HTML 里按第几条找）；外链的样式表各数各的（同一个文件引了两次也不累加）
     const countsOf = new Map()
     for (const sheet of document.styleSheets) {
-      if (sheet.disabled) continue
       const mq = sheet.media && sheet.media.mediaText
-      if (mq && !matchMedia(mq).matches) continue // media="print" 这种
+      const active = !sheet.disabled && (!mq || matchMedia(mq).matches) // media="print" 或 disabled 不生效
       let rules
       try { rules = sheet.cssRules } catch { continue }
       const href = sheetHref(sheet)
       const own = sheet.ownerNode
       const external = !!sheet.href || !!(own && own.getAttribute && own.getAttribute('data-href'))
+      // 非生效的本页 <style>：不参与胜出，但照样累加选择器序号 n，与服务端 core.js ruleAt 全文件计数保持一致
+      if (!active) {
+        if (!external && !ownSheet(own)) {
+          if (!countsOf.has(href)) countsOf.set(href, new Map())
+          scan(rules, href, countsOf.get(href), false, false, true)
+        }
+        continue
+      }
+      // 插件自己塞的：照样参与比谁胜出，但另外数、标成「大概」（右侧栏不拿它去写回）
+      if (ownSheet(own)) { scan(rules, href, new Map(), true, true, false); continue }
       if (!external && !countsOf.has(href)) countsOf.set(href, new Map())
-      scan(rules, href, external ? new Map() : countsOf.get(href), true, false)
+      scan(rules, href, external ? new Map() : countsOf.get(href), true, false, !external)
     }
     const out = {}
+    const shares = new Map() // 同一条规则管好几项：同类数一遍就够
     for (const k of keys) {
       const b = best[k]
       const inl = (LONGHANDS[k] || [k]).find((L) => el.style.getPropertyValue(L))
-      const sh = b && b.sel.length <= 200 && keys === STYLE_KEYS ? sharedOf(el, b.sel) : null
+      if (!shares.has(b && b.sel)) shares.set(b && b.sel, b && b.sel.length <= 200 && keys === STYLE_KEYS ? sharedOf(el, b.sel) : null)
+      const sh = shares.get(b && b.sel)
       const share = sh ? { cls: sh.cls, cnt: sh.cnt, uni: sh.uni, sig: sh.sig } : {}
+      const pg = b && b.page && !b.maybe ? { page: true } : {}
       // imp：现在生效的这个值带 !important（行内的、规则的都算）：预览和保存都照样带，不然第二次调同一个元素会被规则盖回去
       const inlImp = !!inl && el.style.getPropertyPriority(inl) === 'important'
-      if (inl && (!b || !b.imp || inlImp)) out[k] = { inline: true, ...(b ? { sel: clip(b.sel, 200), href: b.href, n: b.n, ...share, ...(b.maybe ? { maybe: true } : {}) } : {}), ...(inlImp ? { imp: true } : {}) }
-      else if (b) out[k] = { sel: clip(b.sel, 200), href: b.href, n: b.n, ...share, ...(b.maybe ? { maybe: true } : {}), ...(b.imp ? { imp: true } : {}) }
+      if (inl && (!b || !b.imp || inlImp)) out[k] = { inline: true, ...(b ? { sel: clip(b.sel, 200), href: b.href, n: b.n, ...share, ...pg, ...(b.maybe ? { maybe: true } : {}) } : {}), ...(inlImp ? { imp: true } : {}) }
+      else if (b) out[k] = { sel: clip(b.sel, 200), href: b.href, n: b.n, ...share, ...pg, ...(b.maybe ? { maybe: true } : {}), ...(b.imp ? { imp: true } : {}) }
+      if (raw) raw[k] = inl && (!b || !b.imp || inlImp) ? el.style.getPropertyValue(k) : b ? b.raw || '' : ''
     }
     return out
   }
 
+  /** 面板上的几项读哪个计算值（简写读上边 / 左上那一项） */
+  const COMPUTED_OF = { background: 'background-color', 'border-radius': 'border-top-left-radius', 'border-width': 'border-top-width', 'border-style': 'border-top-style', 'border-color': 'border-top-color' }
+  const MEDIA_TAG = /^(img|svg|video|canvas|picture|iframe|audio|object|embed)$/
   /** 右侧栏要的：名字、选择器、源码里怎么找到它（loc）、现在的几项样式、它们各来自哪条规则 */
   function styleInfo(el) {
     const cs = getComputedStyle(el)
     const tag = el.tagName.toLowerCase()
     const same = [...document.getElementsByTagName(tag)]
     const css = {}
-    for (const k of STYLE_KEYS) css[k] = k === 'background' ? cs.backgroundColor : k === 'border-radius' ? cs.borderTopLeftRadius : cs.getPropertyValue(k)
+    for (const k of STYLE_KEYS) css[k] = cs.getPropertyValue(COMPUTED_OF[k] || k)
+    // 新版 Chrome 有时把 flex-start / flex-end 报成 flow-start / flow-end：面板按写法认，统一成 flex-*
+    for (const k of ['justify-content', 'align-items']) css[k] = String(css[k] || '').replace(/\bflow-(start|end)\b/g, 'flex-$1')
+    const raw = {}
+    const rules = rulesOf(el, STYLE_KEYS, raw)
+    // 宽高：计算值永远是像素，看不出写的是「自动」还是「填满」；照写法给（没写就是 auto），像素另外给（面板「像素」那一档的起点）
+    for (const k of ['width', 'height']) css[k] = /^[\w\s#%.,()+-]{1,80}$/.test(raw[k] || '') ? raw[k].trim() : 'auto'
+    const r = el.getBoundingClientRect()
     return {
       name: nameOf(el),
       selector: cssPath(el),
       text: textOf(el),
-      loc: { tag, n: same.indexOf(el), total: same.length, id: el.getAttribute('id') || '', cls: [...el.classList] },
+      loc: { sig: editSig, pickedAt: Date.now(), tag, n: same.indexOf(el), total: same.length, id: el.getAttribute('id') || '', cls: [...el.classList] },
       css,
       vars: varsOf(el),
-      rules: rulesOf(el),
+      rules,
       gradient: cs.backgroundImage !== 'none',
-      layout: /flex|grid/.test(cs.display),
+      // 面板按元素类型展开：flex / grid 容器、图片视频这类、有没有自己的字
+      layout: /flex/.test(cs.display) ? 'flex' : /grid/.test(cs.display) ? 'grid' : '',
+      isMedia: MEDIA_TAG.test(tag),
+      hasText: [...el.childNodes].some((x) => x.nodeType === 3 && /\S/.test(x.nodeValue || '')),
+      box: { width: Math.round(r.width), height: Math.round(r.height) },
+    }
+  }
+
+  /** 读文件里的样子：这个元素正套着调样式的预览时，先撤掉预览再量，量完放回去（关掉过渡，免得量到动画中间的值、放回时闪一下） */
+  function baseInfo(el) {
+    if (!el || el !== styleEl) return styleInfo(el)
+    const cur = el.getAttribute('style')
+    if (cur === styleOrig) return styleInfo(el)
+    const still = () => el.style.setProperty('transition', 'none', 'important')
+    try {
+      styleRevert()
+      still()
+      return styleInfo(el)
+    } finally {
+      if (cur === null) el.removeAttribute('style')
+      else el.setAttribute('style', cur)
+      still()
+      void getComputedStyle(el).fontSize
+      if (cur === null) el.removeAttribute('style')
+      else el.setAttribute('style', cur)
     }
   }
 
@@ -1597,8 +1936,19 @@
     else styleEl.setAttribute('style', styleOrig)
   }
 
+  // 同类一起改时预览也套在同类别的元素上（不然拖着只看见选中的那一个在变）：[[元素, 原来的 style 属性]]
+  let shareEls = []
+  function shareRevert() {
+    for (const [x, o] of shareEls) {
+      if (o === null) x.removeAttribute('style')
+      else x.setAttribute('style', o)
+    }
+    shareEls = []
+  }
+
   function styleSelect(el) {
     if (el === styleEl) return
+    shareRevert()
     styleRevert()
     styleEl = el
     styleOrig = el ? el.getAttribute('style') : null
@@ -1609,7 +1959,8 @@
   /** css：属性 → 值（这次一共改了哪些）；每次从原样重来，去掉的那项就回去了 */
   let styleImpEl = null
   let styleImp = new Set()
-  function styleApply(css) {
+  function styleApply(css, share = '') {
+    shareRevert()
     if (!styleEl) return
     styleRevert()
     // 胜出的规则带 !important（行内没带）：预览也带上，不然拖了看不出变化（保存时右侧栏一样带）
@@ -1619,9 +1970,16 @@
       try { r = rulesOf(styleEl) } catch { r = {} }
       styleImp = new Set(Object.keys(r).filter((k) => r[k] && r[k].imp))
     }
-    for (const [k, v] of Object.entries(css || {})) {
-      if (!STYLE_KEYS.includes(k) || typeof v !== 'string' || !v) continue
-      styleEl.style.setProperty(k, v, styleImp.has(k) ? 'important' : '')
+    const entries = Object.entries(css || {}).filter(([k, v]) => STYLE_KEYS.includes(k) && typeof v === 'string' && v)
+    if (entries.length && typeof share === 'string' && share && share.length <= 400) {
+      let list = []
+      try { list = [...document.querySelectorAll(share)] } catch { list = [] }
+      shareEls = list.filter((x) => x !== styleEl && !(x.closest && x.closest('[data-dsh-design]'))).slice(0, 400).map((x) => [x, x.getAttribute('style')])
+    }
+    for (const [k, v] of entries) {
+      const pr = styleImp.has(k) ? 'important' : ''
+      styleEl.style.setProperty(k, v, pr)
+      for (const [x] of shareEls) x.style.setProperty(k, v, pr)
     }
     placePin()
   }
@@ -1631,6 +1989,7 @@
     if (!picking) return
     picking = false
     removeEventListener('keydown', onKey, true)
+    for (const event of ['click','submit','auxclick']) removeEventListener(event, blockActivation, true)
     unmount()
   }
 
@@ -1671,11 +2030,10 @@
   try { Object.defineProperty(window, '__ddpBusy', { value: () => picking || textEdit || styleOn, configurable: true }) } catch { /* 页面占了 */ }
   let editUi = null
   let editing = null // { span, node, before, nth }
-  let editLang = 'zh'
-  // 正在改的那段字上面的小标签：什么字 · 字号 / 粗细（和右侧栏灵动条上的按键提示一起看）
+  // 正在改的那段字上面的小标签：元素类型和字号（和右侧栏灵动条上的按键提示一起看）
   const ED_TX = {
-    zh: { h: '标题', p: '正文', button: '按钮', a: '链接', label: '标签', li: '列表', text: '文字', w7: '粗', w5: '中', w4: '常规' },
-    en: { h: 'Heading', p: 'Body', button: 'Button', a: 'Link', label: 'Label', li: 'List', text: 'Text', w7: 'Bold', w5: 'Medium', w4: 'Regular' },
+    zh: { h: '标题', p: '正文', button: '按钮', a: '链接', label: '标签', li: '列表', text: '文字' },
+    en: { h: 'Heading', p: 'Body', button: 'Button', a: 'Link', label: 'Label', li: 'List', text: 'Text' },
   }
 
   function countIn(hay, needle) {
@@ -1732,9 +2090,12 @@ background:linear-gradient(100deg,#a594ff,#5ec8f2 55%,#67e0c3);color:#0b1020;fon
 @media (prefers-reduced-motion:reduce){.tag{animation:none}}
 .hint{position:fixed;left:50%;top:10px;transform:translateX(-50%) scale(var(--k, 1));transform-origin:50% 0;z-index:2147483647;pointer-events:none;padding:6px 12px;border-radius:999px;
 background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-ui,sans-serif;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.25)}</style>
-<div class="box"></div><div class="tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 6h14M12 6v13"/></svg><span></span></div><div class="hint">点文字直接改 · 回车保存 · Esc 退出</div>`
+<div class="box"></div><div class="tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 6h14M12 6v13"/></svg><span></span></div><div class="hint">${uiLang === 'en' ? 'Click text to edit. Enter saves, Esc exits.' : '点文字直接改，回车保存，Esc 退出'}</div>`
     editUi = { host: hostEl, box: root.querySelector('.box'), hint: root.querySelector('.hint'), tag: root.querySelector('.tag') }
+    // 用了组件的屏（#30）：改的字不直接写文件、交给模型改——一进来就说清楚（不管之前看没看过提示）
+    // 右侧栏自己有提示条（hint=false）时这里不再挂一条：组件的事由右侧栏那条说（editing 带 comp）
     if (!hint) editUi.hint.style.display = 'none'
+    else if (usesComps()) editUi.hint.textContent = uiLang === 'en' ? 'This screen uses components. The model applies your text edits. Esc exits.' : '这屏用了组件，改的字会交给模型去改，Esc 退出'
     document.documentElement.appendChild(hostEl)
   }
 
@@ -1758,12 +2119,11 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     const tg = editUi.tag
     if (!span || !span.isConnected) { tg.style.display = 'none'; return }
     const el = span.parentElement || span
-    const tx = ED_TX[editLang] || ED_TX.zh
+    const tx = ED_TX[uiLang] || ED_TX.zh
     const tn = el.closest('h1,h2,h3,h4,h5,h6,button,a,label,li,p')
     const kind = !tn ? tx.text : /^H\d$/.test(tn.tagName) ? tx.h : tx[tn.tagName.toLowerCase()] || tx.text
     const cs = getComputedStyle(el)
-    const w = parseInt(cs.fontWeight, 10) || 400
-    tg.querySelector('span').textContent = `${kind} · ${Math.round(parseFloat(cs.fontSize) || 0)} / ${w >= 600 ? tx.w7 : w >= 500 ? tx.w5 : tx.w4}`
+    tg.querySelector('span').textContent = `${kind} ${Math.round(parseFloat(cs.fontSize) || 0)}px`
     const r = span.getBoundingClientRect()
     Object.assign(tg.style, { display: 'flex', left: Math.max(2, r.left - 3) + 'px', top: Math.max(20 * K, r.top - 5) + 'px' })
   }
@@ -1798,13 +2158,16 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     editing = { span, node, before, nth, raw: node.data }
     editBox(null)
     editTag(span)
-    post({ type: 'editing', on: true })
+    post({ type: 'editing', on: true, ...(usesComps() ? { comp: true } : {}) })
     span.focus()
     const sel = getSelection()
     const range = document.createRange()
     range.selectNodeContents(span)
     sel.removeAllRanges()
     sel.addRange(range)
+    const comp = usesComps() && span.closest('[data-dsh-c]')
+    editing.source = { sig: editSig, before, nth, href: here(), ...(comp ? { comp: String(comp.getAttribute('data-dsh-c') || '').slice(0, 64) } : {}) }
+    span.addEventListener('input', () => { if (editing?.span === span) post({ type: 'editDraft', ...editing.source, after: normWs(span.innerText) }) })
     span.addEventListener('blur', () => finishEdit(true), { once: true })
   }
 
@@ -1814,11 +2177,11 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     if (!ed) return
     editing = null
     editTag(null)
-    post({ type: 'editing', on: false })
     const after = normWs(ed.span.innerText)
     const text = document.createTextNode(save && after ? ed.raw.replace(ed.raw.trim(), after) : ed.raw)
     if (ed.span.parentNode) ed.span.parentNode.replaceChild(text, ed.span)
-    if (save && after && after !== ed.before) post({ type: 'edited', before: ed.before, after, nth: ed.nth, href: here() })
+    if (save && after && after !== ed.before) post({ type: 'edited', ...ed.source, after })
+    post({ type: 'editing', on: false })
   }
 
   function onEditKey(e) {
@@ -1832,8 +2195,7 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     if (e.key === 'Escape') { e.preventDefault(); post({ type: 'editDone' }) }
   }
 
-  function setTextEdit(on, hint = true, lang) {
-    if (lang) editLang = lang === 'en' ? 'en' : 'zh'
+  function setTextEdit(on, hint = true) {
     if (on === textEdit) return
     if (on && styleOn) setStyleMode(false)
     textEdit = on
@@ -1910,12 +2272,6 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     return { path, state, back, hash: u.hash, more: [...u.searchParams.keys()].some((k) => k !== 'state') }
   }
 
-  /** 这个元素点了会跳到同一个站点的哪一页（路径）；不是跳页的给 '' */
-  function linkPath(el) {
-    const l = linkTo(el)
-    return l ? l.path : ''
-  }
-
   const LINK_SEL = 'a[href], [data-href], [data-to], [onclick]'
 
   /** 页面里跳到别的屏的地方：路径 + 在视口里的位置（画布上从这里画一条线到那一屏）
@@ -1961,6 +2317,13 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
   // 先报一次，尺寸变了 / 过一会儿再算，位置不一样了就补报（画布连线跟着更新）
   let linkSig = ''
   let linkTimer = 0
+  // 设计变量也一样：画幅变了（拖窄过了断点，手机宽度下的覆盖生效）来源可能跟着变，补报给右侧栏（试穿保存按它写）
+  let tokSig = ''
+  function firstTokens() {
+    const tokens = tokensOf()
+    tokSig = JSON.stringify(tokens.map((tk) => [tk.name, tk.href, tk.alias, tk.noTry]))
+    return tokens
+  }
   function firstLinks() {
     const links = linksOf(true)
     linkSig = JSON.stringify(links)
@@ -1971,9 +2334,14 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
   function resendLinks() {
     const links = linksOf(true)
     const sig = JSON.stringify(links)
-    if (sig === linkSig) return
+    const tokens = tokensOf()
+    // 只看来源变没变（值跟着试穿、拖滑块变，不算）
+    const ts = JSON.stringify(tokens.map((tk) => [tk.name, tk.href, tk.alias, tk.noTry]))
+    if (sig === linkSig && ts === tokSig) return
     linkSig = sig
-    post({ type: 'links', links })
+    const withTokens = ts !== tokSig
+    tokSig = ts
+    post({ type: 'links', links, ...(withTokens ? { tokens } : {}) })
   }
 
   if (STRICT) {
@@ -2008,6 +2376,17 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
 
   // 演示：点了跳页的地方，不在 iframe 里直接跳，告诉右侧栏换一屏（带过场动画）
   // 远程看也是：沙盒里的页面跳不过去（地址指着电脑本机），由右侧栏打包那一页换上来
+  let interacting = false, historyKeys = false
+  addEventListener('keydown', event => {
+    if (parentWin && historyKeys && !editing && !demo && !event.defaultPrevented && window.__dshForwardHistoryKey?.(event)) event.preventDefault()
+  })
+  function leaveInteraction(event) {
+    if (!interacting || !event.isTrusted || event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false]), dialog[open], [role=dialog]')) return
+    event.preventDefault()
+    post({ type:'leaveInteraction' })
+  }
+  addEventListener('keydown', leaveInteraction)
   let demo = false
   // 单看时点了「同一页换个状态」的链接（#30）：不在 iframe 里自己跳，告诉右侧栏换状态（屏名旁的「状态 ▾」跟着变）。
   // 右侧栏说了认这个（init 里 stateNav 是它让这一帧显示的那一页的路径）才拦：别的看法（对比、多尺寸）照常让页面自己跳；
@@ -2124,7 +2503,7 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     const c = pending
     pending = null
     if (opts && opts.build) build(opts.lang === 'en' ? 'en' : 'zh')
-    else if (c && c.els.length) setTimeout(() => play(c.els), 60)
+    else if (!opts?.quiet && c && c.els.length) setTimeout(() => play(c.els), 60)
     watchHmr()
   }
 
@@ -2944,12 +3323,12 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
 
   // ── 设计体检：在画好的页面上实测常见毛病，标在页面上，报给右侧栏（给人看的文字由右侧栏按界面语言拼） ──
   //
-  //   hscroll 超出屏幕（会横向滚动 / 被切掉） · clipped 文字被截断 · overflow 文字超出框 · overlap 文字叠在一起
-  //   contrast 对比度不够 · tap 点击区太小 · tiny 字太小 · img 图片没加载出来 · fonts 字号太杂
-  //   covered 被固定栏压住（滚到底也看不全） · tight 离固定栏太近 · jserr 页面脚本报错 · missing 样式表 / 脚本 / 字体没载出来
+  //   hscroll 超出屏幕（会横向滚动 / 被切掉），clipped 文字被截断，overflow 文字超出框，overlap 文字叠在一起
+  //   contrast 对比度不够，tap 点击区太小，tiny 字太小，img 图片没加载出来，fonts 字号太杂
+  //   covered 被固定栏压住（滚到底也看不全），tight 离固定栏太近，jserr 页面脚本报错，missing 样式表 / 脚本 / 字体没载出来
   //   mockmiss 页面用到的字段模拟数据里没有
   //   capsule 小程序右上角的胶囊（微信画的，页面盖不住）挡住了字或按钮
-  //   island 灵动岛挡住了字或按钮 · homebar 底栏里的字、图标伸进底部横条区 · tabbar 标签栏超过 5 项 · navbar 小程序这屏没有导航栏
+  //   island 灵动岛挡住了字或按钮，homebar 底栏里的字、图标伸进底部横条区，tabbar 标签栏超过 5 项，navbar 小程序这屏没有导航栏
   //   winctl 桌面软件的窗口按钮（Mac 红绿灯 / Windows 右上角三个）挡住了字或按钮
   // 有意为之的不报：省略号（text-overflow: ellipsis）、行数截断（line-clamp）、可以滚动的区域（轮播）、很淡的装饰大字。
 
@@ -3297,6 +3676,47 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     return false
   }
 
+  /**
+   * 栏上凸出来的那块（底栏中间的「+」圆钮、顶栏垂下来的头像）：栏本身没压住、凸出来的压住了也算。
+   * 栏外面的字被它盖住 → covered（要再多留边距）；栏里自己的字（「记一笔」）被它盖住 → overlap。
+   */
+  function bumpCheck(add, atoms, bar, edge, covered) {
+    const b = bar.r
+    const bumps = []
+    for (const d of bar.el.querySelectorAll('*')) {
+      if (isOurs(d) || bumps.some((x) => x.el.contains(d))) continue
+      const r = d.getBoundingClientRect()
+      if (r.width < 12 || r.height < 12) continue
+      if ((edge === 'bottom' ? b.top - r.top : r.bottom - b.bottom) < 4) continue
+      if (hiddenChain(d)) continue
+      bumps.push({ el: d, r })
+    }
+    for (const bump of bumps) {
+      const p = bump.r
+      for (const a of atoms) {
+        if (covered.has(a.el) || bump.el.contains(a.el) || a.el.contains(bump.el)) continue
+        const inBar = bar.el.contains(a.el)
+        for (const r of textRects(a.el)) {
+          const l = Math.max(r.l, p.left), rr = Math.min(r.r, p.right)
+          if (rr - l < 2) continue
+          // 栏外的字只看伸出栏的那段（栏本身压住的上面已经查过）；栏里的字看和凸块叠着的那段
+          const lo = inBar ? p.top : edge === 'bottom' ? p.top : b.bottom
+          const hi = inBar ? p.bottom : edge === 'bottom' ? b.top : p.bottom
+          const t = Math.max(r.t, lo), bt = Math.min(r.b, hi)
+          if (bt - t < 2) continue
+          const x = (l + rr) / 2, y = (t + bt) / 2
+          if (clippedAt(a.el, x, y)) continue
+          const top = topAt(x, y)
+          if (!top || !bump.el.contains(top) || !barSolid(top, bump.el)) continue
+          covered.add(a.el)
+          if (inBar) add('overlap', a.el, { other: nameOf(bump.el), otherText: ownText(bump.el).slice(0, 40), otherSel: cssPath(bump.el), px: Math.round(bt - t) }, 2)
+          else add('covered', a.el, { px: Math.round(bt - t), edge, bar: `${nameOf(bar.el)} 凸出来的 ${nameOf(bump.el)}` }, 2)
+          break
+        }
+      }
+    }
+  }
+
   function edgeCheck(add, atoms) {
     const areas = scrollAreas()
     const was = areas.map((el) => [el, el.scrollLeft, el.scrollTop])
@@ -3331,6 +3751,7 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
           }
         }
         if (near && near.d >= 0 && near.d < 8 && !covered.has(near.el)) add('tight', near.el, { px: Math.round(near.d), edge, bar: nameOf(bar.el) }, 1)
+        bumpCheck(add, atoms, bar, edge, covered)
         out.push({ edge, name: nameOf(bar.el), pos: bar.pos, h: Math.round(b.height), gap: near ? Math.round(near.d) : null })
       }
     }
@@ -3633,7 +4054,8 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
 
     // 4. 对比度（WCAG：正文 4.5，大字 3）。取底色那段装一次「量画着什么」的临时样式（见 withProbe），量完撤掉
     const sizes = new Map()
-    const tinyMin = kind === 'app' || kind === 'miniprogram' ? 10 : kind === 'tablet' || kind === 'desktop' ? 11 : kind === 'poster' || kind === 'slides' ? Math.max(12, Math.round(vw / 96)) : 12
+    // 字太小的下限：简历、单据证书按印刷算（正文 9pt 约 12px），11 起；数据大屏要远看，14 或 vw/120 取大的
+    const tinyMin = kind === 'app' || kind === 'miniprogram' ? 10 : kind === 'tablet' || kind === 'desktop' || kind === 'resume' || kind === 'document' ? 11 : kind === 'poster' || kind === 'slides' ? Math.max(12, Math.round(vw / 96)) : kind === 'bigscreen' ? Math.max(14, Math.round(vw / 120)) : 12
     let pool = null
     const poolOf = () => pool || (pool = paintPool()) // 有字不在屏幕里才建
     withProbe(() => { for (const a of atoms) {
@@ -3658,8 +4080,8 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
       if (cr < need - 0.05) add('contrast', el, { ratio: Math.round(cr * 100) / 100, need, fg: hex(fg), bg: hex(bd.color) }, cr < need * 0.75 ? 2 : 1)
     } })
 
-    // 5. 点击区太小（App / 小程序 / 平板 44，网页 24；文字中间的链接不算）
-    const minTap = kind === 'app' || kind === 'miniprogram' || kind === 'tablet' ? 44 : kind === 'web' || kind === 'email' || kind === 'desktop' || kind === 'dshplugin' || kind === 'framed' ? 24 : 0
+    // 5. 点击区太小（App / 小程序 / 平板 44，网页 24，嵌入式屏幕小屏 36、一般 44；文字中间的链接不算）
+    const minTap = kind === 'embedded' ? (vw <= 480 ? 36 : 44) : kind === 'app' || kind === 'miniprogram' || kind === 'tablet' ? 44 : kind === 'web' || kind === 'email' || kind === 'desktop' || kind === 'dshplugin' || kind === 'framed' ? 24 : 0
     if (minTap) {
       const small = []
       for (const el of body.querySelectorAll(CLICKABLE)) {
@@ -3730,9 +4152,10 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
       if (short || tail <= 2.2) { add('wrap', a.el, { lines: tops.length }, 1); wraps++ }
     }
 
-    // 10. 字号太杂（整屏一条）
+    // 10. 字号太杂（整屏一条）。嵌入式屏幕每个字号都要单独转一份字库（占 Flash），最多 4 种
     const used = [...sizes.keys()].sort((x, y) => x - y)
-    if (used.length > 7) add('fonts', null, { sizes: used }, 1)
+    const fontMax = kind === 'embedded' ? 4 : 7
+    if (used.length > fontMax) add('fonts', null, { sizes: used, max: fontMax }, 1)
 
     // 11. 固定栏压住内容 / 贴得太近
     const edges = edgeCheck(add, atoms)
@@ -3765,6 +4188,8 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     if (kind === 'diagram') smallTextCheck(add, vw)
     // 17. DSH 插件：外框被改动（结构、文字、样式和模板对不上）
     frameCheck(add, kind)
+    // 18. 嵌入式屏幕：整屏放不下、板子上画不出来的写法、字体太多
+    if (kind === 'embedded') embeddedCheck(add, atoms)
 
     issues.sort((x, y) => y.sev - x.sev)
     const se0 = se()
@@ -4532,6 +4957,78 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     }
   }
 
+  /** 一层样式里 LVGL（单片机上的图形库）画不出来、或者要额外打开开关才画得出来的写法 → 代号列表 */
+  function emfxOf(cs) {
+    const out = []
+    const none = (v) => !v || v === 'none'
+    if (!none(cs.backdropFilter) || !none(cs.webkitBackdropFilter)) out.push('backdrop')
+    if (!none(cs.filter)) out.push('filter')
+    if (cs.mixBlendMode && cs.mixBlendMode !== 'normal') out.push('blend')
+    if (!none(cs.textShadow)) out.push('tshadow')
+    if (!none(cs.boxShadow)) {
+      const n = cs.boxShadow.replace(/\([^)]*\)/g, '').split(',').length
+      if (n > 1 || /\binset\b/.test(cs.boxShadow)) out.push('shadow')
+    }
+    const bg = cs.backgroundImage || ''
+    if (/(radial|conic)-gradient\(/.test(bg)) out.push('grad')
+    else {
+      for (const m of bg.matchAll(/linear-gradient\(((?:[^()]|\([^()]*\))*)\)/g)) {
+        const body = m[1]
+        const deg = /^\s*(-?[\d.]+)deg/.exec(body)
+        const corner = /^\s*to\s+(top|bottom)\s+(left|right)|^\s*to\s+(left|right)\s+(top|bottom)/.test(body)
+        const stops = (body.match(/(rgba?|hsla?|color|oklch|oklab|lab|lch)\(|#[0-9a-f]{3,8}\b|\btransparent\b/gi) || []).length
+        if (corner || (deg && Math.abs(parseFloat(deg[1])) % 90 > 0.5) || stops > 2) { out.push('grad'); break }
+      }
+    }
+    if (/^matrix3d/.test(cs.transform || '') || !none(cs.perspective)) out.push('3d')
+    if (!none(cs.clipPath)) out.push('clip')
+    if (!none(cs.maskImage) || !none(cs.webkitMaskImage)) out.push('mask')
+    return out
+  }
+
+  /** 嵌入式屏幕：板子上没有滚动条、画不出模糊这类效果、字库按字体单独转（占 Flash） */
+  function embeddedCheck(add, atoms) {
+    // 整屏放不下：页面能往下滚，或者字 / 按钮跑到屏幕下面去了（html、body 或最外层容器 overflow: hidden 时页面不滚，多出来的直接被裁掉）。
+    // 在能滚的容器（overflow: auto 的长列表）里的不算
+    const vh = innerHeight
+    const de = document.scrollingElement || document.documentElement
+    let bottom = Math.ceil(de.scrollHeight)
+    const inScroller = (el) => {
+      for (let e = el.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowY)) return true
+      return false
+    }
+    for (const a of atoms) {
+      const b = Math.max(...a.rects.map((r) => r.b)) + scrollY
+      if (b > vh + 2 && b > bottom && !inScroller(a.el)) bottom = Math.ceil(b)
+    }
+    for (const el of document.body.querySelectorAll(CLICKABLE)) {
+      if (isOurs(el) || inFrame(el)) continue
+      const r = el.getBoundingClientRect()
+      const b = r.bottom + scrollY
+      if (r.width >= 1 && r.height >= 1 && b > vh + 2 && b > bottom && !hiddenChain(el) && !inScroller(el)) bottom = Math.ceil(b)
+    }
+    if (bottom > vh + 2) add('emfit', null, { h: bottom, vh }, 2)
+    const all = document.body.getElementsByTagName('*')
+    for (let i = 0, seen = 0; i < all.length && seen < 3000; i++) {
+      const el = all[i]
+      if (isOurs(el) || el.closest('dsh-design-picker,dsh-design-fx,dsh-design-edit,script,style,noscript,template,head') || inFrame(el)) continue
+      seen++
+      const cs = getComputedStyle(el)
+      if (cs.display === 'none' || cs.display === 'contents') continue
+      const fx = emfxOf(cs)
+      if (!fx.length) continue
+      const r = el.getBoundingClientRect()
+      if (r.width < 1 || r.height < 1 || hiddenChain(el)) continue
+      add('emfx', el, { fx }, 1)
+    }
+    const fams = new Set()
+    for (const a of atoms) {
+      const f = String(a.cs.fontFamily || '').split(',')[0].replace(/["']/g, '').trim()
+      if (f) fams.add(f)
+    }
+    if (fams.size > 2) add('emfont', null, { n: fams.size, names: [...fams].slice(0, 5).join(' / ') }, 1)
+  }
+
   /** 图表（diagram.css）的结构问题：连线是样式按结构画的，结构写错了线就对不上 */
   function diagramCheck(add, kind, vw) {
     const de = document.scrollingElement || document.documentElement
@@ -5273,13 +5770,21 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     const { root } = fxRoot()
     issues.forEach((it, i) => {
       if (!it.el) return
-      const b = document.createElement('div')
-      b.className = 'ck' + (it.sev > 1 ? ' hi' : '')
+      // 同一个元素的几条问题共用一个框，序号并排（不然框叠框、序号压序号，只看得到最后一个）
+      let mk = checkMarks.find((x) => x.el === it.el)
+      if (!mk) {
+        const b = document.createElement('div')
+        b.className = 'ck'
+        b.append(document.createElement('i'))
+        root.append(b)
+        mk = { node: b, el: it.el }
+        checkMarks.push(mk)
+      }
+      if (it.sev > 1) mk.node.classList.add('hi')
       const t = document.createElement('b')
+      if (it.sev > 1) t.className = 'hi'
       t.textContent = String(i + 1)
-      b.append(t)
-      root.append(b)
-      checkMarks.push({ node: b, el: it.el })
+      mk.node.firstChild.append(t)
     })
     placeMarks()
   }
@@ -5795,9 +6300,11 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     if (!parentWin || e.source !== parentWin || !parentOrigins.includes(e.origin)) return
     const d = e.data
     if (!d || d.dshDesign !== 1) return
-    if (d.type === 'pick') start(d.hint !== false)
+    if (d.lang === 'en' || d.lang === 'zh') uiLang = d.lang
+    if (d.type === 'pick') start(d.hint !== false,d.context,d.select === true)
+    else if (d.type === 'selAct') selAct(String(d.act || ''))
     else if (d.type === 'cancel') { if (!styleOn) stop(true) }
-    else if (d.type === 'init') { if (d.relay) relay(); stateNav = typeof d.stateNav === 'string' ? d.stateNav : ''; boot(d.seed || null) }
+    else if (d.type === 'init') { if (d.relay) relay(); historyKeys = d.historyKeys === true; stateNav = typeof d.stateNav === 'string' ? d.stateNav : ''; boot(d.seed || null) }
     else if (d.type === 'files') { relay(); onFiles(String(d.file || ''), Array.isArray(d.files) ? d.files : null) }
     else if (d.type === 'reveal') reveal(d)
     else if (d.type === 'zoom') setK(1 / (Number(d.z) || 1))
@@ -5816,11 +6323,21 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     else if (d.type === 'annotFocus') { holdScroll(); focusAnnot(String(d.id || '')) }
     else if (d.type === 'annotHit') hitAnnot(Number(d.x), Number(d.y))
     else if (d.type === 'theme') { setDark(d.dark); postTop(); setTimeout(postTop, 400) }
+    else if (d.type === 'interaction') interacting = !!d.on
     else if (d.type === 'demo') demo = !!d.on
-    else if (d.type === 'edit') setTextEdit(!!d.on, d.hint !== false, d.lang)
+    else if (d.type === 'edit') setTextEdit(!!d.on, d.hint !== false)
     else if (d.type === 'styleMode') setStyleMode(!!d.on)
+    else if (d.type === 'readStyle' && styleOn) {
+      let el
+      try { el = document.querySelector(d.selector) } catch { /* selection no longer exists */ }
+      const info = el && baseInfo(el)
+      const loc = info?.loc
+      const same = loc && loc.tag === d.loc?.tag && loc.id === d.loc.id &&
+        (loc.id || (loc.n === d.loc.n && loc.total === d.loc.total && loc.cls.join(' ') === (d.loc.cls || []).join(' ')))
+      post({ type: 'styleRefreshed', request: d.request, payload: same ? info : null })
+    }
     else if (d.type === 'styleSel') onStyleSel(d.selector)
-    else if (d.type === 'style') { styleApply(d.css); queueTop() }
+    else if (d.type === 'style') { styleApply(d.css, typeof d.share === 'string' ? d.share : ''); queueTop() }
     else if (d.type === 'tweak') { applyTweak(d.vars, d.attrs, d.fonts); queueTop() }
     else if (d.type === 'sync') setSync(!!d.on, !!d.slot)
     else if (d.type === 'scrollTo') syncTo(d.x, d.y)
@@ -5849,6 +6366,8 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
         winctl: (how) => showWinCtl(how),
         /** 调节滑块的值套到页面上（和右侧栏拖的时候一样） */
         tweak: (vars, attrs) => { applyTweak(vars, attrs); return true },
+        /** 页面上的设计变量（和发给右侧栏的一样：每个变量记生效那条声明的出处） */
+        tokens: () => tokensOf(),
         settle: () => settle().then(() => true),
         /** 业务标注定位得到吗（只找，不画）：[{ id, how, count }] */
         annots: async (list) => {
@@ -5947,12 +6466,24 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     return p
   }
 
-  /** 改的全是别的 HTML 页面（画布里另一屏）→ 跟这一页没关系，不用刷新 */
+  /** 改的全是别的 HTML 页面（画布里另一屏）→ 跟这一页没关系，不用刷新。这页用到的组件文件（#30，components/x.html）改了不算别的 */
   function othersOnly(files) {
     if (!Array.isArray(files) || !files.length) return false
     const me = selfRel()
-    return files.every((f) => /\.html?$/i.test(f) && String(f).replace(/\\/g, '/') !== me)
+    const deps = compDeps()
+    // 页面里有没展开的 <c-…>（还没有 components/ 时原样放着）：组件文件建出来了也要刷新
+    let raw = null
+    const rawC = () => (raw === null ? (raw = [...document.querySelectorAll('*')].some((el) => el.localName.startsWith('c-') && !customElements.get(el.localName))) : raw)
+    return files.every((f) => { const r = String(f).replace(/\\/g, '/'); return /\.html?$/i.test(r) && r !== me && !deps.has(r) && !(r.startsWith('components/') && rawC()) })
   }
+
+  /** 这页用到的组件文件（服务端展开时写在 <meta name="dsh-comp-deps">；含还没建的，建了也要刷新） */
+  function compDeps() {
+    const m = document.querySelector('meta[name="dsh-comp-deps"]')
+    return new Set(String((m && m.getAttribute('content')) || '').split(',').filter(Boolean))
+  }
+  /** 这页用没用组件（#30）：用了的改字、调样式交给模型 */
+  const usesComps = () => !!document.querySelector('meta[name="dsh-comp-deps"]')
 
   /** 目录里有文件改了（file 是最后一个，files 是这一批全部；空的 = 不知道改了啥） */
   function onFiles(file, files) {

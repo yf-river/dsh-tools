@@ -11,6 +11,7 @@
  */
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { listScreens } from '../core.js'
 import crypto from 'node:crypto'
@@ -18,12 +19,28 @@ import { preparePack, installPack, baseFor, UseError } from './use.js'
 import { MarketError, STALE_MS } from './market.js'
 import { checkPack, message, cleanPath } from './policy.js'
 import { mergePast } from '../works.js'
+import { resolvePath } from '../tools/shared.js'
 
 const ERR = { gone: 410, stale: 409, nokeys: 503, off: 503, offline: 503, timeout: 504, mismatch: 422, pack: 422, path: 422, http: 502, host: 502, integrity: 502, big: 502, json: 502 }
 
 const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex')
 // 包里这几样不装：清单（我们自己写 system.json）、source/（设计台自己放预览图和提取素材的地方；审核也不收）
 const SKIP = (p) => p === 'design.json' || p === 'system.json' || /^source\//i.test(p)
+
+/** 新目录可以递归创建，最近一层已存在的上级必须是目录。 */
+function validDest(base) {
+  if (base.includes('\0') || base === path.dirname(base)) return false
+  try {
+    let existing = base
+    while (!fs.lstatSync(existing, { throwIfNoEntry: false })) {
+      const parent = path.dirname(existing)
+      if (parent === existing) return false
+      existing = parent
+    }
+    const real = fs.realpathSync(existing)
+    return real !== path.dirname(real) && fs.statSync(real).isDirectory()
+  } catch { return false }
+}
 
 /** 写文件：先写同目录的临时文件再改名换上（原来那个文件的 inode 不动，就算是硬链接也不会连带改到别处） */
 function writeAtomic(abs, data) {
@@ -163,13 +180,14 @@ export function installSystem(systemsDir, e, files, { name, url = '', now = Date
  * 重装同一版不会多占。版本快照本身的预览不靠这个：装好的设计系统的旧版本一律加规矩（works.strictVersions）
  */
 export function recordSystem(library, r, e, { name, url = '', now = Date.now() } = {}) {
-  const hashes = Object.fromEntries(Object.entries(r.files || {}).filter(([p]) => /\.html?$/i.test(p)))
+  const hashes = Object.fromEntries(Object.entries(r.files || {}).filter(([p]) => /\.html?$/i.test(p) || /^rules\.md$/i.test(p)))
+  if (!Object.keys(hashes).some((k) => /^rules\.md$/i.test(k))) hashes['rules.md'] = '' // 包里没带 rules.md：以后用户写的都算用户的
   const prev = r.updated ? library.get(r.real) : null
   const keep = prev ? mergePast(prev.pastHashes, Object.values(prev.hashes || {}), new Set(Object.values(hashes))) : []
   return library.put(r.real, { title: name, kind: 'system', trust: 'market', hashes, pastHashes: keep.length ? keep : undefined, from: { id: e.id, rev: e.rev, author: (e.author && e.author.login) || '', license: e.license || '', url }, hidden: true, hiddenAt: now })
 }
 
-export function createMarketRoutes({ admit, readBody, json, tracker, library, market, open, systemsDir, log = () => {}, sessionCwd = async (id) => tracker.cwdOf(id) }) {
+export function createMarketRoutes({ admit, readBody, json, tracker, library, market, open, systemsDir, renderMarketThumb, log = () => {}, sessionCwd = async (id) => tracker.cwdOf(id), snapshot = (session) => tracker.snapshot(session) }) {
   const lang = (body) => (body && body.lang === 'en' ? 'en' : 'zh')
   const fail = (res, e) => {
     if (e instanceof MarketError) return json(res, ERR[e.code] || 502, { error: e.code, x: e.x })
@@ -197,9 +215,24 @@ export function createMarketRoutes({ admit, readBody, json, tracker, library, ma
     res.end(buf)
   }
 
-  function thumb(req, res) {
+  async function thumb(req, res) {
     if (!admit(req, res)) return
-    const f = market.thumbFile(new URL(req.url, 'http://x').searchParams.get('id') || '')
+    const q = new URL(req.url, 'http://x').searchParams
+    const id = q.get('id') || ''
+    if (q.has('i')) {
+      try {
+        const i = q.get('i')
+        const entry = market.entry(id)
+        if (!/^[012]$/.test(i) || entry?.type !== 'template' || q.get('r') !== entry.rev || !entry.screens?.[i]) return json(res, 404, { error: 'no screen' })
+        const staged = await market.stage(id)
+        const screen = entry.screens[i].file
+        if (staged.entry.rev !== entry.rev || !staged.files.some(f => f.path === screen)) return json(res, 404, { error: 'no screen' })
+        const fullPage = entry.screens.length === 1 && (entry.kind === 'web' || entry.kind === 'email')
+        const shot = !fullPage && market.shotFile(id, '_shots/' + screen.replace(/\.html?$/i, '.jpg'))
+        return sendBuf(res, shot || await renderMarketThumb(staged, screen), 'image/jpeg')
+      } catch (e) { return fail(res, e) }
+    }
+    const f = market.thumbFile(id)
     if (!f) return json(res, 404, { error: 'no thumb' })
     sendBuf(res, f, 'image/webp')
   }
@@ -210,7 +243,7 @@ export function createMarketRoutes({ admit, readBody, json, tracker, library, ma
     if (!b) return
     try {
       const s = await market.stage(idOf(b))
-      json(res, 200, { id: s.entry.id, rev: s.entry.rev, shots: s.shots })
+      json(res, 200, { id: s.entry.id, rev: s.entry.rev, shots: s.shots, ...(s.entry.type === 'system' ? { dir: s.dir } : {}) })
     } catch (e) { fail(res, e) }
   }
 
@@ -263,8 +296,11 @@ export function createMarketRoutes({ admit, readBody, json, tracker, library, ma
       const e = await fresh(idOf(b), String(b.rev || ''))
       if (e.type !== 'template') return json(res, 400, { error: 'type' })
       const s = await market.stage(e.id)
-      const base = baseFor(await sessionCwd(session))
-      const prepared = preparePack(s.files, { lang: lang(b) })
+      const cwd = await sessionCwd(session)
+      const dest = typeof b.dest === 'string' ? b.dest.trim() : ''
+      const base = dest ? resolvePath(dest, cwd || os.homedir()) : baseFor(cwd)
+      if (dest && !validDest(base)) return json(res, 400, { error: 'badDest' })
+      const prepared = preparePack(s.files, { lang: lang(b), localZip: false })
       const t = prepared.manifest.title
       // 最后一次 await 之后、落地之前紧挨着再查：等的这会儿可能被下架了
       stillListed(e)
@@ -272,11 +308,12 @@ export function createMarketRoutes({ admit, readBody, json, tracker, library, ma
         base,
         name: (t && (t.zh || t.en)) || e.id.split('__')[1],
         trust: 'market',
+        trial: true,
         from: { id: e.id, rev: e.rev, author: (e.author && e.author.login) || '', license: e.license || '', url: market.url(e) },
         library,
       })
-      await tracker.setTarget(session, { kind: 'file', file: r.first, root: r.dir }, { source: 'user', popup: false, kind: prepared.manifest.kind, size: prepared.manifest.size || '' })
-      json(res, 200, { snap: tracker.snapshot(session), dir: r.dir, title: t, screens: r.screens, license: prepared.manifest.license, kind: prepared.manifest.kind, flags: prepared.flags.slice(0, 20), from: { id: e.id, author: (e.author && e.author.login) || '' } })
+      await tracker.setTarget(session, { kind: 'file', file: r.first, root: r.dir, directory: true }, { source: 'user', popup: false, kind: prepared.manifest.kind, size: prepared.manifest.size || '' })
+      json(res, 200, { snap: snapshot(session), dir: r.dir, title: t, screens: r.screens, license: prepared.manifest.license, derivedFrom: typeof prepared.manifest.derivedFrom === 'string' ? prepared.manifest.derivedFrom.slice(0, 300) : '', kind: prepared.manifest.kind, trial: true, flags: prepared.flags.slice(0, 20), from: { id: e.id, author: (e.author && e.author.login) || '' } })
     } catch (e) { fail(res, e) }
   }
 

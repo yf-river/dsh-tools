@@ -168,6 +168,8 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
         '--disable-extensions', '--disable-background-networking', '--disable-sync', '--disable-default-apps', '--disable-component-update',
         '--mute-audio', '--hide-scrollbars', '--force-color-profile=srgb',
         ...(platform === 'darwin' ? ['--use-mock-keychain'] : []),
+        // Edge 会把网页登记进 Windows 的 Alt+Tab，无头时就多出点不开的卡片（#35）
+        ...(platform === 'win32' ? ['--disable-features=msWindowTabManagerPublic'] : []),
         ...(platform === 'linux' && process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : []),
         'about:blank']
       const p = launch(bin, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true })
@@ -189,17 +191,16 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
     let done
     closing = new Promise((r) => { done = r })
     const kill = setTimeout(() => { try { p.kill('SIGKILL') } catch { /* 已经退了 */ } }, platform === 'win32' ? CLOSE_MS * 5 : CLOSE_MS)
-    p.once('exit', () => { clearTimeout(kill); closing = null; done() })
-    if (platform === 'win32') {
-      try { p.stdio[3].end() } catch { /* 已经断了 */ }
+    // Windows 上到点还没自己退：连子进程一起杀（p.kill 在 Windows 上只杀得到主进程）
+    const tree = platform === 'win32' ? setTimeout(() => {
       execFile('taskkill', ['/pid', String(p.pid), '/T', '/F'], (err) => {
         if (!err) return
         log(err)
         try { p.kill() } catch { /* 已经退了 */ }
       })
-      return
-    }
-    // 先让它自己关：系统临时目录里的 com.google.Chrome.XXXXXX 只有它自己删得掉，强杀就留下了。等一会儿还没退再杀
+    }, CLOSE_MS * 3) : null
+    p.once('exit', () => { clearTimeout(kill); clearTimeout(tree); closing = null; done() })
+    // 先让它自己关（各系统一样）：它自己退才清得干净临时目录；系统临时目录里的 com.google.Chrome.XXXXXX 更是只有它自己删得掉。等一会儿还没退再杀
     try { p.stdio[3].write(`${JSON.stringify({ id: ++seq, method: 'Browser.close' })}\0`); p.stdio[3].end() } catch { /* 已经断了 */ }
   }
 
@@ -268,6 +269,8 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
         // 换深浅色媒体（prefers-color-scheme），不重开页面：存外框时浅色、深色都在真的媒体环境下量
         media: (dk) => c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dk ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }] }),
         mouse: (x, y) => c('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }), // 把鼠标挪到页面上某处（测「鼠标停在外框上」用）
+        // 截图底色透明（true）/ 恢复默认（false）：单独截某个元素、要带透明度时用
+        background: (clear) => c('Emulation.setDefaultBackgroundColorOverride', clear ? { color: { r: 0, g: 0, b: 0, a: 0 } } : {}),
         // 在页面里最后一个子 iframe 里跑一段（沙盒、不透明源的也行：开一个隔离环境，DOM 是同一份）。测 HTML 演示包用
         frameEval: async (expression) => {
           const { frameTree } = await c('Page.getFrameTree')
@@ -295,7 +298,7 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
         shot: ({ clip, quality = 82, format = 'jpeg' } = {}) => {
           const job = shooting.then(async () => {
             await c('Page.bringToFront').catch(() => {})
-            const r = await c('Page.captureScreenshot', { format, ...(format === 'jpeg' ? { quality } : {}), ...(clip ? { clip: { ...clip, scale: 1 } } : {}) })
+            const r = await c('Page.captureScreenshot', { format, ...(format === 'jpeg' ? { quality } : {}), ...(clip ? { clip: { scale: 1, ...clip }, captureBeyondViewport: true } : {}) })
             return Buffer.from(r.data, 'base64')
           })
           shooting = job.catch(() => {})

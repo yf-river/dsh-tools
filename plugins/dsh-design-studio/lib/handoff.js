@@ -14,6 +14,7 @@ import { isLibFontRel, loadFontIndex } from './fonts.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { prepare } from './look.js'
 import { allScreens } from './core.js'
@@ -23,13 +24,19 @@ import { tokensOf } from './system.js'
 import { FRAMES_DIR } from './frames.js'
 import { FRAME_MAIN, SLOT_BOX } from './slot.js'
 import { statesOfHtml } from './states.js'
-import { mockOf } from './mock.js'
+import { mockExpr, mockOf } from './mock.js'
+import { componentFiles, dirReader, expandPreview } from './comp-io.js'
+import { catalog as componentCatalog } from './components.js'
+import { tokenize } from './gallery/html.js'
+import { EMBEDDED, detectEmbeddedProject, embeddedHandoffMd, embeddedAssetsMd, embeddedVerifyMd, embeddedImageSizes, embeddedTextFonts, embeddedScreenFiles, exportEmbeddedIcons, writeEmbeddedIcons, finishEmbeddedIcons, embeddedIconsMd, embeddedIconDirOk } from './handoff-embedded.js'
+import { embeddedTarget } from './embedded-shot.js'
+export { collectEmbeddedFonts, embeddedAssetsMd, embeddedTextFonts } from './handoff-embedded.js'
 
 /**
  * 交接文档里的「页面状态」：写了几个状态的屏，列出状态、各状态用到的样式条数、哪些按钮会切到哪个状态
  * @param htmlByKey 屏 → HTML；css 共用样式表的内容（数 [data-state] 规则用）
  */
-export function statesMd(htmlByKey, css = '') {
+export function statesMd(htmlByKey, css = '', target = '') {
   const out = []
   for (const [key, html] of htmlByKey) {
     const st = statesOfHtml(html)
@@ -39,7 +46,10 @@ export function statesMd(htmlByKey, css = '') {
     const names = st.map((x, i) => `\`${x.name}\`${x.label !== x.name ? `（${x.label}）` : ''}${i === 0 ? '·默认' : ''}${uses(x.name) ? `，样式 ${uses(x.name)} 处` : ''}`)
     const go = new Set()
     for (const m of String(html).matchAll(/(?:href|data-href|data-to)\s*=\s*["']([^"'#]*?)\?state=([A-Za-z0-9_-]{1,32})/gi)) go.add(`${m[1] ? m[1].replace(/^\.?\//, '') : key} → ${m[2]}`)
-    out.push(`- ${key} 有 ${st.length} 个状态：${names.join('；')}。是同一个页面的几种样子：做成一个组件 + 状态（如 \`status: ${st.map((x) => `'${x.name}'`).join(' | ')}\`），按 \`[data-state="…"]\` 那几条样式显示 / 隐藏，别拆成几个页面${go.size ? `；会切状态的链接：${[...go].slice(0, 8).join('、')}` : ''}。`)
+    const how = target === 'lvgl' ? '用同一屏的状态设置函数更新控件的样式、可见性和交互'
+      : target === 'qml' ? '用同一页面的 QML \`State\` 更新属性、可见性和交互'
+      : `是同一个页面的几种样子：做成一个组件 + 状态（如 \`status: ${st.map((x) => `'${x.name}'`).join(' | ')}\`），按 \`[data-state="…"]\` 那几条样式显示 / 隐藏，别拆成几个页面`
+    out.push(`- ${key} 有 ${st.length} 个状态：${names.join('；')}。${how}${go.size ? `；会切状态的链接：${[...go].slice(0, 8).join('、')}` : ''}。`)
   }
   return out
 }
@@ -48,41 +58,54 @@ export function statesMd(htmlByKey, css = '') {
  * 交接文档里的「模拟数据」（#30）：设计目录里有 mock.json 才有。原型的数据都在这一份里、各屏用 data-mock-* 绑上；
  * 转代码时做成一份初始数据 + 全局状态，页面从状态里读、点了改状态
  */
-export function mockMd(htmlByKey, root) {
+export function mockMd(htmlByKey, root, savedNotes = null, target = '') {
   const m = mockOf(root)
   if (!m) return []
   const top = Object.keys(m.data)
+  const store = target === 'flutter' ? '（项目现有的状态管理，或共用的 `ChangeNotifier`）'
+    : target === 'lvgl' ? '（C 的共享状态结构体和更新函数）'
+    : target === 'qml' ? '（`state/AppState.qml` 单例）' : '（Pinia / Zustand / Context / 小程序的全局 store 之类）'
+  const assignments = target === 'flutter' || EMBEDDED.has(target) ? '按条件更新控件样式和属性' : '按条件加 class、属性'
   const out = [
-    `- 原型的数据都在设计目录的 \`mock.json\` 里${m.err ? `（现在读不出来：${m.err}——先修好再做）` : top.length ? `（顶层：${top.slice(0, 12).join('、')}${top.length > 12 ? ' 等' : ''}）` : ''}，各屏用 \`data-mock-*\` 绑在上面。照搬成项目里的一份初始数据 + 一个全局状态（Pinia / Zustand / Context / 小程序的全局 store 之类）：页面上的值从状态里读，点了改状态，换页还在；以后接真接口只换状态的来源，页面不用动。`,
-    '- 写法对照：`data-mock-text` 显示值；`data-mock-show` 条件显示；`data-mock-each="x in list"` + `<template>` 是列表；`data-mock-class` / `data-mock-attr` 按条件加 class、属性；`data-mock-model` 双向绑定的输入框；`data-mock-set="a = …; b = …"` 点了改数据（做成点击事件）；`data-mock-reset` 恢复初始数据（演示用）。',
+    `- 原型的数据都在设计目录的 \`mock.json\` 里${m.err ? `（现在读不出来：${m.err}——先修好再做）` : top.length ? `（顶层：${top.slice(0, 12).join('、')}${top.length > 12 ? ' 等' : ''}）` : ''}，各屏用 \`data-mock-*\` 绑在上面。照搬成项目里的一份初始数据 + 一个全局状态${store}：页面上的值从状态里读，点了改状态，换页还在；以后接真接口只换状态的来源，页面不用动。`,
+    `- 写法对照：\`data-mock-text\` 显示值；\`data-mock-show\` 条件显示；\`data-mock-each="x in list"\` + \`<template>\` 是列表；\`data-mock-class\` / \`data-mock-attr\` ${assignments}；\`data-mock-model\` 双向绑定的输入框；\`data-mock-set="a = …; b = …"\` 点了改数据（做成点击事件）；\`data-mock-reset\` 恢复初始数据（演示用）。`,
   ]
   const topSet = new Set(top)
   const follow = []
-  for (const [key, html] of htmlByKey) {
-    const src = String(html)
-    const st = /<meta\b[^>]*>/gi
-    for (const mm of src.matchAll(st)) {
-      if (!/\bname\s*=\s*["']?dsh-states["'\s/>]/i.test(mm[0])) continue
-      const d = /\bdata-mock\s*=\s*["']([^"']+)["']/i.exec(mm[0])
-      if (d) follow.push(`${key}（${d[1].trim()}）`)
-    }
-    const used = new Set()
-    let sets = 0
-    for (const a of src.matchAll(/\sdata-mock-(text|show|each|set|model|class|attr)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
-      if (a[1].toLowerCase() === 'set') sets++
-      const v = (a[2] !== undefined ? a[2] : a[3] || '').replace(/'[^']*'|"[^"]*"/g, ' ')
-      for (const p of v.matchAll(/[A-Za-z_$\u4e00-\u9fa5][\w$\u4e00-\u9fa5]*(?:\.[\w$\u4e00-\u9fa5]+|\[\d+\])*/g)) if (topSet.has(p[0].split(/[.[]/)[0])) used.add(p[0])
-    }
-    if (used.size || sets) out.push(`- ${key}：用到 ${[...used].slice(0, 8).map((x) => `\`${x}\``).join('、') || '（只有改数据的按钮）'}${used.size > 8 ? ` 等 ${used.size} 个字段` : ''}${sets ? `；点了改数据 ${sets} 处` : ''}`)
+  const notes = savedNotes || [...htmlByKey].map(([key, html]) => mockNotes(key, html, topSet))
+  for (const note of notes) {
+    if (!note) continue
+    if (note.line) out.push(note.line)
+    follow.push(...note.follow)
   }
   if (follow.length) out.push(`- 状态跟着数据走的屏：${follow.slice(0, 8).join('、')}——这几屏的状态别放在页面自己里，读全局状态的那个字段（一处改了所有页一起变）。`)
   return out
 }
 
+function mockNotes(key, html, topSet) {
+  html = String(html)
+  const follow = []
+  for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) {
+    if (!/\bname\s*=\s*["']?dsh-states["'\s/>]/i.test(tag)) continue
+    const d = /\bdata-mock\s*=\s*["']([^"']+)["']/i.exec(tag)
+    if (d) follow.push(`${key}（${d[1].trim()}）`)
+  }
+  const used = new Set()
+  let sets = 0
+  for (const a of html.matchAll(/\sdata-mock-(text|show|each|set|model|class|attr)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    if (a[1].toLowerCase() === 'set') sets++
+    const v = (a[2] !== undefined ? a[2] : a[3] || '').replace(/'[^']*'|"[^"]*"/g, ' ')
+    for (const p of v.matchAll(/[A-Za-z_$\u4e00-\u9fa5][\w$\u4e00-\u9fa5]*(?:\.[\w$\u4e00-\u9fa5]+|\[\d+\])*/g)) if (topSet.has(p[0].split(/[.[]/)[0])) used.add(p[0])
+  }
+  const fields = [...used].slice(0, 8).map((x) => '`' + x + '`').join('、')
+  const line = used.size || sets ? `- ${key}：用到 ${fields || '（只有改数据的按钮）'}${used.size > 8 ? ` 等 ${used.size} 个字段` : ''}${sets ? `；点了改数据 ${sets} 处` : ''}` : ''
+  return { line, follow }
+}
+
 export const HANDOFF_DIR = 'handoff'
 /** 版本名里哪些是用户在右侧栏亲手改的（见 core.js：改字、调样式、调节滑块） */
 const TUNED = /^(改字「|调样式「|调节：)/
-const MAX_SCREENS = 12
+export const HANDOFF_BATCH_SIZE = 12
 const MAX_PARTS = 3 // 每屏最多截几段
 
 export const FRAMEWORKS = {
@@ -93,6 +116,9 @@ export const FRAMEWORKS = {
   // 小程序：uni-app 一份代码出微信小程序和网页版（网页版能用 compare_design 比）；原生写 WXML / WXSS（没有脚手架命令，手搭骨架）
   uniapp: { label: 'uni-app（Vue 3 + Vite，TypeScript；出微信小程序和网页版）', create: 'npx degit dcloudio/uni-preset-vue#vite-ts {name}', router: '' },
   weapp: { label: '微信原生小程序（WXML / WXSS）', create: '', router: '' },
+  flutter: { label: 'Flutter（Dart，跨端 App / Web）', create: 'flutter create {name}', router: '' },
+  lvgl: { label: 'LVGL（C，STM32 等单片机）', create: '', router: '' },
+  qml: { label: 'Qt Quick / QML（嵌入式 Linux）', create: '', router: '' },
 }
 
 /** 做成小程序的写法（交接说明按小程序的规矩写：rpx、page 上的变量、view / text、pages.json / app.json 登记页面） */
@@ -117,6 +143,42 @@ const listsOthers = (xs) => xs.some((x) => typeof x === 'string' && !/^!|^\.\/?$
 /** 读文本：去掉 BOM、换行统一成 \n（Windows 检出的文件常是 CRLF）；读不了返回 null */
 function readText(file) {
   try { return fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n') } catch { return null }
+}
+
+/** 只认 pubspec 依赖里的 SDK 声明，跳过注释、描述以及 flutter 的资源配置。 */
+function flutterOf(dir) {
+  const yaml = dir && readText(path.join(dir, 'pubspec.yaml'))
+  if (!yaml) return false
+  const sdk = `['"]?sdk['"]?[ \\t]*:[ \\t]*(?:flutter|'flutter'|"flutter")`
+  const blockSdk = new RegExp(`^${sdk}$`)
+  const inlineSdk = new RegExp(`^\\{[ \\t]*${sdk}[ \\t]*,?[ \\t]*\\}$`)
+  let inDependencies = false
+  let depIndent = 0
+  let fieldIndent = 0
+  let hasFields = false
+  for (const raw of yaml.split('\n')) {
+    const line = raw.replace(/(?:^|[ \t]+)#.*$/, '').trimEnd()
+    if (!line.trim()) continue
+    const entry = line.trimStart()
+    const indent = line.length - entry.length
+    if (!indent) {
+      inDependencies = /^(?:dependencies|dev_dependencies|dependency_overrides)[ \t]*:$/.test(entry)
+      depIndent = 0
+    } else if (inDependencies) {
+      depIndent ||= indent
+      if (indent < depIndent) inDependencies = false
+      if (indent === depIndent) {
+        const dep = /^(?:[\w-]+|'[\w-]+'|"[\w-]+")[ \t]*:[ \t]*(.*)$/.exec(entry)
+        if (dep && inlineSdk.test(dep[1])) return true
+        hasFields = dep?.[1] === ''
+        fieldIndent = 0
+      } else if (indent > depIndent && hasFields) {
+        fieldIndent ||= indent
+        if (indent === fieldIndent && blockSdk.test(entry)) return true
+      }
+    }
+  }
+  return false
 }
 
 /** 像是 monorepo 根目录：package.json 的 workspaces、lerna / rush / Nx 集成式（根上没有 project.json）、pnpm-workspace.yaml 的 packages 里列了别的包（只用来提醒模型放进子包，不拿来改放哪） */
@@ -179,10 +241,12 @@ export function detectProject(dir) {
   const out = { dir, pkg: false, site: false, empty: true, mono: false, name: path.basename(dir || ''), framework: '', label: '', tailwind: false, ts: false, pm: 'npm', hbx: false, pagesAt: '' }
   out.site = !!dir && HTML_ENTRIES.some((f) => fs.existsSync(path.join(dir, f)))
   out.empty = !dir || !hasStuff(dir)
-  const mini = miniOf(dir)
   const pkg = dir ? readObj(path.join(dir, 'package.json')) : null
+  if (flutterOf(dir)) return { ...out, pkg: !!pkg, framework: 'flutter', label: 'Flutter' }
+  const mini = miniOf(dir)
   if (!pkg) {
     if (mini) Object.assign(out, mini, { ts: fs.existsSync(path.join(dir, 'tsconfig.json')) })
+    else Object.assign(out, detectEmbeddedProject(dir))
     return out
   }
   out.pkg = true
@@ -194,6 +258,7 @@ export function detectProject(dir) {
   else if (hit && hit[1] === 'uniapp') Object.assign(out, { framework: 'uniapp', label: `uni-app（Vue ${/^\D*2\./.test(String(deps.vue || '')) ? 2 : 3}）`, pagesAt: fs.existsSync(path.join(dir, 'src', 'pages.json')) ? 'src/' : '' })
   else if (hit && hit[1] === 'taro') Object.assign(out, { framework: 'taro', label: 'Taro', pagesAt: taroRoot(dir) })
   else if (hit) { out.framework = hit[1]; out.label = hit[2] + (hit[0] === 'react' && deps.vite ? ' + Vite' : hit[0] === 'vue' && deps.vite ? ' + Vite' : '') }
+  else Object.assign(out, detectEmbeddedProject(dir))
   out.tailwind = !!deps.tailwindcss
   out.mono = monoRoot(dir, pkg)
   out.ts = !!deps.typescript || fs.existsSync(path.join(dir, 'tsconfig.json'))
@@ -201,21 +266,24 @@ export function detectProject(dir) {
   return out
 }
 
-/** 是个项目（不用往里面再套一层）：有 package.json、index.html 入口、.git，或是认得出的小程序（后端、monorepo 根目录、刚建只有 README 的仓库都算） */
+/** 是个项目（不用往里面再套一层）：有 package.json、index.html 入口、.git，或是认得出的小程序 / Flutter / 嵌入式工程。 */
 function isProject(dir) {
-  return ['package.json', '.git', ...HTML_ENTRIES].some((f) => fs.existsSync(path.join(dir, f))) || !!miniOf(dir)
+  return ['package.json', '.git', ...HTML_ENTRIES].some((f) => fs.existsSync(path.join(dir, f))) || flutterOf(dir) || !!miniOf(dir) || !!detectEmbeddedProject(dir)
 }
 
-/** 认得出的现有项目：有 package.json，或者是没有 package.json 的小程序（HBuilderX 的 uni-app、微信原生） */
+/** 认得出的现有项目：有 package.json，或能识别框架（包括小程序和嵌入式）。 */
 export const isCode = (p) => !!(p && (p.pkg || p.framework))
 
 /**
  * 不指定框架时用什么：认得出框架的项目就跟它一样，纯 HTML 站点（没有 package.json）就纯 HTML，
- * 别的：小程序的设计用 uni-app（能出微信小程序，网页版还能逐像素比），其余用 React（右侧栏和 handoff_design 都按这个）
+ * 别的：小程序的设计用 uni-app，嵌入式用 LVGL，其余用 React（右侧栏和 handoff_design 都按这个）
  */
 export function defaultFramework(project, kind = '') {
+  // 嵌入式屏幕只出 LVGL / QML：目标是网页项目、纯 HTML 站点也照样默认 LVGL
+  if (kind === 'embedded') return project && (project.framework === 'lvgl' || project.framework === 'qml') ? 'same' : 'lvgl'
   if (project && project.framework) return 'same'
   if (project && project.site && !project.pkg) return 'html'
+  if (kind === 'embedded') return 'lvgl'
   return kind === 'miniprogram' ? 'uniapp' : 'react'
 }
 
@@ -261,16 +329,31 @@ export function pinRoots(roots) {
 
 /**
  * 代码放进 dest 时算哪个项目：dest 自己就是项目就用它；不是、但已经在某个项目里面（比如选了它的 src/pages）→ 用往上最近的那个
- * （往上找到家目录为止，家目录本身不算：有人在家目录放 package.json；还不存在的目录不往上找：那是要新建的项目）
+ * （往上找到家目录为止。还不存在的目录一般是要新建项目，但在 Flutter / 嵌入式工程里仍要沿用宿主的框架。）
  * dest 里有 index.html 时：上面的项目认得出框架才算它的（Angular、webpack 项目的 src/index.html）；
  * 认不出的（Node 库仓库里的 docs/ 静态站点）还是当纯 HTML 站点
  */
 export function projectFor(dest) {
+  const ref = projectContext(dest)
+  let destExists = false
+  try { destExists = fs.statSync(dest).isDirectory() } catch { /* A new output folder is valid. */ }
+  return { ...ref, destExists }
+}
+
+function projectContext(dest) {
   const own = detectProject(dest)
-  if (isCode(own) || !fs.existsSync(dest)) return own
+  if (isCode(own)) return own
+  const exists = fs.existsSync(dest)
   const home = fold(realish(os.homedir()))
   for (let cur = path.dirname(realish(dest)); fold(cur) !== home && path.dirname(cur) !== cur; cur = path.dirname(cur)) {
-    if (!fs.existsSync(path.join(cur, 'package.json')) && !miniOf(cur)) continue
+    if (flutterOf(cur)) return detectProject(cur)
+    const legacy = fs.existsSync(path.join(cur, 'package.json')) || !!miniOf(cur)
+    // 还没建的子目录沿用原有 Web / 小程序行为。若上级已经是一个工程，不跨过去再认别的宿主。
+    if (!exists && legacy) {
+      const p = detectProject(cur)
+      return EMBEDDED.has(p.framework) ? p : own
+    }
+    if (!legacy && !detectEmbeddedProject(cur)) continue
     const p = detectProject(cur)
     if (isCode(p)) return own.site && !p.framework ? own : p
   }
@@ -305,6 +388,9 @@ export function pickedDest(dir, root) {
   const name = appDirName(root)
   const beside = { dest: path.join(path.dirname(root || dir), name), why: 'beside' }
   if (root && within(dir, root)) return beside
+  let parent = path.resolve(dir)
+  while (!fs.existsSync(parent) && parent !== path.dirname(parent)) parent = path.dirname(parent)
+  try { if (!fs.statSync(parent).isDirectory()) return beside } catch { return beside }
   let out = { dest: dir, why: '' }
   if (!isProject(dir) && !isCode(projectFor(dir)) && path.basename(dir).toLowerCase() !== name) {
     if (hasStuff(dir)) out = { dest: path.join(dir, name), why: 'nested' } // 还不存在 / 读不了 / 空的：就用它
@@ -323,6 +409,87 @@ export function pagePathOf(key, target = 'uniapp') {
   const r = routeOf(key)
   const b = r === '/' ? 'index' : r.slice(1) || 'page'
   return `pages/${b}/${target === 'taro' ? 'index' : b}`
+}
+
+/** 交接和比对共用设计清单，顺序跟 allScreens（设计清单 / 创建顺序）一致。 */
+export function handoffScreens(root, origin = '', keys = allScreens(root)) {
+  const stems = keys.map((key) => key.replace(/\.html?$/i, ''))
+  const counts = new Map()
+  for (const stem of stems) counts.set(stem.toLowerCase(), (counts.get(stem.toLowerCase()) || 0) + 1)
+  return keys.map((key, i) => {
+    const label = stems[i]
+    // 同名的 .htm / .html 各有自己的截图，保留其他屏的旧文件名。
+    const shotStem = label.startsWith('~') || counts.get(label.toLowerCase()) > 1 ? '~' + createHash('sha1').update(key).digest('hex') : label
+    const url = origin ? `${origin}/${encodeURIComponent(key)}` : pathToFileURL(path.join(root, key)).href
+    return { key, label, url, route: routeOf(key), shotStem, batch: Math.floor(i / HANDOFF_BATCH_SIZE) + 1 }
+  })
+}
+
+export function findHandoffScreen(screens, name) {
+  const raw = String(name ?? '').trim()
+  const key = raw.replace(/^\.?\//, '')
+  const norm = key.replace(/\.html?$/i, '').toLowerCase()
+  return screens.find((sc) => sc.key === key) || (norm && screens.find((sc) => sc.key.replace(/\.html?$/i, '').toLowerCase() === norm || sc.label?.toLowerCase() === norm)) || screens.find((sc) => raw && sc.route === raw)
+}
+
+export function handoffBatch(catalog, { batch = 1, names } = {}) {
+  const total = Math.ceil(catalog.length / HANDOFF_BATCH_SIZE)
+  if (Array.isArray(names) && names.length) {
+    const chosen = new Set()
+    const missing = []
+    for (const name of names) {
+      const sc = findHandoffScreen(catalog, name)
+      if (sc) chosen.add(sc)
+      else missing.push(String(name).slice(0, 60))
+    }
+    if (chosen.size > HANDOFF_BATCH_SIZE) return { error: `一次最多截 ${HANDOFF_BATCH_SIZE} 屏。请减少 screens，或用 batch 按批截图（共 ${total} 批）。` }
+    return { list: [...chosen], missing }
+  }
+  if (!Number.isSafeInteger(batch) || batch < 1 || (total && batch > total)) return { error: `batch 要填 1 到 ${total || 1} 的整数。` }
+  return { list: catalog.filter((sc) => sc.batch === batch), missing: [], batch }
+}
+
+/** 未截图也能列出源码里的静态跳转。截图时再补运行页面产生的链接。 */
+function sourceRow(sc, raw) {
+  const html = String(raw || '').replace(/<!--[\s\S]*?-->|<(script|style|textarea)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+  const title = /<title\b[^>]*>([^<]*)<\/title\s*>/i.exec(html)?.[1].trim().slice(0, 40) || ''
+  const pageUrl = new URL(sc.url)
+  const here = pageUrl.protocol === 'file:' ? new URL('http://localhost/' + encodeURIComponent(sc.key)) : pageUrl
+  const links = new Set()
+  for (const [tag, tagName] of html.matchAll(/<([a-z][\w-]*)\b(?:[^"'>]|"[^"]*"|'[^']*')*>/gi)) {
+    const attrs = new Map()
+    for (const [, key, a, b, c] of tag.slice(tagName.length + 1, -1).matchAll(/([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) attrs.set(key.toLowerCase(), a ?? b ?? c)
+    const js = /(?:location(?:\.href)?\s*=\s*|location\.(?:assign|replace)\(\s*)['"]([^'"]+)['"]/.exec(attrs.get('onclick') || '')
+    const rawLink = ((tagName.toLowerCase() === 'a' && attrs.get('href')) || attrs.get('data-href') || attrs.get('data-to') || js?.[1] || '').trim()
+    if (!rawLink || rawLink.startsWith('#')) continue
+    try {
+      const url = new URL(rawLink.replace(/&amp;/gi, '&'), here)
+      if (url.origin !== here.origin || url.protocol !== here.protocol) continue
+      links.add(decodeURIComponent(url.pathname))
+    } catch { /* 不是可识别的页面地址 */ }
+  }
+  return { title, links: [...links].map((path) => ({ path })) }
+}
+
+const mockPaths = mockExpr()
+
+/** 从页面调用处取动态参数，组件定义自身的 mock 字段另由组件清单提供。 */
+function collectInstancePaths(raw, contracts) {
+  for (const t of tokenize(raw)) {
+    if (t.type !== 'tag' || !t.tag.name.startsWith('c-')) continue
+    const contract = contracts.get(t.tag.name.slice(2))
+    if (!contract) continue
+    for (const a of t.tag.attrs) {
+      if (!a.name.startsWith(':') || !contract.params.has(a.name.slice(1))) continue
+      const value = a.value.trim()
+      try {
+        const ast = mockPaths.parse(value)
+        if (ast.t === 'path' && ast.segs.every((s) => s.t === 'lit' &&
+          ['number', 'string'].includes(typeof s.v) && !mockPaths.BAD.has(String(s.v))) &&
+          !mockPaths.lex(value).some((token) => token.k === 'op' && ['(', ')'].includes(token.v))) contract.paths.add(value)
+      } catch { /* 无效绑定交给组件体检 */ }
+    }
+  }
 }
 
 const CLASS_TAGS = /^(header|nav|footer|aside|section|div|a|button|ul|ol|li|form|article|main|figure)$/
@@ -393,9 +560,11 @@ export function sharedParts(htmlByKey) {
 }
 
 const pascal = (s) => s.replace(/(^|[-_]+)([a-z0-9])/gi, (_m, _a, c) => c.toUpperCase())
+const shotName = (sc, part) => `${sc.shotStem}-${part}.jpg`
+const desktopShots = (sc) => Array.from({ length: MAX_PARTS }, (_, i) => shotName(sc, i + 1))
 
 /** 截图 + 每屏的标题、跳转：每屏在无头浏览器里按设计尺寸开一次，从上到下截几段 */
-async function shootScreens(browser, screens, size, kind, dir) {
+async function shootScreens(browser, screens, size, kind, dir, embedded = false) {
   const [w, h] = size
   const out = []
   await Promise.all(screens.map(async (sc, i) => {
@@ -406,27 +575,37 @@ async function shootScreens(browser, screens, size, kind, dir) {
         row.title = info && info.title ? String(info.title).slice(0, 40) : ''
         row.page = info ? info.page : 0
         row.links = await page.eval('window.__dshDesign.links ? window.__dshDesign.links() : []').catch(() => [])
+        if (embedded) {
+          row.images = await page.eval(embeddedImageSizes).catch(() => undefined)
+          row.fonts = await page.eval(embeddedTextFonts).catch(() => undefined)
+          row.icons = await exportEmbeddedIcons(page).catch(() => undefined)
+          // 这屏实际载入了哪些文件（样式、图标雪碧图、图片）：之后它们变了，这屏的截图和图标就算过期
+          row.assets = await page.eval("[...new Set(performance.getEntriesByType('resource').map((e) => e.name))].slice(0, 400)").catch(() => undefined)
+        }
         const s0 = await page.eval('window.__dshDesign.scroll(0)')
         const of = Math.min(MAX_PARTS, (s0 && s0.of) || 1)
         for (let p = 0; p < of; p++) {
           if (p) await page.eval(`window.__dshDesign.scroll(${p})`)
-          const name = `${sc.key.replace(/\.html?$/i, '')}-${p + 1}.jpg`
+          const name = shotName(sc, p + 1)
           fs.writeFileSync(path.join(dir, name), await page.shot())
           row.shots.push(name)
         }
         if ((s0 && s0.of) > MAX_PARTS) row.more = s0.of - MAX_PARTS
       })
       // 网页再截一张手机宽的顶上一屏（看响应式怎么排）
-      if (kind === 'web' && w > 600) {
+      if (kind === 'web' && !embedded && w > 600) {
         await browser.withPage({ url: sc.url, w: 390, h: 844 }, async (page) => {
           await prepare(page, false)
-          const name = `${sc.key.replace(/\.html?$/i, '')}-mobile.jpg`
+          const name = shotName(sc, 'mobile')
           fs.writeFileSync(path.join(dir, name), await page.shot())
           row.mobile = name
         })
       }
     } catch (e) {
       row.error = String((e && e.message) || e).slice(0, 120)
+      row.shots = []
+      delete row.mobile
+      delete row.more
     }
     out[i] = row
   }))
@@ -438,12 +617,60 @@ export function unlinkIfLink(file) {
   try { if (fs.lstatSync(file).isSymbolicLink()) fs.unlinkSync(file) } catch { /* 没有 */ }
 }
 
+function writeHandoffFile(file, text) {
+  const temp = path.join(path.dirname(file), `.handoff-${randomUUID()}`)
+  try {
+    fs.writeFileSync(temp, text, { flag: 'wx' })
+    unlinkIfLink(file)
+    fs.renameSync(temp, file)
+  } finally {
+    fs.rmSync(temp, { force: true })
+  }
+}
+
+function styleSheets(root, frames = []) {
+  try { return fs.readdirSync(root).filter((n) => /\.css$/i.test(n) && n !== 'tokens.css' && !frames.includes(n)) } catch { return [] }
+}
+
+function screenStyles(root, sheets) {
+  return [...sheets, 'tokens.css'].map((n) => readText(path.join(root, n)) || '').join('\n')
+}
+
+function screenNotes(key, html, css, mockData, target = '') {
+  const scripts = [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].filter((m) => m[1].trim()).length
+  // 外框上的表单、跳转由宿主负责，页面脚本仍按整页数。
+  const inner = slotHtml(html)
+  const forms = (inner.match(/<(input|textarea|select)\b/gi) || []).length
+  const inter = []
+  if (scripts) inter.push(`${scripts} 段脚本（改成框架里的状态和事件）`)
+  if (forms) inter.push(`${forms} 个输入控件（${EMBEDDED.has(target) ? '绑定控件值' : '做成受控组件'}、加校验和出错状态）`)
+  if (/data-href=/.test(inner)) inter.push(EMBEDDED.has(target) ? '用 data-href 跳转的元素（按屏幕表实现切页）' : '用 data-href 跳转的元素（改成路由跳转）')
+  return {
+    inter: inter.length ? `- ${key}：${inter.join('；')}` : '',
+    states: statesMd(new Map([[key, html]]), css, target),
+    mock: mockData ? mockNotes(key, html, new Set(Object.keys(mockData.data))) : null,
+    back: /\sdata-back\b/i.test(inner),
+    hover: (html.match(/:(hover|focus-visible|focus|active)\b/g) || []).length,
+  }
+}
+
 /**
- * 生成交接包。screens：[{ key, url, label }]（预览服务器上的地址）；root：设计目录。
- * @returns { file, dir, md, shots, rows }
+ * 生成交接包。catalog / selection 共用工具选出的完整清单和本批；screens 兼容旧调用的截图 URL。
  */
-export async function buildHandoff(browser, { root, screens, kind = 'web', size = [1280, 800], framework = 'react', dest = '', project = null, system = '', annotations = null, tuned = [], now = new Date() }) {
-  const dir = path.join(root, HANDOFF_DIR)
+export async function buildHandoff(browser, { pageSettings, root, output, catalog = handoffScreens(root), selection, screens, batch, kind = 'web', size = kind === 'embedded' ? [800, 480] : [1280, 800], project = null, framework = kind === 'embedded' || project?.framework === 'flutter' ? defaultFramework(project, kind) : 'react', dest = '', system = '', annotations = null, tuned = [], now = new Date() }) {
+  const embedded = EMBEDDED.has(framework === 'same' ? project?.framework : framework)
+  const embTarget = embedded ? (framework === 'same' ? project?.framework : framework) : ''
+  const embMajor = project?.framework === embTarget && project?.lvgl?.major === 8 ? 8 : 9
+  const overrides = new Map((screens || []).filter((sc) => typeof sc === 'object' && sc).map((sc) => [sc.key, sc]))
+  const withPreview = (sc) => {
+    const custom = overrides.get(sc.key)
+    return custom ? { ...sc, url: custom.url || sc.url, label: custom.label || sc.label } : sc
+  }
+  const pick = selection || handoffBatch(catalog, { batch, names: screens?.map((sc) => typeof sc === 'string' ? sc : sc?.key) })
+  if (pick.error) throw new Error(pick.error)
+  const list = pick.list.map(withPreview)
+  const dir = output || path.join(root, HANDOFF_DIR)
+  if (output) fs.mkdirSync(path.dirname(output), { recursive: true })
   const shotDir = path.join(dir, 'shots')
   // handoff/、handoff/shots/ 得是设计目录里真的文件夹：是软链接就可能删到、写到别处去
   for (const d of [dir, shotDir]) {
@@ -451,31 +678,154 @@ export async function buildHandoff(browser, { root, screens, kind = 'web', size 
     try { st = fs.lstatSync(d) } catch { fs.mkdirSync(d) }
     if (st && !st.isDirectory()) throw new Error(`${path.relative(root, d)} 不是普通文件夹（是软链接或文件），先挪走再交接`)
   }
-  for (const f of fs.readdirSync(shotDir)) if (/\.jpg$/i.test(f)) fs.rmSync(path.join(shotDir, f), { force: true })
-  const list = screens.slice(0, MAX_SCREENS)
-  const rows = browser && browser.available() ? await shootScreens(browser, list, size, kind, shotDir) : list.map((sc) => ({ key: sc.key, label: sc.label, title: '', links: [], shots: [], error: '没有 Chrome / Edge，没截图' }))
   const htmlByKey = new Map()
-  for (const sc of list) { try { htmlByKey.set(sc.key, fs.readFileSync(path.join(root, sc.key), 'utf8')) } catch { /* 读不了 */ } }
-  const md = handoffMd({ root, rows, kind, size, framework, dest, project, system, annotations, tuned, htmlByKey, more: Math.max(0, screens.length - MAX_SCREENS), now })
-  const file = path.join(dir, 'HANDOFF.md')
-  unlinkIfLink(file)
-  fs.writeFileSync(file, md)
-  return { file, dir, md, shots: rows.reduce((m, r) => m + r.shots.length + (r.mobile ? 1 : 0), 0), rows }
+  const source = new Map()
+  const readFile = dirReader(root)
+  const compFiles = new Map()
+  const readComponent = (rel) => {
+    if (!compFiles.has(rel)) {
+      const buf = readFile(rel)
+      compFiles.set(rel, { buf, hash: buf ? createHash('sha256').update(buf).digest('hex') : null })
+    }
+    return compFiles.get(rel).buf
+  }
+  readComponent.hasCompDir = readFile.hasCompDir // 接不接管 <c-…> 和预览同一套（见 comp-io adopts）
+  const components = componentCatalog(readComponent, componentFiles(root)).filter((c) => !c.error)
+  const contracts = new Map(components.map((c) => [c.name, {
+    screens: [], params: new Set(c.params.map((p) => p.name)), paths: new Set(c.mockPaths),
+  }]))
+  for (const screen of catalog) {
+    const sc = withPreview(screen)
+    const raw = readText(path.join(root, sc.key)) ?? ''
+    const expanded = expandPreview(raw, readComponent, sc.key)
+    if (expanded.comp) {
+      for (const name of expanded.used) contracts.get(name)?.screens.push(sc.key)
+      collectInstancePaths(raw, contracts)
+    }
+    const deps = expanded.deps.map((rel) => [rel, compFiles.get(rel)?.hash ?? null])
+    const fingerprint = createHash('sha256').update(raw).update('\0').update(JSON.stringify(deps)).digest('hex')
+    htmlByKey.set(sc.key, expanded.html)
+    source.set(sc.key, { ...sc, ...sourceRow(sc, expanded.html), fingerprint })
+  }
+  for (const c of components) {
+    const contract = contracts.get(c.name)
+    c.screens = contract.screens
+    c.mockPaths = [...contract.paths].sort()
+  }
+  const available = !!(list.length && browser?.available())
+  const staged = available ? fs.mkdtempSync(path.join(dir, '.shots-')) : ''
+  try {
+    const rows = available ? await shootScreens(browser, list, size, kind, staged, embedded) : list.map((sc) => ({
+      ...sc, shots: [], error: '没有 Chrome / Edge，没截图',
+    }))
+    // 截图完成后再读最新记录，合并到同一份文档。不同批次同时结束也能各自补进去。
+    const stateFile = path.join(dir, '.screens.json')
+    const state = fs.lstatSync(stateFile, { throwIfNoEntry: false })?.isFile() ? readObj(stateFile) : null
+    const saved = new Map(Object.entries(state || {}).filter(([, row]) => row && Array.isArray(row.links) && Array.isArray(row.shots) && Array.isArray(row.notes?.states)))
+    // 设计目录里的文件指纹（同一次交接里每个文件只读一次）；这屏载入过的本地文件有一个变了 → 这屏过期
+    const fileHash = new Map()
+    const hashOf = (rel) => {
+      if (!fileHash.has(rel)) { const buf = readFile(rel); fileHash.set(rel, buf ? createHash('sha256').update(buf).digest('hex').slice(0, 16) : '') }
+      return fileHash.get(rel)
+    }
+    const sameAssets = (a) => !a || typeof a !== 'object' || Object.entries(a).every(([rel, h]) => hashOf(rel) === h)
+    // 图标是按哪个目标、哪个大版本导的（LVGL 8 / 9 的 C 数组不通用）：换了就算过期
+    const iconsFor = embedded ? embTarget + '@' + embMajor : ''
+    const assetsOf = (url, loaded) => {
+      if (!Array.isArray(loaded)) return undefined
+      let page
+      try { page = new URL(url) } catch { return undefined }
+      const out = {}
+      for (const u of loaded) {
+        let x
+        try { x = new URL(String(u)) } catch { continue }
+        if (x.origin !== page.origin || x.protocol !== page.protocol) continue
+        let rel
+        try { rel = x.protocol === 'file:' ? path.relative(root, fileURLToPath(x)).split(path.sep).join('/') : decodeURIComponent(x.pathname).replace(/^\//, '') } catch { continue }
+        if (rel && !rel.startsWith('..')) out[rel] = hashOf(rel)
+      }
+      return out
+    }
+    if (embedded) for (const row of rows) if (!row.error) row.assets = assetsOf(list.find((x) => x.key === row.key)?.url, row.assets)
+    // 图标：刚量到的像素写成 handoff/icons/ 下的文件，清单（不带像素）跟着每屏的记录走。
+    // 别的屏（这次没重截、还没过期）占着的文件名留给它们
+    if (embedded) {
+      const shot = new Set(rows.map((r) => r.key))
+      const keep = [...saved].filter(([k, r]) => !shot.has(k) && r.fingerprint === source.get(k)?.fingerprint && sameAssets(r.assets) && r.iconsFor === iconsFor).map(([, r]) => r)
+      writeEmbeddedIcons(dir, rows.filter((r) => !r.error), { target: embTarget, major: embMajor, keep })
+    }
+    const frames = frameCss(root, [...htmlByKey.values()].filter(isFramed))
+    const css = screenStyles(root, styleSheets(root, frames))
+    const mockData = mockOf(root)
+    for (const row of rows) {
+      const sc = list.find((x) => x.key === row.key)
+      const prior = saved.get(row.key)
+      const base = source.get(row.key)
+      const notes = screenNotes(row.key, htmlByKey.get(row.key) || '', css, mockData)
+      if (row.error) {
+        saved.set(row.key, { ...prior, links: prior?.links || [], shots: prior?.shots || [], error: row.error, notes })
+        continue
+      }
+      row.links = [...new Map([...base.links, ...row.links].map((link) => [link.path, link])).values()]
+      row.title ||= base.title
+      const files = [...row.shots, row.mobile].filter(Boolean)
+      for (const shot of files) fs.renameSync(path.join(staged, shot), path.join(shotDir, shot))
+      for (const old of [...desktopShots(sc), shotName(sc, 'mobile')]) {
+        if (!files.includes(old)) fs.rmSync(path.join(shotDir, old), { force: true })
+      }
+      saved.set(row.key, {
+        title: row.title, links: row.links, shots: row.shots, mobile: row.mobile, more: row.more, images: row.images, fonts: row.fonts, icons: row.icons, iconsMissed: row.iconsMissed, assets: row.assets, iconsFor, notes, fingerprint: base.fingerprint,
+      })
+    }
+    const previousShots = new Set(fs.readdirSync(shotDir, { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name))
+    const all = catalog.map((sc) => {
+      const base = source.get(sc.key)
+      const past = saved.get(sc.key)
+      const shots = desktopShots(sc).filter((f) => previousShots.has(f))
+      const mobile = shotName(sc, 'mobile')
+      const fresh = past?.fingerprint === base.fingerprint && (!embedded || (sameAssets(past.assets) && past.iconsFor === iconsFor))
+      const notes = fresh ? past.notes : past || shots.length ? screenNotes(sc.key, htmlByKey.get(sc.key) || '', css, mockData) : null
+      return { ...base, shots, mobile: !embedded && previousShots.has(mobile) ? mobile : '', notes,
+        ...(fresh ? { title: past.title, links: past.links, more: past.more, images: past.images, fonts: past.fonts, icons: past.icons, iconsMissed: past.iconsMissed } : {}),
+        stale: shots.length > 0 && !fresh, error: past?.error,
+      }
+    })
+    if (embedded) {
+      // 记录里写着、盘上却没有的图标文件（手删了、旧版本）：这屏当作没导过，退回「自己转」的说法
+      const has = (f) => fs.lstatSync(path.join(dir, 'icons', f), { throwIfNoEntry: false })?.isFile()
+      const dirOk = embeddedIconDirOk(dir)
+      for (const r of all) if (Array.isArray(r.icons) && (!dirOk || r.icons.some((it) => !it || !it.png || !has(it.png) || (it.c && !has(path.join('lvgl', it.c + '.c')))))) r.icons = undefined
+      finishEmbeddedIcons(dir, all, { target: embTarget, major: embMajor })
+    }
+    const md = handoffMd({ pageSettings, root, rows: all, kind, size, framework, dest, project, system, annotations, tuned, htmlByKey, batched: true, components, now })
+    const file = path.join(dir, 'HANDOFF.md')
+    writeHandoffFile(stateFile, JSON.stringify(Object.fromEntries(catalog.filter((sc) => saved.has(sc.key)).map((sc) => [sc.key, saved.get(sc.key)]))))
+    writeHandoffFile(file, md)
+    const pending = [...new Set(all.filter((sc) => !sc.shots.length || sc.stale || sc.error).map((sc) => sc.batch))]
+    return { file, dir, md, shots: rows.reduce((m, r) => m + r.shots.length + (r.mobile ? 1 : 0), 0), rows, pending }
+  } finally {
+    if (staged) fs.rmSync(staged, { recursive: true, force: true })
+  }
 }
 
 /** 交接说明 */
-export function handoffMd({ root, rows, kind, size, framework, dest, project, system, annotations = null, tuned = [], htmlByKey, more = 0, now = new Date() }) {
+export function handoffMd({ pageSettings, root, rows, kind, size, framework, dest, project, system, annotations = null, tuned = [], htmlByKey, batched = false, components = [], now = new Date() }) {
   const fw = FRAMEWORKS[framework] || null
   const same = framework === 'same' && project && project.framework
   const fwLabel = same ? `${project.label}（跟项目一样）` : fw ? fw.label : framework
   const name = path.basename(root)
-  const keys = rows.map((r) => r.key)
+  const keys = new Set(rows.map((r) => r.key))
   // 做成什么：跟项目一样就是项目的框架；小程序的写法（uni-app / 原生 / Taro）按小程序的规矩写
   const target = framework === 'same' ? (project && project.framework) || '' : framework
+  const embedded = EMBEDDED.has(target)
+  const embeddedProject = project?.framework === target ? project : null
+  const deviceFiles = embedded ? embeddedScreenFiles(rows, target) : null
   const uni = target === 'uniapp'
   const wx = target === 'weapp'
   const taro = target === 'taro'
   const mini = MINI.has(target)
+  const flutter = target === 'flutter'
+  const hasFlutter = project?.framework === 'flutter'
   const known = isCode(project)
   // 目标目录本来就是这种小程序项目（往里加页面，不新建）
   const hasMini = mini && !!project && project.framework === target
@@ -487,23 +837,38 @@ export function handoffMd({ root, rows, kind, size, framework, dest, project, sy
   const cfgFile = uni ? `${at}pages.json` : wx ? `${at}app.json` : `${at}app.config`
   const api = uni ? 'uni' : taro ? 'Taro' : 'wx'
   const route = (k) => (mini ? pagePathOf(k, target) : routeOf(k))
-  const keyOfLink = (p) => String(p || '').replace(/^\/+/, '').split(/[?#]/)[0]
+  const keyOfLink = (p) => p === '/' && keys.has('index.html') ? 'index.html' : String(p || '').replace(/^\/+/, '').split(/[?#]/)[0]
+  const cell = (s) => String(s).replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|')
   const lines = []
   lines.push(`# 交接：${name} → ${fwLabel}`, '')
   lines.push(`> 给写代码的模型看：照这份把设计稿做成真页面。设计稿就是源码——每屏一个 HTML，样式在 tokens.css 等样式表里；元素上的行内 \`style="…"\` 多半是用户在工作台里手调的，值以它为准（做成组件时并进组件的样式）。先读源文件（现在的，别照你之前写过的内容），截图只用来对照，别凭截图猜数值。`, '')
   lines.push('## 做什么', '')
-  lines.push(`- 设计目录：\`${root}\`（${rows.length} 屏${more ? `，另有 ${more} 屏没列进来` : ''}，${kind} ${size[0]}×${size[1]}）`)
+  lines.push(`- 设计目录：\`${root}\`（${rows.length} 屏，${kind} ${size[0]}×${size[1]}）`)
+  if (pageSettings?.devices?.length) lines.push(`- 响应式设备（CSS px）：${pageSettings.devices.join('、')}。同一屏适配所选设备，逐个检查滚动、换行和导航。`)
+  for (const [key, row] of Object.entries(pageSettings?.screens || {})) {
+    if (row.current && rows.some(sc => sc.key === key)) lines.push(`- ${cell(key)}：${row.current.kind}，${row.current.size}。`)
+  }
   // 目录里已经有别的东西、又不是 Node 项目（别的语言的仓库、后端……）：别在原地或旁边跑脚手架
   // （纯 HTML 站点再做成纯 HTML 不算：就加在这个站点里，下面第 1 步提醒别覆盖现有页面）
   const occupied = !!(project && !known && project.empty === false) && !(project.site && framework === 'html')
-  if (known) lines.push(`- 做到：\`${dest || project.dir}\`（现有项目 ${project.name}：${project.label || '没认出框架'}${project.tailwind ? ' + Tailwind' : ''}${project.ts ? '，TypeScript' : ''}${project.pkg ? `，包管理 ${project.pm}` : '，没有 package.json'}）`)
+  if (flutter && hasFlutter) lines.push(`- 做到：\`${project.dir || dest}\`（现有 Flutter 工程）`)
+  else if (flutter) lines.push(`- 做到：\`${dest || project?.dir || ''}\`${known || occupied ? '（在此目录下建 Flutter 子项目）' : '（新建 Flutter 工程）'}`)
+  else if (embedded) lines.push(`- 做到：\`${dest || project?.dir || ''}\`${embeddedProject ? `（现有项目 ${embeddedProject.name}：${embeddedProject.label}）` : ''}`)
+  else if (known) lines.push(`- 做到：\`${dest || project.dir}\`（现有项目 ${project.name}：${project.label || '没认出框架'}${project.tailwind ? ' + Tailwind' : ''}${project.ts ? '，TypeScript' : ''}${project.pkg ? `，包管理 ${project.pm}` : '，没有 package.json'}）`)
   else if (occupied) lines.push(`- 做到：\`${dest}\`（目录里已经有别的东西，不是 Node 项目：先看清结构，前端放进它里面新的子目录）`)
   else if (fw && fw.create) lines.push(`- 做到：\`${dest}\`（新建项目：\`${fw.create.replace('{name}', path.basename(dest || name + '-app'))}\`，在 \`${path.dirname(dest || root)}\` 里跑）`)
   else lines.push(`- 做到：\`${dest}\``)
   lines.push(`- 框架：${fwLabel}`)
   if (system) lines.push(`- 设计系统：${system}（设计用的是它的 tokens.css / components.css，项目里也照它）`)
   lines.push(`- 生成时间：${localStamp(now)}`, '')
-  if (kind === 'miniprogram' && !mini) {
+  if (embedded) lines.push(...embeddedHandoffMd(target, { root, size, project: embeddedProject, icons: !!embeddedIconsMd(rows, target)?.lines.length }))
+  if (flutter) {
+    lines.push('## 做成 Flutter', '',
+      '- 先运行 `flutter --version`。本机没有 Flutter SDK 时，停下并告知用户。',
+      '- 设计稿 CSS px 按 1:1 映射为 Flutter 逻辑像素；文本行高配合 `TextHeightBehavior(leadingDistribution: TextLeadingDistribution.even)` 对齐 CSS 垂直居中。页面放在 `lib/screens/`，照下表在 `MaterialApp.routes` 登记，共用组件放在 `lib/widgets/`。',
+      '- `icons.svg` 里的每个 `<symbol>` 单独导出为 SVG，保留 `viewBox`。先运行 `flutter pub add flutter_svg`，用 `SvgPicture.asset` 显示并在 `pubspec.yaml` 的 `flutter.assets` 登记。自定义字体及中文字体用 TTF / OTF 在 `flutter.fonts` 登记并设为 `ThemeData.fontFamily`，避免离线 CanvasKit 回退字体缺失或显示方块。', '')
+  }
+  if (kind === 'miniprogram' && !mini && !embedded && !flutter) {
     // 小程序的设计、选的是网页框架：做成手机网页，别混进小程序的写法
     lines.push('## 小程序设计做成网页（H5）', '')
     lines.push(`- 这是微信小程序的设计（${size[0]} 宽）。框架选的「${fwLabel}」，就做成手机网页：样式照设计稿写 px（宽 ${size[0]} 的移动端页面，带 \`<meta name="viewport" content="width=device-width, initial-scale=1">\`），不用 rpx、不用 \`wx.*\`。用户其实要真小程序的话，用 handoff_design 的 framework: uniapp（uni-app）或 weapp（原生）重新出交接说明。`)
@@ -551,7 +916,7 @@ export function handoffMd({ root, rows, kind, size, framework, dest, project, sy
     lines.push('')
   }
 
-  if (kind === 'desktop') {
+  if (kind === 'desktop' && !embedded && !flutter) {
     lines.push('## 桌面软件要点', '')
     lines.push(`- 这是桌面软件的设计（窗口内容 ${size[0]}×${size[1]}）。要做成真软件：Electron 或 Tauri 套网页，框架选的「${fwLabel}」写界面；用户要原生（SwiftUI / WinUI）就先问清。`)
     lines.push('- 窗口按钮是系统画的：Mac 用无边框标题栏（Electron `titleBarStyle: \'hiddenInset\'`，Tauri `titleBarStyle: \'Overlay\'`），红绿灯盖在左上角，设计稿左上空出的 80×52 照留；顶栏可拖动的地方加 `-webkit-app-region: drag`，按钮、输入框加 `no-drag`。Windows 用自定义标题栏时右上角 138×32 留给系统按钮（Electron `titleBarOverlay`）。')
@@ -564,22 +929,26 @@ export function handoffMd({ root, rows, kind, size, framework, dest, project, sy
   const framedHtml = framedKeys.map((k) => htmlByKey.get(k))
   const frameSheets = frameCss(root, framedHtml)
   const fsNames = frameSheets.map((n) => `\`${n}\``).join('、')
-  if (framedHtml.length) { // 按这次交接的屏里真有外框才写（DSH 插件项目里只交接普通欢迎页就不写）
+  if (framedHtml.length && embedded) lines.push('## 外壳要点', '', '- 设计套用宿主外壳时，先核对需要在设备上还原的槽位和尺寸。若设计尺寸包含外壳，请用同尺寸的目标截图并传 `whole: true` 整屏验收。', '')
+  if (framedHtml.length && !embedded) { // 按这次交接的屏里真有外框才写（DSH 插件项目里只交接普通欢迎页就不写）
     const dsh = kind === 'dshplugin' || framedHtml.some((x) => /\bdata-frame\s*=\s*["']?dsh\//i.test(x))
     const host = dsh ? 'DSH 桌面端' : '那个软件 / 浏览器'
-    lines.push('## 外框要点', '')
+    lines.push('## 外壳要点', '')
     const short = (ks) => ks.map((k) => k.replace(/\.html?$/i, '')).join('、')
     const which = framedKeys.length && plainKeys.length ? `${short(framedKeys)} 这几屏` : '这几屏'
-    lines.push(`- ${which}套了${dsh ? ' DSH 插件的' : '外框库里的'}外框：外框（${dsh ? '侧栏、标题栏、设置弹窗这些' : '窗口、工具栏这些'}）是${host}自己画的，**不用做**。只做每屏 \`data-slot\` 里面的：\`main\` 是主体，做成页面 / 组件；\`entry-icon\`、\`entry-label\`、\`tab-label\` 这类小槽位是${host}入口上的图标和字，照${dsh ? ' DSH 插件的注册接口' : '它的插件清单 / 配置'}填，不做成页面。${framedKeys.length && plainKeys.length ? `别的屏（${short(plainKeys)}）没套外框，照常整页做。` : ''}`)
-    lines.push(`- 外框的样式表（${fsNames || '从外框库复制来的那几个'}）：外框部件的样式（外框自己的 class）和外框用的图不搬；但里面的变量（\`--\` 开头的，浅色、深色两段）和槽位 \`main\` 的基础样式（字号、字色、背景）要带进项目——槽位里的内容用着它们（真插件里也可以换成宿主自己的同名变量）。tokens.css 有的话照搬。`)
-    lines.push('- 开发服务器上的页面就是 `main` 这一块本身，铺满窗口，别自己再画一圈外框。`compare_design` 会自动只截设计稿里 `main` 那块，按它的尺寸打开你的页面来比；只有项目里自己也套了同一个外框、整屏和设计稿一样大时，才传 `whole: true` 整屏比。', '')
+    lines.push(`- ${which}套了${dsh ? ' DSH 插件的' : '外壳库里的'}外壳：外壳（${dsh ? '侧栏、标题栏、设置弹窗这些' : '窗口、工具栏这些'}）是${host}自己画的，**不用做**。只做每屏 \`data-slot\` 里面的：\`main\` 是主体，做成页面 / 组件；\`entry-icon\`、\`entry-label\`、\`tab-label\` 这类小槽位是${host}入口上的图标和字，照${dsh ? ' DSH 插件的注册接口' : '它的插件清单 / 配置'}填，不做成页面。${framedKeys.length && plainKeys.length ? `别的屏（${short(plainKeys)}）没套外壳，照常整页做。` : ''}`)
+    lines.push(`- 外壳的样式表（${fsNames || '从外壳库复制来的那几个'}）：外壳部件的样式（外壳自己的 class）和外壳用的图不搬；但里面的变量（\`--\` 开头的，浅色、深色两段）和槽位 \`main\` 的基础样式（字号、字色、背景）要带进项目——槽位里的内容用着它们（真插件里也可以换成宿主自己的同名变量）。tokens.css 有的话照搬。`)
+    lines.push('- 开发服务器上的页面就是 `main` 这一块本身，铺满窗口，别自己再画一圈外壳。`compare_design` 会自动只截设计稿里 `main` 那块，按它的尺寸打开你的页面来比；只有项目里自己也套了同一个外壳、整屏和设计稿一样大时，才传 `whole: true` 整屏比。', '')
   }
 
-  lines.push(mini ? '## 屏幕和页面' : '## 屏幕和路由', '', `| 屏 | 设计文件 | ${mini ? '页面路径' : '建议路由'} | 截图（handoff/shots/） | 跳到 |`, '| --- | --- | --- | --- | --- |')
+  lines.push(mini || embedded ? '## 屏幕和页面' : '## 屏幕和路由', '', `| 屏 | 设计文件 | ${embedded ? '模块内源文件' : mini ? '页面路径' : '建议路由'} | 截图（handoff/shots/） | 跳到 |`, '| --- | --- | --- | --- | --- |')
   for (const r of rows) {
     const to = [...new Set((r.links || []).map((l) => keyOfLink(l.path)).filter((k) => k && k !== r.key))]
-    const shots = r.error ? `没截成（${r.error}）` : [...r.shots, r.mobile].filter(Boolean).join('、') + (r.more ? `（还有 ${r.more} 段没截）` : '')
-    lines.push(`| ${r.title || r.label} | ${r.key} | \`${route(r.key)}\` | ${shots} | ${to.map((k) => (keys.includes(k) ? k.replace(/\.html?$/i, '') : `${k}（没有这一屏）`)).join('、') || '—'} |`)
+    const files = [...r.shots, r.mobile].filter(Boolean).join('、')
+    const waiting = batched && r.stale ? `截图已过期，第 ${r.batch} 批重截` : batched && !r.shots.length ? `第 ${r.batch} 批截` : ''
+    const shots = [files, waiting, r.error ? `没截成（${r.error}）` : '', r.more ? `（还有 ${r.more} 段没截）` : ''].filter(Boolean).join(' · ')
+    const links = to.map((k) => (keys.has(k) ? k.replace(/\.html?$/i, '') : `${k}（没有这一屏）`)).join('、') || '—'
+    lines.push(`| ${cell(r.title || r.label || r.key)} | ${cell(r.key)} | \`${embedded ? deviceFiles.get(r.key) : mini ? route(r.key) : r.route ?? route(r.key)}\` | ${cell(shots)} | ${cell(links)} |`)
   }
   lines.push('')
 
@@ -590,22 +959,29 @@ export function handoffMd({ root, rows, kind, size, framework, dest, project, sy
   const tn = Object.keys(tok)
   lines.push('## 设计变量', '')
   if (tn.length) {
-    const colors = tn.filter((n) => /^--colou?r-/.test(n))
-    lines.push(`\`tokens.css\` 里 ${tn.length} 个变量（颜色 ${colors.length} 个：${colors.slice(0, 10).map((n) => `\`${n}: ${tok[n]}\``).join('、')}${colors.length > 10 ? ' …' : ''}）。`, '')
-    lines.push(mini
+    // 颜色变量：名字带 color，或者值本身是颜色（--bg: #fff7e8 这种）
+    const colors = tn.filter((n) => /^--colou?r-/.test(n) || /^(#[0-9a-f]{3,8}\b|(rgba?|hsla?|hwb|oklch|oklab|lab|lch|color)\()/i.test(String(tok[n]).trim()))
+    lines.push(`\`tokens.css\` 里 ${tn.length} 个变量${colors.length ? `（颜色 ${colors.length} 个：${colors.slice(0, 10).map((n) => `\`${n}: ${tok[n]}\``).join('、')}${colors.length > 10 ? ' …' : ''}）` : ''}。`, '')
+    if (flutter) lines.push('- 将 `tokens.css` 映射到 `lib/theme/tokens.dart`，用 `ThemeData`、`ColorScheme` 和 `TextTheme` 统一颜色和文字样式，间距、圆角和阴影用共用常量。')
+    else if (embedded) lines.push(target === 'lvgl'
+      ? '- 在 `ui_theme.c` 里把颜色、字号、间距、圆角等设计变量映射为共享常量和样式。'
+      : '- 在 `theme/Theme.qml` 里把颜色、字号、间距、圆角等设计变量映射为 QML 属性。')
+    else lines.push(mini
       ? `- 把 tokens.css 里的变量搬进${uni ? ' `App.vue` 全局样式' : wx ? ` \`${at}app.wxss\`` : '全局样式'}的 \`${taro ? 'page, .taro_page' : 'page'} { … }\`（小程序没有 \`:root\`）；组件样式里一律用 \`var(--…)\`，别写死色值、字号。`
       : project && project.tailwind
       ? '- 把 tokens.css 原样放进项目的全局样式并在入口引入；Tailwind 的 theme.extend 里把颜色、圆角、字号、阴影映射到这些变量（如 `primary: \'var(--color-primary)\'`），类名里别写死色值。'
       : '- 把 tokens.css 原样放进项目的全局样式（如 `src/styles/tokens.css`）并在入口引入；组件样式里一律用 `var(--…)`，别写死色值、字号。')
-  } else if (hasTokens) lines.push('- `tokens.css` 的第一段 `:root` 里没读到变量：先打开看看，把各屏用到的颜色、字号收成 `:root` 上的变量再动手。')
+  } else if (flutter) lines.push('- 从设计稿和已有的 `tokens.css` 提取颜色、字号、间距和圆角，在 `lib/theme/tokens.dart` 和 `ThemeData`（`ColorScheme`、`TextTheme`）中统一管理。')
+  else if (embedded) lines.push('- 从设计稿样式中提取实际用到的颜色、字号、间距、圆角等值，在目标模块统一管理。')
+  else if (hasTokens) lines.push('- `tokens.css` 的第一段 `:root` 里没读到变量：先打开看看，把各屏用到的颜色、字号收成 `:root` 上的变量再动手。')
   else {
-    if (frameSheets.length) lines.push(`- 没有 tokens.css：套外框的屏用的是外框样式表（${fsNames}）里的变量，照上面「外框要点」带进项目。`)
+    if (frameSheets.length) lines.push(`- 没有 tokens.css：套外壳的屏用的是外壳样式表（${fsNames}）里的变量，照上面「外壳要点」带进项目。`)
     // 没套外框的屏（或者认不出外框样式表）：页面里自己写的变量照旧收
-    if (!frameSheets.length || plainKeys.length) lines.push(`- 设计目录里没有 tokens.css：先把${frameSheets.length ? '没套外框那几屏' : '各屏'} \`<style>\` 里 \`:root\` 上的变量收成一份 tokens.css 再动手。`)
+    if (!frameSheets.length || plainKeys.length) lines.push(`- 设计目录里没有 tokens.css：先把${frameSheets.length ? '没套外壳那几屏' : '各屏'} \`<style>\` 里 \`:root\` 上的变量收成一份 tokens.css 再动手。`)
   }
   // 外框的样式表不算公共样式（上面「外框要点」说了怎么带）
-  const sheets = (() => { try { return fs.readdirSync(root).filter((n) => /\.css$/i.test(n) && n !== 'tokens.css' && !frameSheets.includes(n)) } catch { return [] } })()
-  if (sheets.length) lines.push(`- 别的样式表：${sheets.map((n) => `\`${n}\``).join('、')}（公共样式，拆进对应组件或全局样式）`)
+  const sheets = styleSheets(root, frameSheets)
+  if (sheets.length) lines.push(`- 别的样式表：${sheets.map((n) => `\`${n}\``).join('、')}（${embedded || flutter ? '照实际用到的值映射到组件和主题' : '公共样式，拆进对应组件或全局样式'}）`)
   lines.push('')
 
   // 共用部分
@@ -613,12 +989,12 @@ export function handoffMd({ root, rows, kind, size, framework, dest, project, sy
   lines.push('## 几屏共用的部分（做成组件）', '')
   // 小程序设计的骨架（技能里的 .mp-status / .mp-nav / .mp-tabbar …）是在模拟微信自己画的东西：照微信的做法，别做成组件
   const tabCfg = `\`${cfgFile}\``
-  const chrome = kind !== 'miniprogram' ? {} : mini
+  const chrome = kind !== 'miniprogram' || embedded ? {} : mini
     ? { 'mp-status': '预览手机的状态栏，不做（微信自带）', 'mp-top': '状态栏 + 导航栏的外壳：照上面「小程序要点」用默认导航栏，或自己画导航', 'mp-nav': '导航栏：纯色底就用默认导航栏（标题、颜色写进页面配置）；渐变、图片、搜索框这种才做自定义导航组件', 'mp-back': '返回按钮：默认导航栏自带', 'mp-tabbar': `底部标签栏：写进 ${tabCfg} 的 \`tabBar\`（样式特殊才做自定义 tabBar）` }
     : { 'mp-status': '预览手机的状态栏，网页里不做', 'mp-top': '→ 页面顶栏组件', 'mp-tabbar': '→ 固定在底部的导航组件' }
   if (parts.length) for (const p of parts) lines.push(chrome[p.cls] ? `- \`.${p.cls}\`：${chrome[p.cls]}` : `- \`.${p.cls}\`：${p.n} 屏都有（${p.screens.map((k) => k.replace(/\.html?$/i, '')).join('、')}）→ \`${pascal(p.cls)}\` 组件`)
   else lines.push('- 没找到几屏共用的结构；按页面拆就行。')
-  if (fs.existsSync(path.join(root, 'icons.svg'))) {
+  if (!embedded && !flutter && fs.existsSync(path.join(root, 'icons.svg'))) {
     let n = 0
     try { n = (fs.readFileSync(path.join(root, 'icons.svg'), 'utf8').match(/<symbol\b/g) || []).length } catch { n = 0 }
     lines.push(mini
@@ -626,6 +1002,27 @@ export function handoffMd({ root, rows, kind, size, framework, dest, project, sy
       : `- \`icons.svg\`：${n} 个图标（<symbol id>）→ 一个 \`Icon\` 组件按 id 取，或拆成单个 SVG 组件`)
   }
   lines.push('')
+
+  if (components.length) {
+    lines.push('## 组件', '', embedded ? '- 把定义好的组件放到模块的 components/，几屏共用同一实现。' : '- 每个组件实现为一个代码文件，多个路由引用同一个组件文件，别每屏复制。', '')
+    const listed = (values = []) => values.map((v) => `\`${v}\``).join('、') || '无'
+    for (const c of components) {
+      const code = pascal(c.name)
+      const file = target === 'lvgl' ? `components/ui_${c.name.replace(/-/g, '_')}.c`
+        : target === 'qml' ? `components/${code}.qml`
+        : flutter ? `lib/widgets/${c.name.replace(/-/g, '_')}.dart`
+        : wx ? `components/${c.name}/${c.name}.js` : `components/${code}.${uni || target === 'vue' ? 'vue' : target === 'html' ? 'js' : 'tsx'}`
+      const params = (c.params || []).map((p) => `\`${p.name}\`（${p.required ? '必填' : '选填'}${p.def != null ? `，默认 \`${JSON.stringify(p.def)}\`` : ''}）`)
+      lines.push(`### ${code}`, '',
+        `- 设计文件 \`${c.file}\` → ${wx ? '小程序 component 入口' : '组件文件'} \`${file}\``,
+        `- 参数 ${params.join('、') || '无'}`,
+        `- 插槽 ${c.slot ? '一个默认插槽' : '无'}`,
+        `- \`data-status\` ${listed(c.statuses)}`,
+        `- \`data-variant\` ${listed(c.variants)}`,
+        `- 用在 ${listed(c.screens)}`,
+        `- 读取 mock 字段 ${listed(c.mockPaths)}`, '')
+    }
+  }
 
   // 用户在工作台里亲手改过的（#28）：模型做组件时常照样式表里的那条规则来，手调写在行内的值就丢了
   const hand = (tuned || []).filter((v) => v && TUNED.test(String(v.label || ''))).slice(0, 12)
@@ -642,35 +1039,34 @@ export function handoffMd({ root, rows, kind, size, framework, dest, project, sy
 
   // 交互和状态
   lines.push('## 交互和状态', '')
-  const inter = []
-  let hover = 0
-  for (const n of [...sheets, 'tokens.css']) { try { hover += (fs.readFileSync(path.join(root, n), 'utf8').match(/:(hover|focus-visible|focus|active)\b/g) || []).length } catch { /* 没有 */ } }
-  for (const [key, html] of htmlByKey) {
-    const scripts = [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].filter((m) => m[1].trim()).length
-    // 套了外框的屏：输入框、跳转只数槽位里的（外框上的搜索框之类是宿主的）；脚本常写在页尾，照整页数
-    const inner = slotHtml(html)
-    const forms = (inner.match(/<(input|textarea|select)\b/gi) || []).length
-    hover += (html.match(/:(hover|focus-visible|focus|active)\b/g) || []).length
-    const bits = []
-    if (scripts) bits.push(`${scripts} 段脚本（改成框架里的状态和事件）`)
-    if (forms) bits.push(`${forms} 个输入控件（做成受控组件、加校验和出错状态）`)
-    if (/data-href=/.test(inner)) bits.push('用 data-href 跳转的元素（改成路由跳转）')
-    if (bits.length) inter.push(`- ${key}：${bits.join('；')}`)
-  }
-  lines.push(...(inter.length ? inter : ['- 设计稿里没有脚本和表单，纯展示。']))
-  // 一页多状态（#30）：同一个页面的几种样子写在一个文件里，转代码时是一个组件带状态，不是几个页面
-  const stLines = statesMd(htmlByKey, [...sheets, 'tokens.css'].map((n) => { try { return fs.readFileSync(path.join(root, n), 'utf8') } catch { return '' } }).join('\n'))
-  if (stLines.length) lines.push(...stLines)
-  lines.push(...mockMd(htmlByKey, root))
-  if ([...htmlByKey.values()].some((h) => /\sdata-back\b/i.test(slotHtml(h)))) lines.push('- 写了 `data-back` 的返回按钮：做成「返回上一页」（router.back() / navigation.goBack()），没有上一页时才去它写的 href。')
-  if (hover) lines.push(`- 悬停 / 聚焦 / 按下的样式 ${hover} 处：照搬，别丢。`)
-  if ([...htmlByKey.values()].some((h) => /prefers-color-scheme\s*:\s*dark|data-theme=["']?dark/.test(h)) || /\[data-theme=["']?dark/.test(Object.keys(tok).length ? fs.readFileSync(path.join(root, 'tokens.css'), 'utf8') : '')) lines.push('- 有深色样式：项目里也要能切（跟系统，或 `<html data-theme="dark">`）。')
+  const css = screenStyles(root, sheets)
+  const mock = mockOf(root)
+  const notes = batched && !embedded ? rows.map((r) => r.notes).filter(Boolean) : [...htmlByKey].map(([key, html]) => screenNotes(key, html, css, mock, target))
+  const inter = notes.map((n) => n.inter).filter(Boolean)
+  if (inter.length) lines.push(...inter)
+  else lines.push(batched && notes.length < rows.length ? '- 已分析的屏没有脚本和表单。' : '- 设计稿里没有脚本和表单，纯展示。')
+  lines.push(...notes.flatMap((n) => n.states))
+  lines.push(...mockMd(htmlByKey, root, notes.map((n) => n.mock), target))
+  if (!embedded && notes.some((n) => n.back)) lines.push(flutter
+    ? '- 写了 `data-back` 的返回按钮用 `Navigator.maybePop`，没有上一页时走 `href` 对应的路由。'
+    : '- 写了 `data-back` 的返回按钮：做成「返回上一页」（router.back() / navigation.goBack()），没有上一页时才去它写的 href。')
+  const hover = (css.match(/:(hover|focus-visible|focus|active)\b/g) || []).length + notes.reduce((sum, n) => sum + n.hover, 0)
+  if (hover) lines.push(embedded ? `- 原稿有 ${hover} 处悬停 / 聚焦 / 按下样式。按设备输入方式保留对应的控件反馈。` : `- 悬停 / 聚焦 / 按下的样式 ${hover} 处：照搬，别丢。`)
+  if ([...htmlByKey.values()].some((h) => /prefers-color-scheme\s*:\s*dark|data-theme=["']?dark/.test(h)) || /\[data-theme=["']?dark/.test(Object.keys(tok).length ? fs.readFileSync(path.join(root, 'tokens.css'), 'utf8') : '')) lines.push(flutter ? '- 有深色样式：在 `MaterialApp.darkTheme` 提供深色配色，用 `themeMode` 切换。' : embedded ? '- 原稿有深色样式，主题里提供对应配色和切换开关。' : '- 有深色样式：项目里也要能切（跟系统，或 `<html data-theme="dark">`）。')
   const tw = readTweaks(root)
-  if (tw && tw.list.length) lines.push(`- 调节滑块（tweaks.json）：${tw.list.map((k) => `${k.label}（${k.var || k.attr}，现在是 ${shownValue(k, k.value)}）`).join('、')}。最终值已经写在样式里；要在产品里留着可调，就做成主题设置（改同一个 CSS 变量 / <html> 属性）。`)
+  if (tw && tw.list.length) lines.push(`- 调节滑块（tweaks.json）：${tw.list.map((k) => `${k.label}（${k.var || k.attr}，现在是 ${shownValue(k, k.value)}）`).join('、')}。最终值已经写在样式里；要在产品里留着可调，就做成主题设置${embedded || flutter ? '' : '（改同一个 CSS 变量 / <html> 属性）'}。`)
   lines.push('')
 
   // 业务规则（业务标注开着才有）
-  lines.push(...annotationsMd(annotations, new Set(htmlByKey.keys()), annotations ? new Set(allScreens(root)) : null))
+  const knownScreens = annotations ? (batched ? keys : new Set(allScreens(root))) : null
+  lines.push(...annotationsMd(annotations, new Set(htmlByKey.keys()), knownScreens))
+
+  const exclusions = '别做：改设计（配色、文案、布局）、加设计稿里没有的功能、引入新的 UI 组件库（项目已经在用的除外）。'
+  if (embedded) {
+    lines.push(...embeddedAssetsMd(target, { root, htmlByKey, rows, mockData: mock?.data, project: embeddedProject }),
+      ...embeddedVerifyMd(target, size, dest), exclusions, '')
+    return lines.join('\n')
+  }
 
   // 素材
   const assets = []
@@ -687,17 +1083,32 @@ export function handoffMd({ root, rows, kind, size, framework, dest, project, sy
   }
   walk(root, '', 0)
   lines.push('## 图片和字体', '')
-  lines.push(assets.length ? `- ${assets.slice(0, 30).map((a) => `\`${a}\``).join('、')}${assets.length > 30 ? ' …' : ''}：照原样复制进项目的静态资源目录（${mini ? (uni ? `\`${at}static/\`` : taro ? `\`${at}assets/\`` : `\`${at}images/\` 之类`) : 'public/ 或 src/assets/'}）` : '- 没有单独的图片、字体文件（图形都写在 HTML / SVG 里）。')
+  const assetDir = flutter ? '`assets/`，图片在 `flutter.assets` 登记' : mini ? (uni ? `\`${at}static/\`` : taro ? `\`${at}assets/\`` : `\`${at}images/\` 之类`) : 'public/ 或 src/assets/'
+  lines.push(assets.length ? `- ${assets.slice(0, 30).map((a) => `\`${a}\``).join('、')}${assets.length > 30 ? ' …' : ''}：${flutter ? '' : '照原样'}复制进项目的静态资源目录（${assetDir}）` : '- 没有单独的图片、字体文件（图形都写在 HTML / SVG 里）。')
   const aiPhotos = assets.filter((x) => isPhotoAsset(x))
   if (aiPhotos.length) lines.push(`- 文件名带 \`${PHOTO_PREFIX}\` 的 ${aiPhotos.length} 张是 AI 生成的示意图：先照常接上，做完提醒用户上线前换成真实照片。`)
   const libFonts = assets.filter((x) => isLibFontRel(x))
   if (libFonts.length) {
     const idx = loadFontIndex()
     const names = libFonts.map((x) => { const id = path.posix.basename(x, '.woff2'); const f = idx && idx.fonts.find((y) => y.id === id); return f ? `${f.zh}（${f.source}）` : id })
-    lines.push(`- \`dsh-fonts/\` 里的 ${libFonts.length} 款是设计台字体库的字体（SIL OFL 1.1，可商用；中文只裁了常用 6763 字的网页版）：先照原样接上（样式里的 @font-face 跟着搬，路径按新位置改），提醒用户上线前可以换官方完整版：${names.join('；')}。`)
+    lines.push(`- \`dsh-fonts/\` 里的 ${libFonts.length} 款是设计台字体库的字体（SIL OFL 1.1，可商用；中文只裁了常用 6763 字的网页版）：${flutter ? '从官方渠道获取对应的 TTF / OTF 并在 `flutter.fonts` 登记' : '先照原样接上（样式里的 @font-face 跟着搬，路径按新位置改），提醒用户上线前可以换官方完整版'}：${names.join('；')}。`)
   }
   if (mini) lines.push(`- 小程序主包不能超过 2MB：大图放服务器用网址；字体文件要用 \`${api}.loadFontFace\` 从网址加载，加载不了就用系统字体。`)
   lines.push('')
+
+  if (flutter) {
+    const folder = path.basename(dest || name + '-app')
+    const setup = hasFlutter ? '沿用现有 Flutter 工程的入口、路由和主题，并运行 `flutter pub get`。'
+      : known || occupied ? `在 \`${dest || project.dir}\` 下新建独立 Flutter 子项目，例如运行 \`flutter create flutter_app\`。`
+      : /^[a-z][a-z0-9_]*$/.test(folder) ? `在选定目录的上级运行 \`${FRAMEWORKS.flutter.create.replace('{name}', folder)}\`。`
+      : '创建选定的目标目录（如果还未创建），进入该目录运行 `flutter create --project-name design_app .`。'
+    lines.push('## 做法和验收', '',
+      `1. 检查 SDK 后搭骨架。${setup}`,
+      '2. 按主题、共用组件、页面的顺序实现，先复现设计稿的布局和状态，再接导航与交互。',
+      '3. 每做完一屏，运行 `flutter run -d web-server --web-port <端口> --no-web-resources-cdn`（离线本地加载 CanvasKit，避免国内 CDN 超时白屏），把该屏的本机地址填入 `compare_design` 的 `url`；改完代码后在终端按 `R` 热重启（或停掉重跑）再比对。也可将逻辑尺寸与设计稿一致的模拟器截图（如 390×844 用 iPhone 15 / 16）本机图片路径填入 `url`（比对工具会自动按比例缩放）。两种方式都用 `screen` 填设计文件名。',
+      '4. CanvasKit 的字体渲染可能略厚。对照差异图检查布局结构、组件对齐、字号和换行。交付时列出页面、运行命令和仍有差异的位置。', '', exclusions, '')
+    return lines.join('\n')
+  }
 
   // 做法
   // 在认不出前端框架的项目（后端）或 monorepo 里选了个空的新文件夹：就在这里新建前端项目，不用再看结构、另套一层
@@ -716,8 +1127,9 @@ export function handoffMd({ root, rows, kind, size, framework, dest, project, sy
   const keep = project && project.empty === false ? '；目录里已经有文件：别覆盖现有的页面，重名的先问用户' : ''
   const tokTail = (mini ? `；tokens.css 里的变量搬进全局样式的 \`${taro ? 'page, .taro_page' : 'page'} { }\`${sheets.length ? '，公共样式表也拆进去' : ''}`
     : hasTokens || !frameSheets.length ? `；把 tokens.css${sheets.length ? '（和公共样式表）' : ''}搬进去` : sheets.length ? '；把公共样式表搬进去' : '')
-    + (frameSheets.length ? `；外框样式表（${fsNames}）里的变量和槽位基础样式照「外框要点」带进去` : '')
-  const step1 = create ? `新建项目 \`${create}\`${fresh ? `（在 \`${path.dirname(dest)}\` 里跑）` : ''}，${pm ? `用 ${pm} ` : ''}装好依赖${fwNew.router ? `和 ${fwNew.router}` : ''}${uni ? '（GitHub 连不上就从 gitee 下载模板压缩包 `https://gitee.com/dcloud/uni-preset-vue/repository/archive/vite-ts.zip`，解开当项目目录）' : ''}`
+    + (frameSheets.length ? `；外壳样式表（${fsNames}）里的变量和槽位基础样式照「外壳要点」带进去` : '')
+  const step1 = hasFlutter && !mini ? `在 Flutter 工程下单独建立 ${fwLabel} 子项目${fw?.create ? `，例如运行 \`${fw.create.replace('{name}', 'web_app')}\`` : ''}（别动 Flutter 自带的 \`web/\` 目录）`
+    : create ? `新建项目 \`${create}\`${fresh ? `（在 \`${path.dirname(dest)}\` 里跑）` : ''}，${pm ? `用 ${pm} ` : ''}装好依赖${fwNew.router ? `和 ${fwNew.router}` : ''}${uni ? '（GitHub 连不上就从 gitee 下载模板压缩包 `https://gitee.com/dcloud/uni-preset-vue/repository/archive/vite-ts.zip`，解开当项目目录）' : ''}`
     : framework === 'html' ? `整理成一个静态站点目录（每屏一个页面，公共样式一份）${keep}`
     : fresh ? `在这个空文件夹里新建一个 ${fwLabel.replace('（跟项目一样）', '')} 子项目，照仓库里别的子包怎么搭的来（monorepo 记得加进 workspace）${pm ? `，用 ${pm} 装依赖` : ''}`
     : bare ? `这个目录里已经有东西，但没认出前端框架（可能是后端、monorepo 根目录或别的语言的仓库）：先看清它的结构和用途再定放哪——适合直接加页面就加；不适合就在里面另建一个前端（monorepo 放进 apps/ 之类的子包，别的放进新的子目录${sub ? `，比如在里面跑 \`${sub}\`` : wx ? '，比如 `miniprogram/`，照上面搭骨架' : ''}），用 ${fw ? fw.label : framework} 搭，别打乱现有代码`
@@ -743,7 +1155,7 @@ export function handoffMd({ root, rows, kind, size, framework, dest, project, sy
     lines.push('4. 每做完一屏：把开发服务器跑起来，调 `compare_design`（screen 填设计文件名，url 填这一屏在开发服务器上的地址），照差异图把不一样的地方改掉，直到差异在 3% 以内，或者剩下的差别说得出理由（比如真实数据、系统字体）。')
     lines.push('5. 全部做完：每屏再对一遍；告诉用户做了哪些页面、怎么跑起来（命令和地址）、还有哪里和设计稿不一样。')
   }
-  lines.push('', '别做：改设计（配色、文案、布局）、加设计稿里没有的功能、引入新的 UI 组件库（项目已经在用的除外）。', '')
+  lines.push('', exclusions, '')
   return lines.join('\n')
 }
 
@@ -983,7 +1395,7 @@ export function implServe(file, limit = '') {
 }
 
 /** 做出来的页面地址：本机的 http(s)，或本地 HTML 文件 */
-export function implUrl(input, cwd) {
+export function implUrl(input, cwd, kind) {
   const s = String(input || '').trim()
   const bad = () => new Error(`认不出这个地址：${s.slice(0, 80)}（端口是 1–65535 的数）`)
   const web = (x) => { try { return new URL(x) } catch { throw bad() } }
@@ -1018,17 +1430,43 @@ export function implUrl(input, cwd) {
   if (!fs.existsSync(p)) throw new Error(`找不到 ${p}`)
   if (fs.statSync(p).isDirectory()) {
     const idx = path.join(p, 'index.html')
-    if (!fs.existsSync(idx)) throw new Error(`${p} 是文件夹，里面没有 index.html：给页面的 HTML 文件或开发服务器地址`)
+    const hasIndex = fs.existsSync(idx)
+    if ((kind === 'embedded' || !hasIndex) && embeddedTarget(p)) return pathToFileURL(p).href
+    if (!hasIndex) {
+      throw new Error(`${p} 是文件夹，里面没有 index.html：给页面的 HTML 文件或开发服务器地址（LVGL / QML 给工程目录）`)
+    }
     p = idx
-  } else if (!/\.html?$/i.test(p)) throw new Error(`只比网页：给 .html 文件或开发服务器地址（${path.basename(p)} 不是）`)
-  return pathToFileURL(p).href + tail
+  } else if (!/\.html?$/i.test(p) && !IMAGE_FILE.test(p)) throw new Error(`只比网页或截图：给 .html 文件、开发服务器地址，或截图文件 PNG / JPG（${path.basename(p)} 都不是）`)
+  return pathToFileURL(p).href + (IMAGE_FILE.test(p) ? '' : tail)
+}
+
+/** 做出来的是一张截图（板子、模拟器、Qt 窗口截的）：不用开页面，直接拿图比 */
+export const IMAGE_FILE = /\.(png|jpe?g|webp|bmp)$/i
+export const IMAGE_MAX = 40 * 1024 * 1024
+
+/** PNG / JPEG / BMP 的宽高（别的格式、读不出来给 null） */
+export function imageDims(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 26) return null
+  if (buf.readUInt32BE(0) === 0x89504e47) return [buf.readUInt32BE(16), buf.readUInt32BE(20)]
+  // BMP（板子模拟器、自己写的出图程序常存这种）：高度是负数表示从上往下存
+  if (buf[0] === 0x42 && buf[1] === 0x4d) return [Math.abs(buf.readInt32LE(18)), Math.abs(buf.readInt32LE(22))]
+  if (buf[0] === 0xff && buf[1] === 0xd8) {
+    for (let i = 2; i + 9 < buf.length;) {
+      if (buf[i] !== 0xff) return null
+      const m = buf[i + 1]
+      const len = buf.readUInt16BE(i + 2)
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return [buf.readUInt16BE(i + 7), buf.readUInt16BE(i + 5)]
+      i += 2 + len
+    }
+  }
+  return null
 }
 
 /**
  * 比一屏：设计稿（预览服务器上的地址，带设计台脚本）vs 做出来的页面，同样尺寸、同样滚动位置。
  * @returns { pct, boxes: [{ x, y, w, h, design, impl }], jpg, text }
  */
-export async function compareScreens(browser, { design, impl, shown = '', size, at = 'top', dark = false, whole = false }) {
+export async function compareScreens(browser, { design, impl, shown = '', size, at = 'top', dark = false, whole = false, implImage = null }) {
   const [w, h] = size
   // 两边一样准备：等画好 → 深色 → 滚到同一个位置（页面和里面能滚的区域都滚）→ 无损截图
   // 设计稿套了外框（whole 没要整屏）：只截槽位 main，做出来的页面按槽位的尺寸开
@@ -1057,8 +1495,9 @@ export async function compareScreens(browser, { design, impl, shown = '', size, 
   // 刚写完文件就比：预览服务器的「改了自动刷新」可能在截图途中把页面刷新一次（页面没了）→ 重截一次
   const again = (fn) => fn().catch((e) => (!blocked.length && /navigated or closed/i.test(e.message) ? fn() : Promise.reject(e)))
   const A = await again(() => shoot(design.url, true, [w, h]))
-  if (slot && slot.hidden) return { pct: null, boxes: [], jpg: null, text: `没比：${design.label || design.key} 套了外框，按 ${w}×${h} 开时外框里的 main 槽位露不出来。size 填外框自己的尺寸 ${slot.fw}x${slot.fh} 再比。` }
-  const B = await again(() => shoot(impl, false, slot ? [slot.w, slot.h] : [w, h])).catch((e) => {
+  if (slot && slot.hidden) return { pct: null, boxes: [], jpg: null, text: `没比：${design.label || design.key} 套了外壳，按 ${w}×${h} 开时外壳里的 main 槽位露不出来。size 填外壳自己的尺寸 ${slot.fw}x${slot.fh} 再比。` }
+  // 做出来的是截图文件：按设计稿这块的大小缩放后比（Qt 截图常是 2 倍大小）；没有元素信息
+  const B = implImage ? { png: implImage, blocks: [], pageH: 0, blocked: [] } : await again(() => shoot(impl, false, slot ? [slot.w, slot.h] : [w, h])).catch((e) => {
     // 页面自己跳到外网被拦下、截图时页面没了：说清楚是跳走了
     if (blocked.length) throw new Error(`做出来的页面跳到了本机以外的地址，拦下了：${blocked[0].slice(0, 120)}`)
     throw e
@@ -1066,16 +1505,24 @@ export async function compareScreens(browser, { design, impl, shown = '', size, 
   const labels = ['设计稿', '做出来的', '差异 {pct}%']
   const r = await browser.withPage({ url: 'about:blank', w: 200, h: 200 }, (page) => page.eval(`(${diffIn})(${JSON.stringify(A.png.toString('base64'))}, ${JSON.stringify(B.png.toString('base64'))}, ${JSON.stringify(labels)})`))
   const boxes = r.boxes.map((bx) => ({ ...bx, design: blockAt(A.blocks, bx), impl: blockAt(B.blocks, bx) }))
-  const where = slot ? `只比外框里的 main 槽位 ${slot.w}×${slot.h}，做出来的页面按这个尺寸开；外框是宿主画的，不算差异` : `${w}×${h}`
-  const lines = [`${design.label || design.key}（${where}${at === 'bottom' ? '，滚到底' : '，顶上一屏'}）：设计稿 vs ${shown || impl}`]
-  if (slot && slot.part) lines.push(`注意：这个尺寸（${w}×${h}）装不下整个外框，槽位只露出 ${slot.w}×${slot.h}，做出来的页面也只按这么大开；size 填外框自己的尺寸 ${slot.fw}x${slot.fh} 再比。`)
-  lines.push(`差异 ${r.pct.toFixed(1)}%（逐像素无损比）${r.pct < 3 ? '：基本一致' : r.pct < 10 ? '：大体对上了，下面几块要改' : '：差得比较多'}`)
+  const where = slot ? `只比外壳里的 main 槽位 ${slot.w}×${slot.h}，做出来的页面按这个尺寸开；外壳是宿主画的，不算差异` : `${w}×${h}`
+  const lines = [`${design.label || design.key}（${where}${implImage ? '' : at === 'bottom' ? '，滚到底' : '，顶上一屏'}）：设计稿 vs ${implImage ? '截图 ' : ''}${shown || impl}`]
+  if (implImage) {
+    const cw = slot ? slot.w : w, ch = slot ? slot.h : h
+    const d = imageDims(implImage)
+    if (d && (d[0] !== cw || d[1] !== ch)) lines.push(`截图是 ${d[0]}×${d[1]}，缩放到 ${cw}×${ch} 再比${Math.abs(d[0] / d[1] - cw / ch) > 0.02 ? '。比例和设计稿不一样：多半带了窗口边框或没截全屏，先裁成只有屏幕内容的图再比' : ''}`)
+  }
+  if (slot && slot.part) lines.push(`注意：这个尺寸（${w}×${h}）装不下整个外壳，槽位只露出 ${slot.w}×${slot.h}，做出来的页面也只按这么大开；size 填外壳自己的尺寸 ${slot.fw}x${slot.fh} 再比。`)
+  // 截图（板子 / 模拟器 / Qt）：字是另一套引擎画的，做对了也常有 2–4% 落在字边缘。百分比分不出对错（写错单位只差一点点），
+  // 所以不放宽「基本一致」，改成说清楚：字边缘的不用抠，看差异块是不是整块控件，文字逐个核对
+  lines.push(`差异 ${r.pct.toFixed(1)}%（逐像素无损比）${r.pct < 3 ? '：基本一致' : r.pct < 10 ? (implImage ? '：大体对上了。只落在字边缘的零散差异是字体渲染不同，不用抠；下面差异块里是整块控件（按钮、滑块、卡片）挪位、变形、缺失的要改' : '：大体对上了，下面几块要改') : '：差得比较多'}`)
+  if (implImage) lines.push('另外对着截图把文字、数字、单位逐个核对一遍：写错了（比如 % 写成 °C）像素比不太出来。')
   if (B.blocked.length) lines.push(`做出来的页面想跳到本机以外的地址，拦下了：${B.blocked.slice(0, 3).join('、')}`)
   if (A.pageH && B.pageH && Math.abs(A.pageH - B.pageH) > 24) lines.push(`页面高度：设计稿 ${A.pageH}px，做出来的 ${B.pageH}px（差 ${B.pageH - A.pageH > 0 ? '+' : ''}${B.pageH - A.pageH}px，多半是间距 / 字号 / 行高不一样）`)
   if (boxes.length) {
     lines.push('差得最多的几块（图里红框的号）：')
-    boxes.forEach((b, i) => lines.push(`${i + 1}. 位置 ${b.x},${b.y}（${b.w}×${b.h}）：设计稿是 ${describe(b.design)}，做出来的是 ${describe(b.impl)}`))
-    lines.push('整块挪了位置先查上面的间距和高度；颜色不对查设计变量；字的宽度不一样查字体、字号、字重。')
+    boxes.forEach((b, i) => lines.push(`${i + 1}. 位置 ${b.x},${b.y}（${b.w}×${b.h}）：设计稿是 ${describe(b.design)}${implImage ? '' : `，做出来的是 ${describe(b.impl)}`}`))
+    lines.push(implImage ? '整块挪了位置先查上面的间距和高度；颜色不对查设计变量；字的宽度不一样查字体、字号、字重。只有字边缘一圈零散的差异是字体渲染不同（抗锯齿、16 位色），可以不管。' : '整块挪了位置先查上面的间距和高度；颜色不对查设计变量；字的宽度不一样查字体、字号、字重。')
   } else lines.push('没有成片的差异。')
   // cmp：比的那块多大（套了外框是槽位）；slot：只比了槽位。右侧栏「和做出来的比」按它把红框标回去
   return { pct: r.pct, boxes, jpg: Buffer.from(r.jpg, 'base64'), text: lines.join('\n'), cmp: slot ? [slot.w, slot.h] : [w, h], slot: !!slot }

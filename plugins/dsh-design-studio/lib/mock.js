@@ -1,3 +1,4 @@
+import { designWriteScope } from './design-transactions.js'
 /**
  * 模拟数据（#30 第 3 步）：整套原型共用一份数据，点了会变、换页还在、能重置——像真的 App 连着数据源。
  *
@@ -364,11 +365,15 @@ export function mockRuntime(mkExpr, C, D0, A) {
     save()
     schedule()
   }
-  const reset = () => {
+  const reset = (shared = false) => {
+    if (shared) {
+      if (!ls) throw Error('Shared storage unavailable')
+      ls.removeItem(KEY)
+    }
     data = fresh()
     // 临时状态那屏回调算出来的（运费）也清掉：重置后按初始数据重新算
     for (const [k, o] of [...overlay]) if (o.derived) overlay.delete(k)
-    if (ls) { try { ls.removeItem(KEY) } catch { /* 存不了 */ } }
+    if (ls && !shared) { try { ls.removeItem(KEY) } catch { /* 存不了 */ } }
     rebuild()
     schedule()
   }
@@ -660,6 +665,28 @@ export function mockRuntime(mkExpr, C, D0, A) {
       if (idx >= 0 && idx < a.length) write(k, a.filter((_, j) => j !== idx))
     },
     reset,
+    // The panel restores one stored field against the version it actually displayed.
+    restore(path, expected, value, all) {
+      if (!ls) throw Error('Shared storage unavailable')
+      const keys = path.length ? X.keysOf(path) : []
+      const latest = load()
+      if (!same(read(latest, keys), expected)) throw Error('Data changed')
+      if (all) { reset(true); return }
+      let next = latest
+      if (!keys.length) {
+        if (!isObj(value)) throw Error('Invalid data')
+        next = copy(value)
+      } else {
+        const owner = read(latest, keys.slice(0, -1))
+        if (!isObj(owner)) throw Error('Data changed')
+        if (value === undefined) delete owner[keys.at(-1)]
+        else owner[keys.at(-1)] = copy(value)
+      }
+      ls.setItem(KEY, JSON.stringify(next))
+      data = next
+      rebuild()
+      schedule()
+    },
     on: (fn) => { if (typeof fn === 'function') subs.add(fn); return () => subs.delete(fn) },
     render: () => { if (ready) render() },
     get data() { return copy(view) },
@@ -701,8 +728,13 @@ export function mockBridge(parents) {
     try {
       if (d.type === 'get') snap()
       else if (d.type === 'set' && Array.isArray(d.keys) && d.keys.length && d.keys.length <= 30) M.set(d.keys.map(String), d.value)
-      else if (d.type === 'reset') M.reset()
-    } catch (err) { post({ type: 'fail', msg: String((err && err.message) || err).slice(0, 200) }) }
+      else if (d.type === 'restore' && Array.isArray(d.keys)) {
+        if (d.fp !== M.fp) throw Error('Data changed')
+        M.restore(d.keys, d.expected, d.value, d.all && !d.keys.length)
+        post({ type: 'restored', id: d.id })
+      }
+      else if (d.type === 'reset') { M.reset(true); post({ type: 'resetDone' }) }
+    } catch (err) { post({ type: 'fail', id: d.id, msg: String((err && err.message) || err).slice(0, 200) }) }
   })
   snap()
 }
@@ -727,6 +759,11 @@ export function saveMock(root, data, fp) {
   if (cur.err) return { ok: false, reason: 'bad-file' }
   if (old === text) return { ok: true, files: [] } // 已经是这份（刚存过、面板还没换成新指纹）
   if (fp && String(fp) !== cur.fp) return { ok: false, reason: 'changed' }
+  const scope = designWriteScope.getStore()
+  if (scope?.put && scope.root === root) {
+    scope.put(MOCK_FILE, text)
+    return { ok: true, files: [MOCK_FILE] }
+  }
   // 先写到旁边再换过去：写一半断了不会留下半个文件
   const tmp = path.join(root, `.${MOCK_FILE}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`)
   try {

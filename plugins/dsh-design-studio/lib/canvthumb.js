@@ -73,8 +73,8 @@ export function assetScan(root, { maxFiles = 3000, depth = 6 } = {}) {
 export const assetStamp = (root, opts) => assetScan(root, opts).v
 
 // 这屏会不会把别的 HTML 嵌进来 / 载进来（iframe、fetch…）：会的话别的 HTML 改了它的样子也可能变。宁可多算：
-// 引了本地脚本（<script src="app.js">，脚本里可能 fetch）、module 脚本（可能 import 本地脚本）也算；只引 CDN 上的脚本（http(s):、//、data:）不算
-const DEPS_RE = /<(?:iframe|frame|embed|object|portal)\b|\bfetch\s*\(|XMLHttpRequest|\bimport\s*\(|\bhx-(?:get|post|put|patch|delete)\b|\.load\s*\(|<link\b[^>]*\bimport\b|<script\b[^>]*\btype\s*=\s*["']?module\b|<script\b[^>]*?\bsrc\s*=\s*(?:["']|(?=[^\s"'>]))(?!\s*(?:(?:https?:)?\/\/|data:))/i
+// 用了组件（#30，<c-…>：组件文件改了它的样子就变）也算；引了本地脚本（<script src="app.js">，脚本里可能 fetch）、module 脚本（可能 import 本地脚本）也算；只引 CDN 上的脚本（http(s):、//、data:）不算
+const DEPS_RE = /<c-[a-z]|<(?:iframe|frame|embed|object|portal)\b|\bfetch\s*\(|XMLHttpRequest|\bimport\s*\(|\bhx-(?:get|post|put|patch|delete)\b|\.load\s*\(|<link\b[^>]*\bimport\b|<script\b[^>]*\btype\s*=\s*["']?module\b|<script\b[^>]*?\bsrc\s*=\s*(?:["']|(?=[^\s"'>]))(?!\s*(?:(?:https?:)?\/\/|data:))/i
 const DEPS_MAX = 4 << 20
 
 /**
@@ -241,8 +241,8 @@ export function createCanvasThumbs({ tracker, browser, trust = () => '', strictR
     const sid = q.get('session') || ''
     const root = q.get('root') || ''
     const key = q.get('key') || ''
-    const w = intIn(q.get('w'), 100, 8000)
-    const h = intIn(q.get('h'), 100, 8000)
+    const w = intIn(q.get('w'), 64, 8000) // 64 起：嵌入式小屏（160×80）
+    const h = intIn(q.get('h'), 64, 8000)
     if (!sid || !root || !key || !w || !h) return json(res, 400, { error: 'bad request' })
     const snap = tracker.snapshot(sid)
     const t = snap && snap.target
@@ -288,9 +288,9 @@ export function createCanvasThumbs({ tracker, browser, trust = () => '', strictR
     const sid = q.get('session') || ''
     const key = q.get('key') || ''
     const n = intIn(q.get('n'), 1, 1e9)
-    const w = intIn(q.get('w'), 100, 8000)
-    const h = intIn(q.get('h'), 100, 8000)
-    if (!sid || !key || !n || !w || !h) return json(res, 400, { error: 'bad request' })
+    let w = intIn(q.get('w'), 64, 8000) // 64 起：嵌入式小屏（160×80）
+    let h = intIn(q.get('h'), 64, 8000)
+    if (!sid || !key || !n) return json(res, 400, { error: 'bad request' })
     if (!/^[^/\\]+\.html?$/i.test(key) || key === '.' || key === '..') return json(res, 400, { error: 'bad key' })
     const snap = tracker.snapshot(sid)
     const t = snap && snap.target
@@ -304,7 +304,10 @@ export function createCanvasThumbs({ tracker, browser, trust = () => '', strictR
     // 请求是给哪个项目、哪一次存的版（1.0 起地址带 root / at）：刚换了项目、晚到的旧请求别拿新项目的同号版本去顶（还会被浏览器按旧地址缓存一天）
     const qr = q.get('root')
     const qa = q.get('at')
-    if ((qr && qr !== t.root) || (qa && Number(qa) !== Number(v.at))) return json(res, 409, { error: 'version moved' })
+    if ((q.get('targetKey') && q.get('targetKey') !== t.targetKey) || (qr && qr !== t.root) || (qa && Number(qa) !== Number(v.at))) return json(res, 409, { error: 'version moved' })
+    const viewport = v.viewports?.[key]
+    if (viewport && !viewport.auto) { w = viewport.w; h = viewport.h }
+    if (!w || !h) return json(res, 400, { error: 'bad viewport' })
     const b = browser()
     if (!b || !b.available()) return json(res, 503, { error: 'no browser' })
     let got

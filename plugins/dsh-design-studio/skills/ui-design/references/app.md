@@ -2,8 +2,8 @@
 
 ## 画幅
 
-- 手机按 390×844（iPhone 15/16）设计，页面宽度跟着视口走（`width: 100%`），不要居中一个小盒子。`<meta name="viewport" content="width=device-width,initial-scale=1">`。别写死 `width: 390px`、也别给 body 加 `max-width` 再居中：工作台已经按 390 宽显示、套好手机外框，多尺寸视图还会拿 375 / 430 宽来看，写死就露馅。也别为了这个另开浏览器截图——要检查就调 `check_design`。
-- 顶部 54px 是状态栏 + 灵动岛：自己画一条状态栏（时间 9:41、信号、电量），中间空着——灵动岛预览的外框会画，页面里别再画一个（不然换尺寸看时会出现两个）。内容从 54px 以下开始。
+- 手机按 390×844（iPhone 15/16）设计，页面宽度跟着视口走（`width: 100%`），不要居中一个小盒子。`<meta name="viewport" content="width=device-width,initial-scale=1">`。别写死 `width: 390px`、也别给 body 加 `max-width` 再居中：工作台已经按 390 宽显示、套好手机外壳，多尺寸视图还会拿 375 / 430 宽来看，写死就露馅。也别为了这个另开浏览器截图——要检查就调 `check_design`。
+- 顶部 54px 是状态栏 + 灵动岛：自己画一条状态栏（时间 9:41、信号、电量），中间空着——灵动岛预览的外壳会画，页面里别再画一个（不然换尺寸看时会出现两个）。内容从 54px 以下开始。
 - 底部 34px 是横条（home indicator）区：底部的标签栏 / 按钮要把它让出来（标签栏总高约 83px = 49 + 34）。设计稿里写死 34px：预览里 `env(safe-area-inset-bottom)` 是 0，靠它让不出来；做成真代码时再换成 `env()`。体检会报「伸进底部横条区」。
 - 左右边距 16–24px；卡片之间 12–16px。
 
@@ -28,3 +28,30 @@
 ## 平板（kind: tablet）
 
 820×1180 竖屏；用两栏（左侧列表 320–360px + 右侧详情）或侧边导航，而不是把手机界面放大。字号和手机一样，不要跟着放大。
+
+## 同一个 App 适配多台设备
+
+先按选中的 CSS 视口给每一屏安排导航、主内容和次要内容。工作台这三种预设的使用方式不同：
+
+- **标准手机 390×844** 适合单手连续浏览。一列放下主内容，常用操作放在拇指够得到的位置。
+- **大折叠内屏 884×1104** 展开后接近方形，左右分区能同时看两件相关的事。例如首页左边看推荐、右边看门店和自取，菜单左边选分类、右边浏览饮品。让每个分区的操作留在本区。
+- **平板竖屏 820×1180** 更高、更窄。可以用紧凑的常驻侧栏切换页面，正文纵向编排，或用多列卡片浏览目录。把额外的高度留给更多内容。
+
+同一份 HTML 用可用宽度和宽高比重排。具体分区随任务选，保留相邻尺寸的连续性。交付时先用 `check_design` 检查所选设备，再用 `look_design` 的 `size` 分别看这些视口：每屏的导航在哪、哪些内容能同时看到、滚动后主要操作能否触及。两个大视口如果只差栏宽，回到内容和操作重新安排。
+
+例如，同一组导航和主次内容可以用三个布局分支。窄屏按文档顺序排列，中等宽度竖屏给导航留一列，能展开的宽屏把导航移到顶部，让两个内容区各占一列：
+
+```css
+.app { display: grid; grid-template-areas: "main" "detail" "nav"; }
+.app > nav { grid-area: nav; }
+.app > main { grid-area: main; }
+.app > aside { grid-area: detail; }
+@media (min-width: 640px) {
+  .app { grid-template-columns: 10rem minmax(0, 1fr);
+         grid-template-areas: "nav main" "nav detail"; }
+}
+@media (min-width: 640px) and (min-aspect-ratio: 3/4) {
+  .app { grid-template-columns: repeat(2, minmax(0, 1fr));
+         grid-template-areas: "nav nav" "main detail"; }
+}
+```

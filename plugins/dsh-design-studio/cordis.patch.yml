@@ -16,7 +16,7 @@
     - id: dsh-design-studio-annotations
       name: dsh-design-studio/annotations
       disabled: true
-    # 所有模式（标准、创造 …）都能用预览工具、设计技能。挂在 bundle 顶层，不依赖任何预设
+    # 其他模式（标准、创造 …）也能用预览工具、设计技能；设计模式里自带一份，不受这两行影响
     - id: dsh-design-studio-tool
       name: dsh-design-studio/tool
     - id: dsh-design-studio-skill

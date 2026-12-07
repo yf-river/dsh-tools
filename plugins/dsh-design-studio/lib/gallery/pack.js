@@ -10,11 +10,13 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { cleanPath, checkPack, normalizeHtml, titleOf, metaKind, message, LIMITS, capsOf, FORMAT, pctBytes, imageInfo } from './policy.js'
+import { readPages, portablePages } from '../page-settings.js'
+import { cleanPath, checkPack, normalizeHtml, titleOf, metaKind, message, LIMITS, capsOf, FORMAT, pctBytes, imageInfo, isDerivedLicense, ATTRIBUTION_FILE } from './policy.js'
 import { writeZip } from './zip.js'
 import { isPhotoAsset } from '../photos.js'
 import { stripFontBlock } from '../fonts.js'
 import { decodeEntities } from './html.js'
+import { sizeFits } from '../kinds.js'
 
 /** 页面文本 → 去掉注释、解开各种转义、全小写，用来判断提没提到某个文件 */
 function refsFold(s) {
@@ -77,7 +79,7 @@ function metaExtra(html) {
   const tag = /<meta\b[^>]*\bname\s*=\s*["']?dsh-design["']?[^>]*>/i.exec(html.slice(0, 65536))
   const c = tag && /\bcontent\s*=\s*(["'])([^"']*)\1/i.exec(tag[0])
   const words = c ? c[2].toLowerCase().split(/[\s,;]+/) : []
-  const sz = words.map((w) => /^(\d{3,4})[x×*](\d{3,4})$/.exec(w)).find(Boolean)
+  const sz = words.map((w) => /^(\d{2,4})[x×*](\d{2,4})$/.exec(w)).find(Boolean) // 两位数：嵌入式小屏（160x80、128x64）
   return { size: sz ? `${sz[1]}x${sz[2]}` : '', os: words.includes('windows') ? 'windows' : words.includes('mac') ? 'mac' : '' }
 }
 
@@ -99,7 +101,8 @@ export function buildManifest({ existing = null, screens, htmls, version = '', l
     title: typed(textOf(title, 24), m.title) || (m.title && typeof m.title === 'object' ? m.title : textOf(product || titleOf(first), 24) || { zh: '我的设计' }),
     ...(typed(textOf(description, 120), m.description) ? { description: typed(textOf(description, 120), m.description) } : m.description ? { description: m.description } : {}),
     kind: m.kind || kinds[0] || 'web',
-    ...(m.size || extra.size ? { size: m.size || extra.size } : {}),
+    // 画幅这个类型收不下（网页写了 160x80）就不写，导入后按页面写的
+    ...(() => { const s = [m.size, extra.size].find((x) => x && sizeFits(String(x), m.kind || kinds[0] || 'web')); return s ? { size: String(s) } : {} })(),
     ...(m.os || extra.os ? { os: m.os || extra.os } : {}),
     screens: screens.map((f) => {
       const old = Array.isArray(m.screens) ? m.screens.find((s) => s && s.file === f) : null
@@ -111,7 +114,8 @@ export function buildManifest({ existing = null, screens, htmls, version = '', l
   // 分享表单这次选的分类、标签、语言（传了就以它为准；空列表 = 不要了）
   for (const [k, v] of [['categories', categories], ['tags', tags]]) if (Array.isArray(v)) { if (v.length) out[k] = v; else delete out[k] }
   if (designLang) out.lang = designLang
-  out.license = license || m.license || 'CC0-1.0'
+  // 开源改写件（MIT 这类）：许可照原项目的，这次选的不算（再分享、再打包都不能变成 CC0）
+  out.license = isDerivedLicense(m.license) ? m.license : license || m.license || 'CC0-1.0'
   // 署名：这次填了名字就用它；没填沿用清单里原来的（从市场装的模板改的，原作者在 derivedFrom 里，不在这）
   const who = oneLine(author, 40)
   if (who && out.license === 'CC-BY-4.0') out.author = { name: who } // CC0 不用署名
@@ -248,8 +252,10 @@ export function stripMeta(buf, ext) {
  * 打包前的全部步骤。screens：要打进包的屏（顺序就是包里的顺序）
  * 返回 { ok, errors: [{ code, x, line, msg, sev }], flags, notes: [自动修了什么], skipped, manifest, files: [{ path, data }] }
  */
-export function packDesign(root, { screens, version = '', license = '', author = '', mode = 'zip', lang = 'zh', title = '', description = '', categories, tags, designLang, shareHash = '', secrets = [] }) {
-  const { files: picked, skipped, tooBig } = collectDesign(root)
+export function packDesign(root, { screens, version = '', license = '', author = '', mode = 'zip', lang = 'zh', title = '', description = '', categories, tags, designLang, shareHash = '', secrets = [], archived, versionRow, single, dependencies, settings: savedSettings, inherit = null }) {
+  const scoped = archived || dependencies
+  const entries = archived ? [...archived].map(([key, data]) => ({ path: key, data })) : dependencies ? Object.entries(dependencies).map(([key, abs]) => ({ path: key, abs })) : null
+  const { files: picked, skipped, tooBig } = scoped ? { files: entries.filter(f => PACK_EXT.test(f.path)), skipped: [], tooBig: false } : collectDesign(root)
   const notes = []
   const errors = []
   if (tooBig) errors.push({ code: 'count', n: '2000+', max: capsOf(mode).files, sev: 'error' })
@@ -259,7 +265,7 @@ export function packDesign(root, { screens, version = '', license = '', author =
   const htmls = new Map()
   for (const f of picked) {
     if (f.path === 'design.json') {
-      try { existing = JSON.parse(fs.readFileSync(f.abs, 'utf8')) } catch { existing = null }
+      try { if (!single) existing = JSON.parse(f.data?.toString('utf8') || fs.readFileSync(f.abs, 'utf8')) } catch { existing = null }
       continue
     }
     // 不在画布上的顶层页面（方向稿删掉了、改名前的旧文件）：不打包
@@ -269,9 +275,9 @@ export function packDesign(root, { screens, version = '', license = '', author =
     if (/\.json$/i.test(f.path) && f.path !== 'tweaks.json' && f.path !== 'mock.json') { skipped.push(f.path); continue }
     let data
     try {
-      const st = fs.statSync(f.abs)
-      if (st.size > 4 * 1024 * 1024) { errors.push({ code: 'big', x: f.path, n: `${Math.ceil(st.size / 1024)}KB`, max: '400KB', sev: 'error' }); continue }
-      data = fs.readFileSync(f.abs)
+      const size = f.data ? f.data.length : fs.statSync(f.abs).size
+      if (size > 4 * 1024 * 1024) { errors.push({ code: 'big', x: f.path, n: Math.ceil(size / 1024) + 'KB', max: '400KB', sev: 'error' }); continue }
+      data = f.data || fs.readFileSync(f.abs)
     } catch { continue }
     const ext = f.path.slice(f.path.lastIndexOf('.') + 1).toLowerCase()
     // 字体库（#31）：字体文件不进包（市场只收系统字体），设计台管的 @font-face 那段去掉，字体栈后面的系统字体顶上
@@ -310,6 +316,36 @@ export function packDesign(root, { screens, version = '', license = '', author =
   }
   const order = screens.filter((s) => htmls.has(s))
   const manifest = buildManifest({ existing, screens: order, htmls, version, license, author, title, description, categories, tags, designLang, shareHash })
+  // 开源改写件（inherit：设计目录 design.json 里的许可和出处）：只打一屏、打旧版本时也照原样带上许可、出处和 ATTRIBUTION.md
+  if (inherit && isDerivedLicense(inherit.license)) {
+    manifest.license = inherit.license
+    if (!manifest.derivedFrom && inherit.derivedFrom) manifest.derivedFrom = inherit.derivedFrom
+  }
+  // 开源改写件或由路由显式标记含图标/素材署名（inherit.attribution）时，单屏 / 旧版本打包保留 ATTRIBUTION.md
+  if (inherit && (isDerivedLicense(inherit.license) || inherit.attribution) && !files.some((f) => f.path.toLowerCase() === ATTRIBUTION_FILE.toLowerCase())) {
+    // 只认设计目录里的普通文件（软链接不跟，免得把目录外的文件打进包），大小和别的文件一样设上限
+    try {
+      // 文件名大小写和检查一样不计较（attribution.md 也认），区分大小写的磁盘上照样找得到
+      const name = fs.readdirSync(root).find((n) => n.toLowerCase() === ATTRIBUTION_FILE.toLowerCase())
+      if (name) {
+        const abs = path.join(root, name)
+        const st = fs.lstatSync(abs)
+        if (st.isFile() && st.size <= 64 * 1024) files.push({ path: ATTRIBUTION_FILE, data: fs.readFileSync(abs) })
+      }
+    } catch { /* 没有：检查会报缺 */ }
+  }
+  if (mode === 'zip') {
+    const settings = portablePages(savedSettings || (single ? {} : readPages(root, true)), order)
+    if (versionRow) {
+      const first = versionRow.viewports[order[0]]
+      if (first) { manifest.kind = first.kind; manifest.size = first.w + 'x' + first.h }
+      for (const row of manifest.screens) {
+        const v = versionRow.viewports[row.file]
+        if (v && !settings.screens[row.file]) settings.screens[row.file] = { original: { kind: v.kind, size: v.w + 'x' + v.h } }
+      }
+    }
+    if (Object.keys(settings.screens).length || settings.devices !== undefined) manifest.pageSettings = settings
+  }
   if (dropped.size && Array.isArray(manifest.assets)) manifest.assets = manifest.assets.filter((x) => !(x && typeof x.path === 'string' && dropped.has(String(cleanPath(x.path) || x.path).toLowerCase())))
   files.unshift({ path: 'design.json', data: Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8') })
   const r = checkPack(files, { mode })

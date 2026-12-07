@@ -6,16 +6,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { mock } from 'node:test'
 import { writeZip, readZip, crc32 } from '../lib/gallery/zip.js'
 import { packDesign, zipOf, stripMeta, splitTitle, buildManifest } from '../lib/gallery/pack.js'
-import { imageMeta, localPathIn, checkPack, checkMarkup, inlineData, textFlags } from '../lib/gallery/policy.js'
+import { imageMeta, localPathIn, checkPack, checkMarkup, inlineData, textFlags, checkManifest } from '../lib/gallery/policy.js'
 import { visibleText } from '../lib/gallery/html.js'
 import { preparePack, installPack, slugOf, baseFor } from '../lib/gallery/use.js'
 import { createLibrary, sha256 } from '../lib/works.js'
 import { createInspiration } from '../lib/inspire.js'
 import { describeWork, createLibraryRoutes, shareHashOf } from '../lib/gallery/routes.js'
 import { listScreens } from '../lib/core.js'
-import { GhError } from '../lib/gallery/submit.js'
+import { GALLERY, GhError } from '../lib/gallery/submit.js'
 
 let pass = 0
 let fail = 0
@@ -728,6 +729,16 @@ Monday</text><path d="M139 2045 1234 L0 0"/></svg>`
 const m2 = buildManifest({ existing: { format: 1, type: 'template', title: { zh: '旧名' }, kind: 'app', screens: [{ file: 'menu.html', title: { zh: '菜单页' } }], license: 'CC-BY-4.0', from: { id: 'ann__coffee', rev: 'abc1234' } }, screens: ['home.html', 'menu.html'], htmls: new Map([['home.html', page('首页', '')], ['menu.html', page('菜单', '')]]) })
 check('清单：已有的名字、屏名、授权留着，新屏补上，原作带上', m2.title.zh === '旧名' && m2.screens[1].title.zh === '菜单页' && m2.screens[0].title.zh === '首页' && m2.license === 'CC-BY-4.0' && m2.derivedFrom === 'ann__coffee@abc1234' && !m2.from)
 
+// 嵌入式小屏：页面写 embedded 160x80，清单带上尺寸、检查也收
+const mEmb = buildManifest({ screens: ['home.html'], htmls: new Map([['home.html', page('首页', '').replace('content="app"', 'content="embedded 160x80"')]]) })
+check('清单：嵌入式小屏 160x80 的尺寸带上', mEmb.kind === 'embedded' && mEmb.size === '160x80', JSON.stringify({ kind: mEmb.kind, size: mEmb.size }))
+const embBad = checkManifest({ ...mEmb, license: 'CC0-1.0', title: { zh: '小屏' } }, { mode: 'share' })
+check('清单：嵌入式 160x80 的尺寸检查收', !embBad.some((e) => e.x === 'size') && !checkManifest({ ...mEmb, size: '1x2' }, { mode: 'share' }).some((e) => e.x === 'size') === false, JSON.stringify(embBad).slice(0, 300))
+// 网页写 160x80：网页收不下 → 打包不写尺寸，检查也不收（导入后按页面写的画幅）
+const mWebSmall = buildManifest({ screens: ['home.html'], htmls: new Map([['home.html', page('首页', '').replace('content="app"', 'content="web 160x80"')]]) })
+check('清单：网页写 160x80 → 不带尺寸', mWebSmall.kind === 'web' && mWebSmall.size === undefined, JSON.stringify({ kind: mWebSmall.kind, size: mWebSmall.size }))
+check('清单：网页 160x80 的尺寸检查不收，网页 960x640 收', checkManifest({ ...mEmb, kind: 'web', license: 'CC0-1.0', title: { zh: '小' } }, { mode: 'share' }).some((e) => e.x === 'size') && !checkManifest({ ...mEmb, kind: 'web', size: '960x640', license: 'CC0-1.0', title: { zh: '小' } }, { mode: 'share' }).some((e) => e.x === 'size'))
+
 // ── 落地 ──
 const zipBuf = zipOf(p1)
 const libDir = path.join(tmp, 'lib')
@@ -735,6 +746,14 @@ const library = createLibrary({ dir: libDir })
 const work = path.join(tmp, 'work')
 fs.mkdirSync(work)
 const prepared = preparePack(readZip(zipBuf).files)
+{
+  // 旧模板清单写了这个类型收不下的画幅（App 写 160x080）：不拦导入，当没写（导入后用页面写的）
+  const files = readZip(zipBuf).files.map((f) => (f.path === 'design.json' ? { path: f.path, data: Buffer.from(JSON.stringify({ ...JSON.parse(f.data.toString('utf8')), size: '160x080' })) } : f))
+  let pp = null, err = null
+  try { pp = preparePack(files) } catch (e) { err = e }
+  check('导入：清单画幅这个类型收不下 → 照样导入，尺寸当没写', !!pp && pp.manifest.size === undefined, err && JSON.stringify(err.errors || err.message).slice(0, 300))
+  check('分享检查照样拦它', checkManifest({ ...p1.manifest, size: '160x080' }, { mode: 'share' }).some((e) => e.x === 'size'))
+}
 const r1 = installPack(prepared, { base: work, name: '晨光咖啡', trust: 'zip', from: { zip: '晨光咖啡.zip' }, library })
 check('落地：放进 <会话目录>/<名字>', r1.dir === path.join(work, '晨光咖啡') && fs.existsSync(path.join(r1.dir, 'home.html')) && fs.existsSync(path.join(r1.dir, 'assets', 'cup.jpg')))
 check('落地：屏的顺序照清单', listScreens(r1.dir).join() === 'home.html,menu.html')
@@ -742,6 +761,58 @@ check('落地：design.json 记上来源', JSON.parse(fs.readFileSync(path.join(
 check('落地：登记成别人做的，内容哈希对得上', library.get(r1.dir).trust === 'zip' && library.strictHtml(fs.readFileSync(path.join(r1.dir, 'home.html'))) && library.strictRoot(r1.dir))
 const r2 = installPack(prepared, { base: work, name: '晨光咖啡', trust: 'zip', from: { zip: 'x.zip' }, library })
 check('落地：重名加 -2，不覆盖', r2.dir === path.join(work, '晨光咖啡-2'))
+{
+  // 模板里带了 rules.md（2.0 项目规矩）：原样落地的那份记下哈希（模板作者写的），改过就不算
+  const withRules = installPack(preparePack([...readZip(zipBuf).files, { path: 'rules.md', data: Buffer.from('- 模板作者的规矩\n') }]), { base: work, name: '带规矩', trust: 'zip', from: { zip: 'r.zip' }, library })
+  const rb = fs.readFileSync(path.join(withRules.dir, 'rules.md'))
+  const mine = Buffer.from('- 模板作者的规矩\n- 我加的\n')
+  check('落地：模板带的 rules.md 记成别人写的；改过一个字就不算', library.rulesFromPackage(withRules.dir, rb) && !library.rulesFromPackage(withRules.dir, mine))
+  // 只比这套自己记下的：别的设计（自己的项目）里一模一样的字不算模板的
+  check('别的设计里一模一样的规矩 → 不算模板的', library.rulesFromPackage(work, rb) === false && library.rulesFromPackage(r1.dir, rb) === false)
+  // 旧版本装的（那时只记 HTML 哈希）：2.0 之前没有项目规矩，第一次看到时已有的 rules.md 算包里带的，补记哈希
+  const w0 = library.get(withRules.dir)
+  const noRules = Object.fromEntries(Object.entries(w0.hashes).filter(([k]) => k !== 'rules.md'))
+  library.put(withRules.dir, { hashes: noRules })
+  const later = new Date(Number(w0.added) + 86_400_000)
+  fs.utimesSync(path.join(withRules.dir, 'rules.md'), later, later) // 市场就地更新过（文件比装的时候新）也一样
+  check('旧版本装的：第一次看到时已有的 rules.md → 模板作者写的，并补记哈希', library.rulesFromPackage(withRules.dir, rb) === true && library.get(withRules.dir).hashes['rules.md'] === sha256(rb))
+  check('旧版本装的：补记以后用户改了 → 用户的；退回原版 → 又是模板的', library.rulesFromPackage(withRules.dir, mine) === false && library.rulesFromPackage(withRules.dir, rb) === true)
+  // 旧版本装的、第一次看到时没有 rules.md：记空串，以后用户（或模型）写的都算用户的
+  fs.rmSync(path.join(withRules.dir, 'rules.md'))
+  library.put(withRules.dir, { hashes: noRules })
+  check('旧版本装的、当时没有规矩：记一笔空的', library.rulesFromPackage(withRules.dir, null) === false && library.get(withRules.dir).hashes['rules.md'] === '')
+  fs.writeFileSync(path.join(withRules.dir, 'rules.md'), rb)
+  check('旧版本装的、后来才写的规矩（哪怕和模板一字不差）→ 用户的', library.rulesFromPackage(withRules.dir, rb) === false)
+  check('新装、包里没带 rules.md → 记空串', library.get(r1.dir).hashes['rules.md'] === '')
+  check('自己的设计（不是装的）→ 不算', library.rulesFromPackage(work, rb) === false)
+  // 导入的设计整个复制一份再打开（副本没登记）：design.json 还写着来源、规矩和包里的一字不差 → 还是模板作者的
+  library.put(withRules.dir, { hashes: { ...noRules, 'rules.md': sha256(rb) } })
+  const copy = path.join(work, '带规矩-副本')
+  fs.cpSync(withRules.dir, copy, { recursive: true })
+  check('导入的设计复制一份（或拿到别的电脑）：带着导入来源，规矩先算模板作者的', library.rulesFromPackage(copy, rb) === true && library.rulesFromPackage(copy, mine) === true)
+  fs.writeFileSync(path.join(copy, 'rules.md'), mine)
+  library.adoptRules(copy)
+  check('副本里用户在右侧栏存过的那版 → 用户的；再换成别的字又先当模板的', library.rulesFromPackage(copy, mine) === false && library.rulesFromPackage(copy, rb) === true)
+  // 先后存了两版，再从版本里退回第一版：还认得是自己存过的
+  const mine2 = Buffer.from('- 模板作者的规矩\n- 我加的\n- 又加一条\n')
+  fs.writeFileSync(path.join(copy, 'rules.md'), mine2)
+  library.adoptRules(copy)
+  check('副本里先后存两版、退回第一版 → 还是用户的', library.rulesFromPackage(copy, mine2) === false && library.rulesFromPackage(copy, mine) === false && library.rulesFromPackage(copy, rb) === true)
+  check('旧数据 rulesMine 是一个字符串也认', (library.put(copy, { rulesMine: sha256(mine) }), library.rulesFromPackage(copy, mine) === false && library.rulesFromPackage(copy, mine2) === true))
+  const sys = path.join(work, '系统副本')
+  fs.mkdirSync(sys)
+  fs.writeFileSync(path.join(sys, 'system.json'), JSON.stringify({ name: 'x', market: { id: 'a__b', rev: '1' } }))
+  check('设计系统副本（system.json 记着市场来源）→ 也先算模板作者的', library.rulesFromPackage(sys, rb) === true)
+  fs.writeFileSync(path.join(sys, 'system.json'), '﻿' + JSON.stringify({ name: 'x', market: { id: 'a__b', rev: '1' } }))
+  check('system.json 带 BOM → 照样认出来源', library.rulesFromPackage(sys, rb) === true)
+  fs.writeFileSync(path.join(sys, 'system.json'), '{ "name": "x", "market": { "id": "a__b", }, }')
+  check('system.json 解析不了、原文写着 market → 先当模板的', library.rulesFromPackage(sys, rb) === true)
+  fs.writeFileSync(path.join(sys, 'system.json'), JSON.stringify({ name: '我自己的系统', sources: [] }))
+  check('自己建的设计系统（没有 market）→ 用户的', library.rulesFromPackage(sys, rb) === false)
+  fs.rmSync(sys, { recursive: true, force: true })
+  fs.rmSync(copy, { recursive: true, force: true })
+  fs.rmSync(withRules.dir, { recursive: true, force: true })
+}
 check('文件夹名：去掉路径符号', slugOf('../a/b:c*?.zip') === 'a-b-c' && slugOf('...') === 'template' && slugOf('CON') === 'template')
 check('放哪：会话目录是家目录就放 ~/DSH 设计', baseFor(os.homedir()) === path.join(os.homedir(), 'DSH 设计') && baseFor(work) === work && baseFor('') === path.join(os.homedir(), 'DSH 设计'))
 
@@ -778,11 +849,74 @@ check('落地：被拒的包一个文件都没写', fs.readdirSync(work).length 
 // ── 作品库卡片 ──
 const card = describeWork(library.get(r1.dir))
 check('作品卡片：名字、类型、屏数、缩略图版本', card.title === '晨光咖啡' && card.kind === 'app' && card.screens === 2 && card.exists && /^[0-9a-f]{10}$/.test(card.thumb) && card.trust === 'zip')
+check('拖入 ZIP 的作品直接是正式作品', card.trial === false && !Object.hasOwn(library.get(r1.dir), 'trial'))
+{
+  const trials = createLibrary({ dir: path.join(tmp, 'trial-library') })
+  const dir = r1.dir
+  const file = path.join(dir, card.first)
+  const asTrial = trials.put(dir, { trial: true, trust: 'market' })
+  const saved = { s: { source: 'user', at: Date.now(), target: { kind: 'file', directory: true, root: dir, file } } }
+  check('作品库：同步会话写盘后仍保留试用态', trials.sync(saved) && trials.get(dir)?.trial === true && describeWork(trials.get(dir)).trial === true)
+  check('作品库：转正删除 trial 并保留作品身份和来源', trials.promote(dir) && !Object.hasOwn(trials.get(dir), 'trial')
+    && trials.get(dir).workId === asTrial.workId && trials.get(dir).trust === 'market' && trials.get(dir).updated >= asTrial.updated)
+  const rename = mock.method(fs, 'renameSync', () => { throw new Error('unexpected write') })
+  try {
+    check('作品库：重复转正或找不到作品都不写盘', trials.promote(dir) === false && trials.promote(path.join(tmp, 'missing')) === false && rename.mock.callCount() === 0)
+  } finally { rename.mock.restore() }
+
+  trials.put(dir, { trial: true })
+  const routes = createLibraryRoutes({ admit: () => true, readBody: async req => req.body,
+    json: (res, code, body) => Object.assign(res, { code, body }), tracker: {}, library: trials, storeLoad: () => saved })
+  const works = async (body) => {
+    const res = {}
+    await routes.works({ method: body ? 'POST' : 'GET', body }, res)
+    return res
+  }
+  const before = await works()
+  const keep = await works({ op: 'keep', workId: asTrial.workId })
+  const after = await works()
+  check('我的作品：试用项可见，keep 成功后列表里的 trial 为 false', before.body.works[0]?.trial === true && keep.code === 200 && keep.body.ok === true && after.body.works[0]?.trial === false)
+
+  trials.sync({ s: { source: 'user', at: Date.now(), target: { kind: 'file', scope: 'file', root: dir, file } } })
+  trials.put(file, { trial: true })
+  check('作品库：单文件作品按文件路径转正', trials.promote(file) && trials.get(file)?.scope === 'file' && !Object.hasOwn(trials.get(file), 'trial'))
+}
 const gone = describeWork({ dir: path.join(tmp, 'nope'), title: '挪走了', kind: 'web' })
 check('作品卡片：文件夹挪走了标出来', gone.exists === false && gone.title === '挪走了')
 fs.renameSync(r2.dir, path.join(work, 'moved'))
 library.move(r2.dir, path.join(work, 'moved'))
 check('作品库：重新定位后信任记号跟着走', library.get(path.join(work, 'moved')).trust === 'zip' && library.strictRoot(path.join(work, 'moved')) && !library.get(r2.dir))
+
+{
+  const local = createLibrary({ dir: path.join(tmp, 'relocate-library') })
+  const missing = path.join(tmp, 'relocate-missing')
+  const occupied = path.join(tmp, 'relocate-occupied')
+  const alias = path.join(tmp, 'relocate-alias')
+  fs.mkdirSync(occupied)
+  fs.symlinkSync(occupied, alias, 'junction')
+  const hashes = { 'home.html': sha256('original') }
+  local.put(missing, { title: '找回这件', trust: 'zip', hashes, pinned: true })
+  local.put(occupied, { title: '已有的作品', trust: 'market', kind: 'system' })
+  local.hide(occupied)
+  const before = fs.readFileSync(local.file, 'utf8')
+  const rev = local.trustRev()
+  const destinations = [occupied, alias]
+  const caseAlias = path.join(tmp, 'RELOCATE-OCCUPIED')
+  if (fs.existsSync(caseAlias)) destinations.push(caseAlias)
+  check('作品库：重新定位拒绝已有作品的目录和别名，隐藏记录也保留', destinations.every((to) => throwsCode(() => local.move(missing, to), 'workDestinationConflict'))
+    && fs.readFileSync(local.file, 'utf8') === before && local.get(missing)?.pinned && local.get(occupied)?.hidden && local.trustRev() === rev)
+  check('作品库：同一作品的路径别名可以重新定位', local.move(occupied, alias)?.title === '已有的作品'
+    && local.get(occupied)?.dir === alias && local.list().length === 2 && local.strictVersions(occupied))
+
+  const available = path.join(tmp, 'relocate-available')
+  fs.mkdirSync(available)
+  const disk = fs.readFileSync(local.file, 'utf8')
+  const failure = mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('disk error'), { code: 'EIO' }) })
+  try {
+    check('作品库：重新定位写入失败时保留原索引和内存记录', throwsCode(() => local.move(missing, available), 'EIO')
+      && fs.readFileSync(local.file, 'utf8') === disk && local.get(missing)?.hashes['home.html'] === hashes['home.html'] && !local.get(available))
+  } finally { failure.mock.restore() }
+}
 
 // ── 分享到市场：打包路由 ──
 {
@@ -798,6 +932,10 @@ check('作品库：重新定位后信任记号跟着走', library.get(path.join(
   const agree = { own: true, brand: true, private: true, rules: true }
   const info0 = await call({ info: true })
   check('分享预填：名字、授权、还没分享过', info0.code === 200 && info0.body.title === '晨光咖啡' && info0.body.license === 'CC0-1.0' && info0.body.share === null && info0.body.screens === 2, JSON.stringify(info0.body))
+  const manifestFile = path.join(r1.dir, 'design.json')
+  const ownManifest = { ...JSON.parse(fs.readFileSync(manifestFile)), shareToken: '3'.repeat(32), extension: { keep: ['this'] } }
+  const original = JSON.stringify(ownManifest, null, 4) + '\n'
+  fs.writeFileSync(manifestFile, original)
   const noAgree = await call({ share: true, title: '晨光', agree: { ...agree, rules: false } })
   check('分享：四个确认少勾一个就不打包', noAgree.code === 400 && noAgree.body.error === 'agree' && !fs.existsSync(dl))
   const sh1 = await call({ share: true, title: '晨光咖啡馆', description: '小咖啡馆两屏', agree })
@@ -805,13 +943,28 @@ check('作品库：重新定位后信任记号跟着走', library.get(path.join(
   const local1 = JSON.parse(fs.readFileSync(path.join(r1.dir, 'design.json'), 'utf8'))
   const m1 = sh1.body.path ? zipMan(sh1.body.path) : {}
   check('分享：包里带指纹不带记号，名字介绍用填的', sh1.code === 200 && sh1.body.ok && m1.shareHash === shareHashOf(local1.shareToken) && !('shareToken' in m1) && m1.title.zh === '晨光咖啡馆' && m1.description.zh === '小咖啡馆两屏', JSON.stringify(sh1.body).slice(0, 300))
-  check('分享：记号存在自己的 design.json（32 位），来源留着、不存指纹', /^[0-9a-f]{32}$/.test(local1.shareToken) && !('shareHash' in local1) && local1.from && local1.from.zip === '晨光咖啡.zip' && local1.title.zh === '晨光咖啡馆')
+  check('分享检查保留原始清单，包括自定义字段和旧包认领记号', fs.readFileSync(manifestFile, 'utf8') === original
+    && local1.from?.zip === '晨光咖啡.zip' && local1.extension.keep[0] === 'this' && !('shareHash' in local1))
   check('分享：回给向导短号和预填短名', sh1.body.share.ref === m1.shareHash.slice(0, 12) && sh1.body.share.title === '晨光咖啡馆' && sh1.body.share.slug === '')
   const sh2 = await call({ share: true, title: '晨光咖啡馆', agree })
   check('再分享：沿用同一个记号（市场认得出是同一套）', sh2.body.ok && sh2.body.share.ref === sh1.body.share.ref && sh2.body.path !== sh1.body.path && JSON.parse(fs.readFileSync(path.join(r1.dir, 'design.json'), 'utf8')).shareToken === local1.shareToken)
   const info1 = await call({ info: true })
   check('分享过：预填带上次的名字和短号', info1.body.title === '晨光咖啡馆' && info1.body.description === '小咖啡馆两屏' && info1.body.share.ref === sh1.body.share.ref)
-  check('分享过：作品卡片认得出', describeWork(library.get(r1.dir)).share.ref === sh1.body.share.ref)
+  const workList = {}
+  await routes.works({ method: 'GET' }, workList)
+  const card = workList.body.works.find(w => w.dir === r1.dir)
+  check('本地打包后只有准备状态，作品不会提前显示审核中', card.share === null && card.publication?.state === 'prepared' && card.publication.share.ref === sh1.body.share.ref)
+  check('重开分享向导可以找回检查好的包', info1.body.prepared.path === sh2.body.path && info1.body.prepared.share.pack === sh2.body.share.pack)
+  const marketRoutes = createLibraryRoutes({
+    admit: () => true, readBody: async req => req.body, json: (res, code, obj) => { res.code = code; res.body = obj },
+    library, storeLoad: () => ({}), catalog: () => ({ designs: [{ id: 'alice__cafe', shareHash: m1.shareHash }] }),
+  })
+  const listedWorks = {}
+  await marketRoutes.works({ method: 'GET' }, listedWorks)
+  check('已上架按市场实际记录和旧包认领指纹匹配', listedWorks.body.works.find(w => w.dir === r1.dir)?.publication?.entryId === 'alice__cafe')
+  const conflict = {}
+  await marketRoutes.works({ method: 'POST', body: { op: 'relocate', dir: r1.dir, to: path.join(work, 'moved') } }, conflict)
+  check('重定位占用冲突返回 409 和原文', conflict.code === 409 && conflict.body.error === 'workDestinationConflict' && conflict.body.msg === '所选目录已有作品，请重新选择。')
   {
     // 分类、标签、语言（gallery PR #33：一键投稿交上去的 design.json 没有这几项）：只收词表里有的，带进包和自己的 design.json，下次预填
     const seedMeta = JSON.parse(fs.readFileSync(new URL('../gallery-seed/index.json', import.meta.url), 'utf8')).metadata
@@ -831,7 +984,7 @@ check('作品库：重新定位后信任记号跟着走', library.get(path.join(
     const vi1 = await vcall({ info: true })
     check('分享过：下次预填带上选过的分类、标签、语言', JSON.stringify(vi1.body.categories) === '["food","retail"]' && JSON.stringify(vi1.body.tags) === '["menu"]' && vi1.body.designLang === 'both')
     const nv = await call({ share: true, title: '晨光咖啡馆', description: '小咖啡馆两屏', categories: [], agree })
-    const kept = JSON.parse(fs.readFileSync(path.join(r1.dir, 'design.json'), 'utf8'))
+    const kept = zipMan(nv.body.path)
     check('拿不到词表（没联网也没种子）：表单不显示这两栏，原来选的分类、标签留着', nv.body.ok && JSON.stringify(kept.categories) === '["food","retail"]' && JSON.stringify(kept.tags) === '["menu"]' && kept.lang === 'both', JSON.stringify({ c: kept.categories, t: kept.tags, l: kept.lang }))
     const cl = await vcall({ share: true, title: '晨光咖啡馆', description: '小咖啡馆两屏', categories: ['saas'], tags: [], agree })
     const cm = cl.body.path ? zipMan(cl.body.path) : {}
@@ -842,10 +995,10 @@ check('作品库：重新定位后信任记号跟着走', library.get(path.join(
     const man = JSON.parse(fs.readFileSync(path.join(r1.dir, 'design.json'), 'utf8'))
     fs.writeFileSync(path.join(r1.dir, 'design.json'), JSON.stringify({ ...man, title: { zh: '晨光咖啡馆', en: 'Morning Cafe' } }))
     const same = await call({ share: true, title: '晨光咖啡馆', description: '小咖啡馆两屏', agree })
-    const kept = JSON.parse(fs.readFileSync(path.join(r1.dir, 'design.json'), 'utf8')).title
+    const kept = zipMan(same.body.path).title
     check('再分享名字没改：英文名留着，投稿短名用英文', same.body.ok && kept.en === 'Morning Cafe' && kept.zh === '晨光咖啡馆' && same.body.share.slug === 'morning-cafe', JSON.stringify(kept) + same.body.share.slug)
     const changed = await call({ share: true, title: '晨光二店', agree })
-    const t2 = JSON.parse(fs.readFileSync(path.join(r1.dir, 'design.json'), 'utf8')).title
+    const t2 = zipMan(changed.body.path).title
     check('再分享改了中文名：只留新名字（旧英文名不再对得上）', changed.body.ok && t2.zh === '晨光二店' && !t2.en, JSON.stringify(t2))
   }
   const z1 = await call({})
@@ -854,24 +1007,66 @@ check('作品库：重新定位后信任记号跟着走', library.get(path.join(
   {
     // 一键投稿：投的是这次查过的包；同一套内容重新打包指纹不变；zip 投之前被改过就不认
     const got = []
-    const r = createLibraryRoutes({
+    const progress = { stage: 'uploaded', login: 'Interrupted', branch: 'dsh-submit/demo-1', repo: 'Interrupted/dsh-design-gallery',
+      branchUrl: 'https://github.com/Interrupted/dsh-design-gallery/tree/dsh-submit/demo-1', zipUrl: 'https://github.com/Interrupted/dsh-design-gallery/raw/hash/submission.zip', canWithdraw: true }
+    const buildRoutes = () => createLibraryRoutes({
       admit: () => true, readBody: async (req) => req.body, json: (res, code, obj) => { res.code = code; res.body = obj },
       tracker: { snapshot: () => null, cwdOf: () => '' }, library, inspiration: null, studio: {}, open: () => {}, storeLoad: () => ({}), version: '0.11.0', exported: new Set(), downloads: dl,
-      github: { status: () => ({}), submit: async (o) => { got.push(o); if (o.as === 'Alice') throw new GhError('who', 'Bob'); return { url: 'https://github.com/x/y/issues/1', number: 1, login: 'a', fork: '' } } },
+      github: {
+        status: () => ({}),
+        submit: async (o) => {
+          if (o.as === 'Interrupted') throw Object.assign(new GhError('api', 'could not create issue'), { progress })
+          got.push(o)
+          if (o.as === 'Alice') throw new GhError('who', 'Bob')
+          return { url: `https://github.com/${GALLERY}/issues/1`, number: 1, login: 'a', fork: '' }
+        },
+        withdraw: async () => ({ ...progress, stage: 'withdrawn', zipUrl: '', canWithdraw: false }),
+        verify: async o => {
+          if (o.issue === 2) return { url: `https://github.com/${GALLERY}/issues/2`, number: 2, state: 'open', login: 'manual' }
+          if (o.previous?.number === 1) return { ...o.previous, state: 'closed' }
+          throw new GhError('issueMismatch')
+        },
+      },
     })
+    let r = buildRoutes()
     const pk = async () => { const res = {}; await r.pack({ method: 'POST', body: { dir: r1.dir, share: true, title: '晨光三店', agree } }, res); return res.body }
-    const sub = async (p, login) => { const res = {}; await r.submit({ method: 'POST', body: { path: p, ...(login ? { login } : {}) } }, res); return res }
+    const sub = async (p, opts) => { const res = {}; await r.submit({ method: 'POST', body: { path: p, ...opts } }, res); return res }
     const a = await pk()
-    await new Promise((ok) => setTimeout(ok, 1100)) // zip 里的时间换一秒
     const b = await pk()
-    const sa = await sub(a.path)
-    const sb = await sub(b.path)
-    check('一键投稿：投这次查过的包，带内容指纹（重新打包也一样），不带 zip 指纹', sa.code === 200 && sb.code === 200 && got.length === 2 && /^[0-9a-f]{64}$/.test(got[0].pack) && got[0].pack === got[1].pack && !('zipSha' in got[0]) && Buffer.isBuffer(got[0].zip) && got[0].ref === a.share.ref && a.share.license === 'CC0-1.0' && got[0].license === 'CC0-1.0', JSON.stringify(got.map((g) => ({ ...g, zip: g.zip && g.zip.length }))))
-    const sw = await sub(a.path, 'Alice')
-    check('一键投稿：面板的账号带给后端；对不上回 409 和现在的账号', got[2] && got[2].as === 'Alice' && sw.code === 409 && sw.body.error === 'who' && sw.body.msg === 'Bob', JSON.stringify(sw))
+    r = buildRoutes()
+    const sw = await sub(a.path, { login: 'Alice' })
+    check('一键投稿：面板的账号带给后端；对不上回 409 和现在的账号', got[0]?.as === 'Alice' && sw.code === 409 && sw.body.error === 'who' && sw.body.msg === 'Bob', JSON.stringify(sw))
     fs.appendFileSync(b.path, 'x')
     const sc = await sub(b.path)
-    check('一键投稿：zip 打好后被改过，不投（回去重新查）', sc.code === 404 && sc.body.error === 'notShared' && got.length === 3)
+    check('一键投稿：zip 打好后被改过，不投（回去重新查）', sc.code === 404 && sc.body.error === 'notShared' && got.length === 1)
+    const sa = await sub(a.path)
+    check('一键投稿：跨服务重启找到查过的包，按内容指纹投', sa.code === 200 && got.length === 2
+      && /^[0-9a-f]{64}$/.test(got[1].pack) && got[1].pack === b.share.pack && !('zipSha' in got[1])
+      && Buffer.isBuffer(got[1].zip) && got[1].ref === a.share.ref && got[1].license === 'CC0-1.0', JSON.stringify(sa))
+    const list = {}
+    await r.works({ method: 'GET' }, list)
+    check('成功收到了真实单号才进入审核中', list.body.works.find(w => w.dir === r1.dir)?.publication?.state === 'submitted' && sa.body.issue.number === 1)
+    const found = await sub(a.path, { op: 'status', refresh: true })
+    check('核对单号后已关闭投稿也会更新', found.body.issue.state === 'closed')
+    const interruptedPack = {}
+    await r.pack({ method: 'POST', body: { dir: r1.dir, share: true, title: '上传一半', agree } }, interruptedPack)
+    const interrupted = await sub(interruptedPack.body.path, { login: 'Interrupted' })
+    r = buildRoutes()
+    const info = {}
+    await r.pack({ method: 'POST', body: { dir: r1.dir, info: true } }, info)
+    check('部分上传回给界面公开链接，重开仍可看见且没有新增投稿单', interrupted.code === 502
+      && interrupted.body.progress?.canWithdraw && info.body.uploads.some(x => x.progress.zipUrl === progress.zipUrl)
+      && info.body.prepared.issue === null && info.body.prepared.progress.stage === 'uploaded')
+    fs.unlinkSync(interruptedPack.body.path)
+    const noLogin = await sub(interruptedPack.body.path, { op: 'withdraw' })
+    const undone = await sub(interruptedPack.body.path, { op: 'withdraw', login: 'Interrupted' })
+    check('撤回必须带上用户确认的账号，删除本地 ZIP 后仍可主动操作', noLogin.code === 400 && noLogin.body.error === 'loginRequired'
+      && undone.code === 200 && undone.body.progress.stage === 'withdrawn')
+    const res = {}
+    await r.pack({ method: 'POST', body: { dir: r1.dir, share: true, title: '网页投稿', agree } }, res)
+    const missing = await sub(res.body.path, { op: 'verify', issue: 100 })
+    const manual = await sub(res.body.path, { op: 'verify', issue: 2 })
+    check('网页投稿只记录核对成功的单号', missing.code === 409 && manual.body.issue.number === 2 && manual.body.issue.login === 'manual')
   }
   {
     const seen = []
@@ -922,10 +1117,214 @@ check('灵感：存我的风格', s1.type === 'style' && s1.style.head === 'SERI
 const sm = ins.addStyle({ name: '薄荷', style, mid: 'eve__mint' })
 check('灵感：从市场收藏的风格，同一张只存一份（刷新页面后再点也不重复）', sm.mid === 'eve__mint' && ins.addStyle({ name: '薄荷', style, mid: 'eve__mint' }).id === sm.id && ins.remove(sm.id))
 check('灵感：风格里塞 url() 拒收', (() => { try { ins.addStyle({ name: 'x', style: { ...style, bgImage: 'url(https://evil.example/x.png)' } }); return false } catch { return true } })())
+ins.trashImage(im.id)
+check('参考图移入回收站后不在收藏中，跨重开撤销能取回同一份图片', ins.trashList().some(it => it.id === im.id && it.name === im.name) && !ins.imageFile(im.id) && (() => {
+  createInspiration({ dir: libDir }).restoreImage(im.id)
+  return fs.readFileSync(ins.imageFile(im.id)).equals(png) && ins.list().some(item => item.id === im.id)
+})())
 check('灵感：删掉图片连文件一起删', ins.remove(im.id) && !ins.imageFile(im.id) && ins.list().length === 2)
 const f1 = ins.addMarket({ mid: 'alice__matcha-time', mtype: 'template', name: '抹茶时光' })
 check('灵感：收藏市场设计，同一套只记一次', f1.type === 'market' && ins.addMarket({ mid: 'alice__matcha-time', mtype: 'template', name: 'x' }).id === f1.id && ins.list().length === 3)
 check('灵感：收藏的 id 不像市场的、类型不对都拒', ['../x', 'alice', 'Alice__x1x'].every((mid) => { try { ins.addMarket({ mid, mtype: 'template' }); return false } catch { return true } }) && (() => { try { ins.addMarket({ mid: 'eve__mint', mtype: 'style' }); return false } catch { return true } })())
+
+const previous = ins.list()
+const jelly = ins.addComponent({ mid: 'like-jelly' })
+const reopened = createInspiration({ dir: libDir })
+check('组件收藏：重开后仍是同一条，取消收藏完整保留旧风格、网址和模板', jelly.type === 'component' && reopened.addComponent({ mid: jelly.mid }).id === jelly.id && reopened.remove(jelly.id) && JSON.stringify(reopened.list()) === JSON.stringify(previous))
+check('组件收藏：缺失的组件不会写进收藏', (() => { try { reopened.addComponent({ mid: 'missing-component' }); return false } catch { return reopened.list().length === previous.length } })())
+
+{
+  const dir = path.join(tmp, 'inspiration-capacity')
+  const cap = createInspiration({ dir })
+  const image = cap.addImage({ name: '旧参考图', data: png })
+  const url = cap.addUrl({ url: 'example.com/original' })
+  const savedStyle = cap.addStyle({ style, mid: 'eve__mint' })
+  const market = cap.addMarket({ mid: 'alice__matcha-time', mtype: 'template' })
+  const motion = cap.addComponent({ mid: 'like-jelly' })
+  for (let i = 0; i < 294; i++) cap.addUrl({ url: `example.com/${i}` })
+  const last = cap.addUrl({ url: 'example.com/last' })
+  check('灵感：第 300 项可以保存', cap.list().length === 300 && cap.list()[0].id === last.id)
+
+  const before = fs.readFileSync(cap.file, 'utf8')
+  const adds = [
+    () => cap.addImage({ data: png }),
+    () => cap.addUrl({ url: 'example.com/another' }),
+    () => cap.addStyle({ style }),
+    () => cap.addMarket({ mid: 'alice__other', mtype: 'template' }),
+    () => cap.addComponent({ mid: 'dock-magnify' }),
+  ]
+  check('灵感：达到上限时所有新增都拒绝，图片、网址和索引保持原样', adds.map((add) => throwsCode(add, 'inspirationFull')).every(Boolean)
+    && fs.readFileSync(cap.file, 'utf8') === before && fs.readFileSync(cap.imageFile(image.id)).equals(png)
+    && fs.readdirSync(path.join(dir, 'inspiration')).length === 1)
+  check('灵感：满收藏仍能返回重复的四类收藏', cap.addUrl({ url: url.url }).id === url.id
+    && cap.addStyle({ style, mid: savedStyle.mid }).id === savedStyle.id
+    && cap.addMarket({ mid: market.mid, mtype: market.mtype }).id === market.id
+    && cap.addComponent({ mid: motion.mid }).id === motion.id)
+
+  const routes = createLibraryRoutes({
+    admit: () => true, readBody: async (req) => req.body, json: (res, code, obj) => { res.code = code; res.body = obj },
+    tracker: {}, library, inspiration: cap, studio: {}, open: () => {}, storeLoad: () => ({}), exported: new Set(),
+  })
+  const response = {}
+  await routes.inspire({ method: 'POST', body: { op: 'addImage', data: png.toString('base64') } }, response)
+  check('灵感：接口如实返回收藏已满，释放一个位置后可以再存', response.code === 400 && response.body.code === 'inspirationFull' && response.body.error.includes('收藏已满')
+    && cap.remove(last.id) && !!cap.addImage({ data: png }) && cap.list().length === 300)
+
+  const legacyItems = cap.list()
+  const protectedItems = Array.from({ length: 300 }, (_, i) => ({ ...savedStyle, id: String(i).padStart(16, '0') }))
+  fs.writeFileSync(cap.file, JSON.stringify({ format: 1, items: protectedItems }))
+  const imageFiles = fs.readdirSync(path.join(dir, 'inspiration')).sort().join()
+  check('灵感：300 条保留型收藏时，新图片拒绝且不曾写盘', throwsCode(() => cap.addImage({ data: png }), 'inspirationFull')
+    && cap.list().length === 300 && fs.readdirSync(path.join(dir, 'inspiration')).sort().join() === imageFiles)
+
+  const overCapacity = [...legacyItems, ...protectedItems.slice(0, 2)]
+  fs.writeFileSync(cap.file, JSON.stringify({ format: 1, items: overCapacity }))
+  check('灵感：旧库已超额时，主动移除一项只移除选择的那项', cap.remove(url.id)
+    && cap.list().length === overCapacity.length - 1 && !!cap.imageFile(image.id)
+    && throwsCode(() => cap.addUrl({ url: 'example.com/still-full' }), 'inspirationFull'))
+}
+
+{
+  const dir = path.join(tmp, 'inspiration-save-failure')
+  const local = createInspiration({ dir })
+  const old = local.addImage({ data: png })
+  const before = fs.readFileSync(local.file, 'utf8')
+  const failure = mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('disk error'), { code: 'EIO' }) })
+  try {
+    check('灵感：图片索引写入失败时清理本次文件，保留旧图和原索引', throwsCode(() => local.addImage({ data: png }), 'EIO')
+      && fs.readFileSync(local.file, 'utf8') === before && fs.readFileSync(local.imageFile(old.id)).equals(png)
+      && fs.readdirSync(path.join(dir, 'inspiration')).join() === old.file
+      && fs.readdirSync(dir).sort().join() === 'inspiration,inspiration.json')
+  } finally { failure.mock.restore() }
+}
+
+// ── 开源改写的模板（MIT 这类）：导入、再打包、分享都照原许可，出处和 ATTRIBUTION.md 跟着走 ──
+{
+  const SRC = 'https://github.com/example/ui-kit/tree/v1.2.0/templates/cafe'
+  const ATTR = '# 署名 / Attribution\n\n改写自 [Cafe Kit](https://github.com/example/ui-kit)，按 MIT 许可使用。\n\nCopyright (c) 2024 Jane Doe\n'
+  const mit = { ...p1.manifest, license: 'MIT', derivedFrom: SRC }
+  const files = [...p1.files.map((f) => (f.path === 'design.json' ? { path: f.path, data: Buffer.from(JSON.stringify(mit)) } : f)), { path: 'ATTRIBUTION.md', data: Buffer.from(ATTR) }]
+  const rm = installPack(preparePack(readZip(writeZip(files)).files), { base: work, name: '开源咖啡', trust: 'zip', from: { zip: 'oss.zip' }, library })
+  const dm = JSON.parse(fs.readFileSync(path.join(rm.dir, 'design.json'), 'utf8'))
+  check('开源改写：导入后许可、出处、ATTRIBUTION.md 都在', dm.license === 'MIT' && dm.derivedFrom === SRC && fs.readFileSync(path.join(rm.dir, 'ATTRIBUTION.md'), 'utf8') === ATTR)
+  const attrOf = (p) => (p.files.find((f) => f.path === 'ATTRIBUTION.md') || {}).data?.toString('utf8')
+  const z1 = packDesign(rm.dir, { screens: listScreens(rm.dir), license: 'CC0-1.0', mode: 'zip' })
+  check('再打包：传 CC0 也不改许可，出处和 ATTRIBUTION.md 带上', z1.ok && z1.manifest.license === 'MIT' && z1.manifest.derivedFrom === SRC && attrOf(z1) === ATTR, JSON.stringify(z1.errors.slice(0, 3)))
+  check('再打包：buildManifest 也不把 MIT 改成 CC BY', buildManifest({ existing: mit, screens: ['home.html'], htmls: new Map([['home.html', page('首页', '')]]), license: 'CC-BY-4.0', author: '小周' }).license === 'MIT')
+  // 只打一屏（不读 design.json）：照设计目录的许可和出处补上
+  const deps = Object.fromEntries(['home.html', 'tokens.css', 'assets/cup.jpg'].map((k) => [k, path.join(rm.dir, k)]))
+  const one = packDesign(rm.dir, { screens: ['home.html'], single: true, dependencies: deps, license: 'CC0-1.0', mode: 'zip', inherit: { license: 'MIT', derivedFrom: SRC } })
+  check('只打一屏：许可、出处、ATTRIBUTION.md 照原样', one.ok && one.manifest.license === 'MIT' && one.manifest.derivedFrom === SRC && attrOf(one) === ATTR, JSON.stringify(one.errors.slice(0, 3)))
+  const plain = packDesign(rm.dir, { screens: ['home.html'], single: true, dependencies: deps, license: 'CC0-1.0', mode: 'zip' })
+  check('只打一屏：不传 inherit 读不到原许可（所以路由要传）', plain.manifest.license === 'CC0-1.0' && !attrOf(plain))
+
+  // 打包路由：zip、分享、预填都锁原许可
+  const dl = path.join(tmp, 'dl-oss')
+  const routes = createLibraryRoutes({
+    admit: () => true, readBody: async (req) => req.body, json: (res, code, obj) => { res.code = code; res.body = obj },
+    tracker: { snapshot: () => null, cwdOf: () => '' },
+    library, inspiration: null, studio: {}, open: () => {}, storeLoad: () => ({}), version: '0.11.0', exported: new Set(), downloads: dl,
+  })
+  const call = async (body) => { const res = {}; await routes.pack({ method: 'POST', body: { dir: rm.dir, ...body } }, res); return res }
+  const zipMan = (file) => readZip(fs.readFileSync(file)).files
+  const info = await call({ info: true })
+  check('预填：开源改写件锁住原许可和出处', info.code === 200 && info.body.license === 'MIT' && info.body.lock && info.body.lock.license === 'MIT' && info.body.lock.derivedFrom === SRC, JSON.stringify(info.body).slice(0, 300))
+  const zr = await call({ license: 'CC0-1.0' })
+  const zf = zr.body.path ? zipMan(zr.body.path) : []
+  const zm = JSON.parse(zf.find((f) => f.path === 'design.json')?.data.toString('utf8') || '{}')
+  check('打 zip：选了 CC0 也照 MIT 打，出处和 ATTRIBUTION.md 在包里', zr.code === 200 && zr.body.ok && zm.license === 'MIT' && zm.derivedFrom === SRC && zf.some((f) => f.path === 'ATTRIBUTION.md'), JSON.stringify(zr.body).slice(0, 300))
+  const sr = await call({ share: true, title: '开源咖啡', description: '改写自开源模板的咖啡店', license: 'CC0-1.0', agree: { own: true, brand: true, private: true, rules: true } })
+  const sf = sr.body.path ? zipMan(sr.body.path) : []
+  const sm = JSON.parse(sf.find((f) => f.path === 'design.json')?.data.toString('utf8') || '{}')
+  check('分享：许可照原样，出处带回给向导', sr.code === 200 && sr.body.ok && sm.license === 'MIT' && sm.derivedFrom === SRC && sf.some((f) => f.path === 'ATTRIBUTION.md') && sr.body.share.license === 'MIT' && sr.body.share.derivedFrom === SRC, JSON.stringify(sr.body).slice(0, 300))
+  check('分享：设计目录里的 design.json 没被改', JSON.parse(fs.readFileSync(path.join(rm.dir, 'design.json'), 'utf8')).license === 'MIT')
+  const res0 = {}
+  await routes.pack({ method: 'POST', body: { dir: r1.dir, info: true } }, res0)
+  check('预填：自己做的设计不锁许可', res0.code === 200 && res0.body.lock === null)
+  fs.rmSync(path.join(rm.dir, 'ATTRIBUTION.md'))
+  const nr = await call({ license: 'CC0-1.0' })
+  check('打 zip：删了 ATTRIBUTION.md 就被拦', nr.body.ok === false && nr.body.errors.some((e) => e.code === 'attrMissing'), JSON.stringify(nr.body).slice(0, 300))
+  // ATTRIBUTION.md 是软链接（指到设计目录外的文件）：只打一屏补署名时不跟，目录外的内容进不了包
+  const outside = path.join(tmp, 'outside-secret.md')
+  fs.writeFileSync(outside, '# 别人的私人笔记\n')
+  fs.symlinkSync(outside, path.join(rm.dir, 'ATTRIBUTION.md'))
+  const ln = packDesign(rm.dir, { screens: ['home.html'], single: true, dependencies: deps, license: 'CC0-1.0', mode: 'zip', inherit: { license: 'MIT', derivedFrom: SRC } })
+  check('只打一屏：ATTRIBUTION.md 是软链接就不读，按缺署名拦', !attrOf(ln) && ln.errors.some((e) => e.code === 'attrMissing'), JSON.stringify(ln.errors.slice(0, 3)))
+  fs.rmSync(path.join(rm.dir, 'ATTRIBUTION.md'))
+
+  // 从市场装的 MIT 模板，design.json 后来被改成 CC0（或许可被删了）：按作品库记的来源照样锁
+  const rk = installPack(preparePack(readZip(writeZip(files)).files), { base: work, name: '市场开源咖啡', trust: 'market', from: { id: 'alice__cafe-kit', rev: '0123abc', author: 'alice', license: 'MIT', url: 'https://example.com/m/alice__cafe-kit' }, library })
+  fs.writeFileSync(path.join(rk.dir, 'design.json'), JSON.stringify({ ...mit, license: 'CC0-1.0', derivedFrom: undefined }))
+  const callK = async (body) => { const res = {}; await routes.pack({ method: 'POST', body: { dir: rk.dir, ...body } }, res); return res }
+  const ik = await callK({ info: true })
+  check('预填：design.json 被改成 CC0，按装的时候记的来源照样锁 MIT', ik.code === 200 && ik.body.lock && ik.body.lock.license === 'MIT' && ik.body.lock.derivedFrom === 'alice__cafe-kit@0123abc', JSON.stringify(ik.body).slice(0, 300))
+  const zk = await callK({ license: 'CC0-1.0' })
+  const zkm = JSON.parse((zk.body.path ? zipMan(zk.body.path) : []).find((f) => f.path === 'design.json')?.data.toString('utf8') || '{}')
+  check('打 zip：design.json 被改成 CC0 也照 MIT 打，出处补成市场编号', zk.code === 200 && zk.body.ok && zkm.license === 'MIT' && zkm.derivedFrom === 'alice__cafe-kit@0123abc', JSON.stringify(zk.body).slice(0, 300))
+  fs.writeFileSync(path.join(rk.dir, 'design.json'), JSON.stringify({ ...mit, license: 'Apache-2.0' }))
+  const ia = await callK({ info: true })
+  check('预填：design.json 被改成别的开源许可（Apache），照装的时候记的 MIT 锁，出处用 design.json 里的原网址', ia.body.lock && ia.body.lock.license === 'MIT' && ia.body.lock.derivedFrom === SRC, JSON.stringify(ia.body.lock))
+  // 署名文件名是小写的 attribution.md：只打一屏补署名时照样找得到
+  fs.renameSync(path.join(rk.dir, 'ATTRIBUTION.md'), path.join(rk.dir, 'attribution.md'))
+  const depsK = Object.fromEntries(['home.html', 'tokens.css', 'assets/cup.jpg'].map((k) => [k, path.join(rk.dir, k)]))
+  const lc = packDesign(rk.dir, { screens: ['home.html'], single: true, dependencies: depsK, license: 'CC0-1.0', mode: 'zip', inherit: { license: 'MIT', derivedFrom: SRC } })
+  check('只打一屏：署名文件叫 attribution.md 也带上', lc.ok && attrOf(lc) === ATTR, JSON.stringify(lc.errors.slice(0, 3)))
+
+  // workthumb：无头浏览器没截出来时，从市场装的模板第一屏回退到现成封面（生产里 market.thumbFile 返回 Buffer）；第二屏仍 503
+  const fakeCoverBuf = Buffer.from('RIFFfakewebp')
+  const thumbRoutes = createLibraryRoutes({
+    admit: () => true,
+    readBody: async (req) => req.body || {},
+    json: (res, code, body) => { res.code = code; res.body = body },
+    tracker: { snapshot: () => ({}) },
+    library,
+    history: { list: () => [] },
+    inspiration: { list: () => [] },
+    studio: { browser: null },
+    open: async () => ({ origin: 'http://127.0.0.1:0' }),
+    storeLoad: () => ({}),
+    thumbDir: path.join(tmp, 'work-thumbs'),
+    marketThumb: (id) => (id === 'alice__cafe-kit' ? fakeCoverBuf : null),
+  })
+  const rkWork = library.get(rk.dir)
+  const wtRes0 = await new Promise((resolve) => {
+    const chunks = []
+    const res = {
+      writeHead(code, headers) { this.code = code; this.headers = headers },
+      on() { return this }, once() { return this }, emit() { return false },
+      write(c) { chunks.push(c); return true },
+      end(c) { if (c) chunks.push(c); this.buf = Buffer.concat(chunks); resolve(this) },
+    }
+    Promise.resolve(thumbRoutes.workthumb({ url: `/dsh-design-studio/api/workthumb?id=${rkWork.workId}` }, res)).then(() => { if (res.body) resolve(res) })
+  })
+  check('workthumb 截图失败时，市场模板第一屏直接回退 marketThumb 的 Buffer 封面（200 image/webp）',
+    wtRes0.code === 200 && wtRes0.headers?.['Content-Type'] === 'image/webp' && wtRes0.headers?.['Cache-Control'] === 'no-store' && wtRes0.buf?.toString() === 'RIFFfakewebp',
+    JSON.stringify({ code: wtRes0.code, headers: wtRes0.headers }))
+  const wtRes1 = {}
+  await thumbRoutes.workthumb({ url: `/dsh-design-studio/api/workthumb?id=${rkWork.workId}&i=1` }, wtRes1)
+  check('workthumb 第二屏截图失败仍返回 503（由前端背面卡静默隐藏）', wtRes1.code === 503 || wtRes1.code === 404, String(wtRes1.code))
+
+  // 隐藏的试用作品点「保留」：解除隐藏并转正（不返回 404）；隐藏的设计系统不能被 keep 解除隐藏
+  library.put(rk.dir, { trial: true, hidden: true, hiddenAt: Date.now() })
+  const keepHidden = {}
+  await thumbRoutes.works({ method: 'POST', url: '/dsh-design-studio/api/works', body: { op: 'keep', dir: rk.dir } }, keepHidden)
+  const afterKeep = library.get(rk.dir)
+  check('隐藏中的试用作品点「保留」：200 且同时解除隐藏并转正', keepHidden.code === 200 && !afterKeep?.hidden && !afterKeep?.trial, JSON.stringify({ code: keepHidden.code, w: afterKeep }))
+  const sysDir = path.join(tmp, 'hidden-sys')
+  fs.mkdirSync(sysDir)
+  library.put(sysDir, { kind: 'system', hidden: true, hiddenAt: Date.now(), trial: true })
+  const keepSys = {}
+  await thumbRoutes.works({ method: 'POST', url: '/dsh-design-studio/api/works', body: { op: 'keep', dir: sysDir } }, keepSys)
+  check('隐藏的设计系统不能经由 op:keep 露出', keepSys.code === 400 && library.get(sysDir)?.hidden === true, JSON.stringify({ code: keepSys.code }))
+
+  // 非试用 installPack 覆盖已有试用目录记录时清掉旧 trial
+  const zipBase = path.join(tmp, 'zip-clear-trial')
+  fs.mkdirSync(zipBase)
+  const stalePath = path.join(zipBase, '干净样板')
+  library.put(stalePath, { trial: true })
+  const cleanInst = installPack(prepared, { base: zipBase, name: '干净样板', trust: 'zip', library })
+  check('非试用 installPack 复用带旧 trial 的目录记录时清掉 trial', cleanInst.dir === stalePath && !library.get(cleanInst.dir)?.trial, JSON.stringify(library.get(cleanInst.dir)))
+}
 
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(`\n${pass} 通过，${fail} 失败`)

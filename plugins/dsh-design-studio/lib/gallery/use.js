@@ -13,6 +13,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { checkPack, normalizeHtml, message, cleanPath } from './policy.js'
 import { sha256 } from '../works.js'
+import { portablePages, savePages } from '../page-settings.js'
+import { sizeFits } from '../kinds.js'
 
 /** 文件夹名：去掉路径和系统不让用的字符，限长；空了用 fallback */
 export function slugOf(name, fallback = 'template') {
@@ -52,7 +54,7 @@ class UseError extends Error {
  * 包（[{ path, data: Buffer }]）→ 检查过的、要写的文件 + 清单；不过关抛 UseError（errors 里是每条问题）
  * 规范化只做「去掉 / 改掉」的事（注释、站外链接、表单地址），别的照原样
  */
-export function preparePack(files, { lang = 'zh' } = {}) {
+export function preparePack(files, { lang = 'zh', localZip = true } = {}) {
   const fixed = files.map((f) => {
     if (/\.html$/i.test(f.path) && Buffer.isBuffer(f.data)) {
       const r = normalizeHtml(f.data.toString('utf8'), { file: f.path })
@@ -60,20 +62,22 @@ export function preparePack(files, { lang = 'zh' } = {}) {
     }
     return f
   })
-  const r = checkPack(fixed, { mode: 'install' })
+  const r = checkPack(fixed, { mode: 'install', localZip })
   if (!r.ok) {
     const errors = r.errors.map((p) => ({ ...p, msg: message(p, lang) }))
     throw new UseError(errors.some((e) => e.code === 'noManifest') ? 'noManifest' : 'check', errors)
   }
   if (r.type !== 'template') throw new UseError('type')
-  return { files: fixed, manifest: r.manifest, screens: r.screens, kind: r.kind, flags: r.flags.map((p) => ({ ...p, msg: message(p, lang) })) }
+  // 清单写的画幅这个类型收不下（旧的网页模板写了 160x80）：不拦导入，当没写，导入后用页面写的画幅
+  const manifest = r.manifest.size !== undefined && !sizeFits(String(r.manifest.size), r.manifest.kind) ? (({ size, ...rest }) => rest)(r.manifest) : r.manifest
+  return { files: fixed, manifest, screens: r.screens, kind: r.kind, flags: r.flags.map((p) => ({ ...p, msg: message(p, lang) })) }
 }
 
 /**
  * 落地。from：{ zip: 文件名 } 或 { id, rev, author, license, url }（市场）
  * 返回 { dir, first, screens, manifest }
  */
-export function installPack(prepared, { base, name, trust, from, library, now = Date.now() }) {
+export function installPack(prepared, { base, name, trust, from, library, trial = false, now = Date.now() }) {
   const { files, manifest, screens } = prepared
   fs.mkdirSync(base, { recursive: true })
   const realBase = fs.realpathSync(base)
@@ -100,9 +104,14 @@ export function installPack(prepared, { base, name, trust, from, library, now = 
     const parent = fs.realpathSync(path.dirname(abs))
     if (parent !== realDest && !inside(parent)) throw new UseError('path')
     fs.writeFileSync(abs, f.data, { flag: 'wx' }) // 新目录里不该已经有：有就是包里重名，出错
-    if (/\.html$/i.test(rel)) hashes[rel] = sha256(f.data)
+    // 屏：原样没改就加硬规矩预览；rules.md（2.0 项目规矩）：原样没改就是模板作者写的，不当成用户的要求
+    if (/\.html$/i.test(rel) || /^rules\.md$/i.test(rel)) hashes[rel] = sha256(f.data)
   }
+  // 包里没带 rules.md：记一笔空的（以后用户自己写的都算用户的，不当成包里的）
+  if (!Object.keys(hashes).some((k) => /^rules\.md$/i.test(k))) hashes['rules.md'] = ''
   const m = { ...manifest, from: { ...from, at: new Date(now).toISOString() } }
+  if (trust === 'zip' && m.pageSettings) savePages(realDest, portablePages(m.pageSettings, screens))
+  delete m.pageSettings
   delete m.shareToken
   delete m.shareHash // 别人分享时的记号，不是你的
   fs.writeFileSync(path.join(realDest, 'design.json'), JSON.stringify(m, null, 2) + '\n', { flag: 'wx' })
@@ -118,7 +127,7 @@ export function installPack(prepared, { base, name, trust, from, library, now = 
     else fs.writeFileSync(path.join(realDest, 'ATTRIBUTION.md'), `# 署名 / Attribution\n\n${line}`, { flag: 'wx' })
   }
   const title = (manifest.title && (manifest.title.zh || manifest.title.en)) || path.basename(realDest)
-  if (library) library.put(realDest, { title, kind: manifest.kind, screens: screens.length, trust, hashes, from: m.from, hidden: undefined })
+  if (library) library.put(realDest, { title, kind: manifest.kind, screens: screens.length, trust, hashes, from: m.from, hidden: undefined, trial: trial ? true : undefined })
   return { dir: realDest, first: path.join(realDest, screens[0]), screens, manifest: m }
 }
 
