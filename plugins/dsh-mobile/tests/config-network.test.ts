@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { tmpdir, networkInterfaces } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { Config, parseControlFile, parseGatewayConfig } from '../src/config.js'
@@ -313,12 +313,28 @@ describe('gateway configuration', () => {
 
   it.each([
     'https://127.0.0.1:3080',
-    'http://192.168.1.5:3080',
+    'http://192.0.2.55:3080',
     'http://user:pass@127.0.0.1:3080',
     'http://127.0.0.1:3080/path',
     'http://127.0.0.1',
   ])('rejects unsafe upstream %s', (upstreamOrigin) => {
     expect(() => parseGatewayConfig({ stateFile, upstreamOrigin, tls: { mode: 'disabled' } })).toThrow(/upstreamOrigin/)
+  })
+
+  it('accepts any loopback literal as the upstream', () => {
+    for (const upstreamOrigin of ['http://127.0.0.1:3080', 'http://127.0.0.5:3080', 'http://[::1]:3080']) {
+      expect(parseGatewayConfig({ stateFile, upstreamOrigin, tls: { mode: 'disabled' } }).upstreamOrigin.origin)
+        .toBe(new URL(upstreamOrigin).origin)
+    }
+  })
+
+  it('accepts this machine\'s own interface address as the upstream', () => {
+    const own = Object.values(networkInterfaces()).flat()
+      .find(entry => entry !== undefined && entry.family === 'IPv4' && !entry.internal)
+    if (own === undefined) return
+    const upstreamOrigin = `http://${own.address}:3080`
+    expect(parseGatewayConfig({ stateFile, upstreamOrigin, tls: { mode: 'disabled' } }).upstreamOrigin.origin)
+      .toBe(upstreamOrigin)
   })
 
   it('rejects ambiguous authority and CIDR entries', () => {

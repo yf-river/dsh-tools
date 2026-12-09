@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { addressAllowed, isLoopbackAddress, RequestTrustPolicy, type ParsedCidr } from './network.js'
+import { addressAllowed, isLocalInterfaceAddress, isLoopbackAddress, RequestTrustPolicy, type ParsedCidr } from './network.js'
 import { DESKTOP_ADMIN_HEADER, DESKTOP_ADMIN_MARKER, WEB_ADMIN_HEADER, WEB_ADMIN_MARKER, isLocalAdminHostname } from './local-admin-host.js'
 
 export const DEVICE_COOKIE = 'dsh_ma_device'
@@ -255,7 +255,11 @@ export function assertLocalAdminTrust(
   adminAllowedHosts: readonly string[] = [],
 ): void {
   const peer = request.socket.remoteAddress
-  const loopback = peer !== undefined && isLoopbackAddress(peer)
+  // A process on this machine may reach the management surface over either the
+  // loopback interface or an address DSH bound locally; neither leaves the host,
+  // so both keep the unauthenticated local-administration path. Remote peers are
+  // still excluded and must authenticate through DSH below.
+  const loopback = peer !== undefined && isLocalInterfaceAddress(peer)
   const host = localAuthority(request.headers.host)
   const namedHost = host !== undefined
     && adminAllowedHosts.some(entry => entry.trim().toLowerCase() === host.hostname)

@@ -123,6 +123,7 @@ async function mount(
   loaderMobileInjection = false,
   waitForPushRuntime = true,
   authenticationUrl?: (base: string) => string,
+  webServerHost?: string,
 ): Promise<{
   context: Context; route: WebRoute; command: CommandDefinition; upstreamBase: string | undefined; directory: string;
   pushProjectionDisposer: (() => void) | undefined; pushProjectionRegistered: Promise<void>;
@@ -139,6 +140,7 @@ async function mount(
   contexts.push(context)
   context.provide('webServer', {
     port: webServerPort,
+    ...(webServerHost === undefined ? {} : { host: webServerHost }),
     collectIndexInjections: () => indexInjections,
     register(candidate: WebRoute) {
       route = candidate
@@ -928,6 +930,11 @@ describe('stock DSH lifecycle', () => {
   it('follows the active WebServer port when no setup upstream is configured', async () => {
     const mounted = await mount(false, 43120)
     expect(mounted.upstreamBase).toBe('http://127.0.0.1:43120')
+  })
+
+  it('proxies a WebServer bound to a concrete interface address without a port relay', async () => {
+    const mounted = await mount(false, 43120, {}, undefined, [], false, false, false, false, false, undefined, '9.134.129.162')
+    expect(mounted.upstreamBase).toBe('http://9.134.129.162:43120')
   })
 
   it('reports a live third-party remote boot conflict through the desktop diagnostic route', async () => {

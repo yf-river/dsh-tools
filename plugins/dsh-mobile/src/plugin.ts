@@ -337,14 +337,28 @@ async function loadSetup(config: PluginConfig): Promise<LoadedSetup> {
   }
 }
 
-function loopbackTemplate(loaded: LoadedSetup, webServerPort: number): ResolvedGatewayConfig {
+/**
+ * The origin this gateway proxies: DSH's own listener, on the address it bound.
+ *
+ * Preferring the bound interface over a fixed loopback origin removes the need
+ * for a port relay whenever `dsh web` listens on a concrete local address. A
+ * host that is unavailable keeps the loopback default, which is also what a
+ * loopback listener resolves to.
+ */
+function localUpstreamOrigin(webServer: { readonly host?: string; readonly port?: number }): string {
+  const port = typeof webServer.port === 'number' ? webServer.port : 3080
+  const host = webServer.host === undefined || webServer.host === '' ? '127.0.0.1' : webServer.host
+  const authority = host.includes(':') ? `[${host}]` : host
+  return `http://${authority}:${String(port)}`
+}
+
+function loopbackTemplate(loaded: LoadedSetup, upstreamOrigin: string): ResolvedGatewayConfig {
   const base = withoutSetupKeys(loaded.config)
-  const activeUpstreamOrigin = `http://127.0.0.1:${String(webServerPort)}`
   return parseGatewayConfig({
     ...base,
     ...(loaded.kind === 'managed'
-      ? { upstreamOrigin: activeUpstreamOrigin }
-      : { upstreamOrigin: loaded.config.upstreamOrigin ?? activeUpstreamOrigin }),
+      ? { upstreamOrigin }
+      : { upstreamOrigin: loaded.config.upstreamOrigin ?? upstreamOrigin }),
     listenHost: '127.0.0.1',
     listenPort: 0,
     publicAuthorities: ['127.0.0.1'],
@@ -564,7 +578,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   let managedSetupOverride: ManagedSetup | undefined
   let lanRebindRecoveryRequired = false
   const mobileAccess: MobileAccessService = createMobileAccessService(ctx)
-  const baseTemplate = loopbackTemplate(loaded, ctx.webServer.port)
+  const baseTemplate = loopbackTemplate(loaded, localUpstreamOrigin(ctx.webServer))
   const upstreamLoginUrl = upstreamAuthenticatedUrl(ctx, baseTemplate.upstreamOrigin)
   const adminLogin = upstreamLoginUrl === undefined ? undefined : new URL(upstreamLoginUrl)
   const supportsRemoteAdminAuthentication = adminLogin !== undefined
@@ -577,10 +591,10 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   const logger = ctx.logger('dsh-mobile')
   logger.info('logging initialized file=%s', logFile)
   if (loaded.kind === 'managed' && typeof ctx.webServer.port === 'number') {
-    // Keep the compatibility snapshot in step with the port the gateway actually
-    // follows; the value itself never selects the upstream.
+    // Keep the compatibility snapshot in step with the upstream the gateway
+    // actually follows; the value itself never selects it.
     try {
-      if (await refreshManagedUpstreamOrigin(loaded.setupFile, loaded.setup, ctx.webServer.port)) {
+      if (await refreshManagedUpstreamOrigin(loaded.setupFile, loaded.setup, baseTemplate.upstreamOrigin.origin)) {
         logger.info('dsh-mobile: refreshed the managed setup upstream snapshot to the active DSH port')
       }
     } catch (error) {

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import z from '@deepseek-ai/schemastery'
 import { isIP } from './ip.js'
-import { isLoopbackAddress, parseAuthority, parseCidr, type AuthoritySpec, type ParsedCidr } from './network.js'
+import { isLocalInterfaceAddress, isLoopbackAddress, parseAuthority, parseCidr, type AuthoritySpec, type ParsedCidr } from './network.js'
 import { normalizeWebSocketPaths } from './websocket-paths.js'
 import { resolveHostExecution, type HostExecutionConfig, type ResolvedHostExecutionConfig } from './extension-worker-config.js'
 
@@ -331,11 +331,14 @@ function parseUpstream(value: unknown): URL {
   try {
     url = new URL(source)
   } catch {
-    throw new Error('upstreamOrigin must be an HTTP loopback origin')
+    throw new Error('upstreamOrigin must be an HTTP origin of a local interface address')
   }
-  if (url.protocol !== 'http:' || !isLoopbackAddress(url.hostname) || url.username !== '' || url.password !== ''
+  if (url.protocol !== 'http:' || url.username !== '' || url.password !== ''
     || url.pathname !== '/' || url.search !== '' || url.hash !== '' || url.port === '') {
-    throw new Error('upstreamOrigin must be an HTTP loopback origin with an explicit port and no path or credentials')
+    throw new Error('upstreamOrigin must be an HTTP origin of a local interface address with an explicit port and no path or credentials')
+  }
+  if (!isLocalInterfaceAddress(url.hostname)) {
+    throw new Error('upstreamOrigin must be an HTTP origin of a local interface address')
   }
   return url
 }

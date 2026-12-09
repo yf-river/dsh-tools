@@ -132,10 +132,8 @@ export function parseAdditionalTrustedNetworks(value: unknown): readonly string[
 export async function refreshManagedUpstreamOrigin(
   setupFile: string,
   setup: ManagedSetup,
-  webServerPort: number,
+  upstreamOrigin: string,
 ): Promise<boolean> {
-  if (!Number.isInteger(webServerPort) || webServerPort <= 0) return false
-  const upstreamOrigin = `http://127.0.0.1:${String(webServerPort)}`
   if (setup.upstreamOrigin === upstreamOrigin) return false
   const next = Object.freeze({ ...setup, upstreamOrigin })
   await atomicWrite(setupFile, `${JSON.stringify(next, null, 2)}\n`)

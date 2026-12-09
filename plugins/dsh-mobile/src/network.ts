@@ -1,4 +1,5 @@
 import { connect } from 'node:net'
+import { networkInterfaces } from 'node:os'
 import { isIP } from './ip.js'
 
 /** A parsed IP network used to authorize directly connected clients. */
@@ -118,6 +119,28 @@ export function isLoopbackAddress(address: string): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * Whether an IP literal names this machine: loopback, or an address bound on one
+ * of its own interfaces.
+ *
+ * Distinct from {@link isLoopbackAddress}, which decides whether a hop stayed
+ * inside the host. A process on this machine reaching a local interface address
+ * has not left the host either, and DSH may bind such an address on purpose.
+ * A remote peer is never included, so neither an upstream origin nor the
+ * management surface can be redirected off-box by this check.
+ */
+export function isLocalInterfaceAddress(address: string): boolean {
+  if (isLoopbackAddress(address)) return true
+  const family = isIP(address)
+  if (family === 0) return false
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if ((entry.family === 'IPv4' ? 4 : 6) === family && entry.address === address) return true
+    }
+  }
+  return false
 }
 
 /**

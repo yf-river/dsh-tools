@@ -154,6 +154,8 @@ dsh plugin --profile web add dshmarket
 
 端口说明：`dsh web --port` 修改 DSH Web 上游端口（默认 3080），插件会自动跟随；`dsh-mobile setup --port` 修改 Mobile HTTPS 监听端口（默认 3443），配对二维码会包含实际端口。若 DSH Desktop 以 `--port 0` 随机端口启动，网关跟随的是**当前实际端口**，`mobile-access/setup.json` 里的 `upstreamOrigin` 只是首次配置的快照，插件启动时会把它更新为当前端口——排查时不要把它当成网关实际使用的上游。
 
+上游地址：网关直接代理 DSH 自己的监听地址。`dsh web --host` 绑定某个具体网卡地址时（例如内网 IP），上游就是该地址加端口，不需要额外的回环端口转发；绑定回环时上游即回环。只接受本机地址（回环或本机网卡上的字面量），指向其他主机的上游会被拒绝——网关会把 DSH 的启动令牌换成会话 cookie，上游若指向远端，等于把本机 DSH 的凭据交给对方。
+
 <details>
 <summary>无界面主机、内网代理与额外来源网段</summary>
 

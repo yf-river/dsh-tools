@@ -263,14 +263,14 @@ describe('managed setup upstream snapshot', () => {
     const setupFile = join(dirname(setup.tls.caCertFile), 'setup.json')
     await writeFile(setupFile, `${JSON.stringify(setup, null, 2)}\n`)
 
-    expect(await refreshManagedUpstreamOrigin(setupFile, setup, 57_725)).toBe(true)
+    expect(await refreshManagedUpstreamOrigin(setupFile, setup, 'http://127.0.0.1:57725')).toBe(true)
     const rewritten = parseManagedSetup(JSON.parse(await readFile(setupFile, 'utf8')))
     expect(rewritten).toEqual({ ...setup, upstreamOrigin: 'http://127.0.0.1:57725' })
 
-    // Already current: no rewrite, and an unusable port is not written at all.
+    // Already current: no rewrite happens.
     const current = { ...setup, upstreamOrigin: 'http://127.0.0.1:57725' }
-    expect(await refreshManagedUpstreamOrigin(setupFile, current, 57_725)).toBe(false)
-    expect(await refreshManagedUpstreamOrigin(setupFile, current, 0)).toBe(false)
-    expect(parseManagedSetup(JSON.parse(await readFile(setupFile, 'utf8')))).toEqual(current)
+    expect(await refreshManagedUpstreamOrigin(setupFile, current, 'http://127.0.0.1:57725')).toBe(false)
+    expect(await refreshManagedUpstreamOrigin(setupFile, current, 'http://192.168.1.20:3080')).toBe(true)
+    expect(parseManagedSetup(JSON.parse(await readFile(setupFile, 'utf8'))).upstreamOrigin).toBe('http://192.168.1.20:3080')
   })
 })
