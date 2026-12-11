@@ -179,6 +179,11 @@ export async function* translateStep(source: AsyncIterator<ModelEvent>, bridge: 
         // 未知码，错误分类与重试策略都拿不到语义。`CONTENT_REFUSED` 是内容审核拒绝。
         yield { type: 'finish', reason: { kind: 'error', failure: { code: 'CONTENT_REFUSED', message: refusal || '模型拒绝了本次请求（content_filter）' } } }
       } else {
+        // 上游用 `finish_reason=error` 表示本轮以错误结束；此前它既不算截断也不算拒绝，
+        // 会掉进下面的空响应分支，报成「模型正常结束但未返回可用回复」，掩盖真实原因。
+        if (stop === 'error' && !calls.length && !completed.some(item => item.block.type === 'text' && item.block.text.trim())) {
+          throw new LlmError('CodeBuddy 上游以 finish_reason=error 结束了本轮且未返回内容', 'SERVER')
+        }
         if (!truncated && !calls.length && !completed.some(item => item.block.type === 'text' && item.block.text.trim())) throw new LlmError('模型正常结束但未返回可用回复', 'EMPTY_RESPONSE')
         yield { type: 'finish', reason: calls.length ? { kind: 'tool-calls' } : truncated ? { kind: 'max-tokens' } : { kind: 'stop' } }
       }

@@ -45,3 +45,23 @@ test('可恢复的 CodeBuddy 输出和生命周期错误使用专用错误码',(
  assert.equal(failureOf(new Error('模型输出未完整结束：aborted')).code,'CODEBUDDY_STREAM_INCOMPLETE')
  assert.equal(failureOf({message:'模型调用了未声明的工具 mcp__custom_tools_placeholder'}).code,'CODEBUDDY_UNKNOWN_TOOL')
 })
+
+test('插件侧临时故障转换成可重试的内置失败码',async()=>{
+ const {resolveRetryPolicy}=await import('@deepseek-ai/dsh-llm')
+ const retryable=new Set(resolveRetryPolicy(undefined,'test').retryableCodes)
+ const cases=[
+  ['CodeBuddy worker 提前退出（1）','SERVER'],
+  ['模型输出未完整结束，已丢弃半截工具调用','SERVER'],
+  ['模型调用了未声明的工具 foo','INVALID_TOOL_ARGUMENTS'],
+  ['Session event queue exceeded','TRANSPORT'],
+ ]
+ for(const [message,expected] of cases){
+  const error=llmError(new Error(message))
+  assert.equal(error.code,expected,message)
+  assert.ok(retryable.has(expected),`${expected} 必须可重试，否则一次抖动就终结整轮`)
+ }
+ // 499 是上游中断的非标准码，不能落到不可重试的 UNKNOWN。
+ const canceled=llmError({message:'499 canceled',status:499})
+ assert.equal(canceled.code,'SERVER')
+ assert.ok(retryable.has(canceled.code))
+})

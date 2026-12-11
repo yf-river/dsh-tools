@@ -240,7 +240,7 @@ function runOneshotWorker(request: WorkerRequest, signal?: AbortSignal) {
   worker.on('close', code => {
     exited = true
     if (settled) { owned.delete(worker); return }
-    if (!settled && ((!complete || code !== 0) && !forced) && !failure) failure = new Error(`CodeBuddy worker 提前退出（${code}）`)
+    if (!settled && ((!complete || code !== 0) && !forced) && !failure) failure = new LlmError(`CodeBuddy worker 提前退出（${code}）`, 'SERVER')
     if (forced) checkReaped()
     else if (worker.pid && groupAlive() === true) arm()
     else { owned.delete(worker); settle() }
@@ -438,7 +438,7 @@ function runResidentWorker(request: WorkerRequest, signal?: AbortSignal) {
   }
   slot.onRequestExit = (code: number) => {
     if (settled) return
-    if (!complete) failure = new Error(`CodeBuddy worker 提前退出（${code}）`)
+    if (!complete) failure = new LlmError(`CodeBuddy worker 提前退出（${code}）`, 'SERVER')
     else failure = new Error(`CodeBuddy worker 在请求结束后退出（${code}）`)
     forced = true
     settle(false)
