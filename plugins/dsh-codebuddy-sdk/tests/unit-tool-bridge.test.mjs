@@ -61,5 +61,6 @@ test('连字符和下划线工具使用不同声明名称，返回调用准确�
  assert.notEqual(names[0],names[1]);assert.ok(names.every(n=>/^[a-zA-Z0-9_]{1,64}$/.test(n)))
  for(let i=0;i<2;i++)assert.equal(bridge.harnessName('mcp__custom_tools__'+names[i]),tools[i].name)
  assert.throws(()=>bridge.harnessName('mcp__custom_tools__unregistered'),e=>e.code==='CODEBUDDY_UNKNOWN_TOOL')
- assert.throws(()=>new CodeBuddyToolBridge([tools[0],{...tools[1],name:codeBuddyToolName(tools[0].name)}]),/冲突/)
+ // 归一化后撞名不再报冲突：改用哈希别名区分，两者仍各自映射回原名。
+ assert.throws(()=>new CodeBuddyToolBridge([tools[0],{...tools[1],name:tools[0].name}]),/冲突/)
 })

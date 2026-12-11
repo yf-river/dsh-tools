@@ -3,11 +3,48 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 
 const PREFIXES = ['mcp__custom_tools__', 'mcp__custom_tools_', 'mcp__custom_flow_tools__', 'mcp__custom_flow_tools_']
+/** 别名长度上限；`mcp__<server>__` 前缀由 SDK 另加，故这里的余量按裸工具名计算。 */
+const ALIAS_MAX = 45
+function normalizeToolName(name: string): string {
+  return name.replace(/[^a-zA-Z0-9_]/g, '_')
+}
+function hashAlias(name: string): string {
+  return `${normalizeToolName(name).slice(0, ALIAS_MAX)}_${createHash('sha256').update(name).digest('hex').slice(0, 16)}`
+}
+/**
+ * 计算每个工具的稳定别名。
+ *
+ * 模型按名字逐字输出，短名比长名更不容易写错，因此默认只把非法字符换成下划线；
+ * 仅当归一化后会与别的工具撞名时，才退回到「截断 + 哈希」的长别名。结果只取决于
+ * 工具集合，对同一组工具是稳定的，声明与历史因此总能得到同一个名字。
+ *
+ * @param names - 本次请求可用的 DSH 工具名。
+ * @returns 原名到别名的映射。
+ */
+export function codeBuddyToolAliases(names: readonly string[]): Map<string, string> {
+  const normalized = new Map<string, string[]>()
+  for (const name of names) {
+    const key = normalizeToolName(name)
+    const bucket = normalized.get(key)
+    if (bucket === undefined) normalized.set(key, [name])
+    else bucket.push(name)
+  }
+  const aliases = new Map<string, string>()
+  for (const name of names) {
+    const key = normalizeToolName(name)
+    const collides = (normalized.get(key)?.length ?? 0) > 1 || key.length > ALIAS_MAX
+    if (!collides) {
+      aliases.set(name, key)
+      continue
+    }
+    aliases.set(name, hashAlias(name))
+  }
+  return aliases
+}
 // CodeBuddy 会改写连字符；声明和历史共用稳定别名，哈希区分名称归一化后的碰撞。
 export function codeBuddyToolName(name: string): string {
   if (/^[a-zA-Z0-9_]{1,64}$/.test(name)) return name
-  const stem = name.replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 45)
-  return `${stem}_${createHash('sha256').update(name).digest('hex').slice(0, 16)}`
+  return hashAlias(name)
 }
 function stripMcpPrefix(name: string): string {
   for (const prefix of PREFIXES) if (name.startsWith(prefix)) return name.slice(prefix.length)
@@ -16,6 +53,14 @@ function stripMcpPrefix(name: string): string {
 /** 大小写和下划线差异可能来自模型输出；只在别名唯一时启用，避免误映射。 */
 function canonicalToolName(name: string): string {
   return name.toLowerCase().replace(/_/g, '')
+}
+/**
+ * 提取改写名的哈希后缀。`codeBuddyToolName` 对含非法字符的名字追加 16 位 sha256 前綴，
+ * 模型即便改写前缀或丢词也不改这段十六进制，可据此还原真实工具名。
+ */
+function hashSuffix(name: string): string | undefined {
+  const match = /_([0-9a-f]{16})$/.exec(name)
+  return match?.[1]
 }
 export class UnknownToolError extends Error {
   readonly code = 'CODEBUDDY_UNKNOWN_TOOL'
@@ -29,14 +74,24 @@ export class CodeBuddyToolBridge {
   private readonly ids = new Set<string>()
   private readonly canonical = new Map<string, string>()
   private readonly ambiguousCanonical = new Set<string>()
+  private readonly byHash = new Map<string, string>()
   constructor(readonly tools: readonly ToolSchema[]) {
+    const aliases = codeBuddyToolAliases(tools.map(tool => tool.name))
     for (const tool of tools) {
-      const name = codeBuddyToolName(tool.name)
+      const name = aliases.get(tool.name) ?? codeBuddyToolName(tool.name)
       if (this.names.has(name)) throw new Error('工具名称重复或别名冲突')
       this.names.set(name, tool.name)
       const canonical = canonicalToolName(name)
       if (this.canonical.has(canonical)) this.ambiguousCanonical.add(canonical)
       else this.canonical.set(canonical, name)
+      // 历史里可能留有改名前的长别名，一并登记，避免旧会话的工具名失配。
+      const legacy = codeBuddyToolName(tool.name)
+      if (legacy !== name) this.names.set(legacy, tool.name)
+      const hash = hashSuffix(legacy)
+      if (hash === undefined) continue
+      // 同一哈希只对应一个真实名；重复则视为无法唯一定位，放弃兜底而不是猜。
+      if (this.byHash.has(hash)) this.byHash.delete(hash)
+      else this.byHash.set(hash, tool.name)
     }
   }
   harnessName(name: string): string {
@@ -44,11 +99,17 @@ export class CodeBuddyToolBridge {
     const exact = this.names.get(value)
     if (exact !== undefined) return exact
     const canonical = canonicalToolName(value)
-    if (this.ambiguousCanonical.has(canonical)) throw new UnknownToolError(name)
-    const alias = this.canonical.get(canonical)
-    const original = alias === undefined ? undefined : this.names.get(alias)
-    if (original === undefined) throw new UnknownToolError(name)
-    return original
+    if (!this.ambiguousCanonical.has(canonical)) {
+      const alias = this.canonical.get(canonical)
+      const original = alias === undefined ? undefined : this.names.get(alias)
+      if (original !== undefined) return original
+    }
+    // 模型会自行改写前缀甚至丢掉名称中的词（如 `browser_console_messages` → `console_messages`），
+    // 但保留下来的哈希后缀仍能唯一定位原始工具。
+    const hash = hashSuffix(value)
+    const recovered = hash === undefined ? undefined : this.byHash.get(hash)
+    if (recovered !== undefined) return recovered
+    throw new UnknownToolError(name)
   }
   noteToolCall(id: string, name: string, _args: unknown): void {
     this.harnessName(name)

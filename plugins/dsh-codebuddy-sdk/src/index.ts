@@ -6,7 +6,7 @@ import { unstable_v2_createSession, type Session, type SessionOptions } from '@t
 import z from '@deepseek-ai/schemastery'
 import { allowedModels, modelsFromRaw, type CodeBuddyModel } from './models.js'
 import { translateStep } from './stream.js'
-import { CodeBuddyToolBridge } from './tool-bridge.js'
+import { CodeBuddyToolBridge, codeBuddyToolAliases, codeBuddyToolName } from './tool-bridge.js'
 import { resolveCodeBuddyRetryPolicy } from './retry-policy.js'
 import { assertFrameBudget, DEFAULT_MAX_FRAMES } from './frame-budget.js'
 import { selectTools, type ToolPolicy } from './tool-policy.js'
@@ -113,6 +113,7 @@ class CodeBuddyAdapter extends LlmAdapter {
       provider, id: found.id, name: found.name, inputModalities: found.supportsImages ? ['text', 'image'] : ['text'],
       ...(contextWindow === undefined ? {} : { context: { contextWindow } }),
       defaultMaxTokens: this.config.maxTokens ?? found.maxTokens,
+      toolUpdate: 'in-history',
       ...(found.efforts?.length ? { reasoning: {
         efforts: found.efforts.map(id => ({ id: ReasoningEffortId(id), name: id })),
         ...(found.defaultEffort ? { defaultEffort: ReasoningEffortId(found.defaultEffort) } : {}),
@@ -136,11 +137,13 @@ class CodeBuddyAdapter extends LlmAdapter {
       if (!this.models.find(candidate => candidate.id === model)?.supportsImages) unsupported(`CodeBuddy 模型 ${model} 未声明图片能力`)
     }
     const images = await readImages(options, this.attachments(), this.models.find(candidate => candidate.id === model)?.maxImageCount)
-    const history = requestHistory(options, images)
+    const tools = selectTools(options.tools ?? [], this.config.toolPolicy)
+    if (tools.length === 0) throw new LlmError('工具策略过滤后没有可用工具', 'UNSUPPORTED_OPTION')
+    // 别名必须先于历史确定：历史里的工具名要和当前工具声明逐字一致，模型才不会照抄旧名。
+    const aliases = codeBuddyToolAliases(tools.map(tool => tool.name))
+    const history = requestHistory(options, images, name => aliases.get(name) ?? codeBuddyToolName(name))
     assertFrameBudget(history.input, this.config.maxFrames ?? DEFAULT_MAX_FRAMES, options.purpose)
     const input = history.input
-    const tools = selectTools(options.tools ?? [], this.config.toolPolicy)
-    if (tools.length === 0) throw new LlmError('工具策略过滤后没有可用工具', 'CODEBUDDY_NO_TOOLS')
     const bridge = new CodeBuddyToolBridge(tools)
     const worker = runWorker({ ...history, input, model, cwd: this.config.cwd ?? process.cwd(), tools, maxTokens, effort }, options.signal)
     this.active.add(worker)

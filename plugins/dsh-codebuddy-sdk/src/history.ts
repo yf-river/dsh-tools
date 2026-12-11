@@ -3,7 +3,7 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { offloadedImageText } from '@deepseek-ai/dsh-llm'
 
-export function unsupported(message: string): never { throw new LlmError(message, 'CODEBUDDY_UNSUPPORTED') }
+export function unsupported(message: string): never { throw new LlmError(message, 'UNSUPPORTED_CONTENT') }
 export function stableJson(value: unknown): string {
   return JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
     ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item)
@@ -21,7 +21,12 @@ function toolArguments(raw: string): string {
 }
 
 // 每次按 DSH 当前投影重新构造原生消息，旧 SDK 会话元数据不参与恢复。
-export function requestHistory(options: GenerateOptions, images: ReadonlyMap<string, string> = new Map()): { system: string; input: unknown[] } {
+// `aliasOf` 必须与工具声明用同一套别名，否则模型从历史学到的名字会对不上当前工具列表。
+export function requestHistory(
+  options: GenerateOptions,
+  images: ReadonlyMap<string, string> = new Map(),
+  aliasOf: (name: string) => string = codeBuddyToolName,
+): { system: string; input: unknown[] } {
   const imageContent = (block: Extract<GenerateOptions['messages'][number]['content'][number], { type: 'image' }>) => {
     if (!block.attachment) unsupported('图片缺少附件引用')
     if (block.offloaded) return { type: 'input_text', text: offloadedImageText(block.attachment) }
@@ -52,7 +57,7 @@ export function requestHistory(options: GenerateOptions, images: ReadonlyMap<str
         return { type: 'input_text', text: block.text }
       })
       const output = parts.some(part => part.type === 'input_image') ? parts : parts.map(part => (part as { text: string }).text).join('\n')
-      input.push({ type: 'function_call_result', callId, name: `mcp__custom_tools__${codeBuddyToolName(name)}`, output, status: 'completed',
+      input.push({ type: 'function_call_result', callId, name: `mcp__custom_tools__${aliasOf(name)}`, output, status: 'completed',
         ...(message.isError ? { providerData: { isError: true } } : {}) })
       pending.delete(callId)
       continue
@@ -65,24 +70,30 @@ export function requestHistory(options: GenerateOptions, images: ReadonlyMap<str
     let content: unknown[] = []
     const flush = () => {
       if (!content.length) return
-      input.push({ type: 'message', role: message.role,
+      input.push({ type: 'message', role: message.role === 'system' ? 'developer' : message.role,
         ...(message.role === 'assistant' ? { status: 'completed', ...(providerData ? { providerData } : {}) } : {}), content })
       emitted = true
       content = []
     }
     for (const block of message.content) {
-      if (block.type === 'text') content.push({ type: message.role === 'assistant' ? 'output_text' : 'input_text', text: block.text,
+      // 原生端点对 developer / user 只认 input_text，但 system 角色只认 text：
+      // 用 input_text 会得到 unsupported content type at index 0。
+      if (block.type === 'text') content.push({ type: message.role === 'assistant' ? 'output_text' : message.role === 'system' ? 'text' : 'input_text', text: block.text,
         ...(message.role === 'assistant' ? { annotations: [] } : {}) })
       else if (block.type === 'image' && message.role === 'user') content.push(imageContent(block))
       else if (block.type === 'reasoning' && message.role === 'assistant') {
         // 推理进入原生 assistant 字段，不作为普通对话文本发送。
+      } else if (block.type === 'tool-addition' || block.type === 'tool-removal') {
+        // DSH 的工具增删声明是宿主与模型之间的簿记，不是对话内容。原生端点只接受
+        // input_text / output_text 等已知块，原样发送会得到 unsupported content type；
+        // 工具声明本身已随请求的 tools 字段送达。
       } else if (block.type === 'tool-call' && message.role === 'assistant') {
         flush()
         if (!block.id || seen.has(block.id)) unsupported('工具调用 ID 缺失或重复')
         seen.add(block.id); pending.set(block.id, block.name)
         // 损坏的历史参数按空对象回放：原生 function_call 不能承载非法 JSON，
         // 而这条调用自己的错误结果已作为工具结果留在历史里。
-        input.push({ type: 'function_call', callId: block.id, name: `mcp__custom_tools__${codeBuddyToolName(block.name)}`, arguments: toolArguments(block.arguments), status: 'completed', ...(providerData ? { providerData } : {}) })
+        input.push({ type: 'function_call', callId: block.id, name: `mcp__custom_tools__${aliasOf(block.name)}`, arguments: toolArguments(block.arguments), status: 'completed', ...(providerData ? { providerData } : {}) })
         emitted = true
       } else unsupported(`暂不支持 ${message.role} 中的 ${block.type} 内容`)
     }
