@@ -138,7 +138,8 @@ class CodeBuddyAdapter extends LlmAdapter {
     }
     const images = await readImages(options, this.attachments(), this.models.find(candidate => candidate.id === model)?.maxImageCount)
     const tools = selectTools(options.tools ?? [], this.config.toolPolicy)
-    if (tools.length === 0) throw new LlmError('工具策略过滤后没有可用工具', 'UNSUPPORTED_OPTION')
+    // 空工具列表是合法输入（纯文本轮次、worker 生命周期测试）；仅在策略真的把非空名单筛空时报错。
+    if (tools.length === 0 && (options.tools?.length ?? 0) > 0) throw new LlmError('工具策略过滤后没有可用工具', 'UNSUPPORTED_OPTION')
     // 别名必须先于历史确定：历史里的工具名要和当前工具声明逐字一致，模型才不会照抄旧名。
     const aliases = codeBuddyToolAliases(tools.map(tool => tool.name))
     const history = requestHistory(options, images, name => aliases.get(name) ?? codeBuddyToolName(name))
