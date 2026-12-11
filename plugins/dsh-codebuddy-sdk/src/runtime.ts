@@ -192,7 +192,7 @@ function runOneshotWorker(request: WorkerRequest, signal?: AbortSignal) {
     if (reapTimer) clearTimeout(reapTimer)
     if (exited && groupAlive() === false) { owned.delete(worker); detach(); settle(); return }
     if (performance.now() >= reapEnds) {
-      failure = new LlmError(`无法确认本次 CodeBuddy 进程组已退出（pid=${worker.pid ?? 'unknown'}）`, 'CODEBUDDY_CLEANUP_TIMEOUT')
+      failure = new LlmError(`无法确认本次 CodeBuddy 进程组已退出（pid=${worker.pid ?? 'unknown'}）`, 'TIMEOUT')
       detach(); settle(); return
     }
     reapTimer = setTimeout(checkReaped, Math.min(20, Math.max(1, reapEnds - performance.now())))
@@ -202,7 +202,7 @@ function runOneshotWorker(request: WorkerRequest, signal?: AbortSignal) {
     if (settled) return
     forced = true
     cleanupReason ??= complete ? 'cleanup-timeout' : 'finalization-timeout'
-    if (!complete && !failure && !signal?.aborted) failure = new LlmError('SDK 未及时报告本次请求完成', 'CODEBUDDY_FINALIZATION_TIMEOUT')
+    if (!complete && !failure && !signal?.aborted) failure = new LlmError('SDK 未及时报告本次请求完成', 'TIMEOUT')
     // 子进程拥有独立进程组；不按名称扫描，也不操作其他 DSH 的进程。
     try { if (worker.pid) process.kill(-worker.pid, 'SIGKILL') } catch {}
     reapEnds = performance.now() + REAP_MS
@@ -415,7 +415,7 @@ function runResidentWorker(request: WorkerRequest, signal?: AbortSignal) {
     if (settled) return
     forced = true
     cleanupReason ??= complete ? 'cleanup-timeout' : 'finalization-timeout'
-    if (!complete && !failure && !signal?.aborted) failure = new LlmError('SDK 未及时报告本次请求完成', 'CODEBUDDY_FINALIZATION_TIMEOUT')
+    if (!complete && !failure && !signal?.aborted) failure = new LlmError('SDK 未及时报告本次请求完成', 'TIMEOUT')
     try { if (worker.pid) process.kill(-worker.pid, 'SIGKILL') } catch {}
     settle(false)
   }

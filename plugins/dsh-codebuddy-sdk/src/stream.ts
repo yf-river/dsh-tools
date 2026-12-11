@@ -149,7 +149,7 @@ export async function* translateStep(source: AsyncIterator<ModelEvent>, bridge: 
       const truncated = stop === 'length' || stop === 'max_tokens'
       if (stop && !['stop', 'tool_calls', 'function_call', 'length', 'max_tokens', 'content_filter'].includes(stop)) throw new LlmError(`未知模型结束原因：${stop}`, 'INVALID_RESPONSE')
       const calls = [...blocks.values()].filter(block => block.type === 'tool-call')
-      if (calls.length && (truncated || refusal || stop === 'content_filter')) throw new LlmError('模型未完整完成工具调用，未交给 DSH 执行', 'INCOMPLETE_TOOL_CALL')
+      if (calls.length && (truncated || refusal || stop === 'content_filter')) throw new LlmError('模型未完整完成工具调用，未交给 DSH 执行', 'INVALID_RESPONSE')
       if (calls.length !== toolIndex) throw new Error('流式工具数量与完整输出不一致')
       // 参数损坏只废这一个调用：原始文本原样交给 DSH，由其工具参数校验回传可纠正的错误。
       // 整批丢弃会让同批合法调用一起失效，模型也拿不到出错的具体调用。

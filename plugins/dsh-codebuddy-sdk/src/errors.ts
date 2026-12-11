@@ -1,4 +1,5 @@
-import { LlmError, ProviderRequestId, isContextWindowExceededError, isQuotaExceededError } from '@deepseek-ai/dsh-llm'
+import { LlmError, LLM_FAILURE_CODES, ProviderRequestId, isContextWindowExceededError, isQuotaExceededError } from '@deepseek-ai/dsh-llm'
+import type { BuiltinLlmFailureCode } from '@deepseek-ai/dsh-llm'
 
 export interface Failure {
   code: string
@@ -62,8 +63,18 @@ export function isAbortLike(value: unknown): boolean {
     || /\b(Interrupted by user|This operation was aborted|The operation was aborted|AbortError)\b/i.test(message)
 }
 
+/**
+ * 归一到一个 LlmError 接受的失败码。SDK 的原始 code 可能是任意字符串，
+ * 而 alpha.4 起 LlmError 只接受内置码；内置码原样保留，其余归到最接近的内置码，
+ * 原始 code 已经拼进 message，诊断信息不丢失。
+ */
+function builtinCode(code: string): BuiltinLlmFailureCode {
+  if (Object.hasOwn(LLM_FAILURE_CODES, code) || /^HTTP_\d+$/.test(code)) return code as BuiltinLlmFailureCode
+  return 'UNKNOWN'
+}
+
 export function llmError(value: unknown): LlmError {
   if (value instanceof LlmError) return value
   const { message, code, requestId, ...options } = failureOf(value)
-  return new LlmError(message, code, { ...options, ...(requestId ? { requestId: ProviderRequestId(requestId) } : {}) })
+  return new LlmError(message, builtinCode(code), { ...options, ...(requestId ? { requestId: ProviderRequestId(requestId) } : {}) })
 }

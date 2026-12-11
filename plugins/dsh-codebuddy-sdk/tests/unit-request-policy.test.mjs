@@ -14,7 +14,7 @@ test('已经产出内容后追加模型请求会被阻止', () => {
   const c = new AbortController(), p = requestPolicy(c)
   p.resolve(MODEL_URL, env)
   p.markStreaming()
-  assert.throws(() => p.resolve(MODEL_URL, env), error => error.code === 'CODEBUDDY_RETRY_BLOCKED')
+  assert.throws(() => p.resolve(MODEL_URL, env), error => error.code === 'INVALID_REQUEST')
   assert.equal(c.signal.aborted, true)
 })
 
@@ -22,7 +22,7 @@ test('无完整响应前的多次瞬时失败允许重试，到第 9 次才阻�
   const c = new AbortController(), p = requestPolicy(c)
   for (let i = 0; i < 8; i++) p.resolve(MODEL_URL, env)
   assert.equal(c.signal.aborted, false)
-  assert.throws(() => p.resolve(MODEL_URL, env), error => error.code === 'CODEBUDDY_RETRY_BLOCKED')
+  assert.throws(() => p.resolve(MODEL_URL, env), error => error.code === 'INVALID_REQUEST')
   assert.equal(c.signal.aborted, true)
 })
 

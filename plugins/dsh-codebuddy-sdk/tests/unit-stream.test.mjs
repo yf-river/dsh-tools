@@ -92,7 +92,7 @@ test('拒绝正文可见并保留失败原因，content_filter 不标为成功',
 test('截断的工具调用不会发出可执行 block-end',async()=>{
  const chunks=[]
  const events=[raw({tool_calls:[{index:0,id:'a',function:{name:'read',arguments:'{}'}}]},'length'),done([{...tool(),arguments:'{}'}])]
- await assert.rejects(async()=>{for await(const x of translateStep((async function*(){yield*events})(),new CodeBuddyToolBridge([{name:'read',description:'',parameters:{type:'object'}}]),model))chunks.push(x)},e=>e.code==='INCOMPLETE_TOOL_CALL')
+ await assert.rejects(async()=>{for await(const x of translateStep((async function*(){yield*events})(),new CodeBuddyToolBridge([{name:'read',description:'',parameters:{type:'object'}}]),model))chunks.push(x)},e=>e.code==='INVALID_RESPONSE')
  assert.ok(!chunks.some(x=>x.type==='block-end'&&x.block.type==='tool-call'))
 })
 test('损坏的参数原样交付，由 DSH 对单个调用报参数错误',async()=>{

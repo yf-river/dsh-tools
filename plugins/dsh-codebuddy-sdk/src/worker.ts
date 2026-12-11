@@ -210,7 +210,7 @@ async function execute(request: WorkerRequest, controller: AbortController): Pro
         // is the SDK recovering a failed generation and must be allowed through.
         // Marking streaming here (not on response_started or first delta) keeps
         // legitimate gemini/compaction retries from being misclassified as a
-        // truncation continuation and blocked with CODEBUDDY_RETRY_BLOCKED.
+        // truncation continuation and blocked with INVALID_REQUEST.
         policy.markStreaming()
         if (generations > 1) {
           subscriptionError = new Error('SDK 在 DSH 请求之外继续生成'); controller.abort(); return

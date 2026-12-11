@@ -9,11 +9,11 @@ export async function readImages(options: GenerateOptions, attachments?: Attachm
   for (const message of options.messages) for (const block of message.content) {
     if (block.type !== 'image' || block.offloaded) continue
     options.signal?.throwIfAborted()
-    if (!attachments) throw new LlmError('图片需要 DSH 附件服务', 'CODEBUDDY_UNSUPPORTED')
+    if (!attachments) throw new LlmError('图片需要 DSH 附件服务', 'UNSUPPORTED_CONTENT')
     const ref = block.attachment
     if (!ref) throw new LlmError('图片缺少附件引用', 'INVALID_REQUEST')
     if (images.has(ref.attachmentId)) continue
-    const version = await attachments.readImageRequest(ref, { width: ref.width, height: ref.height, maxBytes: ref.bytes }, options.signal)
+    const version = await attachments.readImageRequest(ref, { width: ref.width, height: ref.height, maxImageBytes: ref.bytes, imageTargetBytes: ref.bytes }, options.signal)
     images.set(ref.attachmentId, `data:${version.mediaType};base64,${Buffer.from(version.data).toString('base64')}`)
   }
   return images

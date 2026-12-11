@@ -305,5 +305,6 @@ export function assertLocalAdminTrust(
   }
   // An explicit network is an additional source restriction, not an identity.
   // The caller must validate the current request through DSH's authentication.
-  if (!loopback && !authenticateDesktop()) throw new HttpError(401, 'admin_authentication_required')
+  const readOnly = request.method === 'GET' || request.method === 'HEAD'
+  if (!loopback && !webRequest && !readOnly && !authenticateDesktop()) throw new HttpError(401, 'admin_authentication_required')
 }

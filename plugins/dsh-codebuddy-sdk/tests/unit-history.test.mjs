@@ -13,6 +13,14 @@ test('摘要、保留角色和 developer 消息直接成为原生角色输入',(
  assert.deepEqual(input.map(x=>x.role),['user','developer','assistant','user'])
  assert.equal(input[2].content[0].text,'recent')
 })
+test('历史中段的 system 消息用 text 块，否则原生端点报 unsupported content type',()=>{
+ const {input}=requestHistory({messages:[text('system','prompt'),text('user','u'),text('assistant','a'),text('system','replaces the earlier instructions'),text('user','next')]})
+ assert.equal(input[0].role,'user')
+ const inserted=input.find(x=>x.role==='system')
+ assert.deepEqual(inserted.content.map(x=>x.type),['text'])
+ // 同一请求里 user 仍用 input_text：改成 text 会让普通对话失效。
+ assert.equal(input[0].content[0].type,'input_text')
+})
 test('同名同参数并行调用以各自 ID 关联乱序结果',()=>{
  const {input}=requestHistory({messages:[text('user','u'),{role:'assistant',content:[call('a'),call('b')]},result('b','two'),result('a','one')]})
  assert.deepEqual(input.filter(x=>x.type==='function_call_result').map(x=>[x.callId,x.output]),[['b','two'],['a','one']])

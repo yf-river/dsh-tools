@@ -7,7 +7,7 @@ const image={type:'image',attachment}
 test('附件服务读取经过验证的请求图片，同一附件每次请求只读取一次',async()=>{
  let calls=0
  const options={messages:[{role:'user',content:[image]},{role:'tool',content:[image]}]}
- const store={async readImageRequest(ref,target,signal){calls++;assert.equal(ref,attachment);assert.deepEqual(target,{width:2,height:2,maxBytes:3});assert.equal(signal,undefined);return {mediaType:'image/png',data:Buffer.from('png')}}}
+ const store={async readImageRequest(ref,target,signal){calls++;assert.equal(ref,attachment);assert.deepEqual(target,{width:2,height:2,maxImageBytes:3,imageTargetBytes:3});assert.equal(signal,undefined);return {mediaType:'image/png',data:Buffer.from('png')}}}
  const images=await readImages(options,store)
  assert.equal(calls,1)
  assert.equal(images.get('one'),'data:image/png;base64,cG5n')

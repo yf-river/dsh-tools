@@ -11,7 +11,7 @@ import { LlmError } from '@deepseek-ai/dsh-llm'
  * was produced. Reasoning models (gemini variants) on long/compacted contexts
  * can need several retries before a step succeeds, so the ceiling is generous;
  * it still bounds runaway loops. Only the 9th model request in one step is
- * blocked as a CODEBUDDY_RETRY_BLOCKED.
+ * blocked as an INVALID_REQUEST failure.
  */
 const MAX_ATTEMPTS = 8
 
@@ -43,7 +43,7 @@ export function requestPolicy(controller: AbortController | (() => AbortControll
         // SDK continuing a finished response; blocking it only turns a
         // recoverable network error into a user-visible step failure.
         if (streaming || requests > MAX_ATTEMPTS) {
-          failure ??= new LlmError('SDK 尝试追加模型请求，插件已阻止；本次生成未完成，请重试。上游原始错误不可用。', 'CODEBUDDY_RETRY_BLOCKED')
+          failure ??= new LlmError('SDK 尝试追加模型请求，插件已阻止；本次生成未完成，请重试。上游原始错误不可用。', 'INVALID_REQUEST')
           signalOf().abort()
           throw failure
         }

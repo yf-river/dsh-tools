@@ -47,7 +47,7 @@ test('主进程已退出而后代仍占用管道时也能结束清理',async()=>
  })
 })
 test('仅有完整输出而缺少 SDK 完成通知时明确失败',async()=>{
- await fixture('no-complete',async({worker})=>{await assert.rejects(worker.verify(),error=>error.code==='CODEBUDDY_FINALIZATION_TIMEOUT')})
+ await fixture('no-complete',async({worker})=>{await assert.rejects(worker.verify(),error=>error.code==='TIMEOUT')})
 })
 test('非正常退出不能冒充成功',async()=>{
  await fixture('bad-exit',async({worker})=>{await assert.rejects(worker.verify(),/提前退出/)})
@@ -64,7 +64,7 @@ test('无法确认退出时最多六秒结算为清理失败，并释放等待�
  try{
   const worker=runWorker({model:'fixture',cwd:process.cwd(),system:'fixture',input:[],tools:[]})
   fake.emit('message',{type:'complete'})
-  const result=assert.rejects(worker.verify(),error=>error.code==='CODEBUDDY_CLEANUP_TIMEOUT')
+  const result=assert.rejects(worker.verify(),error=>error.code==='TIMEOUT')
   now=5000;t.mock.timers.tick(5000);now=6000;t.mock.timers.tick(1000);await result;fake.emit('close',0)
  }finally{childProcess.fork=realFork;syncBuiltinESMExports();t.mock.timers.reset()}
 })
