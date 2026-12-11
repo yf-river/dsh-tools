@@ -1653,7 +1653,7 @@ export class MobileAccessGateway {
     readonly config: ResolvedGatewayConfig,
     store: DeviceStore,
     private readonly extensions?: MobileAccessService,
-    private readonly upstreamAuthenticatedUrl?: string,
+    private readonly upstreamAuthenticatedUrl?: string | (() => string | undefined),
     private readonly extraWebSocketPaths?: { has(pathname: string): boolean },
     private readonly blockedUpgradeLog?: BlockedUpgradePathLog,
     private readonly onDiscoveryDegraded?: (source: 'broadcast' | 'mdns', code: string) => void,
@@ -2978,9 +2978,21 @@ export class MobileAccessGateway {
     await pipeline(result.body, new ByteLimitTransform(4 * 1024 * 1024), response)
   }
 
+  /**
+   * Resolve the launch-token entry URL.
+   *
+   * `webserver/entry-url` listeners activate concurrently with this plugin, so a value captured
+   * during activation can predate them; a provider defers the announcement to first use.
+   */
+  private resolveUpstreamAuthenticatedUrl(): string | undefined {
+    return typeof this.upstreamAuthenticatedUrl === 'function'
+      ? this.upstreamAuthenticatedUrl()
+      : this.upstreamAuthenticatedUrl
+  }
+
   /** Exchange DSH's process-local launch token for an authority-bound cookie kept inside this gateway. */
   private async upstreamCookieHeader(): Promise<string | undefined> {
-    if (this.upstreamAuthenticatedUrl === undefined) return undefined
+    if (this.resolveUpstreamAuthenticatedUrl() === undefined) return undefined
     if (this.upstreamCookie !== undefined
       && this.upstreamCookieExpiresAt > Date.now() + UPSTREAM_AUTH_REFRESH_MARGIN_MS) {
       return this.upstreamCookie
@@ -3002,7 +3014,7 @@ export class MobileAccessGateway {
     let status: number | undefined
     let timedOut = false
     try {
-      const authenticatedUrl = this.upstreamAuthenticatedUrl
+      const authenticatedUrl = this.resolveUpstreamAuthenticatedUrl()
       if (authenticatedUrl === undefined) throw new HttpError(502, 'upstream_unavailable')
       let target: URL
       try {

@@ -159,7 +159,12 @@ interface BrowserAuthenticatedConnection {
   authenticatedUrl?: (baseUrl: string) => string
   requestRejection?: (request: IncomingMessage) => 401 | 403 | undefined
   /** Newer DSH index injections require the authenticated request's opaque Peer. */
-  admit?: (request: IncomingMessage) => { readonly peer: object } | { readonly rejection: 401 | 403 }
+  admit?: (request: IncomingMessage) => { readonly peer: object } | { readonly rejection: 401 | 403 | 503 }
+}
+
+/** Web server facts used to match the announced entry URL against the upstream. */
+interface WebServerLike {
+  getOrigin?: () => string
 }
 
 /** Older collectors ignore the optional Peer; newer collectors receive the public admission result. */
@@ -182,12 +187,50 @@ interface DiagnosticIndexCollector {
  */
 export function upstreamAuthenticatedUrl(ctx: Context, upstreamOrigin: URL): string | undefined {
   const connection = (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
-  if (typeof connection?.authenticatedUrl !== 'function') return undefined
-  const authenticatedUrl = connection.authenticatedUrl(upstreamOrigin.origin)
+  const authenticatedUrl = typeof connection?.authenticatedUrl === 'function'
+    ? connection.authenticatedUrl(upstreamOrigin.origin)
+    : announceAuthenticatedUrl(ctx, upstreamOrigin)
+  if (authenticatedUrl === undefined) return undefined
   try {
     return new URL(authenticatedUrl).search === '' ? undefined : authenticatedUrl
   } catch {
     return undefined
+  }
+}
+
+/**
+ * Read the launch-token entry URL from the Web server's own announcement.
+ *
+ * DSH 0.2.3 removed `connection.authenticatedUrl`; the process launch token is
+ * private to the authentication plugin, which publishes it only through the
+ * `webserver/entry-url` emit. Collecting that announcement keeps the gateway's
+ * cookie exchange working without reaching into private state.
+ */
+function announceAuthenticatedUrl(ctx: Context, upstreamOrigin: URL): string | undefined {
+  const webServer = (ctx as Context & { readonly webServer?: WebServerLike }).webServer
+  if (typeof webServer?.getOrigin !== 'function' || typeof ctx.emit !== 'function') return undefined
+  let boundOrigin: string
+  try {
+    boundOrigin = webServer.getOrigin()
+  } catch {
+    return undefined
+  }
+  // `upstreamOrigin` arrives as a URL (`http://host:port/`), while `getOrigin()` omits the
+  // trailing slash, so compare normalized origins rather than raw strings.
+  if (!sameOrigin(boundOrigin, upstreamOrigin.origin)) return undefined
+  const entries: { readonly url?: string }[] = []
+  const announce = ctx.emit as unknown as (self: unknown, name: string, baseUrl: string, sink: unknown[]) => void
+  announce.call(ctx, webServer, 'webserver/entry-url', upstreamOrigin.origin, entries)
+  const announced = entries.find(entry => typeof entry?.url === 'string')?.url
+  return announced
+}
+
+/** Compare two URLs by origin, tolerating trailing-slash and default-port spelling differences. */
+function sameOrigin(left: string, right: string): boolean {
+  try {
+    return new URL(left).origin === new URL(right).origin
+  } catch {
+    return false
   }
 }
 
@@ -579,12 +622,22 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   let lanRebindRecoveryRequired = false
   const mobileAccess: MobileAccessService = createMobileAccessService(ctx)
   const baseTemplate = loopbackTemplate(loaded, localUpstreamOrigin(ctx.webServer))
-  const upstreamLoginUrl = upstreamAuthenticatedUrl(ctx, baseTemplate.upstreamOrigin)
-  const adminLogin = upstreamLoginUrl === undefined ? undefined : new URL(upstreamLoginUrl)
-  const supportsRemoteAdminAuthentication = adminLogin !== undefined
-    && adminLogin.origin === baseTemplate.upstreamOrigin.origin && adminLogin.pathname === '/'
-    && adminLogin.username === '' && adminLogin.password === '' && adminLogin.hash === ''
-    && (adminLogin.searchParams.get('token')?.length ?? 0) > 0
+  // `webserver/entry-url` listeners activate concurrently with this plugin, so announcing during
+  // activation can observe none of them. Both the gateway and the admin gate resolve lazily.
+  const upstreamLoginUrl = (): string | undefined => upstreamAuthenticatedUrl(ctx, baseTemplate.upstreamOrigin)
+  const supportsRemoteAdminAuthentication = (): boolean => {
+    const announced = upstreamLoginUrl()
+    if (announced === undefined) return false
+    let adminLogin: URL
+    try {
+      adminLogin = new URL(announced)
+    } catch {
+      return false
+    }
+    return adminLogin.origin === baseTemplate.upstreamOrigin.origin && adminLogin.pathname === '/'
+      && adminLogin.username === '' && adminLogin.password === '' && adminLogin.hash === ''
+      && (adminLogin.searchParams.get('token')?.length ?? 0) > 0
+  }
   const instanceId = await stableInstanceId(loaded, baseTemplate)
   const stateDirectory = dirname(baseTemplate.stateFile)
   const logFile = await installMobileFileLogger(ctx, stateDirectory)
@@ -1330,6 +1383,11 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
 
   const authenticateDesktopAdmin = (request: IncomingMessage): boolean => {
     const connection = (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
+    // DSH 0.2.3 replaced requestRejection with admit, which reports admission as
+    // either a Peer or a rejection status. Both describe the same credential check.
+    if (typeof connection?.admit === 'function') {
+      return !('rejection' in connection.admit(request))
+    }
     return typeof connection?.requestRejection === 'function'
       && connection.requestRejection(request) === undefined
   }
@@ -1345,7 +1403,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
         // administration continues to cover every other management route.
         const pushReset = target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/push/reset`
         assertLocalAdminTrust(request, request.method === 'POST', () => (
-          (isLoopbackAddress(request.socket.remoteAddress ?? '') || supportsRemoteAdminAuthentication)
+          (isLoopbackAddress(request.socket.remoteAddress ?? '') || supportsRemoteAdminAuthentication())
           && authenticateDesktopAdmin(request)
         ), pushReset ? [] : baseTemplate.adminAllowedCidrs, pushReset ? [] : baseTemplate.adminAllowedHosts)
         if (adminClosing) throw new HttpError(503, 'unavailable')
