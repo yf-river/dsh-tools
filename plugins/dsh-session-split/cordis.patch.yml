@@ -1,0 +1,5 @@
+# Adds the Session split view and reading-position memory. Disables nothing:
+# the plugin registers into existing seats only.
+- insert:
+    - id: session-split
+      name: '@yf-river/dsh-session-split'

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Panes and reading memory",
+    "description": "Remembers each Session's reading position across switches and page reloads, and splits the conversation into panes like a terminal multiplexer: drop a Session on any side of a pane, or press + in its header. Dividers drag and take arrow keys, and the layout survives a reload."
+  }
+}

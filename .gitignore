@@ -10,3 +10,7 @@ plugins/*/*.tgz
 # Large binary/data assets stay out of git; they live in the working tree only.
 plugins/superagent/assets/cooking/
 plugins/dsh-mobile/bin/
+
+# Browser-automation captures from manual verification runs.
+.playwright-mcp/
+plugins/*/.playwright-mcp/
