@@ -203,7 +203,7 @@ window.__ModuleLoader__.load({
 .ssp-picker-row:hover{background:var(--dsw-alias-bg-layer-2)}
 .ssp-picker-empty{padding:4px 18px 16px;color:var(--dsw-alias-label-tertiary);font-size:12px}
 .ssp-pane-body>[data-conversation-content]{flex:1;min-height:0}
-.ssp-output{display:flex;flex-direction:column;height:100%;min-height:0}
+.ssp-output{display:flex;flex-direction:column;flex:1;min-height:0}
 .ssp-output>[data-conversation-content]{flex:1;min-height:0}
 .ssp-drop{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;pointer-events:none}
 /* The highlight fills the half the new pane will take, so the split is visible
@@ -1104,6 +1104,10 @@ window.__ModuleLoader__.load({
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
         const target = event.target
         if (!(target instanceof Element)) return
+        // Panes in this board carry `data-session-id` too, so the shared row selector
+        // resolves a click anywhere in a pane to "a Session row" and the view would
+        // close on any click at all. Only rows outside the board navigate.
+        if (target.closest(BOARD_SELECTOR) !== null) return
         const row = target.closest(ROW_SELECTOR)
         if (row === null) return
         // Row controls (pin, rename, delete) are not navigation.
@@ -2590,6 +2594,19 @@ window.__ModuleLoader__.load({
               if (!(error instanceof Error)) throw error
               return
             }
+            // Retention starts the Session's log opening but does not wait for it.
+            // Yielding before that finishes hands the pane a Session whose events
+            // are still empty, and it renders the shell with no transcript: the
+            // blank pane a reader sees for any Session not already open elsewhere.
+            try {
+              await reference.ready
+            } catch (error) {
+              // The open failed or the pane was released while waiting; the pane
+              // stays empty and the reference below releases as usual.
+              if (!(error instanceof Error)) throw error
+              return
+            }
+            if (signal.aborted) return
             try {
               yield { ok: true, value: { sessionId, reference } }
               await new Promise((resolve) => {
