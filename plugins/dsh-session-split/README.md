@@ -167,6 +167,25 @@ Client bundle is discovered by scanning the Host Loader's entries.
 None. The reading-position record is per browser profile and capped at 300
 Sessions, oldest dropped first.
 
+## Tests
+
+`acceptance-8081.mjs` drives a real browser against a running instance and
+asserts the behaviours above, including the two that are easy to regress: a
+click inside a pane must not leave the desktops, and a Session never opened in
+this page must still fill its pane once dropped.
+
+```sh
+URL='http://127.0.0.1:8081/?token=...' node acceptance-8081.mjs
+```
+
+It reads `PLAYWRIGHT_PATH` and `PLAYWRIGHT_CHROMIUM` for the module and browser
+locations, so another machine can point them at its own install. The run needs a
+clean `dsh-session-split:workspaces:v1` key; the script clears it itself.
+
+Structure alone does not prove a pane is readable. The cases measure laid-out
+geometry rather than the presence of nodes, because a transcript can exist in the
+DOM at zero height — the pane then looks empty while every structural check passes.
+
 ## Notes
 
 - `localStorage` being unavailable (private window, blocked origin) costs the
