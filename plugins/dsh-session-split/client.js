@@ -190,13 +190,6 @@ window.__ModuleLoader__.load({
 .ssp-pane-close:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .ssp-pane-split{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:15px;line-height:1;cursor:pointer}
 .ssp-pane-split:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
-/* Launchers for the right-column panels a pane cannot reach through the shipped
- * Session header: the board renders only the Conversation body, so those controls are
- * absent and the panels behind them would be unreachable. Rendered as the tab's own
- * two-character mark to stay inside a 36px title row. */
-.ssp-pane-tab{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 4px;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1;cursor:pointer;white-space:nowrap}
-.ssp-pane-tab:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
-.ssp-pane-tab[data-tab-kind='dsh-design-studio']{color:var(--dsw-alias-brand-primary)}
 .ssp-pane-body{display:flex;flex-direction:column;flex:1;min-height:0}
 .ssp-picker-mask{position:absolute;inset:0;z-index:30;display:flex;align-items:flex-start;justify-content:center;padding-top:80px;background:color-mix(in srgb,#000 22%,transparent)}
 .ssp-picker{display:flex;flex-direction:column;width:min(420px,80%);max-height:70%;border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 40px var(--dsw-alias-border-l2),0 0 0 1px var(--dsw-alias-border-l4);overflow:hidden}
@@ -2010,50 +2003,6 @@ window.__ModuleLoader__.load({
      * @param props - the pane's Session id and the slot kit for its content.
      * @returns the Session-bound Conversation, or an empty frame while it opens.
      */
-    /** Opens a right-column tab for a Session; filled by `apply`, which owns the context. */
-    const openSidebarTabRef = { current: null }
-
-    /** Leaves the desktop and opens one Session in the centre; filled by `apply`. */
-    const workspaceNavigator = { current: null }
-
-    /** Right-column tabs the shell registered, read once the Client is up. */
-    const sidebarTabStore = {
-      entries: [],
-      listeners: new Set(),
-      set(read) {
-        sidebarTabStore.entries = read()
-        for (const listener of sidebarTabStore.listeners) listener()
-      },
-      get: () => sidebarTabStore.entries,
-      subscribe: (listener) => {
-        sidebarTabStore.listeners.add(listener)
-        return () => { sidebarTabStore.listeners.delete(listener) }
-      },
-    }
-
-    /**
-     * The pane's right-column launchers.
-     *
-     * Each registered right-column tab becomes one button in the pane's title row, so
-     * the panels a reader reaches from the shipped header — Design Studio among them —
-     * stay reachable in a desktop, where that header never mounts.
-     * @param props - the pane's Session.
-     * @returns the launcher row, or null when no tab is registered.
-     */
-    const PaneSidebarTabs = React.memo(function PaneSidebarTabs({ sessionId, label }) {
-      const tabs = React.useSyncExternalStore(sidebarTabStore.subscribe, sidebarTabStore.get, sidebarTabStore.get)
-      if (tabs.length === 0) return null
-      return h(React.Fragment, null, ...tabs.map(tab => h('button', {
-        key: tab.kind,
-        type: 'button',
-        className: 'ssp-pane-tab',
-        title: `${label}: ${tab.title}`,
-        'aria-label': `${label}: ${tab.title}`,
-        'data-tab-kind': tab.kind,
-        onClick: () => { openSidebarTabRef.current?.(tab.kind, sessionId) },
-      }, tab.title.slice(0, 2))))
-    })
-
     const SplitPane = React.memo(function SplitPane({ sessionId, useResource, SessionProvider, renderSlot }) {
       const resource = useResource(addressOf(sessionId))
       if (resource.value === undefined) return h('div', { className: 'ssp-pane-body' })
@@ -2298,7 +2247,6 @@ window.__ModuleLoader__.load({
         },
           h('div', { className: 'ssp-pane-head' },
             h('span', { className: 'ssp-pane-title' }, titleOf(node.sessionId) || '—'),
-            h(PaneSidebarTabs, { sessionId: node.sessionId, label: '' }),
             h('button', {
               type: 'button',
               className: 'ssp-pane-split',
@@ -2597,135 +2545,6 @@ window.__ModuleLoader__.load({
       }, 'session-split: stylesheet')
 
       ctx.effect(() => installScrollMemory(), 'session-split: reading positions')
-
-      /**
-       * Open one right-column tab for a Session, from a pane.
-       *
-       * A pane renders only the Conversation body, so the shipped Session header — and
-       * every control it carries, including the right-column toggle and the Design
-       * Studio button — never mounts. Those panels are not gone: they are right-column
-       * tabs registered on `sidebarRightTabs`, and that surface opens them by kind for a
-       * given Session. This is how a pane reaches them without the header.
-       * @param kind - registered right-column tab type.
-       * @param sessionId - Session whose workspace the tab belongs to.
-       * @returns whether the sidebar accepted the request.
-       */
-      function openSidebarTab(kind, sessionId) {
-        const right = ctx.get('sidebarRight')
-        if (right === undefined || typeof right.openTab !== 'function') {
-          console.warn('[session-split] the right column is not available in this profile')
-          return false
-        }
-        // The right column serves the Session the centre currently mounts, and a desktop
-        // mounts none: asking it for a pane's Session fails with "no session surface is
-        // mounted". Those panels belong beside a Session being read, so the request
-        // leaves the desktop and continues on the plain Conversation, where the column
-        // has a surface — and where its panel then has room to render.
-        workspaceNavigator.current?.open(sessionId, () => {
-          // The column mounts with the Session it was opened for, which is after the
-          // centre switches; one frame is not always enough, so the open is retried.
-          // Each attempt runs outside the click's own render: asking the column to open
-          // while the click handler still holds the unmounting desktop makes React
-          // update an unmounted tree (error #185).
-          const attempt = (left) => {
-            try {
-              if (typeof right.isExpanded === 'function' && right.isExpanded(sessionId) === false
-                && typeof right.toggleExpanded === 'function') right.toggleExpanded(sessionId)
-              // The surface takes the tab kind as a bare string and binds it to the
-              // Session it is already serving; an object seed opened the default tab
-              // instead, which is how a Design Studio request landed on "Start".
-              right.openTab(kind)
-              // Opening adds the tab; the column keeps whichever tab was active, so the
-              // reader would land on the previous one. Focus the tab just opened.
-              if (typeof right.focus === 'function' && typeof right.active === 'function') {
-                // `active()` reports the live tab row, whose identity field is `id`; the
-                // registry kind is what this request named.
-                const opened = right.openTabs.getSnapshot().find(row => row.kind === kind && row.sessionId === sessionId)
-                if (opened !== undefined && right.active()?.tabId !== opened.tabId) right.focus(opened.tabId)
-              }
-              return true
-            } catch (error) {
-              if (left > 0) {
-                setTimeout(() => { attempt(left - 1) }, 220)
-                return true
-              }
-              console.warn(`[session-split] right-column tab "${kind}" could not open:`, error)
-              return false
-            }
-          }
-          // Wait for the centre to finish switching before touching the column: the
-          // desktop unmounts on this very click, and reporting into it afterwards is
-          // what produced the update-after-unmount warning.
-          const start = (left) => {
-            const column = document.querySelector('[data-rightbar-col] [data-sidebar-right-session]')
-            const mounted = column?.getAttribute('data-sidebar-right-session')
-            if (mounted === sessionId || left <= 0) {
-              setTimeout(() => { attempt(6) }, 0)
-              return
-            }
-            setTimeout(() => { start(left - 1) }, 140)
-          }
-          setTimeout(() => { start(24) }, 120)
-        })
-        return true
-      }
-      openSidebarTabRef.current = openSidebarTab
-      workspaceNavigator.current = {
-        /**
-         * Leave the desktops and read one Session in the centre.
-         * @param sessionId - Session to open.
-         * @param after - called once the centre has switched.
-         */
-        open(sessionId, after) {
-          const workspace = ctx.get('uiWorkspace')
-          if (workspace === undefined || typeof workspace.openSession !== 'function') {
-            console.warn('[session-split] Session navigation is unavailable in this profile')
-            return false
-          }
-          paneStore.setEngaged(false)
-          workspace.openSession(sessionId)
-          if (after !== undefined) after()
-          return true
-        },
-      }
-
-      /**
-       * Right-column tab types this Session may open.
-       *
-       * Read from the registry so a pane offers whatever the deployment installed rather
-       * than a hardcoded list, and so a tab that leaves the profile stops being offered.
-       */
-      const readSidebarTabs = () => {
-        const registry = ctx.get('sidebarRightTabs')
-        if (registry === undefined) return []
-        // `kinds` is a collection on the registry, not a call; a profile that exposes it
-        // as a method is read the same way.
-        let kinds = []
-        try {
-          const source = typeof registry.kinds === 'function' ? registry.kinds() : registry.kinds
-          kinds = source === undefined || source === null
-            ? []
-            // A Map keys the kinds; a plain object or array names them as strings.
-            : source instanceof Map ? [...source.keys()]
-              : Array.isArray(source) ? [...source]
-                : typeof source === 'object' ? Object.keys(source)
-                  : []
-        } catch (error) {
-          console.warn('[session-split] the right-column tab registry could not be read:', error)
-          return []
-        }
-        return kinds.map((kind) => {
-          let title = String(kind)
-          try {
-            const descriptor = typeof registry.get === 'function' ? registry.get(kind) : undefined
-            if (descriptor !== undefined) {
-              title = typeof descriptor.title === 'function' ? String(descriptor.title()) : String(descriptor.title ?? kind)
-            }
-          } catch { /* a descriptor without a readable title keeps its kind */ }
-          return { kind, title }
-        })
-      }
-      sidebarTabStore.set(readSidebarTabs)
 
       /**
        * Keep a pane's Session marked read while the pane is showing it.
@@ -3055,10 +2874,7 @@ window.__ModuleLoader__.load({
     return {
       // `remote.sessionStatus` declares the reading namespace the pane reads marks
       // through; without it the property is refused at runtime.
-      // `uiWorkspace` opens a Session in the centre, which a desktop launcher needs: the
-      // right column only serves the mounted centre Session, so its panels open after the
-      // desktop is left.
-      inject: ['slots', 'locale', 'resources', 'sessions', 'layout', 'shortcuts', 'remote', 'remote.sessionStatus', 'uiWorkspace'],
+      inject: ['slots', 'locale', 'resources', 'sessions', 'layout', 'shortcuts', 'remote', 'remote.sessionStatus'],
       apply,
     }
   },
