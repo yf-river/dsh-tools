@@ -2013,6 +2013,9 @@ window.__ModuleLoader__.load({
     /** Opens a right-column tab for a Session; filled by `apply`, which owns the context. */
     const openSidebarTabRef = { current: null }
 
+    /** Leaves the desktop and opens one Session in the centre; filled by `apply`. */
+    const workspaceNavigator = { current: null }
+
     /** Right-column tabs the shell registered, read once the Client is up. */
     const sidebarTabStore = {
       entries: [],
@@ -2613,19 +2616,63 @@ window.__ModuleLoader__.load({
           console.warn('[session-split] the right column is not available in this profile')
           return false
         }
-        try {
-          // Opening a tab fills the right column but does not un-hide it; a collapsed
-          // column would take the tab and show nothing.
-          if (typeof right.isExpanded === 'function' && right.isExpanded(sessionId) === false
-            && typeof right.toggleExpanded === 'function') right.toggleExpanded(sessionId)
-          right.openTab({ type: kind, reveal: true }, { sessionId })
-          return true
-        } catch (error) {
-          console.warn(`[session-split] right-column tab "${kind}" could not open:`, error)
-          return false
-        }
+        // The right column serves the Session the centre currently mounts, and a desktop
+        // mounts none: asking it for a pane's Session fails with "no session surface is
+        // mounted". Those panels belong beside a Session being read, so the request
+        // leaves the desktop and continues on the plain Conversation, where the column
+        // has a surface — and where its panel then has room to render.
+        workspaceNavigator.current?.open(sessionId, () => {
+          // The column mounts with the Session it was opened for, which is after the
+          // centre switches; one frame is not always enough, so the open is retried.
+          const attempt = (left) => {
+            try {
+              if (typeof right.isExpanded === 'function' && right.isExpanded(sessionId) === false
+                && typeof right.toggleExpanded === 'function') right.toggleExpanded(sessionId)
+              // The surface takes the tab kind as a bare string and binds it to the
+              // Session it is already serving; an object seed opened the default tab
+              // instead, which is how a Design Studio request landed on "Start".
+              right.openTab(kind)
+              // Opening adds the tab; the column keeps whichever tab was active, so the
+              // reader would land on the previous one. Focus the tab just opened.
+              if (typeof right.focus === 'function' && typeof right.active === 'function') {
+                // `active()` reports the live tab row, whose identity field is `id`; the
+                // registry kind is what this request named.
+                const opened = right.openTabs.getSnapshot().find(row => row.kind === kind && row.sessionId === sessionId)
+                if (opened !== undefined && right.active()?.tabId !== opened.tabId) right.focus(opened.tabId)
+              }
+              return true
+            } catch (error) {
+              if (left > 0) {
+                setTimeout(() => { attempt(left - 1) }, 220)
+                return true
+              }
+              console.warn(`[session-split] right-column tab "${kind}" could not open:`, error)
+              return false
+            }
+          }
+          setTimeout(() => { attempt(6) }, 260)
+        })
+        return true
       }
       openSidebarTabRef.current = openSidebarTab
+      workspaceNavigator.current = {
+        /**
+         * Leave the desktops and read one Session in the centre.
+         * @param sessionId - Session to open.
+         * @param after - called once the centre has switched.
+         */
+        open(sessionId, after) {
+          const workspace = ctx.get('uiWorkspace')
+          if (workspace === undefined || typeof workspace.openSession !== 'function') {
+            console.warn('[session-split] Session navigation is unavailable in this profile')
+            return false
+          }
+          paneStore.setEngaged(false)
+          workspace.openSession(sessionId)
+          if (after !== undefined) after()
+          return true
+        },
+      }
 
       /**
        * Right-column tab types this Session may open.
@@ -2993,7 +3040,10 @@ window.__ModuleLoader__.load({
     return {
       // `remote.sessionStatus` declares the reading namespace the pane reads marks
       // through; without it the property is refused at runtime.
-      inject: ['slots', 'locale', 'resources', 'sessions', 'layout', 'shortcuts', 'remote', 'remote.sessionStatus'],
+      // `uiWorkspace` opens a Session in the centre, which a desktop launcher needs: the
+      // right column only serves the mounted centre Session, so its panels open after the
+      // desktop is left.
+      inject: ['slots', 'locale', 'resources', 'sessions', 'layout', 'shortcuts', 'remote', 'remote.sessionStatus', 'uiWorkspace'],
       apply,
     }
   },

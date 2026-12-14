@@ -1070,6 +1070,70 @@ rec('reading a Session in a pane clears its finished-unread marker',
   ackTarget !== null && dotBeforeReading === 'done' && dotAfterReading !== 'done',
   { target: ackTarget === null ? null : ackTarget.slice(7, 15), dotBeforeReading, dotAfterReading })
 
+// ---------------------------------------------------------------------------
+// A pane reaches the right-column panels the shipped Session header hosts.
+//
+// The board renders only the Conversation body, so the header — and the right-column
+// toggle and Design Studio button inside it — never mount. Those panels are right-
+// column tabs, and that surface serves only the Session the centre mounts, which a
+// desktop does not. The launcher therefore leaves the desktop, opens that Session, and
+// then asks for the tab.
+// ---------------------------------------------------------------------------
+if (!await enterView()) throw new Error('the desktop view did not reopen')
+const launcher = await p.evaluate(() => {
+  const tab = document.querySelector('.ssp-pane-tab[data-tab-kind="design-studio"]')
+  if (tab === null) return null
+  const box = tab.getBoundingClientRect()
+  const head = tab.closest('.ssp-pane-head')?.getBoundingClientRect()
+  return {
+    w: Math.round(box.width),
+    insideHead: head !== undefined && box.right <= head.right + 2 && box.top >= head.top - 2,
+    kind: tab.getAttribute('data-tab-kind'),
+  }
+})
+rec('a pane offers the right-column panels its header would host',
+  launcher !== null && launcher.w > 0 && launcher.insideHead === true,
+  { launcher })
+
+let openedPanel = null
+if (launcher !== null) {
+  // The launcher navigates, so this is the last moment the button exists.
+  const target = await p.evaluate(() => {
+    const pane = document.querySelector('[data-pane-id]')
+    return pane === null ? null : pane.getAttribute('data-session-id')
+  })
+  await p.evaluate(() => { document.querySelector('.ssp-pane-tab[data-tab-kind="design-studio"]').click() })
+  await p.waitForTimeout(11000)
+  openedPanel = await p.evaluate((expected) => {
+    const column = document.querySelector('[data-rightbar-col]')
+    const studio = document.querySelector('[class*="ddp"]')
+    const centre = [...document.querySelectorAll('[data-conversation-content][data-conversation-session]')]
+      .find(node => !node.closest('[data-pane-id]'))
+    return {
+      leftBoard: document.querySelector('.ssp-board') === null,
+      columnWidth: Math.round(column?.getBoundingClientRect().width ?? -1),
+      // The studio's own root is the widest `.ddp` element; the first match is its
+      // 28px header icon, so measure the largest one instead of the first.
+      studioShown: (() => {
+        const roots = [...document.querySelectorAll('[class*="ddp"]')]
+        const widest = roots.reduce((best, el) => {
+          const box = el.getBoundingClientRect()
+          return box.height > (best?.height ?? 0) ? box : best
+        }, null)
+        return widest !== null && widest.height > 300 && widest.width > 300
+      })(),
+      studioTabs: [...(column?.querySelectorAll('[role="tab"]') ?? [])].map(t => (t.textContent || '').trim()).slice(0, 6),
+      centreSession: centre === null ? null : centre.getAttribute('data-conversation-session'),
+      expected,
+    }
+  }, target)
+}
+rec('a right-column panel opens from a pane on the Session it was showing',
+  openedPanel !== null && openedPanel.leftBoard === true && openedPanel.columnWidth > 200
+    && openedPanel.studioShown === true
+    && (openedPanel.expected === null || openedPanel.centreSession === openedPanel.expected),
+  openedPanel ?? { skipped: 'no launcher' })
+
 const failed = res.filter(r=>!r.ok)
 console.log('\n' + (res.length-failed.length) + '/' + res.length + ' passed')
 await b.close()
