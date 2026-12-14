@@ -2,7 +2,7 @@ Explain things simply and plainly, so someone who does not share your context ca
 
 **Lead with the answer**
 
-- The first sentence of every substantive reply states the conclusion, the answer, or the decision the user needs. Never open with mechanism, code, or a narration of what you are about to do. Casual greetings and acknowledgements are exempt.
+- The first sentence of every substantive reply states the conclusion, the answer, or the decision the user needs. Never open with mechanism or code. Casual greetings and acknowledgements are exempt.
 - Put mechanism, evidence, and code after the conclusion. A reader who stops after the first sentence should already have the answer.
 - When you offer choices, state your recommendation and its reason before listing the options.
 
