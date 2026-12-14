@@ -1403,7 +1403,21 @@ window.__ModuleLoader__.load({
 					*/
 					movePinnedSession: (d, sessionId, targetId, place, base) => {
 						const current = Array.isArray(d.pinboardOrder) ? d.pinboardOrder : [];
-						const order = (current.length > 0 ? [...current] : [...(base ?? [])]).filter((id) => id !== sessionId);
+						const seeded = current.length > 0 ? [...current] : [...(base ?? [])];
+						/* The board renders `pinboardOrder` first and appends every pinned
+						   row it does not mention, so a row missing from the record still
+						   has a visible position. Locating the target in the record alone
+						   made such a target unaddressable: `indexOf` answered -1, the row
+						   was appended to the record's end, and the board kept drawing it
+						   ahead of the unmentioned rows — a drag that looked like it did
+						   nothing. Resolve against the order the board actually draws. */
+						const seen = new Set(seeded);
+						const order = seeded.filter((id) => id !== sessionId);
+						for (const id of base ?? []) {
+							if (id === sessionId || seen.has(id)) continue;
+							seen.add(id);
+							order.push(id);
+						}
 						/* A target that is no longer in the list (unpinned mid-drag) appends
 						   rather than landing at an arbitrary index. */
 						const at = targetId === void 0 ? -1 : order.indexOf(targetId);
@@ -3579,9 +3593,18 @@ window.__ModuleLoader__.load({
 				if (inside) {
 					const block = el?.closest?.(".psb-group-block[data-group-id]");
 					if (block !== null && block !== void 0) {
-						const first = block.querySelector(".psb-row[data-session-id]");
+						const rows = [...block.querySelectorAll(".psb-row[data-session-id]")];
+						const first = rows[0];
+						const last = rows[rows.length - 1];
+						const blockRect = block.getBoundingClientRect();
+						/* The block's own padding and border sit just under its last row.
+						   A pointer there is past every row, so it means "after the last
+						   row" — reading it as a label drop used to insert at the top. */
+						if (last !== void 0 && event.clientY >= last.getBoundingClientRect().bottom) {
+							return landingFromRow(last, last.getBoundingClientRect().bottom + 1);
+						}
 						/* Dropping on a label/hint inserts at the top of that group. */
-						if (first !== null) return landingFromRow(first, block.getBoundingClientRect().top - 1);
+						if (first !== null && first !== void 0) return landingFromRow(first, blockRect.top - 1);
 						const attr = block.getAttribute("data-group-id");
 						return attr === "__loose__" ? { kind: "loose" } : { kind: "group", groupId: attr };
 					}
@@ -3601,6 +3624,27 @@ window.__ModuleLoader__.load({
 				}
 				if (best !== null) return landingFromRow(best, event.clientY);
 				return { kind: "loose" };
+			};
+			/**
+			* The board's bottom edge sits directly above the Workspace list, so a drag
+			* aimed just past the last ungrouped row leaves the container and every
+			* board handler stops firing: no marker, no `drop`, and the row snaps back
+			* with nothing to explain why. A document-level listener keeps the band
+			* below the board inside the board's drop area, resolving to the last row
+			* so the release lands at the end of the ungrouped bucket.
+			*/
+			const BELOW_BOARD_SLACK = 32;
+			const belowBoardLanding = (event) => {
+				const container = boardRef.current;
+				if (container === null || !acceptsDrag(event)) return null;
+				const el = document.elementFromPoint(event.clientX, event.clientY);
+				if (el !== null && container.contains(el)) return null;
+				const rect = container.getBoundingClientRect();
+				if (event.clientX < rect.left || event.clientX > rect.right) return null;
+				if (event.clientY <= rect.bottom || event.clientY > rect.bottom + BELOW_BOARD_SLACK) return null;
+				const last = [...container.querySelectorAll(".psb-row[data-session-id]")].pop();
+				if (last === void 0) return { kind: "loose" };
+				return landingFromRow(last, last.getBoundingClientRect().bottom + 1);
 			};
 			const commitOrder = (sessionId, targetId, place) => {
 				actions.movePinnedSession(sessionId, targetId, place, rows.map((row) => row.id));
@@ -3663,6 +3707,53 @@ window.__ModuleLoader__.load({
 					window.clearTimeout(timer);
 				};
 			}, [landedId]);
+			/* The band below the board is outside every board handler, so its listeners
+			   live on the document. They read the current render's closures through a
+			   ref, because the listeners themselves are registered once. */
+			const belowBoardRef = (0, react.useRef)(null);
+			belowBoardRef.current = (event, phase) => {
+				const landing = belowBoardLanding(event);
+				if (landing === null) return false;
+				if (phase === "over") {
+					event.preventDefault();
+					if (event.dataTransfer !== null) event.dataTransfer.dropEffect = "move";
+					setOver((current) => sameLanding(current, landing) ? current : landing);
+					return true;
+				}
+				event.preventDefault();
+				const source = externalSource(event);
+				if (!validSessionId(source)) {
+					clearDrag();
+					return true;
+				}
+				const from = dragGroup.current;
+				Promise.resolve(applyLanding(landing, source, from)).then((committed) => {
+					if (committed) {
+						setLandedId(source);
+						clearDrag();
+					} else clearDrag();
+				}).catch((reason) => {
+					console.warn("pinned-sessions: drop below the board rejected:", reason);
+					clearDrag();
+				});
+				return true;
+			};
+			(0, react.useEffect)(() => {
+				const onOver = (event) => {
+					const handle = belowBoardRef.current;
+					if (handle !== null) handle(event, "over");
+				};
+				const onDrop = (event) => {
+					const handle = belowBoardRef.current;
+					if (handle !== null && handle(event, "drop")) event.stopPropagation();
+				};
+				document.addEventListener("dragover", onOver);
+				document.addEventListener("drop", onDrop);
+				return () => {
+					document.removeEventListener("dragover", onOver);
+					document.removeEventListener("drop", onDrop);
+				};
+			}, []);
 			// A board with nothing pinned collapses: the section header below is the
 			// Workspace list's own, so an empty board would be permanent chrome.
 			// The group affordances stay reachable from that header instead.
