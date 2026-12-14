@@ -1306,7 +1306,7 @@ const { chipOf, makeT, ZH: LZ, EN: LE, formatCheck, formatTweaks, formatTpl, for
 {
   const { pollGap, webFitOf } = mod._test
   check('问后台状态的间隔：在跑 0.7 秒、有设计或开着面板 1.5 秒、只挂着按钮 5 秒', pollGap({ state: { turn: 1 } }) === 700 && pollGap({ heavy: 1, state: {} }) === 1500 && pollGap({ state: { target: 'x' } }) === 1500 && pollGap({ state: { screens: [1] } }) === 1500 && pollGap({ state: { screens: [] } }) === 5000 && pollGap({}) === 5000)
-  check('网页按画幅显示：切过听用户的，没切过看写没写画幅，别的类型不管', webFitOf('web', '', true) && !webFitOf('web', '', false) && webFitOf('web', 'fit', false) && !webFitOf('web', 'fill', true) && !webFitOf('app', 'fit', true))
+  check('网页按尺寸缩放：默认关（写了尺寸也一样），只有切过才按用户的来，别的类型一律铺满', !webFitOf('web', '') && !webFitOf('web', '', true) && webFitOf('web', 'fit') && webFitOf('web', 'fit', false) && !webFitOf('web', 'fill') && !webFitOf('app', 'fit') && !webFitOf('app', 'fit', true))
 }
 {
   // 演示跳屏（makeDemoNav）：前进压栈、点回上一屏算返回、返回 / 从头来、页面自己改地址只改记下的那屏

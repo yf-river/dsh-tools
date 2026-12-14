@@ -1065,7 +1065,7 @@ window.__ModuleLoader__.load({
       markShort: "标注",
       canvasShort: '画布',
       fitShort: "按尺寸缩放",
-      fitTip: "网页单页查看、演示、对比时按尺寸整页缩放显示（写了尺寸默认就是这样）；关掉就铺满右侧栏，宽度跟着侧栏变",
+      fitTip: "网页单页查看、演示、对比时按尺寸整页缩放显示；默认关闭、铺满右侧栏，打开后宽度和高度都按这套设计的尺寸等比缩放，不跟着侧栏变",
       look: "整套主题",
       checkShort: "检查",
       zoomT: '缩放',
@@ -2774,7 +2774,7 @@ window.__ModuleLoader__.load({
       markShort: "Annotate",
       canvasShort: 'Canvas',
       fitShort: "Fit to size",
-      fitTip: "Show the whole screen at its size, scaled to fit, in single page view, presenting and compare (the default when a size is set); turn off to fill the side panel width",
+      fitTip: "Show the whole screen at its size, scaled to fit, in single page view, presenting and compare; off by default so the page fills the side panel width, turn it on to keep the design's own width and height",
       look: "Design theme",
       checkShort: 'Check',
       zoomT: 'Zoom',
@@ -6957,8 +6957,8 @@ body[data-ds-dark-theme] .ddp .ddp-mkbar .dd-seg.ddp-assetseg.ddp-assetseg>butto
       if (p.heavy > 0 || (s && (s.target || (Array.isArray(s.screens) && s.screens.length)))) return 1500
       return 5000
     }
-    /** 网页单看要不要按画幅缩放（#20）：用户在屏名菜单切过（pref = 'fit' / 'fill'）听用户的；没切过看这套设计写没写画幅 */
-    const webFitOf = (kind, pref, sized) => kind === 'web' && (pref ? pref === 'fit' : !!sized)
+    /** 网页单看要不要按画幅缩放（#20）：默认关闭、铺满右侧栏；用户在屏名菜单切过（pref = 'fit' / 'fill'）听用户的 */
+    const webFitOf = (kind, pref) => kind === 'web' && pref === 'fit'
     // 屏名菜单里自定义过画幅的设计（会话|目录 → 'WxH'）：铺满的网页这几套按画幅显示（#23）
     const FIT_FOR = 'ddp-fit-for'
     const fitForMap = () => { try { const m = JSON.parse(localStorage.getItem(FIT_FOR) || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {} } catch { return {} } }
@@ -20098,7 +20098,7 @@ body[data-ds-dark-theme] .ddp .ddp-mkbar .dd-seg.ddp-assetseg.ddp-assetseg>butto
         return {kind,size,baseSize:size,custom:'',os:vp.os || source.os || '',original:{kind,size:size.join('x')}}
       }
       const { kind, size, baseSize, custom, original } = ver ? pastSettings(ver.screens.includes(pageKey) ? pageKey : ver.screens[0]) : settingsOf(pageKey)
-      // 网页单看、演示、对比（#20）：写了画幅（meta 或 preview_page 的 size）就按画幅整屏缩放，没写就铺满右侧栏；用户在屏名菜单里切过就听用户的
+      // 网页单看、演示、对比（#20）：默认铺满右侧栏，写了画幅也不自动缩放；只有用户在屏名菜单里打开「按尺寸缩放」才按画幅整屏缩放
       const [fitPref, setFitPref] = useState(() => { try { return localStorage.getItem('ddp-web-fit') || '' } catch { return '' } })
       const targetKey = designTarget(st)
       const pendingOriginals = useRef(new Set())
@@ -20145,7 +20145,7 @@ body[data-ds-dark-theme] .ddp .ddp-mkbar .dd-seg.ddp-assetseg.ddp-assetseg>butto
         if (fitFor && legacyFitKey && Object.hasOwn(fitForMap(), legacyFitKey)) setFitForOf(fitKey, fitFor, legacyFitKey)
       }, [fitKey, legacyFitKey, fitFor])
       const setFitFor = (v) => { setFitForOf(fitKey, v, legacyFitKey); setFitTick((n) => n + 1) }
-      const savedFit = ver ? ver.display?.fit ?? true : st?.display?.fit ?? (kind === 'web' && !!fitFor && fitFor === custom ? true : webFitOf(kind, fitPref, !!(custom || meta.size)))
+      const savedFit = ver ? ver.display?.fit ?? webFitOf(kind, fitPref) : st?.display?.fit ?? (kind === 'web' && !!fitFor && fitFor === custom || webFitOf(kind, fitPref))
       const webFit = pgMenu ? displayPreview?.fit ?? savedFit : savedFit
       const toggleFit = () => { const v = savedFit ? 'fill' : 'fit'; setFitFor(''); setFitPref(v); try { localStorage.setItem('ddp-web-fit', v) } catch { /* 记不住就这次有效 */ } }
       // 单屏翻屏的方向（动效 #25）：往后翻新的一屏从右边滑进来，往前翻从左边；从画布点进来不算翻屏
@@ -23290,8 +23290,9 @@ body[data-ds-dark-theme] .ddp .ddp-mkbar .dd-seg.ddp-assetseg.ddp-assetseg>butto
         const compareFrame = (sc, view) => h('div', { className:'dd-cmp-frame', style:{ width:view.width, height:view.height } },
           h(Device, { kind:view.kind, w:view.size[0], h:view.size[1], fill:view.fill, label:labelOf(sc), os:view.os, top:tops[ik(sc)] }, screenOf(sc)))
         const currentView = now && settingsOf(now.key)
-        const currentFit = st?.display?.fit ?? (!!fitFor && fitFor === currentView?.custom || webFitOf(currentView?.kind, fitPref, !!(currentView?.custom || parseMeta(infoOf(now?.key)?.meta || '').size)))
-        const past = old && frameView(pastSettings(old.key), ver.display?.fit ?? true)
+        const currentFit = st?.display?.fit ?? (!!fitFor && fitFor === currentView?.custom || webFitOf(currentView?.kind, fitPref))
+        const pastView = old && pastSettings(old.key)
+        const past = pastView && frameView(pastView, ver.display?.fit ?? webFitOf(pastView.kind, fitPref))
         const live = now && frameView(currentView, currentFit)
         const commonW = now ? Math.max(live.width, past.width) : dw
         const commonH = now ? Math.max(live.height, past.height) : dh
