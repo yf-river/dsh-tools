@@ -190,6 +190,13 @@ window.__ModuleLoader__.load({
 .ssp-pane-close:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .ssp-pane-split{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:15px;line-height:1;cursor:pointer}
 .ssp-pane-split:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+/* Launchers for the right-column panels a pane cannot reach through the shipped
+ * Session header: the board renders only the Conversation body, so those controls are
+ * absent and the panels behind them would be unreachable. Rendered as the tab's own
+ * two-character mark to stay inside a 36px title row. */
+.ssp-pane-tab{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 4px;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1;cursor:pointer;white-space:nowrap}
+.ssp-pane-tab:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.ssp-pane-tab[data-tab-kind='dsh-design-studio']{color:var(--dsw-alias-brand-primary)}
 .ssp-pane-body{display:flex;flex-direction:column;flex:1;min-height:0}
 .ssp-picker-mask{position:absolute;inset:0;z-index:30;display:flex;align-items:flex-start;justify-content:center;padding-top:80px;background:color-mix(in srgb,#000 22%,transparent)}
 .ssp-picker{display:flex;flex-direction:column;width:min(420px,80%);max-height:70%;border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 40px var(--dsw-alias-border-l2),0 0 0 1px var(--dsw-alias-border-l4);overflow:hidden}
@@ -2003,6 +2010,47 @@ window.__ModuleLoader__.load({
      * @param props - the pane's Session id and the slot kit for its content.
      * @returns the Session-bound Conversation, or an empty frame while it opens.
      */
+    /** Opens a right-column tab for a Session; filled by `apply`, which owns the context. */
+    const openSidebarTabRef = { current: null }
+
+    /** Right-column tabs the shell registered, read once the Client is up. */
+    const sidebarTabStore = {
+      entries: [],
+      listeners: new Set(),
+      set(read) {
+        sidebarTabStore.entries = read()
+        for (const listener of sidebarTabStore.listeners) listener()
+      },
+      get: () => sidebarTabStore.entries,
+      subscribe: (listener) => {
+        sidebarTabStore.listeners.add(listener)
+        return () => { sidebarTabStore.listeners.delete(listener) }
+      },
+    }
+
+    /**
+     * The pane's right-column launchers.
+     *
+     * Each registered right-column tab becomes one button in the pane's title row, so
+     * the panels a reader reaches from the shipped header — Design Studio among them —
+     * stay reachable in a desktop, where that header never mounts.
+     * @param props - the pane's Session.
+     * @returns the launcher row, or null when no tab is registered.
+     */
+    const PaneSidebarTabs = React.memo(function PaneSidebarTabs({ sessionId, label }) {
+      const tabs = React.useSyncExternalStore(sidebarTabStore.subscribe, sidebarTabStore.get, sidebarTabStore.get)
+      if (tabs.length === 0) return null
+      return h(React.Fragment, null, ...tabs.map(tab => h('button', {
+        key: tab.kind,
+        type: 'button',
+        className: 'ssp-pane-tab',
+        title: `${label}: ${tab.title}`,
+        'aria-label': `${label}: ${tab.title}`,
+        'data-tab-kind': tab.kind,
+        onClick: () => { openSidebarTabRef.current?.(tab.kind, sessionId) },
+      }, tab.title.slice(0, 2))))
+    })
+
     const SplitPane = React.memo(function SplitPane({ sessionId, useResource, SessionProvider, renderSlot }) {
       const resource = useResource(addressOf(sessionId))
       if (resource.value === undefined) return h('div', { className: 'ssp-pane-body' })
@@ -2247,6 +2295,7 @@ window.__ModuleLoader__.load({
         },
           h('div', { className: 'ssp-pane-head' },
             h('span', { className: 'ssp-pane-title' }, titleOf(node.sessionId) || '—'),
+            h(PaneSidebarTabs, { sessionId: node.sessionId, label: '' }),
             h('button', {
               type: 'button',
               className: 'ssp-pane-split',
@@ -2545,6 +2594,76 @@ window.__ModuleLoader__.load({
       }, 'session-split: stylesheet')
 
       ctx.effect(() => installScrollMemory(), 'session-split: reading positions')
+
+      /**
+       * Open one right-column tab for a Session, from a pane.
+       *
+       * A pane renders only the Conversation body, so the shipped Session header — and
+       * every control it carries, including the right-column toggle and the Design
+       * Studio button — never mounts. Those panels are not gone: they are right-column
+       * tabs registered on `sidebarRightTabs`, and that surface opens them by kind for a
+       * given Session. This is how a pane reaches them without the header.
+       * @param kind - registered right-column tab type.
+       * @param sessionId - Session whose workspace the tab belongs to.
+       * @returns whether the sidebar accepted the request.
+       */
+      function openSidebarTab(kind, sessionId) {
+        const right = ctx.get('sidebarRight')
+        if (right === undefined || typeof right.openTab !== 'function') {
+          console.warn('[session-split] the right column is not available in this profile')
+          return false
+        }
+        try {
+          // Opening a tab fills the right column but does not un-hide it; a collapsed
+          // column would take the tab and show nothing.
+          if (typeof right.isExpanded === 'function' && right.isExpanded(sessionId) === false
+            && typeof right.toggleExpanded === 'function') right.toggleExpanded(sessionId)
+          right.openTab({ type: kind, reveal: true }, { sessionId })
+          return true
+        } catch (error) {
+          console.warn(`[session-split] right-column tab "${kind}" could not open:`, error)
+          return false
+        }
+      }
+      openSidebarTabRef.current = openSidebarTab
+
+      /**
+       * Right-column tab types this Session may open.
+       *
+       * Read from the registry so a pane offers whatever the deployment installed rather
+       * than a hardcoded list, and so a tab that leaves the profile stops being offered.
+       */
+      const readSidebarTabs = () => {
+        const registry = ctx.get('sidebarRightTabs')
+        if (registry === undefined) return []
+        // `kinds` is a collection on the registry, not a call; a profile that exposes it
+        // as a method is read the same way.
+        let kinds = []
+        try {
+          const source = typeof registry.kinds === 'function' ? registry.kinds() : registry.kinds
+          kinds = source === undefined || source === null
+            ? []
+            // A Map keys the kinds; a plain object or array names them as strings.
+            : source instanceof Map ? [...source.keys()]
+              : Array.isArray(source) ? [...source]
+                : typeof source === 'object' ? Object.keys(source)
+                  : []
+        } catch (error) {
+          console.warn('[session-split] the right-column tab registry could not be read:', error)
+          return []
+        }
+        return kinds.map((kind) => {
+          let title = String(kind)
+          try {
+            const descriptor = typeof registry.get === 'function' ? registry.get(kind) : undefined
+            if (descriptor !== undefined) {
+              title = typeof descriptor.title === 'function' ? String(descriptor.title()) : String(descriptor.title ?? kind)
+            }
+          } catch { /* a descriptor without a readable title keeps its kind */ }
+          return { kind, title }
+        })
+      }
+      sidebarTabStore.set(readSidebarTabs)
 
       /**
        * Keep a pane's Session marked read while the pane is showing it.
