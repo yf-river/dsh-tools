@@ -1,0 +1,16 @@
+{
+  "plugins": [
+    {
+      "name": "@your-scope/dsh-example",
+      "title": { "en": "Example Plugin", "zh": "示例插件" },
+      "description": { "en": "What it does", "zh": "它做什么" },
+      "author": "团队 A",
+      "homepage": "https://example.com/example",
+      "repository": { "url": "https://github.com/your-org/dsh-plugins", "directory": "example" },
+      "dist-tags": { "latest": "0.1.0" },
+      "versions": [
+        { "version": "0.1.0", "publishTimestamp": 1790476800, "source": { "type": "npm" } }
+      ]
+    }
+  ]
+}

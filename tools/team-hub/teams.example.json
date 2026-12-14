@@ -1,0 +1,18 @@
+{
+  "teams": [
+    {
+      "id": "a",
+      "name": "团队 A",
+      "home": "/root/.dsh-teams/a",
+      "port": 8091,
+      "enabled": true
+    },
+    {
+      "id": "b",
+      "name": "团队 B",
+      "home": "/root/.dsh-teams/b",
+      "port": 8092,
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Hub</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --fg: #1b1b1f;
+    --muted: #6b6b73;
+    --line: #e3e3e8;
+    --surface: #f6f6f8;
+    --accent: #3b6cf6;
+    --ok: #23a55a;
+    --warn: #d99a00;
+    --bad: #d64545;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17171a;
+      --fg: #ececf1;
+      --muted: #9a9aa4;
+      --line: #2c2c33;
+      --surface: #1e1e22;
+      --accent: #6d8dff;
+      --ok: #3ecf78;
+      --warn: #e0b03a;
+      --bad: #ff6b6b;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--fg);
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    flex: 0 0 auto;
+  }
+  .brand { font-weight: 600; letter-spacing: .01em; }
+  .brand span { color: var(--muted); font-weight: 400; }
+  select {
+    appearance: none;
+    min-width: 220px;
+    padding: 6px 28px 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+  }
+  select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+  .dot.running { background: var(--ok); }
+  .dot.starting { background: var(--warn); }
+  .dot.failed { background: var(--bad); }
+  .status { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .spacer { flex: 1 1 auto; }
+  button {
+    padding: 5px 12px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  main { flex: 1 1 auto; position: relative; min-height: 0; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
+  .placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+  }
+  .placeholder[hidden] { display: none; }
+  .placeholder h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .placeholder p { margin: 0; color: var(--muted); max-width: 620px; }
+  pre {
+    margin: 0;
+    max-width: 860px;
+    max-height: 220px;
+    overflow: auto;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--muted);
+    text-align: left;
+    font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: pre-wrap;
+  }
+  .error { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Team Hub <span>· 多团队 DSH</span></div>
+  <select id="team-select" aria-label="选择团队"></select>
+  <div class="dot" id="dot" title="实例状态"></div>
+  <div class="status" id="status">载入中…</div>
+  <div class="spacer"></div>
+  <button id="restart" type="button" title="重启该团队实例（会重新生成登录 token）">重启实例</button>
+  <button id="reload" type="button" title="刷新团队列表与状态">刷新</button>
+</header>
+
+<main>
+  <iframe id="frame" title="团队工作区" referrerpolicy="no-referrer"></iframe>
+  <div class="placeholder" id="placeholder" hidden>
+    <h2 id="placeholder-title">选择一个团队</h2>
+    <p id="placeholder-text"></p>
+    <button id="start" type="button" hidden>启动实例</button>
+    <pre id="placeholder-log" hidden></pre>
+  </div>
+</main>
+
+<script>
+/**
+ * Hub page: a dropdown that swaps which team's DSH instance the page embeds.
+ *
+ * The DSH process composes its plugin roster (and therefore its entire UI) per
+ * process, so "the same page with a different UI and model" is answered by
+ * pointing the iframe at a different child instance. Each child carries its own
+ * launch token; the token only ever authenticates the page it is loaded into,
+ * and the hub serves this page to loopback callers only.
+ */
+const POLL_MS = 3000
+
+const ui = {
+  select: document.getElementById('team-select'),
+  dot: document.getElementById('dot'),
+  status: document.getElementById('status'),
+  frame: document.getElementById('frame'),
+  placeholder: document.getElementById('placeholder'),
+  placeholderTitle: document.getElementById('placeholder-title'),
+  placeholderText: document.getElementById('placeholder-text'),
+  placeholderLog: document.getElementById('placeholder-log'),
+  start: document.getElementById('start'),
+  restart: document.getElementById('restart'),
+  reload: document.getElementById('reload'),
+}
+
+/** Last state read from the hub. */
+let teams = []
+/** Team id currently selected. */
+let selectedId = localStorage.getItem('team-hub.selected')
+/** Busy flag for start/restart POSTs. */
+let busy = false
+
+/** Human-readable Chinese label for one instance status. */
+function statusLabel(team) {
+  switch (team.status) {
+    case 'running': return '运行中'
+    case 'starting': return '启动中…'
+    case 'stopping': return '停止中…'
+    case 'failed': return team.error ? `启动失败：${team.error}` : '启动失败'
+    default: return team.error ? `已停止（${team.error}）` : '已停止'
+  }
+}
+
+/** Paint the dropdown from the current roster, preserving the selection. */
+function renderSelect() {
+  const previous = ui.select.value
+  ui.select.textContent = ''
+  for (const team of teams) {
+    const option = document.createElement('option')
+    option.value = team.id
+    option.textContent = `${team.name}  ·  :${team.port}`
+    ui.select.append(option)
+  }
+  const wanted = selectedId ?? previous
+  if (wanted && teams.some(team => team.id === wanted)) ui.select.value = wanted
+}
+
+/** Point the iframe at the selected team, or explain why it cannot be shown. */
+function renderFrame() {
+  const team = teams.find(candidate => candidate.id === selectedId)
+  ui.restart.disabled = team === undefined || busy
+
+  if (team === undefined) {
+    ui.frame.removeAttribute('src')
+    ui.frame.hidden = true
+    ui.placeholder.hidden = false
+    ui.placeholderTitle.textContent = '选择一个团队'
+    ui.placeholderText.textContent = '在上方下拉框中选择团队，页面会切换到该团队自己的 DSH 实例，连同它的插件和界面。'
+    ui.start.hidden = true
+    ui.placeholderLog.hidden = true
+    return
+  }
+
+  ui.dot.className = `dot ${team.status}`
+  ui.status.textContent = statusLabel(team)
+
+  if (team.status === 'running' && team.url) {
+    // Same URL => same document; only re-point when the team or its token changed.
+    if (ui.frame.dataset.team !== team.id || ui.frame.dataset.url !== team.url) {
+      ui.frame.dataset.team = team.id
+      ui.frame.dataset.url = team.url
+      ui.frame.src = team.url
+    }
+    ui.frame.hidden = false
+    ui.placeholder.hidden = true
+    return
+  }
+
+  ui.frame.removeAttribute('src')
+  ui.frame.hidden = true
+  ui.placeholder.hidden = false
+  ui.placeholderTitle.textContent = `${team.name} 尚未运行`
+  ui.placeholderText.textContent = team.status === 'failed'
+    ? '该团队实例启动失败，下面是它最后输出的日志。修正后可以重试。'
+    : '该团队实例当前未运行。启动后它会以自己的插件和界面接管这个页面。'
+  ui.start.hidden = false
+  ui.start.disabled = busy || team.status === 'starting' || team.status === 'stopping'
+  const log = (team.logTail ?? []).join('\n').trim()
+  ui.placeholderLog.hidden = log.length === 0
+  ui.placeholderLog.textContent = log
+}
+
+/** Read the roster from the hub. */
+async function refresh() {
+  const response = await fetch('/api/teams', { cache: 'no-store' })
+  if (!response.ok) throw new Error(`hub answered ${String(response.status)}`)
+  const body = await response.json()
+  teams = body.teams ?? []
+  if (selectedId === null && teams.length > 0) selectedId = teams[0].id
+  if (selectedId !== null && !teams.some(team => team.id === selectedId) && teams.length > 0) {
+    selectedId = teams[0].id
+  }
+  renderSelect()
+  renderFrame()
+}
+
+/** POST one lifecycle action for the selected team. */
+async function act(action) {
+  const team = teams.find(candidate => candidate.id === selectedId)
+  if (team === undefined) return
+  busy = true
+  ui.start.disabled = true
+  ui.restart.disabled = true
+  try {
+    const response = await fetch(`/api/teams/${encodeURIComponent(team.id)}/${action}`, { method: 'POST' })
+    if (!response.ok) throw new Error(`hub answered ${String(response.status)}`)
+    // A restart mints a new token, so the old URL must not be reused.
+    if (action !== 'stop') ui.frame.dataset.url = ''
+    await refresh()
+  } catch (error) {
+    ui.status.textContent = `操作失败：${error instanceof Error ? error.message : String(error)}`
+  } finally {
+    busy = false
+    renderFrame()
+  }
+}
+
+ui.select.addEventListener('change', () => {
+  selectedId = ui.select.value
+  localStorage.setItem('team-hub.selected', selectedId)
+  ui.frame.dataset.url = ''
+  renderFrame()
+})
+
+ui.start.addEventListener('click', () => { void act('start') })
+ui.restart.addEventListener('click', () => { void act('restart') })
+ui.reload.addEventListener('click', () => { void refresh() })
+
+void refresh()
+setInterval(() => { if (!busy) void refresh() }, POLL_MS)
+</script>
+</body>
+</html>
