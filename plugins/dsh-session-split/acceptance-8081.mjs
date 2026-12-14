@@ -1070,6 +1070,57 @@ rec('reading a Session in a pane clears its finished-unread marker',
   ackTarget !== null && dotBeforeReading === 'done' && dotAfterReading !== 'done',
   { target: ackTarget === null ? null : ackTarget.slice(7, 15), dotBeforeReading, dotAfterReading })
 
+// ---------------------------------------------------------------------------
+// Leaving the desktops by a sidebar jump must not leave the entry engaged.
+//
+// The entry toggles on the engaged flag, and more than one store instance can be
+// live across module evaluations. A path that reset only the captured store left
+// another engaged, so the next entry click read as "leave": the reader had to
+// click twice to get back. Every exit now closes them, and the board closes itself
+// on unmount.
+// ---------------------------------------------------------------------------
+await p.evaluate(() => localStorage.clear())
+await p.reload()
+if (!await waitForReady()) throw new Error('the Session list never loaded after reload')
+await p.waitForTimeout(700)
+if (!await enterView()) throw new Error('the desktop view did not open')
+await dragTo('', 0.5, 0.5)
+const builtForJump = await st()
+// Jump out through a sidebar row the board does not hold.
+const jumpRow = await p.evaluate(() => {
+  const onBoard = new Set([...document.querySelectorAll('[data-pane-id]')].map(pane => pane.getAttribute('data-session-id')))
+  const row = [...document.querySelectorAll('[data-row-key^="session:"]')]
+    .find(node => !onBoard.has((node.getAttribute('data-row-key') || '').slice('session:'.length))
+      && (node.getAttribute('data-row-key') || '').startsWith('session:session-'))
+  if (row === undefined) return null
+  row.scrollIntoView({ block: 'center', behavior: 'instant' })
+  const box = row.getBoundingClientRect()
+  return { x: Math.round(box.x + 60), y: Math.round(box.y + box.height / 2) }
+})
+let jumpState = null
+let backState = null
+if (jumpRow !== null) {
+  await p.mouse.click(jumpRow.x, jumpRow.y)
+  await p.waitForTimeout(4200)
+  jumpState = await st()
+  // ONE click on the entry has to bring the desktops back.
+  const entryBox = await p.evaluate(() => {
+    const entry = document.querySelector('.ssp-entry')
+    if (entry === null) return null
+    const box = entry.getBoundingClientRect()
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+  })
+  if (entryBox !== null) {
+    await p.mouse.click(entryBox.x, entryBox.y)
+    await p.waitForTimeout(4200)
+    backState = await st()
+  }
+}
+rec('one entry click returns to the desktops after a sidebar jump',
+  jumpRow !== null && jumpState !== null && jumpState.panes === 0
+    && backState !== null && backState.panes >= 1,
+  { built: builtForJump.panes, afterJump: jumpState?.panes ?? null, afterOneClick: backState?.panes ?? null })
+
 const failed = res.filter(r=>!r.ok)
 console.log('\n' + (res.length-failed.length) + '/' + res.length + ' passed')
 await b.close()

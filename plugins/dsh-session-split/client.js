@@ -2419,6 +2419,11 @@ window.__ModuleLoader__.load({
         // one they are looking at.
         if (focusStore.get() === null && ids.length > 0) focusStore.set(ids[0])
       }, [root])
+      // The board is shown only while it is mounted, so a reader who leaves it by any
+      // route — a sidebar row, a Session opened elsewhere, the panel switching away —
+      // ends with the desktops closed. Leaving the flag set made the next entry click
+      // read as "leave" and appear to do nothing, so it took two clicks to come back.
+      React.useEffect(() => () => { leaveView() }, [])
       const byId = useSessions(state => state.byId)
       const items = useSessions(state => state.items)
       /**
@@ -2679,7 +2684,11 @@ window.__ModuleLoader__.load({
         ctx.inject(['layout'], (layoutScope) => {
           const layout = layoutScope.layout
           leaveBoard = () => {
-            paneStore.setEngaged(false)
+            // Every live store, not just this evaluation's: the entry can render from a
+            // different instance than the one the pane handlers captured, and a store
+            // left engaged makes the next entry click read as "leave" and do nothing
+            // visible. `leaveView` is the one place that knows them all.
+            leaveView()
             layout.selectPanel(null)
           }
           ensureBoard = () => { layout.selectPanel(MAIN_KEY) }
