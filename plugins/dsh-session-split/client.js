@@ -2624,6 +2624,9 @@ window.__ModuleLoader__.load({
         workspaceNavigator.current?.open(sessionId, () => {
           // The column mounts with the Session it was opened for, which is after the
           // centre switches; one frame is not always enough, so the open is retried.
+          // Each attempt runs outside the click's own render: asking the column to open
+          // while the click handler still holds the unmounting desktop makes React
+          // update an unmounted tree (error #185).
           const attempt = (left) => {
             try {
               if (typeof right.isExpanded === 'function' && right.isExpanded(sessionId) === false
@@ -2650,7 +2653,19 @@ window.__ModuleLoader__.load({
               return false
             }
           }
-          setTimeout(() => { attempt(6) }, 260)
+          // Wait for the centre to finish switching before touching the column: the
+          // desktop unmounts on this very click, and reporting into it afterwards is
+          // what produced the update-after-unmount warning.
+          const start = (left) => {
+            const column = document.querySelector('[data-rightbar-col] [data-sidebar-right-session]')
+            const mounted = column?.getAttribute('data-sidebar-right-session')
+            if (mounted === sessionId || left <= 0) {
+              setTimeout(() => { attempt(6) }, 0)
+              return
+            }
+            setTimeout(() => { start(left - 1) }, 140)
+          }
+          setTimeout(() => { start(24) }, 120)
         })
         return true
       }
