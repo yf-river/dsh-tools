@@ -930,6 +930,99 @@ if (newSessionButton === null || newSessionButton.w === 0) {
     { created: createdByButton[0] ?? null, landed })
 }
 
+// ---------------------------------------------------------------------------
+// A pane must paint the Session's messages, not only its title.
+//
+// The pane retained the Session without declaring the `conversation` facet, so
+// the reference carried the summary and the title but no folded event window.
+// Every pane of a Session that had messages therefore rendered an empty body —
+// the reader saw a correct-looking header over nothing. `titleOf` reads the
+// sidebar projection, which is why the title still looked right.
+// ---------------------------------------------------------------------------
+await p.evaluate(() => localStorage.clear())
+await p.reload()
+if (!await waitForReady()) throw new Error('the Session list never loaded after reload')
+await p.waitForTimeout(800)
+if (!await enterView()) throw new Error('the desktop view did not open')
+
+/** Painted transcript length of one pane, excluding the composer. */
+const transcriptLen = (i = 0) => p.evaluate((idx) => {
+  const pane = [...document.querySelectorAll('[data-pane-id]')][idx]
+  if (pane === undefined) return -1
+  const sb = pane.querySelector('.wSkVaW_scrollBody')
+  if (sb === null) return -1
+  const seat = sb.querySelector('.wSkVaW_composerSeat')
+  return [...sb.children].filter(c => c !== seat).map(c => c.textContent || '').join(' ').replace(/\s+/g, ' ').trim().length
+}, i)
+
+await dragTo('', 0.5, 0.5)
+const firstLen = await transcriptLen(0)
+rec('a pane paints its Session transcript rather than only a title',
+  firstLen > 120, { transcriptLen: firstLen })
+
+// A Session with a long history must paint a long transcript in a pane.
+const richLen = await p.evaluate(() => {
+  const panes = [...document.querySelectorAll('[data-pane-id]')]
+  return panes.map(pane => {
+    const sb = pane.querySelector('.wSkVaW_scrollBody')
+    const seat = sb?.querySelector('.wSkVaW_composerSeat')
+    return sb ? [...sb.children].filter(c => c !== seat).map(c => c.textContent || '').join('').length : -1
+  })
+})
+rec('every open pane paints a transcript of its own', richLen.every(n => n > 0), { lengths: richLen })
+
+// ---------------------------------------------------------------------------
+// The transcript inside a pane is text the reader can select and copy.
+//
+// The row-drag affordance marked every `[data-session-id]` — panes included —
+// as unselectable and draggable, so a drag inside a pane carried the pane
+// instead of selecting the sentence under the pointer.
+// ---------------------------------------------------------------------------
+const selectable = await p.evaluate(() => {
+  const pane = document.querySelector('[data-pane-id]')
+  if (pane === null) return null
+  const out = pane.querySelector('.ssp-output')
+  const composer = out?.querySelector('.wSkVaW_composerSeat')
+  const walker = document.createTreeWalker(out, NodeFilter.SHOW_TEXT)
+  let node, hit = null
+  while ((node = walker.nextNode())) {
+    const text = (node.textContent || '').trim()
+    if (text.length < 30) continue
+    if (composer && composer.contains(node)) continue
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const r = range.getBoundingClientRect()
+    if (r.width > 80 && r.height > 6 && r.top > 40) {
+      hit = { x: Math.round(r.x + 6), y: Math.round(r.y + Math.min(7, r.height / 2)) }
+      break
+    }
+  }
+  return {
+    hit,
+    userSelect: out === null ? null : getComputedStyle(out).userSelect,
+    draggable: pane.getAttribute('draggable'),
+  }
+})
+let selectedLen = 0
+if (selectable?.hit) {
+  await p.mouse.click(3, 300)
+  await p.mouse.move(selectable.hit.x, selectable.hit.y)
+  await p.mouse.down()
+  await p.mouse.move(selectable.hit.x + 150, selectable.hit.y + 26, { steps: 12 })
+  await p.mouse.up()
+  selectedLen = await p.evaluate(() => String(window.getSelection() || '').trim().length)
+}
+rec('a drag inside a pane selects its text instead of carrying the pane',
+  selectable !== null && selectable.draggable === null
+    && selectable.userSelect !== 'none' && selectedLen > 0,
+  { userSelect: selectable?.userSelect, draggable: selectable?.draggable, selectedLen })
+
+const rowStillDraggable = await p.evaluate(() => {
+  const row = document.querySelector('[data-row-key^="session:"]')
+  return row === null ? null : row.getAttribute('draggable')
+})
+rec('a sidebar row stays draggable for the drop gesture', rowStillDraggable === 'true', { draggable: rowStillDraggable })
+
 const failed = res.filter(r=>!r.ok)
 console.log('\n' + (res.length-failed.length) + '/' + res.length + ' passed')
 await b.close()

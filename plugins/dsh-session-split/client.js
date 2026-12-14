@@ -240,8 +240,13 @@ window.__ModuleLoader__.load({
 [data-rightbar-col] .ssp-output{border-inline-start:0.5px solid var(--dsw-alias-border-l4)}
 /* A row that can be dragged must not also start a text selection: the first few
  * pixels of a drag are ambiguous, and the browser resolves it by selecting the
- * row's label instead of carrying the row. */
-[data-row-key^='session:'],[data-session-id]{user-select:none}
+ * row's label instead of carrying the row.
+ *
+ * A pane carries the same attribute and holds a transcript the reader copies
+ * from. Matching panes here made all of every pane unselectable, which reads as
+ * broken text rather than as a drag affordance, so the selector stops at the
+ * pane and covers only the rows outside the board. */
+[data-row-key^='session:'],[data-session-id]:not(.ssp-slot){user-select:none}
 `
 
     /* ------------------------------------------------------------------ *
@@ -884,6 +889,9 @@ window.__ModuleLoader__.load({
       const adoptRows = () => {
         for (const node of document.querySelectorAll('[draggable="false"]')) {
           if (node.matches(ROW_SELECTOR) === false) continue
+          // A pane matches the row selector and is not a row: making it draggable
+          // turns a text selection inside it into carrying the whole pane.
+          if (node.closest(BOARD_SELECTOR) !== null) continue
           if (sessionOfRow(node) === undefined) continue
           node.setAttribute('draggable', 'true')
           adopted.add(node)
@@ -2587,7 +2595,11 @@ window.__ModuleLoader__.load({
             if (signal.aborted) return
             let reference
             try {
-              reference = sessions.retain(sessionId, { source: 'sessionSplit', signal })
+              // A pane renders a transcript, so it has to retain the assembly the
+              // transcript is folded from. Without this facet the reference carries the
+              // Session object and its title but no folded event window, and the pane
+              // shows an empty body for a Session that has messages.
+              reference = sessions.retain(sessionId, { source: 'sessionSplit', signal, facets: { conversation: true } })
             } catch (error) {
               // A Session that is neither listed nor retained cannot be shown; the
               // pane reports its own state instead of crashing the board.
