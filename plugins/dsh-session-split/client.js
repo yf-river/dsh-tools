@@ -2546,6 +2546,49 @@ window.__ModuleLoader__.load({
 
       ctx.effect(() => installScrollMemory(), 'session-split: reading positions')
 
+      /**
+       * Keep a pane's Session marked read while the pane is showing it.
+       *
+       * The status table acknowledges only the one Session the visible main view
+       * retains, and a pane is a different reference source, so reading a Session in a
+       * pane left its finished-unread marker up: the green dot stayed no matter how long
+       * the reader looked at it. The Host still owns the record, so this reports only
+       * what the pane already paints — a completion whose own turn/end has arrived in
+       * this pane's window — and stops the moment the pane closes.
+       * @param sessionId - Session the pane is showing.
+       * @param binding - the pane's binding, whose event window holds what it paints.
+       * @param signal - the pane's lifetime.
+       * @returns a disposer that stops acknowledging.
+       */
+      function acknowledgeWhileShown(sessionId, binding, signal) {
+        const status = ctx.get('remote')?.sessionStatus
+        if (status === undefined || typeof status.mark !== 'function') return () => {}
+        let attempted = 0
+        let running = false
+        const settle = () => {
+          if (signal.aborted || running) return
+          let completed = 0
+          for (const { event } of binding.eventSource.getSnapshot().entries) {
+            if (event.type === 'turn/end' && event.data.turn > completed) completed = event.data.turn
+          }
+          if (completed === 0 || completed <= attempted) return
+          running = true
+          attempted = completed
+          // `read` also clears an explicit unread reminder; `acknowledge` advances only
+          // the read position, so a finished Session would keep its marker up.
+          Promise.resolve(status.mark(sessionId, { type: 'read', throughTurn: completed }))
+            .catch((error) => {
+              // A rejected mark means the Host could not confirm it; the pane keeps
+              // painting and the next completion retries.
+              console.warn('[session-split] reading acknowledgement rejected:', error)
+            })
+            .finally(() => { running = false })
+        }
+        const releaseEvents = binding.eventSource.subscribe(settle)
+        settle()
+        return () => { releaseEvents() }
+      }
+
       ctx.inject(['resources', 'layout'], (scope) => {
         const sessions = ctx.get('sessions')
 
@@ -2619,6 +2662,7 @@ window.__ModuleLoader__.load({
               return
             }
             if (signal.aborted) return
+            const stopAcking = acknowledgeWhileShown(sessionId, reference.binding, signal)
             try {
               yield { ok: true, value: { sessionId, reference } }
               await new Promise((resolve) => {
@@ -2626,6 +2670,7 @@ window.__ModuleLoader__.load({
                 signal.addEventListener('abort', () => { resolve() }, { once: true })
               })
             } finally {
+              stopAcking()
               reference.release()
             }
           },
@@ -2827,7 +2872,9 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'resources', 'sessions', 'layout', 'shortcuts'],
+      // `remote.sessionStatus` declares the reading namespace the pane reads marks
+      // through; without it the property is refused at runtime.
+      inject: ['slots', 'locale', 'resources', 'sessions', 'layout', 'shortcuts', 'remote', 'remote.sessionStatus'],
       apply,
     }
   },

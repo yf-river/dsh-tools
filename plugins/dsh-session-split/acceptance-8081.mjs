@@ -1023,6 +1023,53 @@ const rowStillDraggable = await p.evaluate(() => {
 })
 rec('a sidebar row stays draggable for the drop gesture', rowStillDraggable === 'true', { draggable: rowStillDraggable })
 
+// ---------------------------------------------------------------------------
+// Reading a Session in a pane clears its finished-unread marker.
+//
+// The status table acknowledges only the Session the single visible main view
+// retains, and a pane is another reference source, so a green "finished, unread"
+// dot stayed up however long the reader looked at the pane. The plugin now
+// reports the pane's own painted completion through the reading Remote.
+// ---------------------------------------------------------------------------
+if (!await enterView()) throw new Error('the desktop view did not reopen')
+const ackTarget = await p.evaluate(async () => {
+  const row = [...document.querySelectorAll('[data-row-key^="session:"]')].find(r => (r.getAttribute('data-row-key') || '').startsWith('session:session-'))
+  if (!row) return null
+  const id = row.getAttribute('data-row-key').slice('session:'.length)
+  const env = { type: 'client-request', rpcId: crypto.randomUUID(), method: 'sessionStatus/mark', payload: { args: { sessionId: id, action: { type: 'unread' } } } }
+  await fetch('/api/sessionStatus/mark', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(env) })
+  return id
+})
+await p.waitForTimeout(1600)
+const dotOf = (id) => p.evaluate((i) => {
+  const row = [...document.querySelectorAll('.psb-row[data-session-id]')].find(r => r.getAttribute('data-session-id') === i)
+    ?? [...document.querySelectorAll('[data-session-id]')].find(r => r.getAttribute('data-session-id') === i && !r.closest('[data-pane-id]'))
+  return row?.querySelector('.psb-dot')?.getAttribute('data-state')
+    ?? row?.querySelector('[data-state]')?.getAttribute('data-state') ?? null
+}, id)
+const dotBeforeReading = ackTarget === null ? null : await dotOf(ackTarget)
+// Open that Session in a pane.
+const ackPts = ackTarget === null ? null : await p.evaluate((id) => {
+  const row = [...document.querySelectorAll('[data-row-key^="session:"]')].find(r => r.getAttribute('data-row-key') === `session:${id}`)
+  const board = document.querySelector('.ssp-board')
+  if (!row || !board) return null
+  row.scrollIntoView({ block: 'center', behavior: 'instant' })
+  const rr = row.getBoundingClientRect()
+  const t = board.getBoundingClientRect()
+  return { rx: rr.x + 50, ry: rr.y + rr.height / 2, tx: t.x + t.width * 0.5, ty: t.y + t.height * 0.5 }
+}, ackTarget)
+if (ackPts !== null) {
+  await p.mouse.move(ackPts.rx, ackPts.ry); await p.mouse.down()
+  await p.mouse.move(ackPts.rx + 18, ackPts.ry, { steps: 4 })
+  await p.mouse.move(ackPts.tx, ackPts.ty, { steps: 18 })
+  await p.waitForTimeout(400); await p.mouse.up()
+  await p.waitForTimeout(6000)
+}
+const dotAfterReading = ackTarget === null ? null : await dotOf(ackTarget)
+rec('reading a Session in a pane clears its finished-unread marker',
+  ackTarget !== null && dotBeforeReading === 'done' && dotAfterReading !== 'done',
+  { target: ackTarget === null ? null : ackTarget.slice(7, 15), dotBeforeReading, dotAfterReading })
+
 const failed = res.filter(r=>!r.ok)
 console.log('\n' + (res.length-failed.length) + '/' + res.length + ' passed')
 await b.close()
