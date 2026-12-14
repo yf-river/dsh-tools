@@ -2749,9 +2749,16 @@ window.__ModuleLoader__.load({
            * necessarily ready to accept a selection, and a single missed call left
            * the reader on the Conversation with a workspace set they could not see.
            */
+          // `selectPanel` aborts whichever navigation is in flight, and creating a
+          // Session from the sidebar is one: a redundant call while that create is
+          // pending cancelled the switch to the Session it had just made, so the
+          // click looked ignored. Only a real change of panel is selected.
+          let shownPanel = null
           const applyPanel = () => {
-            if (keepBoard()) layout.selectPanel(MAIN_KEY)
-            else layout.selectPanel(null)
+            const want = keepBoard() ? MAIN_KEY : null
+            if (want === shownPanel) return
+            shownPanel = want
+            layout.selectPanel(want)
           }
           ctx.effect(() => {
             applyPanel()

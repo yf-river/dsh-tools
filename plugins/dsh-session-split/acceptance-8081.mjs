@@ -890,6 +890,46 @@ if (coldTarget === null) {
     transcriptOk, { seen: coldSeen })
 }
 
+// ---------------------------------------------------------------------------
+// Creating a Session from the sidebar must switch to it.
+//
+// The plugin subscribes to its own store and selected the main panel from that
+// callback. `layout.selectPanel` aborts whatever navigation is in flight, and a
+// sidebar create is one: a redundant callback during that create cancelled the
+// switch to the Session it had just made, so the click looked ignored while the
+// Session was created. The case drives the real button and requires the switch.
+// ---------------------------------------------------------------------------
+if (await p.evaluate(() => document.querySelector('.ssp-board') !== null)) {
+  await p.evaluate(() => document.querySelector('.ssp-entry')?.click())
+  await p.waitForTimeout(2200)
+}
+const createdByButton = []
+p.on('response', async (r) => {
+  if (r.url().includes('/api/session/create')) {
+    try { createdByButton.push((await r.json())?.result?.value?.sessionId) } catch (e) { }
+  }
+})
+const newSessionButton = await p.evaluate(() => {
+  const b = [...document.querySelectorAll('button')].find(x => /New Session|新会话/i.test(x.textContent || ''))
+  if (b === undefined) return null
+  const r = b.getBoundingClientRect()
+  return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), w: Math.round(r.width) }
+})
+if (newSessionButton === null || newSessionButton.w === 0) {
+  rec('a new Session from the sidebar is switched to', false, { reason: 'button not clickable' })
+} else {
+  await p.mouse.click(newSessionButton.x, newSessionButton.y)
+  await p.waitForTimeout(4500)
+  const landed = await p.evaluate(() => {
+    const c = [...document.querySelectorAll('[data-conversation-content][data-conversation-session]')]
+      .find(x => !x.closest('[data-pane-id]'))
+    return { centre: c?.getAttribute('data-conversation-session') ?? null, board: document.querySelector('.ssp-board') !== null }
+  })
+  rec('a new Session from the sidebar is switched to',
+    createdByButton.length > 0 && landed.board === false && landed.centre === createdByButton[0],
+    { created: createdByButton[0] ?? null, landed })
+}
+
 const failed = res.filter(r=>!r.ok)
 console.log('\n' + (res.length-failed.length) + '/' + res.length + ' passed')
 await b.close()
