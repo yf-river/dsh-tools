@@ -104,7 +104,7 @@ window.__ModuleLoader__.load({
       'space.untitled': '工作区',
       'space.empty': '这个桌面还是空的。把会话拖到这里，它就会成为这个桌面的第一个窗格。',
       'view.title': '多桌面',
-      'view.hint': '进入后，把会话拖进面板即可分屏；点会话只会替换当前窗格。',
+      'view.hint': '进入后，把会话拖进面板即可分屏；点侧栏会话会退出多桌面并打开它。',
       'view.leave': '退出多桌面',
       'space.new': '新增桌面',
       'picker.placeholder': '搜索会话…',
@@ -132,7 +132,7 @@ window.__ModuleLoader__.load({
       'space.untitled': 'Workspace',
       'space.empty': 'This desktop is empty. Drag a session here and it becomes its first pane.',
       'view.title': 'Desktops',
-      'view.hint': 'Drag a session in to split; a click replaces the focused pane.',
+      'view.hint': 'Drag a session in to split; a sidebar click leaves the desktops and opens it.',
       'view.leave': 'Leave desktops',
       'space.new': 'New desktop',
       'picker.placeholder': 'Search sessions…',
@@ -1463,6 +1463,7 @@ window.__ModuleLoader__.load({
         if (item.layout !== null && !isLayoutNode(item.layout)) return false
         if (typeof item.touchedAt !== 'number' || !Number.isFinite(item.touchedAt)) return false
       }
+      if (value.engaged !== undefined && typeof value.engaged !== 'boolean') return false
       return ids.has(value.active)
     }
 
@@ -1525,25 +1526,25 @@ window.__ModuleLoader__.load({
        *
        * The board is a place the reader goes to, not a mode the plugin imposes: a
        * plain sidebar click must keep opening one Session as it always did, and only
-       * this flag makes a click mean "put it in a pane". It is deliberately not
-       * persisted — a reload starts on the Conversation, and the arrangements are
-       * still there when the view is opened again.
+       * this flag makes a click mean "put it in a pane". It is persisted with the
+       * arrangements: a reader working in the desktops who reloads expects to come
+       * back to the desktops, not to be dropped on the Conversation.
        */
-      let engaged = false
+      let engaged = stored === null ? false : stored.engaged === true
       const listeners = new Set()
       let saveTimer
       const emit = () => { for (const listener of listeners) listener() }
       const activeOf = () => workspaces.find(item => item.id === activeId) ?? workspaces[0]
       /** The current workspace's tree; every pane operation reads through this. */
       let root = activeOf().layout
-      const persist = () => {
+      const persist = (immediate = false) => {
         // Debounced: a divider drag writes on every pointer move, and the tree is
-        // the same value repeatedly during one gesture.
-        if (saveTimer !== undefined) window.clearTimeout(saveTimer)
-        saveTimer = window.setTimeout(() => {
+        // the same value repeatedly during one gesture. The entry toggle writes at
+        // once: a reload right after it must not find the previous view saved.
+        const write = () => {
           saveTimer = undefined
           try {
-            const payload = { active: activeId, items: workspaces }
+            const payload = { active: activeId, items: workspaces, engaged }
             window.localStorage.setItem(WORKSPACE_STORE_KEY, JSON.stringify(payload))
             // The legacy key is superseded once the set is written, so a later
             // downgrade cannot resurrect an arrangement the reader has moved past.
@@ -1551,7 +1552,10 @@ window.__ModuleLoader__.load({
           } catch (error) {
             if (!(error instanceof Error)) throw error
           }
-        }, 200)
+        }
+        if (saveTimer !== undefined) window.clearTimeout(saveTimer)
+        if (immediate) { write(); return }
+        saveTimer = window.setTimeout(write, 200)
       }
       /**
        * Trim the set to its limit, dropping the least recently used empty one.
@@ -1593,6 +1597,7 @@ window.__ModuleLoader__.load({
         setEngaged: (on) => {
           if (engaged === on) return false
           engaged = on
+          persist(true)
           emit()
           return true
         },
@@ -2687,9 +2692,10 @@ window.__ModuleLoader__.load({
             // Every live store, not just this evaluation's: the entry can render from a
             // different instance than the one the pane handlers captured, and a store
             // left engaged makes the next entry click read as "leave" and do nothing
-            // visible. `leaveView` is the one place that knows them all.
+            // visible. `leaveView` is the one place that knows them all. The panel
+            // itself is restored by the store subscription, which leaves a panel the
+            // reader picked alone.
             leaveView()
-            layout.selectPanel(null)
           }
           ensureBoard = () => { layout.selectPanel(MAIN_KEY) }
 
@@ -2713,8 +2719,13 @@ window.__ModuleLoader__.load({
               'desktop:macos': { code: 'KeyD', modifiers: ['primary', 'shift'] },
               'desktop:windows': { code: 'KeyD', modifiers: ['primary', 'shift'] },
               'desktop:linux': { code: 'KeyD', modifiers: ['primary', 'shift'] },
-              'web:macos': { code: 'KeyD', modifiers: ['primary', 'shift'] },
-              'web:windows': { code: 'KeyD', modifiers: ['primary', 'shift'] },
+              // A browser page may claim only the three chords its shortcut table
+              // lists; Ctrl/Cmd+Shift+D is not one of them, so the command had no
+              // working key in the Web GUI at all. Ctrl/Cmd+Shift+Period is that
+              // allowed shape and no other command uses it.
+              'web:macos': { code: 'Period', modifiers: ['primary', 'shift'] },
+              'web:windows': { code: 'Period', modifiers: ['primary', 'shift'] },
+              'web:linux': { code: 'Period', modifiers: ['primary', 'shift'] },
             },
             // The same places the sidebar row works from: typing in a field must not
             // open a desktop, and a terminal owns its own chords.
@@ -2819,11 +2830,30 @@ window.__ModuleLoader__.load({
           // Session from the sidebar is one: a redundant call while that create is
           // pending cancelled the switch to the Session it had just made, so the
           // click looked ignored. Only a real change of panel is selected.
-          let shownPanel = null
+          //
+          // Leaving the desktops clears only the board's own selection. A reader who
+          // opened another panel (Plugins, Settings, ...) while the board was up had
+          // that selection overwritten back to the Conversation, so the click looked
+          // ignored and had to be repeated. The current panel is read from the
+          // layout service so a panel the reader picked is never taken away.
+          const currentPanel = () => {
+            try {
+              return layout.panelInfo.getSnapshot().activePanelId ?? null
+            } catch (error) {
+              if (!(error instanceof Error)) throw error
+              return null
+            }
+          }
           const applyPanel = () => {
-            const want = keepBoard() ? MAIN_KEY : null
-            if (want === shownPanel) return
-            shownPanel = want
+            const current = currentPanel()
+            const want = keepBoard()
+              ? MAIN_KEY
+              : (current === MAIN_KEY ? null : current)
+            if (want === current) return
+            // At composition time the board's main entry can register after this
+            // runs; selecting it early throws. The retry timers cover that case.
+            if (want === MAIN_KEY && typeof layout.hasMainPanel === 'function'
+              && !layout.hasMainPanel(MAIN_KEY)) return
             layout.selectPanel(want)
           }
           ctx.effect(() => {

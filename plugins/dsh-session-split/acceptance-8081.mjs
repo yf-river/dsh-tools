@@ -1121,6 +1121,101 @@ rec('one entry click returns to the desktops after a sidebar jump',
     && backState !== null && backState.panes >= 1,
   { built: builtForJump.panes, afterJump: jumpState?.panes ?? null, afterOneClick: backState?.panes ?? null })
 
+// ---------------------------------------------------------------------------
+// A reload must not drop the reader out of the desktops.
+//
+// The engaged flag used to be memory-only, so refreshing while arranging
+// panes landed on the Conversation and the desktops were gone until the entry
+// was clicked again. It is now stored with the arrangements.
+// ---------------------------------------------------------------------------
+await p.evaluate(() => localStorage.clear())
+await p.reload()
+if (!await waitForReady()) throw new Error('the Session list never loaded after reload')
+await p.waitForTimeout(700)
+if (!await enterView()) throw new Error('the desktop view did not open')
+await dragTo('', 0.5, 0.5)
+const beforeReload = await st()
+const entryActiveBefore = await p.evaluate(() => document.querySelector('.ssp-entry')?.getAttribute('data-active') ?? null)
+await p.reload()
+if (!await waitForReady()) throw new Error('the Session list never loaded after reload')
+await p.waitForTimeout(1500)
+const afterReloadState = await p.evaluate(() => ({
+  board: document.querySelector('.ssp-board') !== null,
+  panes: document.querySelectorAll('[data-pane-id]').length,
+  entryActive: document.querySelector('.ssp-entry')?.getAttribute('data-active') ?? null,
+}))
+rec('a reload keeps the desktops open',
+  beforeReload.panes >= 1 && entryActiveBefore === 'true'
+    && afterReloadState.board === true
+    && afterReloadState.panes === beforeReload.panes
+    && afterReloadState.entryActive === 'true',
+  { before: beforeReload.panes, after: afterReloadState })
+
+// ---------------------------------------------------------------------------
+// Opening a sidebar panel while the desktops are up must work on one click.
+//
+// The plugin's panel sync used to clear the selection back to the Conversation
+// whenever the desktops closed, so the panel the reader picked was replaced
+// and the click looked ignored: it took a second click to see Plugins,
+// Settings, and the rest. The sync now leaves a panel the reader picked alone.
+// ---------------------------------------------------------------------------
+// The sidebar panel list is mounted after the Session rows, so wait for the
+// entry rather than reading it once; a fixed class name would also break on a
+// rebuild where the hash changes.
+let pluginsRow = null
+// The sidebar row's label is localized (插件 in zh-CN), so it is resolved from the
+// one stable fact: it is the first painted row of the panel list.
+for (let attempt = 0; attempt < 20 && pluginsRow === null; attempt++) {
+  pluginsRow = await p.evaluate(() => {
+    const painted = [...document.querySelectorAll('.hHd-Xa_panelRow, .hHd-Xa_panelRow *')]
+      .map(node => node.closest('.hHd-Xa_panelRow'))
+      .filter(node => node !== null)
+      .map(node => ({ node, box: node.getBoundingClientRect() }))
+      .filter(entry => entry.box.width > 0 && entry.box.height > 0)
+    if (painted.length === 0) return null
+    const box = painted[0].box
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2),
+      label: (painted[0].node.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 20) }
+  })
+  if (pluginsRow === null) await p.waitForTimeout(400)
+}
+let panelOneClick = null
+let backFromPanel = null
+if (pluginsRow !== null) {
+  await p.mouse.click(pluginsRow.x, pluginsRow.y)
+  await p.waitForTimeout(3500)
+  panelOneClick = await p.evaluate(() => ({
+    board: document.querySelector('.ssp-board') !== null,
+    panelShown: document.querySelector('[data-global-panel]') !== null,
+    // The row the reader clicked is the one marked current; its label is localized,
+    // so the current-ness is the fact, not the text.
+    markedCurrent: [...document.querySelectorAll('.hHd-Xa_panelRow')].some(node => node.getAttribute('aria-current') === 'page'),
+    conversation: document.querySelector('[data-conversation-content][data-conversation-session]') !== null,
+  }))
+  const entryBox = await p.evaluate(() => {
+    const entry = document.querySelector('.ssp-entry')
+    if (entry === null) return null
+    const box = entry.getBoundingClientRect()
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+  })
+  if (entryBox !== null) {
+    await p.mouse.click(entryBox.x, entryBox.y)
+    await p.waitForTimeout(4200)
+    backFromPanel = await p.evaluate(() => ({
+      board: document.querySelector('.ssp-board') !== null,
+      panes: document.querySelectorAll('[data-pane-id]').length,
+    }))
+  }
+}
+rec('a sidebar panel opens on the first click from the desktops',
+  pluginsRow !== null && panelOneClick !== null && panelOneClick.board === false
+    && panelOneClick.panelShown === true && panelOneClick.markedCurrent === true
+    && panelOneClick.conversation === false,
+  { panel: panelOneClick, back: backFromPanel })
+rec('one entry click returns to the desktops from a sidebar panel',
+  backFromPanel !== null && backFromPanel.board === true && backFromPanel.panes >= 1,
+  { back: backFromPanel })
+
 const failed = res.filter(r=>!r.ok)
 console.log('\n' + (res.length-failed.length) + '/' + res.length + ' passed')
 await b.close()
