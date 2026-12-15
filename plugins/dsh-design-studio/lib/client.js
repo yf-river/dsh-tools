@@ -23598,6 +23598,8 @@ body[data-ds-dark-theme] .ddp .ddp-mkbar .dd-seg.ddp-assetseg.ddp-assetseg>butto
     }
 
     exports.apply = apply
+    // 独立标签页（/dsh-design-studio/app?session=）用的入口：不经过 DSH 主壳，页面自己挂 PreviewTab
+    exports.standalone = { PreviewTab, ensureStyle, makeT, ZH, EN }
     // 注意：这里是客户端**服务名**（短的），不是包名
     exports.inject = INJECT
     // 测试用

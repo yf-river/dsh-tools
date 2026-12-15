@@ -117,6 +117,12 @@
 遇到问题或想要新功能，欢迎 [提交 Issue](https://github.com/OrderG-X/dsh-design-studio/issues/new/choose)（附上 DSH 版本和插件版本定位最快）。想分享自己的作品，可在设计台「我的 → 设计」卡片右上角菜单点「投稿到市场」，或前往 [dsh-design-gallery](https://github.com/OrderG-X/dsh-design-gallery) 查看规范。
 </details>
 
+<details>
+<summary><b>4. 能在普通浏览器标签页里打开设计台吗？</b></summary>
+
+可以。同一个 DSH 地址下提供整页入口 `/dsh-design-studio/app?session=<会话 ID>`，多桌面窗格标题栏的「在新标签页打开设计台」链接会直接打开它。页面只加载设计台客户端本身，不加载 DSH 主壳的其他面板；独立页面里设计台没有宿主的对话输入框，点选结果和导出草稿会复制到剪贴板，设计本身、画布、面板、版本和导出仍照常工作。
+</details>
+
 ---
 
 ## License

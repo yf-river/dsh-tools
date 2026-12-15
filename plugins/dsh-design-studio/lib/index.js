@@ -85,6 +85,7 @@ import { FRAMEWORKS, detectProject, projectFor, defaultFramework, implUrl, implS
 import { designKey, designNotice, editsNotice, latestUser, noticeMessage, langOf, relevantDesign, startsNewDesign } from './edits.js'
 import { statesOfFile } from './states.js'
 import { projectDirectory } from './embedded-trust.js'
+import { APP_PATH as STANDALONE_APP_PATH, createStandaloneHandler } from './standalone.js'
 import { MOCK_FILE, MOCK_MAX, mockOfBuf, mockScript, saveMock } from './mock.js'
 import { expandPreview, precheckScreens, dirReader, versionReader, hasCompDir } from './comp-io.js'
 import { REFS_DIR, designFor, resolvePath, studio } from './tools/shared.js'
@@ -2189,6 +2190,19 @@ export function apply(ctx) {
       },
     }), `dsh-design-studio: ${key} route`)
   }
+  // 独立标签页：同一 DSH 地址下的整页设计台，多桌面窗格标题栏的链接指向这里
+  const standalonePage = createStandaloneHandler({ ctx, admit, log })
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: STANDALONE_APP_PATH,
+    handler: (req, res, peer) => {
+      if (peer) req[ADMITTED] = peer
+      Promise.resolve(standalonePage(req, res)).catch((e) => {
+        log(e)
+        if (!res.headersSent) json(res, 500, { error: 'internal' })
+      })
+    },
+  }), 'dsh-design-studio: standalone app route')
 
   // ── 自动发现 ──────────────────────────────────────────────────────────────
 

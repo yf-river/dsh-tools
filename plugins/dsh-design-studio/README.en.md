@@ -117,6 +117,12 @@ Yes. An offline catalog seed ships inside the package, npm mirrors are used auto
 File bugs or feature requests on [GitHub Issues](https://github.com/OrderG-X/dsh-design-studio/issues/new/choose) (include DSH and plugin versions). To contribute templates or styles, use "Submit to market" from any card in **Mine → Designs** or visit [dsh-design-gallery](https://github.com/OrderG-X/dsh-design-gallery).
 </details>
 
+<details>
+<summary><b>4. Can I open Design Studio in an ordinary browser tab?</b></summary>
+
+Yes. The same DSH origin serves a full-page entry at `/dsh-design-studio/app?session=<session id>`, and the link in each multi-desktop pane header opens it. The page loads only the Design Studio client, not the rest of the DSH shell; there is no host conversation composer in the standalone page, so picked elements and draft text are copied to the clipboard, while designs, canvas, panels, versions, and export keep working.
+</details>
+
 ---
 
 ## License
