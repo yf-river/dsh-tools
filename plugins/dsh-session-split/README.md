@@ -147,6 +147,27 @@ yet. Rather than showing a placeholder that never resolves, the pane remembers t
 first real title it sees and otherwise shows a short handle taken from the Session
 id, which identifies the pane and cannot be mistaken for a title.
 
+## Sealed volumes
+
+Sealing a Session retires the old volume and publishes a new one whose header
+points at it through `parentSession`. The old volume is still listed (archived and
+date-stamped), so a pane holding it would otherwise stay on a log that no longer
+grows. When the Session list or the Workspace archive set changes, every pane
+whose Session is a retired volume is redirected to its newest live successor, and
+the layout is persisted. A subagent or an ordinary fork is left alone: only an
+archived or seal-date-stamped ancestor counts as a retired volume. If the
+successor is already shown in the same workspace, the pane keeps the old volume so
+one transcript is never displayed twice.
+
+## Design Studio in a browser tab
+
+Every pane header carries a link that opens Design Studio for that Session's id as
+a full page in a new browser tab, at `/dsh-design-studio/app?session=<id>` on the
+same DSH origin. The link opens with `target="_blank"` and
+`rel="noopener noreferrer"`; the multi-desktop view itself stays open in the
+original tab. Sealed volumes are redirected before the link is followed, so a pane
+that has moved to the new volume opens that volume's Design Studio.
+
 The panes live in the centre column, not in the right bar. The right bar is a
 single column pinned to the far edge, so a drop there could only ever open
 rightwards; owning the centre column is what allows a pane on any side.

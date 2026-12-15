@@ -290,6 +290,31 @@ const d1 = await dragTo('规划 2026-12-07', 0.85, 0.5); const s1 = await st()
 rec('the first drop into an empty desktop creates its first pane',
   s1.panes === 1 && s1.sessions.length === 1,
   { d1, panes: s1.panes, sessions: s1.sessions })
+// Every pane header carries the Design Studio link for its own Session, opening
+// in a new tab so the multi-desktop view stays where the reader left it.
+const designLink = await p.evaluate(() => {
+  const pane = document.querySelector('[data-pane-id]')
+  const link = pane?.querySelector('.ssp-pane-head a.ssp-pane-design')
+  if (!pane || !link) return null
+  return {
+    paneId: pane.getAttribute('data-session-id'),
+    href: link.getAttribute('href'),
+    target: link.getAttribute('target'),
+    rel: link.getAttribute('rel'),
+    label: link.getAttribute('aria-label'),
+    title: link.getAttribute('title'),
+    visible: link.getBoundingClientRect().width > 0,
+  }
+})
+rec('a pane header links to Design Studio for its own Session in a new tab',
+  designLink !== null
+    && designLink.href === `/dsh-design-studio/app?session=${encodeURIComponent(designLink.paneId)}`
+    && designLink.target === '_blank'
+    && designLink.rel === 'noopener noreferrer'
+    && designLink.label === '在新标签页打开设计台'
+    && designLink.title === designLink.label
+    && designLink.visible,
+  designLink)
 // Panes start directly below the tab strip, and the strip starts at the board's own
 // top edge: an empty band above the tabs wasted height and showed nothing.
 const chrome = await p.evaluate(() => {

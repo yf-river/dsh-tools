@@ -97,6 +97,7 @@ window.__ModuleLoader__.load({
       'drop.tooSmall': '这个窗格太小，放不下第二个；先关一个窗格',
       'pane.close': '关闭这个窗格',
       'pane.split': '在旁边再开一个会话',
+      'pane.design': '在新标签页打开设计台',
       'picker.title': '在右侧再开一个会话',
       'space.add': '新建工作区',
       'space.rename': '重命名工作区',
@@ -125,6 +126,7 @@ window.__ModuleLoader__.load({
       'drop.tooSmall': 'This pane is too small for a second one; close a pane first',
       'pane.close': 'Close this pane',
       'pane.split': 'Open another session beside this one',
+      'pane.design': 'Open Design Studio in a new tab',
       'picker.title': 'Open another session on the right',
       'space.add': 'New workspace',
       'space.rename': 'Rename workspace',
@@ -190,6 +192,8 @@ window.__ModuleLoader__.load({
 .ssp-pane-close:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .ssp-pane-split{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:15px;line-height:1;cursor:pointer}
 .ssp-pane-split:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.ssp-pane-design{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary);font-size:15px;line-height:1;cursor:pointer;text-decoration:none}
+.ssp-pane-design:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .ssp-pane-body{display:flex;flex-direction:column;flex:1;min-height:0}
 .ssp-picker-mask{position:absolute;inset:0;z-index:30;display:flex;align-items:flex-start;justify-content:center;padding-top:80px;background:color-mix(in srgb,#000 22%,transparent)}
 .ssp-picker{display:flex;flex-direction:column;width:min(420px,80%);max-height:70%;border-radius:12px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 12px 40px var(--dsw-alias-border-l2),0 0 0 1px var(--dsw-alias-border-l4);overflow:hidden}
@@ -1298,6 +1302,63 @@ window.__ModuleLoader__.load({
       return leavesOf(root).some(leaf => leaf.sessionId === sessionId)
     }
 
+    /** Matches the seal-date suffix a retired volume carries in its title. */
+    const VOLUME_TITLE = /\s\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$/
+
+    /**
+     * Whether a Session summary names a retired sealed volume.
+     *
+     * A seal archives the old volume and dates its title. Restoring an archived
+     * volume clears the archive but keeps the date, so the suffix alone still
+     * identifies history rather than a live conversation.
+     * @param summary - Session summary to classify.
+     * @param archived - Host-confirmed archived Session ids.
+     * @returns whether the summary is a retired volume.
+     */
+    function isRetiredVolume(summary, archived) {
+      if (summary === undefined) return false
+      if (archived.has(summary.id)) return true
+      const title = summary.title?.trim() ?? summary.displayTitle ?? ''
+      return VOLUME_TITLE.test(title)
+    }
+
+    /**
+     * Map each retired volume id onto its newest live successor.
+     *
+     * A seal publishes the new volume with `parentSession` pointing at the old
+     * one, so the relationship is recoverable without a plugin-owned index. An
+     * ordinary fork can share the parent link but stays a separate conversation;
+     * only an archived or date-stamped ancestor is redirected. Several live
+     * volumes may claim the same retired id (a profile restored from repeated
+     * seals), so the most recently updated one wins.
+     * @param byId - every Session summary the client knows.
+     * @param archived - Host-confirmed archived Session ids.
+     * @returns retired id -> live successor id.
+     */
+    function volumeSuccessors(byId, archived) {
+      const successors = new Map()
+      for (const summary of Object.values(byId)) {
+        if (summary === undefined || summary.origin === 'subagent') continue
+        if (archived.has(summary.id)) continue
+        const seen = new Set([summary.id])
+        let current = summary
+        while (current?.parentId !== undefined && !seen.has(current.parentId)) {
+          const parent = byId[current.parentId]
+          if (parent === undefined) break
+          seen.add(parent.id)
+          if (isRetiredVolume(parent, archived)) {
+            const previousId = successors.get(parent.id)
+            const previous = previousId === undefined ? undefined : byId[previousId]
+            if (previous === undefined || summary.updatedAt >= previous.updatedAt) {
+              successors.set(parent.id, summary.id)
+            }
+          }
+          current = parent
+        }
+      }
+      return successors
+    }
+
     /**
      * Split the leaf holding `targetId` and place `sessionId` on one side.
      *
@@ -1811,6 +1872,51 @@ window.__ModuleLoader__.load({
           return () => { listeners.delete(listener) }
         },
         /**
+         * Point panes at the live volume a seal published in place of their old one.
+         *
+         * The retired volume still exists, so `prune` keeps its pane and leaves
+         * the board reading a log that will never grow again. `successors` is
+         * empty until the list knows the new volume, and a workspace without a
+         * retired pane is left untouched so this stays cheap while a list loads.
+         * @param successors - retired id -> live successor id.
+         */
+        redirect: (successors) => {
+          if (successors.size === 0) return
+          if (lastShown !== undefined && lastShown !== null && successors.has(lastShown)) {
+            lastShown = successors.get(lastShown)
+          }
+          let changed = false
+          const next = workspaces.map(item => {
+            if (item.layout === null) return item
+            // One transcript cannot sit in two panes: if the successor is already
+            // shown in this workspace, the retired pane stays as history.
+            const held = new Set(leavesOf(item.layout).map(leaf => leaf.sessionId))
+            const walk = (node) => {
+              if (node === null) return node
+              if (node.kind === 'leaf') {
+                const target = successors.get(node.sessionId)
+                if (target === undefined || target === node.sessionId || held.has(target)) return node
+                held.delete(node.sessionId)
+                held.add(target)
+                return { ...node, sessionId: target }
+              }
+              const children = node.children.map(walk)
+              return children[0] === node.children[0] && children[1] === node.children[1]
+                ? node
+                : { ...node, children }
+            }
+            const layout = walk(item.layout)
+            if (layout === item.layout) return item
+            changed = true
+            return { ...item, layout }
+          })
+          if (!changed) return
+          workspaces = next
+          root = activeOf().layout
+          persist()
+          emit()
+        },
+        /**
          * Drop leaves whose Session no longer exists in this profile.
          *
          * A stored layout outlives the Session it names: without this a deleted
@@ -2234,7 +2340,7 @@ window.__ModuleLoader__.load({
      * @param props - subtree, title lookup, close handler, and the slot kit.
      * @returns the rendered subtree.
      */
-    function LayoutNode({ node, titleOf, onClose, onResize, closeLabel, splitLabel, openPicker, useResource, SessionProvider, renderSlot, focusedPane }) {
+    function LayoutNode({ node, titleOf, onClose, onResize, closeLabel, splitLabel, designLabel, openPicker, useResource, SessionProvider, renderSlot, focusedPane }) {
       const nodeBox = React.useRef(null)
       const firstCell = React.useRef(null)
       const secondCell = React.useRef(null)
@@ -2252,6 +2358,14 @@ window.__ModuleLoader__.load({
         },
           h('div', { className: 'ssp-pane-head' },
             h('span', { className: 'ssp-pane-title' }, titleOf(node.sessionId) || '—'),
+            h('a', {
+              className: 'ssp-pane-design',
+              href: `/dsh-design-studio/app?session=${encodeURIComponent(node.sessionId)}`,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              title: designLabel,
+              'aria-label': designLabel,
+            }, '↗'),
             h('button', {
               type: 'button',
               className: 'ssp-pane-split',
@@ -2275,7 +2389,7 @@ window.__ModuleLoader__.load({
         : { display: 'flex', flexDirection: 'column', height: '100%' }
       // `box` is deliberately not forwarded: each node owns the ref to its own
       // element, and a shared ref would be overwritten by the last child mounted.
-      const childProps = { titleOf, onClose, onResize, closeLabel, splitLabel, openPicker, useResource, SessionProvider, renderSlot, focusedPane }
+      const childProps = { titleOf, onClose, onResize, closeLabel, splitLabel, designLabel, openPicker, useResource, SessionProvider, renderSlot, focusedPane }
       return h('div', {
         className: 'ssp-group',
         ref: nodeBox,
@@ -2411,7 +2525,7 @@ window.__ModuleLoader__.load({
         }, '+'))
     }
 
-    function SplitBoard({ useResource, useSessions, SessionProvider, renderSlot, closeLabel, splitLabel, openPicker, pickerState, spaceCopy }) {
+    function SplitBoard({ useResource, useSessions, SessionProvider, renderSlot, closeLabel, splitLabel, designLabel, openPicker, pickerState, spaceCopy }) {
       const root = useLayout()
       const focusedPane = useFocus()
       // The focused pane must exist: closing it, or closing everything, leaves a
@@ -2486,7 +2600,7 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'ssp-blank' }, h('div', { className: 'ssp-blank-text' }, spaceCopy.empty))
             : h(LayoutNode, {
                 node: root, titleOf, onClose: onClosePane, onResize: resize,
-                closeLabel, splitLabel, openPicker: (id) => { pickerStore.open(id) },
+                closeLabel, splitLabel, designLabel, openPicker: (id) => { pickerStore.open(id) },
                 useResource, SessionProvider, renderSlot, focusedPane,
               })))
     }
@@ -2601,6 +2715,7 @@ window.__ModuleLoader__.load({
 
       ctx.inject(['resources', 'layout'], (scope) => {
         const sessions = ctx.get('sessions')
+        const workspaces = ctx.get('workspaces')
 
         /**
          * Wait until the Session list knows an id.
@@ -2754,6 +2869,7 @@ window.__ModuleLoader__.load({
             inject: () => ({
               closeLabel: t('pane.close'),
               splitLabel: t('pane.split'),
+              designLabel: t('pane.design'),
               pickerState: {
                 title: t('picker.title'),
                 placeholder: t('picker.placeholder'),
@@ -2877,6 +2993,11 @@ window.__ModuleLoader__.load({
                 loaded = true
               }
               const snapshot = sessions.list.getSnapshot()
+              const archived = new Set(workspaces?.list.getSnapshot().archivedSessionIds ?? [])
+              // A seal publishes a new volume under the old one; panes that still
+              // name the retired volume follow the newest live one instead of
+              // remaining stuck on a log that no longer grows.
+              paneStore.redirect(volumeSuccessors(snapshot.byId, archived))
               // Only a settled list can say a Session is gone; a loading or failed
               // one merely has not answered yet.
               const settled = snapshot.state !== 'loading' && snapshot.state !== 'error'
@@ -2904,7 +3025,12 @@ window.__ModuleLoader__.load({
               paneStore.prune(alive, settled)
             }
             prune()
-            return sessions.list.subscribe(prune)
+            const stopSessions = sessions.list.subscribe(prune)
+            const stopWorkspaces = workspaces?.list.subscribe(prune)
+            return () => {
+              stopSessions()
+              if (stopWorkspaces !== undefined) stopWorkspaces()
+            }
           }, 'session-split: prune layout')
         })
       })
@@ -2913,7 +3039,7 @@ window.__ModuleLoader__.load({
     return {
       // `remote.sessionStatus` declares the reading namespace the pane reads marks
       // through; without it the property is refused at runtime.
-      inject: ['slots', 'locale', 'resources', 'sessions', 'layout', 'shortcuts', 'remote', 'remote.sessionStatus'],
+      inject: ['slots', 'locale', 'resources', 'sessions', 'workspaces', 'layout', 'shortcuts', 'remote', 'remote.sessionStatus'],
       apply,
     }
   },
