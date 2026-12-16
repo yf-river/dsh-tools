@@ -91,6 +91,10 @@ ChainWeaver 的完整产品 bundle：独立发展的 Superagent（任务、来�
 
 **边界**：只发最后一轮的用户输入与 AI 最终回答，不读工具调用与推理过程；发送前脱敏，输出做净化与语义过滤；不写会话日志。代价是每个完成回合多一次有界辅助调用。
 
+### [dsh-memory-monitor](./plugins/dsh-memory-monitor/README.md)
+
+在「设置」里增加一个「内存监控」页面：定期采样 Host 进程的堆内存、常驻内存、服务 cgroup 总内存和子进程内存，显示最近采样历史；堆使用率越过阈值时记录状态变化，并通过企业微信等告警渠道主动通知。堆上限提升后仍会持续增长，这个插件用来在 OOM 之前提前看到趋势。
+
 ### [dsh-restart-button](./plugins/dsh-restart-button/README.md)
 
 在 设置 → 插件 增加一个「重启」页面。点击后由守护进程重新拉起 dsh，页面等待服务恢复并自动重载。

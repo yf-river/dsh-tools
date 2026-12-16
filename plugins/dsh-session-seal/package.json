@@ -21,12 +21,14 @@
     ".": "./index.js",
     "./client": "./client.js",
     "./seal-core": "./seal-core.js",
+    "./auto-seal": "./auto-seal.js",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
     "client.js",
     "seal-core.js",
+    "auto-seal.js",
     "cordis.patch.yml",
     "locale/*.json",
     "README.md"

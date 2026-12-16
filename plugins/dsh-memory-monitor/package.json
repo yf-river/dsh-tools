@@ -1,0 +1,52 @@
+{
+  "name": "@yf-river/dsh-memory-monitor",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Monitors the DSH Host process heap, resident memory, service cgroup total, and child-process RSS, with a Settings page for live status and recent history.",
+  "keywords": [
+    "dsh-plugin",
+    "monitor",
+    "memory",
+    "diagnostics",
+    "operations"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yf-river/dsh-tools.git",
+    "directory": "plugins/dsh-memory-monitor"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./sampler": "./sampler.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "sampler.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

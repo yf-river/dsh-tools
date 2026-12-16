@@ -1,0 +1,11 @@
+# Adds a memory monitor page under Settings and one authenticated status route.
+# No shipped row is replaced: this bundle only adds observability.
+- insert:
+    - id: memory-monitor
+      name: '@yf-river/dsh-memory-monitor'
+      config:
+        enabled: true
+        intervalMs: 60000
+        historySize: 120
+        heapWarnRatio: 0.75
+        heapCriticalRatio: 0.9

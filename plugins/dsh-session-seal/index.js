@@ -20,6 +20,10 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { createAutoSealer, resolveAutoConfig } from './auto-seal.js'
 import { buildSealSeed, currentModelRoute, SealCoreError } from './seal-core.js'
 
 /** Route the Client posts a seal request to. */
@@ -136,18 +140,83 @@ class SealError extends Error {
 }
 
 /**
+ * Directory holding the durable automatic-seal journal.
+ * @returns {string} an absolute path under the Harness home.
+ */
+function autoJournalDir() {
+  const home = typeof process.env.DSH_HOME === 'string' && process.env.DSH_HOME.trim() !== ''
+    ? process.env.DSH_HOME.trim()
+    : join(homedir(), '.dsh')
+  return join(home, 'storages', 'session-seal')
+}
+
+/**
+ * Mirror automatic-seal decisions into the Host logger and a durable journal.
+ *
+ * The Host logger's exporter is deployment-owned and a bare console exporter
+ * shows nothing at the default level, so the journal is the record an operator
+ * reads after an automatic restart.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - the Host plugin context.
+ * @returns {{ info: (message: string) => void, warn: (message: string) => void }} the logger.
+ */
+function createAutoLogger(ctx) {
+  const dir = autoJournalDir()
+  const write = (level, message) => {
+    try {
+      mkdirSync(dir, { recursive: true })
+      appendFileSync(join(dir, 'journal.log'), `${new Date().toISOString()} ${level} ${message}\n`)
+    } catch {
+      // The journal is diagnostics; a failure to write must not block sealing.
+    }
+  }
+  return {
+    info(message) {
+      ctx.logger?.info?.(message)
+      write('info', message)
+    },
+    warn(message) {
+      ctx.logger?.warn?.(message)
+      write('warn', message)
+    },
+  }
+}
+
+/**
  * Mount the seal route and its Host operations.
  * @param {import('@deepseek-ai/cordis').Context} ctx - the Host plugin context.
+ * @param {object} [config] - optional plugin configuration.
  */
-export function apply(ctx) {
+export function apply(ctx, config) {
+  const autoConfig = resolveAutoConfig(config)
+  const sealing = new Set()
+
   /**
    * Seal one Session: build the smaller log, publish it as a new Agent, then
-   * move the user's placement across and retire the old volume.
+   * move the user's placement across and retire the old volume. Refuses a
+   * second seal of the same Session while one is already in progress.
    * @param {import('@deepseek-ai/dsh-session').SessionId} sessionId - the volume to seal.
    * @param {{ dryRun?: boolean }} options - report only, without writing.
    * @returns {Promise<object>} the seal report.
    */
   const seal = async (sessionId, options = {}) => {
+    if (sealing.has(sessionId)) {
+      throw new SealError('BUSY', 'this session is already being sealed')
+    }
+    sealing.add(sessionId)
+    try {
+      return await sealNow(sessionId, options)
+    } finally {
+      sealing.delete(sessionId)
+    }
+  }
+
+  /**
+   * The seal implementation, called only through the per-Session guard above.
+   * @param {import('@deepseek-ai/dsh-session').SessionId} sessionId - the volume to seal.
+   * @param {{ dryRun?: boolean }} options - report only, without writing.
+   * @returns {Promise<object>} the seal report.
+   */
+  const sealNow = async (sessionId, options = {}) => {
     const agents = ctx.get('agents')
     if (agents === undefined) throw new SealError('NO_AGENTS', 'the Agent registry is not mounted')
     const persistence = ctx.get('sessionPersistence')
@@ -434,6 +503,30 @@ export function apply(ctx) {
       }
     }
     return title
+  }
+
+  const autoLogger = createAutoLogger(ctx)
+  const autoSealer = createAutoSealer({ ctx, seal, config: autoConfig, logger: autoLogger })
+  ctx.effect(() => {
+    const disposeStatus = ctx.on('agent/status', ({ agent, status }) => {
+      if (status !== 'idle') return
+      if (!autoConfig.enabled) return
+      void autoSealer.checkSession(agent.id).catch((error) => {
+        autoLogger.warn(`session-seal: idle check failed for "${String(agent.id)}": ${String(error)}`)
+      })
+    }, { global: true })
+    autoSealer.start()
+    return () => {
+      disposeStatus?.()
+      autoSealer.dispose()
+    }
+  }, 'session-seal: auto seal')
+
+  if (autoConfig.enabled) {
+    autoLogger.info(
+      `session-seal: auto seal enabled (threshold ${(autoConfig.thresholdBytes / (1024 * 1024)).toFixed(1)} MiB, `
+      + `scan every ${String(Math.round(autoConfig.scanIntervalMs / 1000))} s, restart after seal: ${String(autoConfig.restartAfterSeal)})`,
+    )
   }
 
   ctx.inject(['webServer', 'connection'], (host) => {

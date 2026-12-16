@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Memory monitor",
+    "description": "Adds a memory monitor page under Settings: periodically samples the Host heap, resident memory, service cgroup total, and child-process memory so growth and OOM risk are visible before an outage."
+  }
+}
