@@ -94,37 +94,6 @@
       "note": "移植自 GPT Researcher；上游是 Python 项目，仅作思路对照，代码不可直接吸收"
     },
     {
-      "id": "dsh-lens",
-      "name": "上下文洞察与费用",
-      "localPath": "plugins/dsh-lens",
-      "upstreams": [
-        {
-          "id": "context",
-          "label": "上下文洞察",
-          "url": "https://github.com/bowenliang123/dsh-context",
-          "branch": "main",
-          "subdir": "",
-          "baselineSha": "",
-          "protectedPaths": []
-        },
-        {
-          "id": "cost-meter",
-          "label": "费用计量",
-          "url": "https://github.com/Han-1413141/dsh-cost-meter",
-          "branch": "master",
-          "subdir": "",
-          "baselineSha": "",
-          "protectedPaths": []
-        }
-      ],
-      "protectedPaths": [
-        "package.json",
-        "cordis.patch.yml"
-      ],
-      "enabled": true,
-      "note": "装配 dsh-context 与 dsh-cost-meter；两条上游分别跟踪"
-    },
-    {
       "id": "dsh-mobile",
       "name": "手机远程访问",
       "localPath": "plugins/dsh-mobile",

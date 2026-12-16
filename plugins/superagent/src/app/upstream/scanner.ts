@@ -272,7 +272,7 @@ export async function matchBaseline(entry: RegistryEntry, source: UpstreamSource
     scored.push({ sha: commitSha, score })
     if (score > best.score) best = { baselineSha: commitSha, score, scanned: best.scanned }
   }
-  // 本地是融合产物（例如 dsh-lens 装配两个上游）时，任何上游提交的树都对不上。
+  // 本地是融合产物（例如一个插件装配两个上游）时，任何上游提交的树都对不上。
   // 这种情况退到「从现在开始跟踪」：以当前 HEAD 为基线，只跟踪之后的提交，
   // 否则这类插件永远无法纳管，只能靠人手填 SHA。
   if (best.score < 0.6 || best.baselineSha === '')

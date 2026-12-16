@@ -75,8 +75,6 @@ it('首次打开从随包 seed 初始化注册表，保存后可回读', async (
   const { store } = await harness()
   const registry = await store.registry()
   expect(registry.plugins.length).toBeGreaterThan(0)
-  const lens = registry.plugins.find(item => item.id === 'dsh-lens')
-  expect(lens?.upstreams.map(source => source.id)).toEqual(['context', 'cost-meter'])
   const superagent = registry.plugins.find(item => item.id === 'superagent')
   expect(superagent?.upstreams[0]?.url).toContain('multica')
   // 已删除的插件不会再出现在默认注册表里。

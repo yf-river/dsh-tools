@@ -57,16 +57,16 @@ it('打开页面读取快照与待吸收清单，并展示插件、上游与条�
 
 it('一个插件列两条上游时都能看到，标签各按自己的状态显示', async () => {
   server.upstream.plugins = [{
-    id: 'dsh-lens', name: '上下文洞察与费用', localPath: 'plugins/dsh-lens',
-    localDirectory: '/tmp/dsh-superagent-repo/plugins/dsh-lens', protectedPaths: ['package.json'],
+    id: 'upstream-demo', name: '上游演示', localPath: 'plugins/upstream-demo',
+    localDirectory: '/tmp/dsh-superagent-repo/plugins/upstream-demo', protectedPaths: ['package.json'],
     enabled: true, note: '', status: 'pending', pending: 2, adopted: 0, ignored: 0,
     sources: [
       { id: 'context', label: '上下文洞察', url: 'https://github.com/bowenliang123/dsh-context', branch: 'main',
-        subdir: '', baselineSha: 'a'.repeat(40), protectedPaths: [], pluginId: 'dsh-lens', localDirectory: '/tmp',
+        subdir: '', baselineSha: 'a'.repeat(40), protectedPaths: [], pluginId: 'upstream-demo', localDirectory: '/tmp',
         cursorSha: 'b'.repeat(40), headSha: 'b'.repeat(40), lastScanAt: '', status: 'pending', error: '',
         activeRunId: '', pending: 1, adopted: 0, ignored: 0 },
       { id: 'cost-meter', label: '费用计量', url: 'https://github.com/Han-1413141/dsh-cost-meter', branch: 'master',
-        subdir: '', baselineSha: 'c'.repeat(40), protectedPaths: [], pluginId: 'dsh-lens', localDirectory: '/tmp',
+        subdir: '', baselineSha: 'c'.repeat(40), protectedPaths: [], pluginId: 'upstream-demo', localDirectory: '/tmp',
         cursorSha: '', headSha: '', lastScanAt: '', status: 'error', error: '网络不可达',
         activeRunId: '', pending: 1, adopted: 0, ignored: 0 },
     ],
