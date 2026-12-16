@@ -1992,6 +1992,42 @@ export function apply(ctx) {
     }
   }
 
+  /**
+   * 独立标签页的「加入对话」：页面里没有 DSH 的输入框，这里直接把文字发进会话。
+   * 相当于右侧栏把内容放进输入框再点发送；准入沿用 admit 的主人规则。
+   */
+  async function askRoute(req, res) {
+    if (!admit(req, res)) return
+    if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' })
+    let body
+    try { body = await readBody(req) } catch (e) { return json(res, 400, { error: e.message }) }
+    const session = String(body.session || '')
+    const text = String(body.text || '')
+    if (!session) return json(res, 400, { error: 'missing session' })
+    if (!text.trim()) return json(res, 400, { error: 'empty message' })
+    const controller = ctx && typeof ctx.get === 'function' ? ctx.get('sessionController') : null
+    if (!controller || typeof controller.prompt !== 'function') return json(res, 503, { error: 'session unavailable' })
+    const requestId = typeof body.requestId === 'string' && body.requestId ? body.requestId : crypto.randomUUID()
+    const request = {
+      requestId,
+      sessionId: session,
+      mode: 'queue',
+      content: [{ type: 'text', text }],
+      ...(typeof body.clientTimeZone === 'string' && body.clientTimeZone ? { clientTimeZone: body.clientTimeZone } : {}),
+    }
+    try {
+      await controller.prompt(request, new AbortController().signal)
+      json(res, 200, { ok: true, requestId })
+    } catch (e) {
+      const code = e && typeof e.code === 'string' ? e.code : ''
+      if (code === 'session/not-found') return json(res, 404, { error: 'session not found' })
+      if (code === 'session/agent-busy') return json(res, 409, { error: e && e.message ? e.message : 'session busy' })
+      if (code === 'gateway/bad-request' || code === 'session/invalid-time-zone') return json(res, 400, { error: e && e.message ? e.message : 'bad request' })
+      log(e)
+      json(res, 500, { error: e && e.message ? e.message : 'prompt failed' })
+    }
+  }
+
   async function revealRoute(req, res) {
     if (!admit(req, res)) return
     if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' })
@@ -2176,7 +2212,7 @@ export function apply(ctx) {
   }
   const mk = createMarketRoutes({ admit, readBody, json, tracker, library, market, open, systemsDir: SYSTEMS_DIR, renderMarketThumb: lib.renderMarketThumb, log, sessionCwd, snapshot: marketSnapshot })
 
-  const routes = { dropreader: dropReaderRoute, importhtml: importHtmlRoute, works: lib.works, workthumb: lib.workthumb, scrthumb: canvasThumbs.route, verthumb: canvasThumbs.verRoute, pack: lib.pack, usezip: lib.usezip, ghauth: lib.ghauth, submit: lib.submit, inspire: lib.inspire, inspimg: lib.inspimg, ...mk, state, open: openRoute, view: viewRoute, close: closeRoute, history: historyRoute, colors: colorsRoute, showcase: showcaseRoute, art: artRoute, motion: motionRoute, rules: rulesRoute, comps: compsRoute, restore: restoreRoute, replay: transactionRoute('replay'), layout: transactionRoute('layout'), screenop: transactionRoute('screenop'), hidden: hiddenRoute, edit: editRoute, style: styleRoute, sharecheck: shareCheckRoute, compcheck: compCheckRoute, drift: driftRoute, states: statesRoute, bundle: bundleRoute, ref: refRoute, export: exportRoute, doc: docRoute, htmlpack: htmlPackRoute, pubshare: pubShareRoute, reveal: revealRoute, phone: phoneRoute, check: checkRoute, locate: locateRoute, tweak: tweakRoute, fonts: fontsRoute, mocksave: mockSaveRoute, systems: systemsRoute, frames: framesRoute, systhumb: systhumbRoute, project: projectRoute, impl: implRoute, implcmp: implCmpRoute, renderreply: renderReplyRoute, implshot: implShotRoute }
+  const routes = { dropreader: dropReaderRoute, importhtml: importHtmlRoute, works: lib.works, workthumb: lib.workthumb, scrthumb: canvasThumbs.route, verthumb: canvasThumbs.verRoute, pack: lib.pack, usezip: lib.usezip, ghauth: lib.ghauth, submit: lib.submit, inspire: lib.inspire, inspimg: lib.inspimg, ...mk, state, open: openRoute, view: viewRoute, close: closeRoute, history: historyRoute, colors: colorsRoute, showcase: showcaseRoute, art: artRoute, motion: motionRoute, rules: rulesRoute, comps: compsRoute, restore: restoreRoute, replay: transactionRoute('replay'), layout: transactionRoute('layout'), screenop: transactionRoute('screenop'), hidden: hiddenRoute, edit: editRoute, style: styleRoute, sharecheck: shareCheckRoute, compcheck: compCheckRoute, drift: driftRoute, states: statesRoute, bundle: bundleRoute, ref: refRoute, ask: askRoute, export: exportRoute, doc: docRoute, htmlpack: htmlPackRoute, pubshare: pubShareRoute, reveal: revealRoute, phone: phoneRoute, check: checkRoute, locate: locateRoute, tweak: tweakRoute, fonts: fontsRoute, mocksave: mockSaveRoute, systems: systemsRoute, frames: framesRoute, systhumb: systhumbRoute, project: projectRoute, impl: implRoute, implcmp: implCmpRoute, renderreply: renderReplyRoute, implshot: implShotRoute }
   for (const [key, handler] of Object.entries(routes)) {
     ctx.effect(() => ctx.webServer.register({
       kind: 'exact',

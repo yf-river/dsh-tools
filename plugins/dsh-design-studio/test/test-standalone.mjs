@@ -36,12 +36,21 @@ const ctx = {
   effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d); return () => {} },
   get(k) {
     if (k === 'clientModules') return { graph: () => graph }
+    if (k === 'sessionController') return sessionController
     return null
   },
   on() {},
   webServer: {
     getOrigin: () => 'http://127.0.0.1:8081',
     register: (r) => { routes.set(r.path, r.handler); return () => {} },
+  },
+}
+let prompts = []
+const sessionController = {
+  prompt(request, signal) {
+    if (!signal || typeof signal.throwIfAborted !== 'function') throw new Error('prompt requires a signal')
+    prompts.push(request)
+    return Promise.resolve({ accepted: true })
   },
 }
 
@@ -105,6 +114,53 @@ check('模块图里没有设计台：明确的错误页', noEntry.status === 503
 graph = saved
 
 for (const d of disposers) { try { d() } catch { /* 收尾 */ } }
+
+// ── 独立页「加入对话」：POST /dsh-design-studio/api/ask ────────────────────
+const askHandler = routes.get('/dsh-design-studio/api/ask')
+if (!askHandler) {
+  check('插件注册了独立页的发送消息路由', false)
+} else {
+  const askCall = (body, { method = 'POST', peer, headers = {} } = {}) => new Promise((resolve) => {
+    const raw = body === undefined ? '' : JSON.stringify(body)
+    const req = {
+      url: '/dsh-design-studio/api/ask', method,
+      headers: { 'accept-language': 'zh-CN', host: '127.0.0.1:8081', 'content-type': 'application/json', ...headers },
+      socket: { remoteAddress: '127.0.0.1' },
+      on(event, fn) {
+        if (event === 'data') fn(Buffer.from(raw))
+        if (event === 'end') fn()
+      },
+    }
+    const res = {
+      headersSent: false,
+      writeHead(code, h) { this.status = code; this.headers = h || {}; this.headersSent = true },
+      setHeader() {}, getHeader() {},
+      end(b) { resolve({ status: this.status, headers: this.headers, body: b ? String(b) : '' }) },
+    }
+    Promise.resolve(askHandler(req, res, peer)).catch((e) => resolve({ status: 0, headers: {}, body: '', error: e.message }))
+  })
+
+  prompts = []
+  const ok = await askCall({ session: 'session-1', text: '把标题改大一点', requestId: 'req-1' }, { peer: owner })
+  check('主人 POST 文字：200 并交给 sessionController.prompt', ok.status === 200 && ok.body.includes('"ok":true') && prompts.length === 1, `${ok.status} ${ok.body.slice(0, 120)}`)
+  check('发送内容：queue 模式、带 requestId 的文本段', prompts[0]?.sessionId === 'session-1' && prompts[0]?.mode === 'queue' && prompts[0]?.requestId === 'req-1' && prompts[0]?.content?.[0]?.type === 'text' && prompts[0]?.content?.[0]?.text === '把标题改大一点')
+
+  const blank = await askCall({ session: 'session-1', text: '   ' }, { peer: owner })
+  check('空白消息：400 不发给会话', blank.status === 400 && prompts.length === 1, `${blank.status}`)
+  const noSid = await askCall({ text: 'hi' }, { peer: owner })
+  check('缺 session：400', noSid.status === 400, `${noSid.status}`)
+  const getAsk = await askCall({ session: 'session-1', text: 'hi' }, { method: 'GET', peer: owner })
+  check('GET 发送：405', getAsk.status === 405, `${getAsk.status}`)
+  const guestAsk = await askCall({ session: 'session-1', text: 'hi' }, { peer: { id: 'peer-g', principal: { kind: 'guest' } } })
+  check('非主人发送：403', guestAsk.status === 403 && prompts.length === 1, `${guestAsk.status}`)
+  const noPeerAsk = await askCall({ session: 'session-1', text: 'hi' }, { headers: { host: '192.168.168.226:3080' } })
+  check('局域网来源没有 Peer 发送：403', noPeerAsk.status === 403, `${noPeerAsk.status}`)
+
+  // 独立页携带的 inputActions 会把文字送进这个接口
+  const page = await call({ peer: owner })
+  check('独立页给 PreviewTab 传了 inputActions', page.body.includes('inputActions:makeInputActions()') && page.body.includes("fetch('/dsh-design-studio/api/ask'"))
+}
+
 fs.rmSync(home, { recursive: true, force: true })
 
 console.log(`\n${pass} passed, ${fail} failed`)
