@@ -20,7 +20,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { totalUsageTokens } from './usage-totals.js'
 import * as zlib from 'node:zlib'
 import { hasRecordedQuotes, findRecordedQuote } from './dynamic-pricing.js'
-import { attemptUsage, inheritedPrefixLength, DS_BOT_USAGE_EVENT } from './session-billing-events.js'
+import { attemptUsage, inheritedPrefixLength, isSealedVolumeHeader, DS_BOT_USAGE_EVENT } from './session-billing-events.js'
 import { tierFor, costOf, providerPriceEntryFor, usdFromCost, isWrapperProviderId, wrapperUpstreamProvider, responseModelOfEvent, resolveResponseModelFallback } from './pricing.js'
 import { Ledger, sanitizeConfig, localDayKey, zeroDay, splitLedgerApiCost } from './store.js'
 import { billingClassOf, enabledPlanSetOf, planProviderIdOf, isRoutedThirdPartyCall, appendHourBucket, planUsageFingerprint, HOUR_BUCKET_RETENTION_MS, localMidnightMs } from './plan-billing.js'
@@ -1787,9 +1787,15 @@ function subtractBucketInto(target, source) {
   target.cacheWrite = Math.max(0, (target.cacheWrite ?? 0) - (source.cacheWrite ?? 0))
   target.reasoning = Math.max(0, (target.reasoning ?? 0) - (source.reasoning ?? 0))
   target.calls = Math.max(0, (target.calls ?? 0) - (source.calls ?? 0))
-  target.cost = Math.max(0, (target.cost ?? 0) - (source.cost ?? 0))
+  const previousCost = target.cost ?? 0
+  const previousApi = target.apiCost ?? previousCost
+  target.cost = Math.max(0, previousCost - (source.cost ?? 0))
   if (target.apiCost !== undefined || source.apiCost !== undefined) {
-    target.apiCost = Math.max(0, (target.apiCost ?? target.cost ?? 0) - (source.apiCost ?? source.cost ?? 0))
+    target.apiCost = Math.max(0, previousApi - (source.apiCost ?? source.cost ?? 0))
+  }
+  for (const field of FX_FIELDS) {
+    if (!Number.isFinite(target[field])) continue
+    target[field] = Math.max(0, target[field] - (Number(source[field]) || 0))
   }
 }
 
@@ -1863,6 +1869,112 @@ export async function repairForkSeed(ledger, sessionsRoot, sessionSource = null)
           if (current !== null && typeof current === 'object') subtractBucketInto(current, bucket)
         }
       }
+      touched = true
+      result.days += 1
+    }
+    if (touched) {
+      result.sessions += 1
+      ledger.scheduleWrite()
+    }
+  }
+  return result
+}
+
+/**
+ * 封卷新卷重复计费一次性清洗(dsh-session-seal):封卷通过 isSeeded:false +
+ * parentSession 创建新卷,日志前缀是拷贝来的父会话历史(时间早于 createdAt),
+ * 旧判定按 seedLength=0 把这段前缀当成了新卷自己的用量。本函数只处理能从
+ * 旧版回放完整复现的污染桶:账本桶的五桶 + calls + cost 与「前缀+自己」的
+ * 旧版回放一致且不等于「仅自己」的回放时,才扣回前缀种子量;其余(已清洗、
+ * 有残差或已被其它修复改动过的)一律不碰,因此重跑也不会重复扣减。
+ * @param ledger - 已打开的账本。
+ * @param sessionsRoot - 宿主会话根目录($DSH_HOME/sessions)。
+ * @param sessionSource - 可选统一会话记录源(T3,better-session/RDB)。
+ * @returns { sessions, days, scanned, calls, cost } 受影响的会话数、日期数、扫描数,扣除的调用数与 USD 金额。
+ */
+export async function repairSealedVolumeSeed(ledger, sessionsRoot, sessionSource = null) {
+  checkBackfillActive(ledger, sessionSource)
+  const result = { sessions: 0, days: 0, scanned: 0, calls: 0, cost: 0 }
+  const hasSource = sessionSource !== null && sessionSource !== undefined
+  const entries = hasSource
+    ? (await sessionSource.listSessions()).map(row => (typeof row === 'string' ? row : row?.id)).filter(id => typeof id === 'string' && id.length > 0)
+    : listSessionLogs(sessionsRoot)
+  const matches = (bucket, expected) => bucket !== null && typeof bucket === 'object'
+    && expected !== null && typeof expected === 'object'
+    && usageFields.every(field => Math.abs((Number(bucket[field]) || 0) - (Number(expected[field]) || 0)) <= 1e-9)
+  // Scale the recorded amounts by how the ledger priced this bucket against the
+  // old replay, so the subtraction keeps the bucket's own amounts consistent.
+  const deductionOf = (seedBucket, ledgerBucket, legacyBucket) => {
+    const out = {}
+    for (const field of usageFields) out[field] = seedBucket[field] ?? 0
+    const scale = field => {
+      const ledgerValue = Number(ledgerBucket?.[field])
+      if (!Number.isFinite(ledgerValue)) return null
+      const legacyValue = Number(legacyBucket?.[field])
+      if (Number.isFinite(legacyValue) && legacyValue > 0) return ledgerValue / legacyValue
+      return ledgerValue === 0 ? 0 : 1
+    }
+    const costScale = scale('cost') ?? 1
+    out.cost = (seedBucket.cost ?? 0) * costScale
+    out.apiCost = (seedBucket.apiCost ?? seedBucket.cost ?? 0) * (scale('apiCost') ?? costScale)
+    for (const field of FX_FIELDS) {
+      if (!Number.isFinite(Number(ledgerBucket?.[field]))) continue
+      out[field] = (seedBucket[field] ?? 0) * (scale(field) ?? costScale)
+    }
+    return out
+  }
+  for (const entry of entries) {
+    if ((result.scanned += 1) % 8 === 0) await new Promise(resolve => setImmediate(resolve))
+    checkBackfillActive(ledger, sessionSource)
+    let records
+    try {
+      records = hasSource ? await sessionSource.readRecords(entry) : await readSessionRecordsAsync(entry)
+    } catch (error) {
+      checkBackfillActive(ledger, sessionSource)
+      if (error?.code === 'CM_SQLITE_HISTORY_READ') throw error
+      continue
+    }
+    checkBackfillActive(ledger, sessionSource)
+    if (!Array.isArray(records)) continue
+    const header = records.find(r => r?.type === 'session')
+    if (!isSealedVolumeHeader(header)) continue
+    let replayed, legacy
+    try {
+      replayed = replaySessionRecords(records, ledger.config, null)
+      const legacyRecords = records.map(row => row === header
+        ? { ...header, parentSession: undefined, seedLength: undefined, length: undefined } : row)
+      legacy = replaySessionRecords(legacyRecords, ledger.config, null)
+    } catch {
+      continue
+    }
+    if (replayed.sessionId.length === 0) continue
+    let touched = false
+    for (const [date, pm] of Object.entries(replayed.seedDays)) {
+      const day = ledger.days[date]
+      if (day === null || typeof day !== 'object') continue
+      const session = Array.isArray(day.sessions) ? day.sessions.find(s => s?.id === replayed.sessionId) : null
+      if (session === undefined || session === null) continue
+      const accepted = {}
+      for (const [providerKey, seedBucket] of Object.entries(pm)) {
+        if (!(seedBucket.calls > 0)) continue
+        const ledgerBucket = session.byProviderModel?.[providerKey]
+        if (!matches(ledgerBucket, legacy.days[date]?.[providerKey])) continue
+        if (matches(ledgerBucket, replayed.days[date]?.[providerKey])) continue
+        const deduction = deductionOf(seedBucket, ledgerBucket, legacy.days[date]?.[providerKey])
+        accepted[providerKey] = deduction
+        if (session.byProviderModel !== null && typeof session.byProviderModel === 'object') subtractBucketInto(session.byProviderModel[providerKey], deduction)
+        if (day.byProviderModel !== null && typeof day.byProviderModel === 'object') {
+          const dayBucket = day.byProviderModel[providerKey]
+          if (dayBucket !== null && typeof dayBucket === 'object') subtractBucketInto(dayBucket, deduction)
+        }
+        result.calls += seedBucket.calls ?? 0
+      }
+      const keys = Object.keys(accepted)
+      if (keys.length === 0) continue
+      const totals = sumDayMap(accepted)
+      result.cost += totals.cost
+      subtractBucketInto(session, totals)
+      subtractBucketInto(day, totals)
       touched = true
       result.days += 1
     }

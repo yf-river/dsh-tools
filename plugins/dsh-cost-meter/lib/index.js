@@ -35,7 +35,8 @@ import { createCommandCodeAuth, hasConfiguredCommandCodeAccount, saveCommandCode
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { Ledger, resolveAccountBilling, applyConfigPatch, localDayKey, pickBalanceInfo, reconcileBalanceDelta, zeroDay, splitLedgerApiCost, repairLedgerPricing, dedupeWrapperProviderDays, unpriceLocalOriginModels, stripSecrets, stripSecretPatch, secretRefOf, readSecret, writeSecret, SECRET_TARGETS, looksLikeSecretHeaderValue } from './store.js'
-import { backfillLegacyLedger, importLegacyHistory, repairForkSeed, repairProviderDupes, recomputeLedgerPricingBasis, repairPlanHourBuckets } from './backfill.js'
+import { backfillLegacyLedger, importLegacyHistory, repairForkSeed, repairSealedVolumeSeed, repairProviderDupes, recomputeLedgerPricingBasis, repairPlanHourBuckets } from './backfill.js'
+import { isSealedVolumeHeader } from './session-billing-events.js'
 import { createExchangeRateRefresh } from './exchange-rate-refresh.js'
 import { displayUsd, fxRatesOf } from './exchange-rates.js'
 import { createLlmStreamBilling } from './billing-stream.js'
@@ -481,6 +482,9 @@ const usageProjectionStateSchema = z.object({
   // seedDeducted 标记影子是否已扣回(多 end-seed 场景的延迟扣除)。
   seedLength: z.number().optional(),
   seedDeducted: z.boolean().optional(),
+  // 封卷新卷(dsh-session-seal):isSeeded:false + parentSession,但日志开头是
+  // 拷贝来的父会话历史(时间早于 createdAt),需要从首个新卷事件处切开。
+  sealedVolume: z.boolean().optional(),
   // 指纹窗口去重的滚动状态(issue #76):近期 (model, 五桶指纹) 列表,10s 窗,
   // w=1 表示包装层改挂样本。有界(fold 内截断 ≤25),旧 checkpoint 缺省视为空。
   recent: z.array(z.object({
@@ -591,13 +595,17 @@ function makeCostUsageProjection(ledger) {
     // 普通重启也追加 end-seed，不能把恢复前已付费的调用当作 fork 种子扣掉。
     // v13 (#558):配置模型无法识别计价时回落到 assistant/message.source.replayState.response.responseModel。
     // v14: when the host supplies an exact prefix, event sequence decides ownership.
-    stateVersion: 14,
+    // v15: sealed volumes (isSeeded:false with a copied parent prefix) are cut at
+    // the first event created in the new volume.
+    stateVersion: 15,
     init: (header, inheritedEventCount) => {
       const known = Number.isInteger(inheritedEventCount) && inheritedEventCount >= 0
-      const boundary = known ? inheritedEventCount : -1
+      const sealedVolume = isSealedVolumeHeader(header)
+      const boundary = sealedVolume ? -1 : known ? inheritedEventCount : -1
       return { sessionId: header?.id ?? '', provider: 'deepseek', model: 'default', totals: zeroBuckets(), byModel: {}, byProviderModel: {}, last: null,
         createdAt: Number(header?.createdAt) || 0, seedEndSeq: boundary, shadow: emptyShadow(),
-        seedLength: boundary, seedDeducted: known, recent: [] }
+        seedLength: boundary, seedDeducted: sealedVolume ? false : known, recent: [],
+        ...(sealedVolume ? { sealedVolume: true } : {}) }
     },
     apply(state, event) {
       if (event.type === 'step/start' && Number.isFinite(event.time)) return { ...state, stepStart: { key: `${event.data?.turn ?? 0}:${event.data?.step ?? 0}`, at: event.time } }
@@ -616,10 +624,11 @@ function makeCostUsageProjection(ledger) {
       // ③ 旧宿主兼容:仍按 time < createdAt 过滤(v1.5.34 起的旧规则)。
       if (event.type === 'session') {
         const created = Number(event.createdAt ?? event.data?.createdAt ?? event.header?.createdAt)
+        const sealedVolume = isSealedVolumeHeader(event) || isSealedVolumeHeader(event.data) || isSealedVolumeHeader(event.header)
         // seedLength 仅取显式字段;旧版 fork 头曾用 length 表示种子长度,仅当 header 携带
         // parentSession(即确认为 fork 会话)时才回退 length,避免普通会话的 length(日志总长度)被误作种子边界(issue #63)。
         let rawSeedLen = event.seedLength ?? event.data?.seedLength ?? event.header?.seedLength ?? -1
-        if (!(Number.isFinite(Number(rawSeedLen)) && Number(rawSeedLen) > 0)) {
+        if (!(Number.isFinite(Number(rawSeedLen)) && Number(rawSeedLen) > 0) && !sealedVolume) {
           const isFork = event.parentSession != null || event.data?.parentSession != null || event.header?.parentSession != null
           if (isFork) rawSeedLen = event.length ?? event.data?.length ?? event.header?.length ?? -1
         }
@@ -630,16 +639,27 @@ function makeCostUsageProjection(ledger) {
           next = { ...next, createdAt: created }
           changed = true
         }
-        if (Number.isFinite(seedLen) && seedLen > 0 && seedLen !== state.seedLength) {
+        if (sealedVolume && next.sealedVolume !== true) {
+          next = { ...next, sealedVolume: true, seedDeducted: false, seedLength: -1, seedEndSeq: -1 }
+          changed = true
+        }
+        if (Number.isFinite(seedLen) && seedLen > 0 && seedLen !== next.seedLength) {
           next = { ...next, seedLength: seedLen }
           // seedLength 即边界(seq < seedLength 为种子)
-          if (seedLen > (next.seedEndSeq ?? -1)) next = { ...next, seedEndSeq: seedLen }
+          if (seedLen > (next.seedEndSeq ?? -1)) next = { ...next, seedEndSeq: seedLen, seedDeducted: next.seedDeducted === true ? false : next.seedDeducted }
           changed = true
         }
         if (changed) return next
         return state
       }
       if (event.type === 'session/end-seed') {
+        if (state.sealedVolume === true) {
+          const seq = Number(event.seq)
+          const eventMs = Number(event.time)
+          if (state.seedDeducted === true || state.seedEndSeq >= 0 || !Number.isFinite(seq) || seq < 0) return state
+          if (!(state.createdAt > 0) || !Number.isFinite(eventMs) || eventMs < state.createdAt) return state
+          return deductShadow({ ...state, seedLength: seq, seedEndSeq: seq })
+        }
         if (state.seedDeducted === true) return state
         const seq = Number(event.seq)
         if (!Number.isFinite(seq) || seq < 0) return state
@@ -654,6 +674,14 @@ function makeCostUsageProjection(ledger) {
       }
       const eventMs = Number(event.time)
       const eventSeq = Number(event.seq)
+      // 封卷新卷:拷贝前缀时间早于 createdAt,首个达到/晚于 createdAt 的事件
+      // 就是新卷自己的第一条事件(通常是构造时追加的普通 end-seed)。在它之前
+      // 的事件按时间判为种子,之后按序号归属,时钟回拨也不会漏计或重扣。
+      if (state.sealedVolume === true && state.seedDeducted !== true && state.seedEndSeq < 0
+        && state.createdAt > 0 && Number.isFinite(eventMs) && eventMs >= state.createdAt
+        && Number.isSafeInteger(eventSeq) && eventSeq >= 0) {
+        state = { ...state, seedLength: eventSeq, seedEndSeq: eventSeq }
+      }
       const hasExactBoundary = state.seedLength >= 0 && Number.isSafeInteger(event.seq) && event.seq >= 0
       const isSeedBySeq = state.seedEndSeq >= 0 && Number.isFinite(eventSeq) && eventSeq < state.seedEndSeq
       const isSeedByTime = state.createdAt > 0 && Number.isFinite(eventMs) && eventMs > 0 && eventMs < state.createdAt
@@ -877,7 +905,7 @@ function makeCostUsageProjection(ledger) {
       }
       // createdAt/seedLength/seedDeducted 必须随状态携带:usage 样本更新不能丢掉 fork 过滤基准。
       // recent 随行:包装层转发对去重的滚动窗口状态(有界 ≤25 条)。
-      return { sessionId: state.sessionId, stepStart: state.stepStart, provider: state.provider, model: state.model, totals, byModel, byProviderModel, createdAt: state.createdAt, seedEndSeq: state.seedEndSeq, seedLength: state.seedLength, seedDeducted: state.seedDeducted, shadow: shadowAgg, recent, nativeSearchIds, ...(state.magpieRoute ? { magpieRoute: state.magpieRoute } : {}), last: nativeSearch ? state.last : { key, provider: effectiveProvider, model, buckets, cost: billed } }
+      return { sessionId: state.sessionId, stepStart: state.stepStart, provider: state.provider, model: state.model, totals, byModel, byProviderModel, createdAt: state.createdAt, seedEndSeq: state.seedEndSeq, seedLength: state.seedLength, seedDeducted: state.seedDeducted, ...(state.sealedVolume ? { sealedVolume: true } : {}), shadow: shadowAgg, recent, nativeSearchIds, ...(state.magpieRoute ? { magpieRoute: state.magpieRoute } : {}), last: nativeSearch ? state.last : { key, provider: effectiveProvider, model, buckets, cost: billed } }
     },
     view: projectionView,
     // DSH 0.1.1-rc.1 起会话投影需声明 wire 才会向客户端推送(PR #39 by
@@ -4345,6 +4373,22 @@ export async function runStartupImports(ledger, sessionsRoot, sessionSource = nu
     }
     if (repaired.sessions > 0) {
       console.log(`[dsh-cost-meter] fork 会话重复计费清洗完成:扣除 ${repaired.sessions} 个会话 / ${repaired.days} 天的种子污染(扫描 ${repaired.scanned} 份会话日志)`)
+    }
+  }
+  // 封卷新卷种子重复计费一次性清洗(dsh-session-seal):isSeeded:false +
+  // parentSession 的封卷新卷把拷贝来的父会话历史计进了自己的账本条目。
+  // 只扣能从旧版回放完整复现的污染桶,重跑不重复扣减。
+  if (!ledger.migrations.includes('sealed-volume-seed-dedup-v1')) {
+    const repaired = sessionSource === null
+      ? await repairSealedVolumeSeed(ledger, sessionsRoot)
+      : await repairSealedVolumeSeed(ledger, sessionsRoot, sessionSource)
+    sessionSource?.signal?.throwIfAborted()
+    if (jsonlBackend || repaired.scanned > 0) {
+      ledger.migrations.push('sealed-volume-seed-dedup-v1')
+      ledger.scheduleWrite()
+    }
+    if (repaired.sessions > 0) {
+      console.log(`[dsh-cost-meter] 封卷新卷重复计费清洗完成:扣除 ${repaired.sessions} 个会话 / ${repaired.days} 天的种子污染(${repaired.calls} 次调用,${repaired.cost.toFixed(4)} USD,扫描 ${repaired.scanned} 份会话日志)`)
     }
   }
   // 包装路由重复计费一次性清洗(issue #48):旧版在 llm/stream 瀑布每层都
