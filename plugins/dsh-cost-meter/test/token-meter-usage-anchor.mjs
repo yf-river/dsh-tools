@@ -146,4 +146,86 @@ for (const [name, anchorConfig, effectiveConfig] of [
   assert.equal(effects, 0)
   assert.equal(impl.measure({ snapshotEvents: () => records }), floor)
 }
+{
+  // An interrupted turn anchored an assistant message without usage. The newest
+  // earlier usage-bearing message still on the surface keeps the provider anchor.
+  const nodes = [
+    { seq: 2, tokens: 108, heuristicTokens: 108 },
+    { seq: 3, tokens: 18, heuristicTokens: 18 },
+    { seq: 4, tokens: 11, heuristicTokens: 11 },
+    { seq: 5, tokens: 28, heuristicTokens: 28 },
+  ]
+  const estimated = { ...floor, surfaceDeltaTokens: 57, totalTokens: 180057, surfaceTokens: 57, nodes }
+  const records = [
+    anchorHeaderEvent(1),
+    { type: 'assistant/message', seq: 2, data: { usage, message: { role: 'assistant', content: [{ type: 'text', text: 'abcd'.repeat(100) }] } } },
+    { type: 'user/message', seq: 3, data: { role: 'user', content: [{ type: 'text', text: 'x'.repeat(40) }] } },
+    { type: 'assistant/message', seq: 4, data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: 'interrupted' }] } } },
+    { type: 'tool/result', seq: 5, data: { message: { role: 'tool', content: [{ type: 'text', text: 'y'.repeat(80) }] } } },
+  ]
+  const h = harness(estimated, records)
+  installTokenMeterUsageAnchor(h.ctx)
+  const result = h.meter.measure(h.session)
+  assert.equal(result.baseline.kind, 'usage')
+  assert.equal(result.baseline.tokens, 44200)
+  assert.deepEqual(result.baseline.usage, usage)
+  assert.equal(result.surfaceTokens, 57)
+  assert.equal(result.surfaceDeltaTokens, 57 - 108, 'the surface after the usage-bearing message is the movement')
+  assert.equal(result.totalTokens, Math.max(0, 44200 + 57 - 108))
+  assert.equal(Object.isFrozen(result) && Object.isFrozen(result.baseline), true)
+  h.dispose()
+}
+{
+  // The earlier usage message was replaced away from the measured surface.
+  const nodes = [{ seq: 1, tokens: 500, heuristicTokens: 500 }, { seq: 5, tokens: 400, heuristicTokens: 400 }]
+  const estimated = { ...floor, surfaceDeltaTokens: 900, totalTokens: 180900, surfaceTokens: 900, nodes }
+  const records = [
+    anchorHeaderEvent(1),
+    { type: 'assistant/message', seq: 2, data: { usage } },
+    { type: 'assistant/message', seq: 4, data: {} },
+    { type: 'tool/result', seq: 5, data: {} },
+  ]
+  const h = harness(estimated, records)
+  installTokenMeterUsageAnchor(h.ctx)
+  assert.equal(h.meter.measure(h.session), estimated, 'shadowed usage-bearing messages are ignored')
+}
+{
+  // The earlier message belongs to an earlier header; it must not be reused.
+  const otherHeader = { config: { ...header.config, reasoningEffort: 'low' } }
+  const currentHeader = header
+  const nodes = [
+    { seq: 1, tokens: 500, heuristicTokens: 500 },
+    { seq: 2, tokens: 600, heuristicTokens: 600 },
+    { seq: 4, tokens: 600, heuristicTokens: 600 },
+  ]
+  const estimated = { ...floor, surfaceDeltaTokens: 600, totalTokens: 180600, surfaceTokens: 1700, nodes }
+  const records = [
+    anchorHeaderEvent(1, otherHeader),
+    { type: 'assistant/message', seq: 2, data: { usage } },
+    anchorHeaderEvent(3, currentHeader),
+    { type: 'assistant/message', seq: 4, data: {} },
+  ]
+  const h = harness(estimated, records, currentHeader)
+  installTokenMeterUsageAnchor(h.ctx)
+  assert.equal(h.meter.measure(h.session), estimated, 'only a usage-bearing message on the matching header can anchor')
+}
+{
+  // When the latest anchor header no longer matches, do not fall back either.
+  const otherHeader = { config: { ...header.config, reasoningEffort: 'low' } }
+  const nodes = [
+    { seq: 1, tokens: 500, heuristicTokens: 500 },
+    { seq: 2, tokens: 600, heuristicTokens: 600 },
+    { seq: 4, tokens: 600, heuristicTokens: 600 },
+  ]
+  const estimated = { ...floor, surfaceDeltaTokens: 600, totalTokens: 180600, surfaceTokens: 1700, nodes }
+  const records = [
+    anchorHeaderEvent(1, header),
+    { type: 'assistant/message', seq: 2, data: { usage } },
+    anchorHeaderEvent(3, otherHeader),
+    { type: 'assistant/message', seq: 4, data: {} },
+  ]
+  const h = harness(estimated, records, otherHeader)
+  installTokenMeterUsageAnchor(h.ctx)
+  assert.equal(h.meter.measure(h.session), estimated, 'a mismatched latest anchor keeps the estimate')
+}
 console.log('[ok] token-meter usage anchor: matching usage overrides an older estimate floor, mismatches and newer meters stay untouched, disposal restores the meter')
