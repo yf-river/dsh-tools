@@ -280,6 +280,19 @@ const MOBILE_HISTORY_PAGE_MESSAGES = 10
  */
 const MOBILE_HISTORY_TURN_MIN_MESSAGES = 6
 /**
+ * Turn-window floor for a jump that loads history up to a target message.
+ *
+ * DSH derives `JUMP_PAGE_OPTIONS` from `HISTORY_PAGE_OPTIONS` and overrides
+ * `minMessages` with 200, which stays valid only while the page budget is the
+ * stock 500. After narrowing the budget to {@link MOBILE_HISTORY_PAGE_MESSAGES}
+ * that floor exceeds `maxMessages`, so DSH rejects the whole jump with
+ * `gateway/bad-request` and the reader stays on "载入历史中". The jump keeps the
+ * narrowed budget and this floor, which is also no greater than it: on a phone
+ * a jump only needs the nearby turns, and keeping its page small avoids pulling
+ * a large history slice over the remote tunnel.
+ */
+const MOBILE_HISTORY_JUMP_MIN_MESSAGES = MOBILE_HISTORY_TURN_MIN_MESSAGES
+/**
  * Revision of the bundle-text rewrites applied during assembly.
  *
  * Derived from the rewrite table itself, never from a hand-maintained version:
@@ -288,7 +301,11 @@ const MOBILE_HISTORY_TURN_MIN_MESSAGES = 6
  * previous bytes.
  */
 const MOBILE_BUNDLE_REWRITE_REVISION = createHash('sha256')
-  .update(JSON.stringify([MOBILE_HISTORY_PAGE_MESSAGES, MOBILE_HISTORY_TURN_MIN_MESSAGES]))
+  .update(JSON.stringify([
+    MOBILE_HISTORY_PAGE_MESSAGES,
+    MOBILE_HISTORY_TURN_MIN_MESSAGES,
+    MOBILE_HISTORY_JUMP_MIN_MESSAGES,
+  ]))
   .digest('hex')
 
 /** Source form of the DSH literal this gateway narrows, paired with its replacement. */
@@ -296,6 +313,10 @@ const MOBILE_HISTORY_PAGE_REWRITES: readonly (readonly [string, string])[] = Obj
   [
     'maxMessages:500,turnWindow:{minMessages:50',
     `maxMessages:${MOBILE_HISTORY_PAGE_MESSAGES},turnWindow:{minMessages:${MOBILE_HISTORY_TURN_MIN_MESSAGES}`,
+  ],
+  [
+    'HISTORY_PAGE_OPTIONS.turnWindow,minMessages:200',
+    `HISTORY_PAGE_OPTIONS.turnWindow,minMessages:${MOBILE_HISTORY_JUMP_MIN_MESSAGES}`,
   ],
 ])
 
@@ -796,11 +817,14 @@ function parseMobileBootGraph(source: string, excludedClientModules: readonly st
   // validator. Every paired device then re-downloads the whole boot payload
   // even though no module changed. Entry ids are unique (the map above rejects
   // duplicates), so sorting them is a total order.
-  const affectedBatchUrls = new Set(originalApplicationBatches
-    .filter(batch => batch.entries.some(id => excludedClientModules.includes(id)))
-    .map(batch => batch.url))
+  // Every application batch is rewritten, not only the layout one. DSH may
+  // split its client graph across several application batches; the module
+  // carrying the opening-history budget (`dsh-api-session-controller`) is not
+  // guaranteed to sit in the layout batch. A batch left out here keeps the
+  // stock `maxMessages:500` literal, so a phone opening a long session would
+  // request a multi-megabyte first snapshot over the remote tunnel.
   const rewrittenBatchEntries = batches
-    .filter(batch => batch === layoutBatch || (batch.phase === 'application' && affectedBatchUrls.has(batch.url)))
+    .filter(batch => batch === layoutBatch || batch.phase === 'application')
     .map(batch => ({
       batch,
       entries: [...batch.entries].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))

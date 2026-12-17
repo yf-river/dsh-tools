@@ -784,6 +784,28 @@ describe('HTTP gateway', () => {
     expect(rewriteMobileHistoryPage(untouched)).toBe(untouched)
   })
 
+  it('keeps the history-jump floor within the narrowed page budget', () => {
+    // DSH derives JUMP_PAGE_OPTIONS from HISTORY_PAGE_OPTIONS and pins its own
+    // floor at 200, which is only valid while the budget is the stock 500.
+    // Left alone after narrowing the budget, every jump to an unloaded turn
+    // is rejected as gateway/bad-request and the reader stays on 载入历史中.
+    // The phone only needs the nearby turns, so the jump keeps the narrowed
+    // page rather than restoring a large history slice.
+    const literal = 'const HISTORY_PAGE_OPTIONS={maxMessages:500,turnWindow:{minMessages:50,minTurns:2}};const JUMP_PAGE_MESSAGES=200;const JUMP_PAGE_OPTIONS={...HISTORY_PAGE_OPTIONS,turnWindow:{...HISTORY_PAGE_OPTIONS.turnWindow,minMessages:200}};'
+    const rewritten = rewriteMobileHistoryPage(Buffer.from(literal)).toString('utf8')
+    const options = new Function(`${rewritten}; return { HISTORY_PAGE_OPTIONS, JUMP_PAGE_OPTIONS };`)() as {
+      HISTORY_PAGE_OPTIONS: { maxMessages: number; turnWindow: { minMessages: number; minTurns: number } }
+      JUMP_PAGE_OPTIONS: { maxMessages: number; turnWindow: { minMessages: number; minTurns: number } }
+    }
+    // Opening stays narrowed.
+    expect(options.HISTORY_PAGE_OPTIONS.maxMessages).toBe(10)
+    expect(options.HISTORY_PAGE_OPTIONS.turnWindow.minMessages).toBe(6)
+    // Jump inherits the narrowed budget with a valid floor.
+    expect(options.JUMP_PAGE_OPTIONS.maxMessages).toBe(10)
+    expect(options.JUMP_PAGE_OPTIONS.turnWindow.minMessages).toBe(6)
+    expect(options.JUMP_PAGE_OPTIONS.turnWindow.minMessages).toBeLessThanOrEqual(options.JUMP_PAGE_OPTIONS.maxMessages)
+  })
+
   it('changes the boot batch URL when only the bundle rewrite changes', () => {
     // A batch URL that stays fixed across a rewrite lets the browser serve the
     // previous bytes from disk cache, which makes a deployed change look inert.
@@ -1792,6 +1814,42 @@ describe('HTTP gateway', () => {
     const stock = await request(instance.address().port, '/?frontend=stock', { headers })
     expect(stock.status).toBe(200)
     expect(stock.body).toContain('"id":"feature"')
+  })
+
+  it('narrows the opening history budget in every application batch, not only the layout batch', async () => {
+    const historyLiteral = 'const HISTORY_PAGE_OPTIONS={maxMessages:500,turnWindow:{minMessages:50,minTurns:2}};'
+    // Two application batches, with the history literal served from the second
+    // one — the shape a DSH that splits its client graph across batches has.
+    // Rewriting only the layout batch leaves the module carrying the opening
+    // budget at the stock 500 messages, which makes a phone ask for a
+    // multi-megabyte first snapshot over the remote tunnel.
+    const inner = await upstream('batched', false, Buffer.alloc(0), [], undefined, (incoming, response) => {
+      if (incoming.method !== 'GET' || incoming.url !== '/plugins/feature.js?rev=feature') return false
+      const body = `globalThis.__historyBudget = "${historyLiteral}";\n`
+      response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'content-length': Buffer.byteLength(body) })
+      response.end(body)
+      return true
+    }, 0, 2)
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-mobile-second-batch-history-'))
+    cleanups.push(() => rm(directory, { recursive: true, force: true }))
+    const mobileLayoutFile = join(directory, 'mobile-layout.js')
+    await writeFile(mobileLayoutFile, 'globalThis.__dedicatedMobileLayout = true;\n', 'utf8')
+    const instance = await gateway(inner.port, { mobileLayoutFile })
+    const paired = await pair(instance)
+    const headers = { ...browserHeaders(instance), accept: 'text/html', cookie: `${SESSION_COOKIE}=${paired.session}` }
+    const page = await request(instance.address().port, '/', { headers })
+    expect(page.status).toBe(200)
+    const paths = [...page.body.matchAll(/"url":"(\/mobile-access\/mobile-boot\/[a-f\d]{64}\.js)"/gu)].map(match => match[1]!)
+    expect(paths).toHaveLength(2)
+    const bodies: string[] = []
+    for (const path of paths) {
+      const batch = await request(instance.address().port, path, { headers })
+      expect(batch.status).toBe(200)
+      bodies.push(batch.body)
+    }
+    // The second batch carries the history literal: it is rewritten there too.
+    expect(bodies.some(body => body.includes(historyLiteral))).toBe(false)
+    expect(bodies.some(body => body.includes('maxMessages:10,turnWindow:{minMessages:6'))).toBe(true)
   })
 
   it('reassembles a partially excluded second application batch without fetching its old preload', async () => {
