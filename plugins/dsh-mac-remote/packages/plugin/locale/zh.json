@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH Desktop Remote",
+    "description": "从侧栏 Remote DSH 连接另一台电脑的原生 Harness UI 与工作环境。两端安装插件，Host 开启本机 LAN 监听后，在客户端导入连接 URL，选择工作区即可继续会话、使用工具与处理审批。监听默认关闭；首次令牌交换为明文 HTTP，后续业务使用 Noise IK 加密，仅限可信网络。终端以 Host 系统用户权限运行，开发预览须明确放行端口。同一窗口还可打开 Host 上已安装的 CodeX 与 ACP Agent 工作区（Cursor、Claude、Antigravity、Pi、OpenCode），包括其会话、审批与支持的文件/终端。"
+  }
+}

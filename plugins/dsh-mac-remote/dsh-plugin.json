@@ -1,0 +1,42 @@
+{
+  "$schema": "https://dsh.community/schemas/dsh-plugin-0.15.json",
+  "id": "community.dsh-mac-remote",
+  "name": "dsh-mac-remote",
+  "version": "0.2.2-beta.1",
+  "manifestVersion": "0.15",
+  "facets": {
+    "host": {
+      "entry": "index.js",
+      "apiVersion": "v1alpha1"
+    }
+  },
+  "requires": {
+    "contracts": [
+      {
+        "apiVersion": "commands.dsh/v1alpha1",
+        "kind": "Command"
+      }
+    ]
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "dsh-mac-remote",
+        "title": "Manage dsh-mac-remote Host and remote environment connections"
+      }
+    ]
+  },
+  "permissions": [
+    {
+      "name": "commands.invoke",
+      "scope": "dsh-mac-remote",
+      "reason": "manage LAN Host and direct IP-and-port connection status from dsh-TUI"
+    }
+  ],
+  "subscriptions": [],
+  "license": "MIT",
+  "source": {
+    "repository": "https://github.com/yf-river/dsh-tools",
+    "directory": "plugins/dsh-mac-remote"
+  }
+}

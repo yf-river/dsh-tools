@@ -1,0 +1,31 @@
+- insert:
+    - id: dsh-mac-remote
+      name: '@yf-river/dsh-mac-remote'
+      # dsh-TUI needs a scoped entry with explicit command/scene injects.
+      # Keep this ordinary Desktop entry inactive when that front door exists.
+      disabled: !!js >-
+        [...ctx.loader.entries()].some(entry =>
+          (entry.options.id === 'dsh-tui' || entry.options.name === '@deepseek-harness-tui/dsh-tui')
+          && !entry.disabled
+        )
+      config:
+        enabled: true
+        role: host
+        lan:
+          enabled: false
+          port: 59290
+
+    - id: dsh-mac-remote-tui
+      name: '@yf-river/dsh-mac-remote'
+      disabled: !!js >-
+        ![...ctx.loader.entries()].some(entry =>
+          (entry.options.id === 'dsh-tui' || entry.options.name === '@deepseek-harness-tui/dsh-tui')
+          && !entry.disabled
+        )
+      inject: [settings, typertGateway, commands, tuiCommandTrees, tuiScenes]
+      config:
+        enabled: true
+        role: host
+        lan:
+          enabled: false
+          port: 59290
