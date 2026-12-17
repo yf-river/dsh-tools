@@ -253,6 +253,21 @@ export function createAutoSealer({ ctx, seal, config, now = () => Date.now(), en
       return { outcome: 'deferred', active }
     }
     deferLogged = false
+    // One restart entry point: when the restart-control service is mounted,
+    // ask it so the snapshot always happens before the exit. Fall back to the
+    // launcher's exit for hosts without that plugin.
+    const control = ctx.get?.('restartControl')
+    if (control !== undefined && typeof control.requestRestart === 'function') {
+      const outcome = control.requestRestart('session-seal')
+      if (!outcome?.ok) {
+        restartWanted = false
+        logger?.warn?.(`session-seal: auto restart skipped: ${String(outcome?.error)}`)
+        return { outcome: 'no-exit' }
+      }
+      restarting = true
+      logger?.info?.(`session-seal: restarting through ${String(supervisor)} after automatic seal`)
+      return { outcome: 'restarting' }
+    }
     const appExit = ctx.get?.('appExit')
     const exit = typeof appExit === 'function'
       ? appExit

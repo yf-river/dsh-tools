@@ -344,3 +344,35 @@ test('scan inspects live Sessions in order and start runs the first scan after r
   startedSealer.dispose()
   sealer.dispose()
 })
+
+test('an automatic restart goes through the unified restart control when it is mounted', async () => {
+  const exits = []
+  const requests = []
+  const ctx = fakeCtx({
+    appExit: () => { exits.push('exit') },
+  })
+  const originalGet = ctx.get
+  ctx.get = (name) => {
+    if (name === 'restartControl') {
+      return {
+        requestRestart: (reason, options) => {
+          requests.push({ reason, options })
+          return { ok: true, supervisor: 'systemd', pending: true, delayMs: options?.delayMs ?? 150 }
+        },
+      }
+    }
+    return originalGet(name)
+  }
+  const sealer = createAutoSealer({
+    ctx,
+    seal: async () => ({}),
+    config: resolveAutoConfig({ autoSeal: true }),
+    env: { INVOCATION_ID: 'unit' },
+    logger: quietLogger,
+  })
+  const result = await sealer.attemptRestart()
+  assert.equal(result.outcome, 'restarting')
+  assert.deepEqual(requests, [{ reason: 'session-seal', options: undefined }])
+  assert.deepEqual(exits, [], 'the unified control owns the exit')
+  sealer.dispose()
+})

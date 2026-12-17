@@ -77,14 +77,22 @@ This half closes that gap. Two moments matter:
 
 | Moment | Action |
 |---|---|
-| Before exiting (and on `SIGTERM`) | Snapshot every Session that is running a Turn, holds an `active` goal, or has input queued behind a Turn |
-| After `appReady`, delayed | For whitelisted Sessions: reopen, re-arm the goal, queue one notice when a Turn was cut, and put queued input back in order |
+| Before exiting (and on `SIGTERM`) | Snapshot every Session that is running a Turn, holds an `active` goal, or has input queued behind a Turn; also snapshot the Host's Session reading records |
+| After `appReady`, delayed | For whitelisted Sessions: reopen, re-arm the goal, queue one notice when a Turn was cut, and put queued input back in order; restore the reading reminders |
 
 Queued input needs this because disposal clears the inbox with a `canceled`
 splice: without the snapshot a prompt the user queued behind a running Turn is
 durably dropped by the restart itself. Restored messages keep their original
 order and identity; the first one re-enters through `followup` because an
 inbox append alone never wakes an idle Agent.
+
+Reading reminders need this because `@deepseek-ai/dsh-client-ui-session-status`
+keeps `completedTurn`, `readTurn`, `manualUnread` and `failed` only in process
+memory. A Session that finished while the user was looking elsewhere shows a
+green "completed, unread" row from `completedTurn > readTurn`; a restart clears
+that record, so the reminder silently disappears before anyone opened it. The
+snapshot copies those records and writes them back through the service's own
+record map and `publish`, so the green row survives the restart.
 
 `config.sessions` decides which of the snapshotted Sessions reopen. `*` matches
 every Session; exact ids and `prefix*` patterns narrow it when a deployment wants
@@ -136,4 +144,43 @@ MIT. See [LICENSE](../../LICENSE) at the repository root.
 
 ---
 
-在「设置 → 插件」里加一个重启页面：请求 Host 退出，由守护进程重新拉起，页面在服务恢复后自动刷新。
+在「设置」里和本插件在「插件」页的详情页里各有一个重启页面：请求 Host 退出，由守护进程重新拉起，页面在服务恢复后自动刷新。
+
+---
+
+## 重启后连「完成未读」的绿色提醒一起保留（2026-12-17）
+
+会话跑完但人还没点开时，置顶看板那一行会带绿色背景（`psb-row-done`）。它来自 Host 的 `sessionStatus` 服务：`completedTurn > readTurn`（或手动标了未读）。这份阅读记录只存在进程内存里。
+
+### 行为
+
+- 退出前：除了会话快照，还把 `sessionStatus.records` 里**非空**的阅读记录一并写进 `state.json` 的 `reading` 字段（`completedTurn`、`readTurn`、`manualUnread`、`failed`）。
+- 启动后：在恢复会话之后，把这些记录写回 `sessionStatus.records` 并调用 `publish`，已读/未读状态原样恢复。已读的（`readTurn === completedTurn`、`manualUnread === false`）写回后不会变绿。
+- 只有 reading 记录、没有会话需要续跑时也会处理：`claimAndRestore` 不会因为 `sessions` 为空就跳过。
+- 幂等且不覆盖新状态：`state.json` 处理前已 rename 归档；恢复时如果本进程已经有该会话的记录（说明重启后用户点开过、或又完成了一轮），保留新记录、不用旧快照覆盖。
+- 这个 Host 没有 `sessionStatus` 服务、或它的记录不是 `Map` 时，只在 journal 记一条 warn 跳过，不影响会话续跑。
+
+### 验证（隔离实例 `DSH_HOME=/root/.dsh-restart-reading-test`，端口 18124，生产未重启）
+
+1. 跑完一轮 → `sessionStatus/mark` 标未读 → 重启 → 置顶看板行 `class="psb-row psb-row-done"`，背景 `color(srgb 0.133 0.773 0.369 / 0.08)`（绿色回来了）。
+2. 再标已读 → 重启 → 快照 `readTurn:1, manualUnread:false` → 行变成 `psb-row`（不再绿），没有误还原。
+3. journal：`recorded sessions 0 session(s) | reading 1`、`restored reading reminders 1 session(s)`。
+4. 单元测试 `node --test test/reading.test.mjs` 9/9 通过。
+
+### 范围
+
+只保留 `sessionStatus` 这类「完成未读」提醒。`pendingInteraction`（等待审批/回答）由正在运行的 Turn 派生，重启后 Turn 已按 interrupted 关闭，本来就没有待回答项可留。附件仍不在覆盖范围内。
+
+
+## 统一重启入口（2026-12-17）
+
+所有重启都收束到这一个插件的主机端 `restartControl`，不再各走各的退出：
+
+- `POST /plugin/restart/request`（设置页/插件详情页的 Restart 按钮）——可带 `?delayMs=` 和 `{"reason"}`。
+- `dsh_restart` Agent 工具——默认 `delayMs: 3000`，让本轮回复先写完；参数 `reason`、`delayMs`（0–15000）。
+- `/usr/local/bin/dsh-restart [delayMs] [reason]`——本机 shell 用启动 token 换 cookie 后调同一路由。
+- `session-seal` 的自动重启改为调用 `restartControl.requestRestart('session-seal')`，不再直接拿 `appExit`。
+
+统一行为：快照在真正的退出定时回调里写（不是接受请求时），所以延迟重启拍到的是退出那一刻的会话状态；退出走启动器 `appExit`，没有 supervisor 时拒绝。
+
+禁止：`systemctl restart dsh-web`、`systemd-run --on-active=...` 定时器、`kill`、以及任何插件自己退出。skill：`/root/.dsh/skills/dsh-restart/SKILL.md`（仓库内 `skills/dsh-restart/SKILL.md`）。

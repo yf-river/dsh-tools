@@ -39,6 +39,31 @@ import { join } from 'node:path'
 /** Route path; the client half posts here. */
 const PATH = '/plugin/restart/request'
 
+/** Largest POST body accepted on the restart route, in bytes. */
+const BODY_LIMIT = 4096
+
+/**
+ * Read a small JSON body from a request.
+ * @param req - incoming request.
+ * @returns the parsed object, or undefined when the body is empty or unreadable.
+ */
+async function readJsonBody(req) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > BODY_LIMIT) return undefined
+    chunks.push(chunk)
+  }
+  if (chunks.length === 0) return undefined
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    return value !== null && typeof value === 'object' ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Resolved configuration with defaults applied. */
 function resolveConfig(config) {
   const home = typeof process.env.DSH_HOME === 'string' && process.env.DSH_HOME.trim() !== ''
@@ -140,6 +165,74 @@ function collect(ctx) {
 }
 
 /**
+ * Snapshot the Host's in-memory Session reading records.
+ *
+ * `@deepseek-ai/dsh-client-ui-session-status` keeps `completedTurn`, `readTurn`,
+ * `manualUnread` and `failed` only in process memory: the green "finished, not
+ * yet opened" reminder on a Session row is `completedUnread`, derived from
+ * `completedTurn > readTurn`. A restart clears those records, so a finished run
+ * the user has not opened yet silently loses its reminder. Copy the records
+ * verbatim; they are plain JSON.
+ * @param ctx - Host context carrying the sessionStatus service.
+ * @returns one entry per non-empty reading record.
+ */
+function collectReading(ctx) {
+  const status = ctx.get('sessionStatus')
+  const records = status?.records
+  if (!(records instanceof Map)) return []
+  const out = []
+  for (const [sessionId, record] of records) {
+    const completedTurn = Number.isInteger(record?.completedTurn) ? record.completedTurn : 0
+    const readTurn = Number.isInteger(record?.readTurn) ? record.readTurn : 0
+    const manualUnread = record?.manualUnread === true
+    const failed = record?.failed === true
+    if (completedTurn === 0 && readTurn === 0 && !manualUnread) continue
+    out.push({ sessionId, completedTurn, readTurn, manualUnread, failed })
+  }
+  return out
+}
+
+/**
+ * Put the reading records back, without touching conversation history.
+ *
+ * The public `sessionStatus.mark` action cannot express `completedTurn`, so the
+ * Host's own record map is restored and published through its `publish` hook.
+ * Both are the service's live state, not a copy; when the service is absent or
+ * shaped differently the restore is skipped and logged.
+ * @param ctx - Host context carrying the sessionStatus service.
+ * @param dir - snapshot directory, for the failure journal.
+ * @param records - snapshot entries.
+ * @returns how many records the service accepted.
+ */
+function restoreReading(ctx, dir, records) {
+  if (!Array.isArray(records) || records.length === 0) return 0
+  const status = ctx.get('sessionStatus')
+  const map = status?.records
+  if (!(map instanceof Map) || typeof status.publish !== 'function') {
+    journal(ctx, dir, 'warn', 'sessionStatus reading records are not restorable on this host')
+    return 0
+  }
+  let restored = 0
+  for (const entry of records) {
+    if (typeof entry?.sessionId !== 'string' || entry.sessionId === '') continue
+    // A record already present means this process has newer evidence: a Turn
+    // completed, or the user opened or marked the Session after the restart.
+    // The snapshot only fills what the restart erased.
+    if (map.has(entry.sessionId)) continue
+    const record = {
+      completedTurn: Number.isInteger(entry.completedTurn) && entry.completedTurn >= 0 ? entry.completedTurn : 0,
+      failed: entry.failed === true,
+      readTurn: Number.isInteger(entry.readTurn) && entry.readTurn >= 0 ? entry.readTurn : 0,
+      manualUnread: entry.manualUnread === true,
+    }
+    map.set(entry.sessionId, record)
+    status.publish(entry.sessionId, record)
+    restored += 1
+  }
+  return restored
+}
+
+/**
  * Append one line to the resume journal.
  *
  * `ctx.logger` routes through whatever exporter the deployment composes, and a
@@ -163,11 +256,16 @@ function journal(ctx, dir, level, message, ...args) {
 }
 
 /** Write the snapshot through a temporary file so a partial write never parses. */
-function writeSnapshot(dir, records) {
+function writeSnapshot(dir, records, reading) {
   const target = join(dir, 'state.json')
   const temporary = `${target}.${process.pid}.tmp`
   mkdirSync(dir, { recursive: true })
-  writeFileSync(temporary, `${JSON.stringify({ createdAt: new Date().toISOString(), pid: process.pid, sessions: records }, null, 2)}\n`)
+  writeFileSync(temporary, `${JSON.stringify({
+    createdAt: new Date().toISOString(),
+    pid: process.pid,
+    sessions: records,
+    ...reading.length === 0 ? {} : { reading },
+  }, null, 2)}\n`)
   renameSync(temporary, target)
   return target
 }
@@ -324,18 +422,74 @@ async function claimAndRestore(ctx, config) {
   }
   const createdAt = Date.parse(state?.createdAt ?? '')
   const records = Array.isArray(state?.sessions) ? state.sessions : []
+  const reading = Array.isArray(state?.reading) ? state.reading : []
   if (!Number.isFinite(createdAt) || Date.now() - createdAt > config.maxAgeMs) {
     const archived = archive(config.dir, 'stale', config.keepArchives)
     journal(ctx, config.dir, 'info', 'restart snapshot is stale; archived without resuming', archived)
     return
   }
-  if (records.length === 0) {
+  if (records.length === 0 && reading.length === 0) {
     archive(config.dir, 'processed', config.keepArchives)
     return
   }
   const archived = archive(config.dir, 'processed', config.keepArchives)
-  journal(ctx, config.dir, 'info', 'resuming recorded sessions', `${String(records.length)} session(s)`, archived)
-  await restore(ctx, config, archived, records)
+  if (records.length > 0) {
+    journal(ctx, config.dir, 'info', 'resuming recorded sessions', `${String(records.length)} session(s)`, archived)
+    await restore(ctx, config, archived, records)
+  }
+  const restoredReading = restoreReading(ctx, config.dir, reading)
+  if (restoredReading > 0) {
+    journal(ctx, config.dir, 'info', 'restored reading reminders', `${String(restoredReading)} session(s)`)
+  }
+}
+
+
+/** The delay an HTTP caller asked for, when it named one. */
+function deferToEnd(delayMs) {
+  return delayMs === undefined ? undefined : { delayMs: Number(delayMs) }
+}
+
+/**
+ * Build the single restart entry point shared by the HTTP route, the seal
+ * automation, and any other in-process caller.
+ *
+ * The snapshot is taken inside the scheduled callback, not when the request is
+ * accepted: a delayed restart (an Agent that asked for one) captures the state
+ * that actually exists when the process leaves, not the state at request time.
+ * @param ctx - Host context.
+ * @param resolved - resolved configuration.
+ * @param snapshot - synchronous snapshot writer; returns the Session count.
+ * @param deps - test overrides for supervisor detection and scheduling.
+ * @returns `{ requestRestart(reason, options), snapshot }`.
+ */
+function createRestartControl(ctx, resolved, snapshot, deps = {}) {
+  const detect = deps.supervisor ?? supervisor
+  const schedule = deps.schedule ?? ((fn, ms) => { setTimeout(fn, ms) })
+  const maxDelayMs = 15000
+  /**
+   * @param reason - who asked, for the journal and the log.
+   * @param options - optional `{ delayMs }`; default 150, clamped to 0-15000.
+   * @returns `{ ok: true, supervisor, pending: true, delayMs }` or `{ ok: false, error }`.
+   */
+  function requestRestart(reason, options) {
+    const detected = detect()
+    if (detected === undefined) return { ok: false, error: 'no-supervisor' }
+    const rawDelay = Number(options?.delayMs)
+    const delayMs = Number.isFinite(rawDelay) ? Math.min(maxDelayMs, Math.max(0, Math.round(rawDelay))) : 150
+    const label = String(reason ?? 'manual')
+    journal(ctx, resolved.dir, 'info', 'restart requested', label, `supervisor ${detected}`, `delay ${String(delayMs)}ms`)
+    schedule(() => {
+      const recorded = snapshot()
+      journal(ctx, resolved.dir, 'info', 'restarting', label, `recorded ${String(recorded)} session(s)`, `supervisor ${detected}`)
+      ctx.logger?.info?.('restart requested (%s); exiting for %s to relaunch', label, detected)
+      const exit = ctx.get?.('appExit')
+      if (typeof exit === 'function') exit(0)
+      else if (typeof exit?.exit === 'function') exit.exit(0)
+      else process.exit(0)
+    }, delayMs)
+    return { ok: true, supervisor: detected, pending: true, delayMs }
+  }
+  return { requestRestart, snapshot }
 }
 
 /**
@@ -354,8 +508,9 @@ export function apply(ctx, config) {
   function snapshot() {
     try {
       const records = collect(ctx)
-      const target = writeSnapshot(resolved.dir, records)
-      journal(ctx, resolved.dir, 'info', 'recorded sessions', `${String(records.length)} session(s)`, target)
+      const reading = collectReading(ctx)
+      const target = writeSnapshot(resolved.dir, records, reading)
+      journal(ctx, resolved.dir, 'info', 'recorded sessions', `${String(records.length)} session(s)`, `reading ${String(reading.length)}`, target)
       return records.length
     } catch (error) {
       journal(ctx, resolved.dir, 'warn', 'could not record the restart snapshot', String(error))
@@ -368,9 +523,58 @@ export function apply(ctx, config) {
   // still lands while the launcher's own handler starts teardown.
   ctx.effect(() => {
     const record = () => { snapshot() }
-    process.once('SIGTERM', record)
+    // `on`, not `once`: a signal that reaches the launcher but is ignored or
+    // re-raised must not consume the only chance to record the snapshot.
+    process.on('SIGTERM', record)
     return () => { process.removeListener('SIGTERM', record) }
   }, 'restart-button: SIGTERM snapshot')
+
+  const control = createRestartControl(ctx, resolved, snapshot)
+  ctx.provide('restartControl', control)
+
+  // Agents restart through this tool, not through systemctl or timers: it
+  // forwards to the same control object the HTTP route uses, so the snapshot
+  // and the exit path are identical.
+  ctx.inject(['tools'], (scope) => {
+    scope.tools.register({
+      name: 'dsh_restart',
+      description: '重启当前 DSH Host（生产 8080 会短暂断开后由 systemd 拉起）。通过统一入口：退出前保存续跑/未读快照，重启后自动恢复。可传 delayMs 让本次回复先写完（默认 3000 毫秒）；不要使用 systemctl restart 或 systemd-run 定时器。',
+      parameters: {
+        type: 'object',
+        properties: {
+          reason: { type: 'string', description: '重启原因，写入日志' },
+          delayMs: { type: 'integer', minimum: 0, maximum: 15000, description: '延迟多少毫秒后退出，默认 3000' },
+        },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: true,
+          properties: {
+            text: { type: 'string' },
+            ok: { type: 'boolean' },
+            scheduled: { type: 'boolean' },
+            delayMs: { type: 'number' },
+            supervisor: { type: 'string' },
+          },
+          required: ['text', 'ok'],
+        },
+        render: (_args, value) => [{ type: 'text', text: value.text }],
+      },
+      async execute(args) {
+        const delayMs = Number.isInteger(args?.delayMs) ? args.delayMs : 3000
+        const outcome = control.requestRestart(String(args?.reason ?? 'agent-tool'), { delayMs })
+        if (!outcome.ok) return { ok: false, text: `无法重启：${String(outcome.error)}（没有 systemd/pm2 守护进程，退出后不会自动拉起）` }
+        return {
+          ok: true,
+          scheduled: true,
+          delayMs: outcome.delayMs,
+          supervisor: outcome.supervisor,
+          text: `已安排 ${String(outcome.delayMs)} 毫秒后重启（守护进程：${outcome.supervisor}）。退出前会写快照，重启后自动恢复未读提醒与被打断的会话。本条回复可能会被重启截断。`,
+        }
+      },
+    })
+  })
 
   ctx.inject(['webServer', 'connection'], (host) => {
     const web = host.webServer
@@ -414,7 +618,7 @@ export function apply(ctx, config) {
     host.effect(() => web.register({
       kind: 'exact',
       path: PATH,
-      handler: (req, res) => {
+      handler: async (req, res) => {
         if (req.method !== 'POST') {
           res.writeHead(405, { 'content-type': 'application/json', allow: 'POST' })
           res.end(JSON.stringify({ ok: false, error: 'method-not-allowed' }))
@@ -429,24 +633,19 @@ export function apply(ctx, config) {
           res.end(JSON.stringify({ ok: false, error: 'unauthorized' }))
           return
         }
-        const detected = supervisor()
-        if (detected === undefined) {
+        const body = await readJsonBody(req)
+        const queryDelay = new URL(req.url ?? '/', 'http://localhost').searchParams.get('delayMs')
+        const delayMs = body?.delayMs ?? (queryDelay === null ? undefined : Number(queryDelay))
+        const outcome = control.requestRestart(String(body?.reason ?? 'http-route'), deferToEnd(delayMs))
+        if (!outcome.ok) {
           /* Refusing is the point: without a supervisor, exiting would leave the
              user with no server and no way back except a shell. */
           res.writeHead(409, { 'content-type': 'application/json' })
-          res.end(JSON.stringify({ ok: false, error: 'no-supervisor' }))
+          res.end(JSON.stringify(outcome))
           return
         }
-        const recorded = snapshot()
         res.writeHead(202, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ ok: true, supervisor: detected, recorded }))
-        /* Reply first, then leave. The response must flush before the listener
-           closes, otherwise the browser sees a network error instead of the
-           acknowledgement it needs to render "restarting". */
-        setTimeout(() => {
-          ctx.logger?.info?.('restart requested; exiting for %s to relaunch', detected)
-          process.exit(0)
-        }, 150)
+        res.end(JSON.stringify(outcome))
       },
     }), 'restart-button: route')
 
@@ -471,4 +670,4 @@ export function apply(ctx, config) {
 }
 
 /** Test seam: the pure pieces, driven by a fake context in `test/`. */
-export const __test = { collect, restore, whitelisted, resolveConfig, resumeNotice, queuedInput, restoreQueuedInput }
+export const __test = { collect, collectReading, restoreReading, writeSnapshot, claimAndRestore, restore, whitelisted, resolveConfig, resumeNotice, queuedInput, restoreQueuedInput, createRestartControl }

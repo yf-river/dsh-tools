@@ -65,3 +65,20 @@ test('插件侧临时故障转换成可重试的内置失败码',async()=>{
  assert.equal(canceled.code,'SERVER')
  assert.ok(retryable.has(canceled.code))
 })
+
+test('SDK 内部取消（裸 aborted 错误）归为可重试的 SERVER，不终结整轮', async () => {
+ const {resolveRetryPolicy}=await import('@deepseek-ai/dsh-llm')
+ const retryable=new Set(resolveRetryPolicy(undefined,'test').retryableCodes)
+ const bare=new Error('aborted')
+ assert.equal(failureOf(bare).code,'CODEBUDDY_ABORTED')
+ const named=Error('aborted'); named.name='AbortError'
+ assert.equal(failureOf(named).code,'CODEBUDDY_ABORTED')
+ for(const error of [bare, named]) {
+  const converted=llmError(error)
+  assert.equal(converted.code,'SERVER')
+  assert.ok(retryable.has(converted.code))
+ }
+ // 用户主动取消（signal.aborted / 进程 abort）依旧走 aborted，不进入重试。
+ assert.equal(isAbortLike(new Error('This operation was aborted')),true)
+ assert.equal(llmError(new Error('aborted')).message,'aborted')
+})

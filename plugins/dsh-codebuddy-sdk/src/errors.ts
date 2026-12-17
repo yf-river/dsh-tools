@@ -46,6 +46,10 @@ export function failureOf(value: unknown): Failure {
   else if (facts.some(item => item.isStreamTimeout === true)) code = 'TIMEOUT'
   else if (facts.some(item => item.isNetworkError === true)) code = 'NETWORK'
   else if (/\b(ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN)\b/.test(detail) || message === 'fetch failed') code = 'NETWORK'
+  // CodeBuddy SDK 内部取消（不是 DSH 侧的取消）会抛出裸 Error("aborted") 或名为
+  // AbortError 且 message 为 "aborted" 的错误；这类取消来自 SDK 内部错误恢复，
+  // 不是用户中断，归到可重试的自定义码，由 runtime 映射为 SERVER 重试。
+  else if (/^aborted$/i.test(message.trim()) || (facts.some(item => item.name === 'AbortError') && /^abort(ed)?$/i.test(message.trim()))) code = 'CODEBUDDY_ABORTED'
   else if (/模型调用了未声明的工具/.test(message)) code = 'CODEBUDDY_UNKNOWN_TOOL'
   else if (/Session event queue exceeded/i.test(message)) code = 'CODEBUDDY_QUEUE_OVERFLOW'
   else if (/worker 提前退出/.test(message)) code = 'CODEBUDDY_WORKER_EXIT'
@@ -77,6 +81,7 @@ const CODE_ALIASES: Record<string, BuiltinLlmFailureCode> = {
   CODEBUDDY_STREAM_INCOMPLETE: 'SERVER',
   CODEBUDDY_UNKNOWN_TOOL: 'INVALID_TOOL_ARGUMENTS',
   CODEBUDDY_QUEUE_OVERFLOW: 'TRANSPORT',
+  CODEBUDDY_ABORTED: 'SERVER',
 }
 
 /**
