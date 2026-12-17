@@ -12,7 +12,12 @@
  * reaches for behaviour the real domain does not have fails here first.
  * @module tests/storage
  */
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import LlmRuntime from '@deepseek-ai/dsh-llm'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { SuggestPromptStorageRecord } from '../src/domain.ts'
 
 /** One in-memory table of whole-value records keyed by string. */
@@ -33,10 +38,18 @@ export interface FakeStorageDomain {
   puts: number
   /** Count of `delete` calls, to assert a stale record was retired. */
   deletes: number
+  /** Count of successful `open` calls, to assert a reload reopened the domain. */
+  readonly opens: number
+  /** Count of `close` calls, to assert the plugin released its handle. */
+  readonly closes: number
+  /** Whether the domain is currently open. */
+  readonly opened: boolean
+  /** Reserve the domain, rejecting a second open like the real facility. */
+  open(): Promise<void>
+  /** Close the domain the way the real facility's handle does. */
+  close(): Promise<void>
   /** Reject every `put` when set — the store-failure path. */
   failWrites?: Error
-  /** Count of `close` calls, to assert the fiber released the domain name. */
-  closes: number
 }
 
 /**
@@ -49,7 +62,9 @@ export function createFakeDomain(): FakeStorageDomain {
     records,
     puts: 0,
     deletes: 0,
+    opens: 0,
     closes: 0,
+    opened: false,
     failWrites: undefined as Error | undefined,
   }
   const table: FakeTable = {
@@ -66,9 +81,6 @@ export function createFakeDomain(): FakeStorageDomain {
     },
   }
   return {
-    close: async () => {
-      state.closes += 1
-    },
     table: (name: string) => {
       if (name !== 'sessions') throw new Error(`unexpected table ${name}`)
       return table
@@ -88,14 +100,29 @@ export function createFakeDomain(): FakeStorageDomain {
     set deletes(value: number) {
       state.deletes = value
     },
+    get opens() {
+      return state.opens
+    },
+    get closes() {
+      return state.closes
+    },
+    get opened() {
+      return state.opened
+    },
+    open: async () => {
+      if (state.opened) throw Object.assign(new Error('already-open'), { code: 'already-open' })
+      state.opened = true
+      state.opens += 1
+    },
+    close: async () => {
+      state.opened = false
+      state.closes += 1
+    },
     get failWrites() {
       return state.failWrites
     },
     set failWrites(value: Error | undefined) {
       state.failWrites = value
-    },
-    get closes() {
-      return state.closes
     },
   }
 }
@@ -114,7 +141,53 @@ export function createFakeDomain(): FakeStorageDomain {
 export function installFakeStorage(ctx: Context, domain: FakeStorageDomain): void {
   ctx.provide('storageDomain', {
     async open() {
+      // The real facility reserves a domain name until its handle closes; an
+      // unclosed handle from a previous mount makes the next `open` reject.
+      await domain.open()
       return domain
+    },
+    get() {
+      return domain.opened ? domain : undefined
     },
   } as never)
 }
+
+/**
+ * Mount the host session services a bench needs, in `dsh >= 0.3.0` order:
+ * `ctx.sessionData` must exist before the Session Store (whose kernel states
+ * register on it) and before `SessionProjectionRegistry` (which injects it).
+ * `LlmRuntime` comes first only because the plugin injects `llm`.
+ */
+export async function mountSessionBench(ctx: Context): Promise<void> {
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
+}
+
+/**
+ * Create an independent in-memory Session for pure fold / generation tests.
+ * `0.3.0` removed `Session.create`; the fixture constructs its data through
+ * the `sessionData` provider and publishes no `session/*` events.
+ * @param ctx - context that owns the memory provider (mounted here if absent).
+ * @param id - explicit session id.
+ */
+export async function createFixtureSession(ctx: Context, id: SessionId): Promise<Session> {
+  if (ctx.get('sessionData') === undefined) await ctx.plugin(MemorySessionDataService)
+  // The Store registers the kernel `requestHeader` state on `sessionData`;
+  // without it an independent Session has no route for generation to inherit.
+  if (ctx.get('sessions') === undefined) await ctx.plugin(SessionStore)
+  return createUnpublishedSession(ctx, { id })
+}
+
+/**
+ * Publish a Session through the real Store lifecycle, so its appends emit the
+ * `session/event` the mounted plugin listens to. Replaces `ctx.sessions.create`.
+ * @param ctx - context with `SessionStore` and `sessionData` mounted.
+ * @param id - explicit session id.
+ */
+export function createBenchSession(ctx: Context, id: SessionId): Promise<Session> {
+  return createLiveSession(ctx, { id })
+}
+
+export { MemorySessionDataService, SessionStore, SessionProjectionRegistry }

@@ -35,6 +35,7 @@ import { generateSuggestion, resolveSuggestPromptConfig } from './generate.ts'
 import {
   clearSuggestion,
   readSuggestion,
+  SUGGEST_DOMAIN_NAME,
   suggestPromptDomainSpec,
   writeSuggestion,
 } from './records.ts'
@@ -278,12 +279,35 @@ async function applyWithProjections(ctx: Context, config: Config): Promise<void>
         return opened
       },
       (error: unknown) => {
-        domainPromise = undefined
-        throw error
+        // A previous mount that unloaded without closing its handle leaves the
+        // name reserved on the long-lived facility; the diagnostic lookup still
+        // reaches the live handle.
+        if ((error as { code?: unknown } | null)?.code !== 'already-open') {
+          domainPromise = undefined
+          throw error
+        }
+        const existing = ctx.storageDomain.get(SUGGEST_DOMAIN_NAME)
+        if (existing === undefined) {
+          domainPromise = undefined
+          throw error
+        }
+        return existing as unknown as SuggestPromptDomain
       },
     )
     return domainPromise
   }
+
+  // Close the handle this mount owns when the fiber unloads. Without it every
+  // reload leaves the name reserved and the next mount's reads reject with
+  // `already-open` — the plugin looks active while its endpoint answers errors.
+  // Registered before the routes, so their disposers run first.
+  ctx.effect(() => async () => {
+    const opened = domainPromise
+    domainPromise = undefined
+    if (opened === undefined) return
+    const handle = await opened.catch(() => undefined)
+    if (handle !== undefined) await handle.close()
+  }, 'suggest-prompt: close the suggestion domain')
 
   const mutate = (state: SessionState, action: () => Promise<void>): Promise<void> => {
     const next = (state.mutation ?? Promise.resolve()).then(action, action)
@@ -620,3 +644,4 @@ async function applyWithProjections(ctx: Context, config: Config): Promise<void>
 
 /** Re-exported for callers that assemble the transcript state alongside the plugin. */
 export type { SessionEvent, SuggestPromptSuggestion }
+

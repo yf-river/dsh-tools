@@ -16,6 +16,7 @@ export default defineConfig({
       '@yf-river/dsh-suggest-prompt/client': fileURLToPath(new URL('src/browser/index.ts', import.meta.url)),
       '@yf-river/dsh-suggest-prompt/types': fileURLToPath(new URL('src/types.ts', import.meta.url)),
       '@yf-river/dsh-suggest-prompt': fileURLToPath(new URL('src/index.ts', import.meta.url)),
+
     },
   },
   test: {

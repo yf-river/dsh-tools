@@ -8,7 +8,138 @@ Because this plugin is built against a specific `dsh` release and the harness
 changes internal contracts between releases, each entry names the harness
 version it targets.
 
-## [Unreleased]
+## [1.4.0] - 2026-12-14
+
+Rebuilt against `dsh 0.3.0-rc.1`. **This release requires the 0.3.0 line**
+(`engines.dsh: ^0.3.0-rc.1`); 0.2.x hosts refuse it.
+
+### Fixed
+
+- **The plugin loads again on 0.3.0.** `0.2.3-alpha.3` split Session into a
+  library and the `@deepseek-ai/dsh-session-store` plugin, removing the
+  `@deepseek-ai/dsh-session/surface` outlet; importing it died at Loader time
+  with `ERR_PACKAGE_PATH_NOT_EXPORTED`. Since `client-modules` only scans Loader
+  rows with a fiber, the failed host row also dropped the browser half from the
+  boot graph. `deriveEventMessage` now comes from the
+  `@deepseek-ai/dsh-session` root.
+
+- **A stale provider override no longer wedges generation.** A harness upgrade
+  can retire a provider name while the settings card keeps it (here `ccr`, gone
+  in 0.3.0), so every auxiliary call failed with `no adapter registered for
+  provider "ccr"`. `routeOf` now checks `ctx.llm.listProviders()` and falls back
+  to the session's logged main route when the configured provider has no
+  adapter.
+
+- **The suggestion domain is closed when the plugin unloads.** 0.3.0's
+  `storageDomain.open` reserves a name until the caller closes its handle;
+  without a disposer an HMR reload or recomposition left `suggest_prompt`
+  reserved and the next mount's read route answered errors. The handle is now
+  closed in `ctx.effect`, and a mount can recover an orphaned handle through
+  `ctx.storageDomain.get`.
+
+- **The settings card typechecks against 0.3.0.** `settings.plugins.tab` was
+  removed from `SlotMap`; its `PropsRuntime<'settings.plugins.tab'>` share is
+  now `ScopeStandardProps<'root'>`, which describes both Plugins-page seats.
+
+- **Chinese conversations keep Chinese suggestions.** The Chinese case now uses
+  a fully localized system prompt (instructions and few-shot examples, not just
+  a trailing `Language:` line); `suggestionLanguage` falls back to the recent
+  user-message history when the newest message is a short non-CJK command, and
+  `hasCJK` also covers extension A and the compatibility ideographs.
+
+- **The browser e2e drives 0.3's adaptive directory picker.** 0.3 resolves the
+  native OS chooser on a loopback bind, which Playwright cannot drive; the
+  overlay now appends a test-only trusted host so the in-app browse dialog
+  opens deterministically. Failure diagnostics report the suggestion store,
+  read route, and composer state.
+
+- **The ghost suggestion no longer paints over the composer's attachments row.**
+  It was pinned with a fixed `top: calc(10px + 4px)` / `left: 16px` offset, which
+  describes only a composer whose editor sits at the card's top edge — the
+  numbers the pre-`0.2.0` layout used. The card has since become a flex column
+  that stacks the accessory slot and the attachments row above the editor, so
+  attaching an image pushed the editor down while the ghost stayed put and drew
+  the suggestion on top of the user's image chips. The ghost now measures the
+  draft editor's text origin at runtime (`src/browser/ghost-geometry.ts`) and
+  re-measures through a `ResizeObserver` plus `window.resize`, so attachments,
+  the font-size preference and the hero/docked layout all carry it along with
+  the caret. Verified on `dsh 0.2.2-rc.1`; the stylesheet offset survives only as
+  a fallback for trees with no layout to measure (jsdom, a detached node).
+
+### Changed
+
+- **Version requirements, dev dependencies and CI move to 0.3.0-rc.1:**
+  `@deepseek-ai/dsh-*: >=0.3.0-rc.1 <0.4.0`, `@deepseek-ai/cordis: ~4.2.0`,
+  `@deepseek-ai/schemastery: ^3.20.0`, `pnpm.overrides` pin `0.3.0-rc.1`, and
+  the e2e CLI / CI Node use `dsh@0.3.0-rc.1` / `24.22.3`. `zod` stays `4.6.6`.
+- **Unit benches use the 0.3.0 session-data contracts:**
+  `MemorySessionDataService` plus `createLiveSession` / `createUnpublishedSession`
+  from `@deepseek-ai/dsh-agent-loop-testkit` replace the removed
+  `Session.create` / `ctx.sessions.create`; `cordis-plugin-loader` and
+  `cordis-plugin-include` move to `^1.2.0`.
+- **Client externals and the bundle verifier mirror 0.3.0's
+  `PLATFORM_MODULES`** (added `zod` and `@tanstack/react-virtual`).
+- **The settings card also registers on `settings.section`.** 0.3 lists one
+  settings section per package by nav id; the new `suggest-prompt` section uses
+  the same shared controller face as the retained `plugins.item` /
+  `plugins.bundle.config` registrations, so a draft staged on any surface is the
+  one Save writes. A host that never declares a slot never fires its inject
+  callback, so one build serves both slot generations.
+- **Dev tooling bumped** (Playwright 1.66.0, vitest 5.1.2, jsdom 31.2.0,
+  tsdown 0.23.10, simple-icons 16.40.0, and the type packages); `zod` remains
+  pinned to the harness copy.
+
+## [1.3.0] - 2026-11-19
+
+Rebuilt against `dsh 0.2.2-rc.5`. **This release does not run on 0.2.1 or
+earlier hosts** — install it only into a deployment on the 0.2.2 line.
+
+### Fixed
+
+- **The browser half loads again: the bundle registers under the bare package
+  name.** 0.2.2 keys every boot-graph row by package name, so a factory
+  registered as `@yf-river/dsh-suggest-prompt/client` never matched its row and
+  the page failed with `client-modules: could not load
+  "@yf-river/dsh-suggest-prompt": … loaded without registering` — the whole
+  plugin was dead in the WebUI. `tsdown.config.ts` now emits
+  `id: "@yf-river/dsh-suggest-prompt"`; the `tsdown` config name keeps the
+  `/client` suffix.
+
+- **Projection reads use the handle 0.2.2 returns.** `register()` now yields
+  `Promise<ProjectionHandle<S>>` and the registry-level
+  `ctx.sessionProjections.stateOf(session, key)` is deprecated and types as
+  `unknown`. The two host-only folds are registered (awaited) at the top of the
+  plugin body and read through `handle.stateOf(session)`; the plugin body is
+  therefore async, and routes/listener are wired a few microtasks after
+  `ctx.plugin` resolves.
+
+### Changed
+
+- **`@deepseek-ai/dsh-invariants` removed, and with it the `./invariant`
+  outlet.** Upstream deleted the runtime invariant registry and every
+  `./invariant` companion (upgrade guide `remove-runtime-invariants`). The
+  session-log prohibition is unchanged as a rule and still enforced by a test:
+  completing a turn on a mounted plugin must leave no `suggest-prompt/`-shaped
+  event in the log while still landing the suggestion in the store. Importing
+  `@yf-river/dsh-suggest-prompt/invariant` is a breaking removal.
+
+- **Harness peers are floor-bounded, not caret-bounded:**
+  `@deepseek-ai/dsh-*: >=0.2.2-rc.5 <0.3.0`, `@deepseek-ai/cordis: ~4.1.0`.
+  `^0.2.2-rc.5` resolves to `0.2.2-*` only, so the range is written explicitly.
+
+- **`zod` pinned to `4.6.6`**, the exact version the 0.2.2 harness packages
+  depend on. A caret range resolved a second copy, and a `ZodType` from one
+  copy is not assignable to the other (schema parameters failed to typecheck).
+
+- **`pnpm.overrides` also pins `dsh-scope` and `dsh-storage`**, the two peer
+  packages 0.2.2 introduced; without them pnpm resolved `dsh-scope@0.1.0-rc.8`
+  and dragged a whole `0.2.0-rc.2` subtree back in.
+
+- **`pnpm build` wipes `lib` before emitting**, and the incremental
+  `tsBuildInfoFile` moved to the repo root. `tsdown` runs with `clean: false`
+  and `tsc` writes into `lib/types`, so a deleted source (this release: the
+  invariant companion) left its stale `.js`/`.d.ts`/`tsbuildinfo` in the
+  published tarball.
 
 ### Changed
 
