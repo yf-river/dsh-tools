@@ -1,0 +1,58 @@
+{
+  "name": "@yf-river/dsh-profile-guard",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Checks saved agent presets in the DSH profile against the shipped templates and emails the operator when a preset silently drifts after a DSH upgrade.",
+  "keywords": [
+    "dsh-plugin",
+    "preset",
+    "diagnostics",
+    "operations",
+    "email"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yf-river/dsh-tools.git",
+    "directory": "plugins/dsh-profile-guard"
+  },
+  "dependencies": {
+    "js-yaml": "^4.3.2"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./checker": "./lib/checker.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

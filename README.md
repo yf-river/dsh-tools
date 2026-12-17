@@ -95,6 +95,10 @@ ChainWeaver 的完整产品 bundle：独立发展的 Superagent（任务、来�
 
 在「设置」里增加一个「内存监控」页面：定期采样 Host 进程的堆内存、常驻内存、服务 cgroup 总内存和子进程内存，显示最近采样历史；堆使用率越过阈值时记录状态变化，并通过企业微信等告警渠道主动通知。堆上限提升后仍会持续增长，这个插件用来在 OOM 之前提前看到趋势。
 
+### [dsh-profile-guard](./plugins/dsh-profile-guard/README.md)
+
+在「设置」里增加一个「Profile 配置体检」页面：把 profile 中保存的 agent preset 与当前 DSH 内置模板逐项比对，发现缺失行、包名改名或配置项丢失时，通过企业微信邮件或自定义命令告警。避免升级后 preset 静默降级（例如 PTC 缺少 `tool-registry-ptc` 后悄悄退回原生工具）。
+
 ### [dsh-restart-button](./plugins/dsh-restart-button/README.md)
 
 在 设置 → 插件 增加一个「重启」页面。点击后由守护进程重新拉起 dsh，页面等待服务恢复并自动重载。

@@ -1,0 +1,8 @@
+# Adds a profile preset drift checker with a Settings page and email alerts.
+# No shipped row is replaced: this bundle only observes the profile patch.
+- insert:
+    - id: profile-guard
+      name: '@yf-river/dsh-profile-guard'
+      config:
+        enabled: true
+        intervalMs: 3600000

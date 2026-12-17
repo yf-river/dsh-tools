@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Profile 配置体检",
+    "description": "把 profile 中保存的 agent preset 与当前 DSH 内置模板逐项比对，发现缺失或改名的插件行并通过邮件告警。"
+  }
+}

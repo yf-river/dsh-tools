@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Profile preset guard",
+    "description": "Compares saved agent presets in the profile with the installed DSH templates and emails the operator when plugin rows go missing or are renamed."
+  }
+}
