@@ -118,6 +118,17 @@ it('recovers the selected Host with bounded backoff and fresh reads without repl
   expect(f.runtime.status()).toMatchObject({ connected: true, recoveryGeneration: 2 })
 })
 
+it('recovers when the Host restarts and closes the LAN carrier with HOST_CLOSED', async () => {
+  const f = await fixture()
+  const first = f.remotes[0]!.carrier
+  first.drop(Object.assign(new Error('LAN connection failed (HOST_CLOSED).'), { code: 'HOST_CLOSED' }))
+  await vi.advanceTimersByTimeAsync(100)
+  expect(f.connect).toHaveBeenCalledTimes(2)
+  expect(f.runtime.status()).toMatchObject({ connected: true, recoveryGeneration: 1, target: { deviceId: 'host-1' } })
+  // A fresh authenticated carrier serves the next call without a page reload.
+  await expect(f.gateway.invoke({ namespace: 'session', method: 'list', args: {} })).resolves.toBe('existing-host-session')
+})
+
 it('stops timers and retires late candidates on exit, shutdown and Host replacement', async () => {
   await runScenarios((['exit', 'shutdown', 'switch'] as const).flatMap(action =>
     (['waiting', 'connecting'] as const).map(phase => ({ name: `${action}: ${phase}`, run: async () => {

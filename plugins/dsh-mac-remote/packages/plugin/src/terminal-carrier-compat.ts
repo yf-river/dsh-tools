@@ -7,7 +7,7 @@ const identity = z.string().regex(/^[A-Za-z0-9_:-]{1,256}$/)
 const attachmentArgs = z.object({ agentId: identity, id: identity, attachmentId: identity }).strict()
 const dimensions = { cols: z.number().int().min(1).max(1000), rows: z.number().int().min(1).max(1000) }
 const input = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('write'), sequence: z.number().int().positive().safe(), data: z.string().max(64 * 1024) }).strict(),
+  z.object({ type: z.literal('write'), sequence: z.number().int().positive().safe(), data: z.string().max(64 * 1024), typed: z.boolean().optional() }).strict(),
   z.object({ type: z.literal('resize'), sequence: z.number().int().positive().safe(), ...dimensions }).strict(),
 ])
 type Input = z.infer<typeof input>
@@ -109,7 +109,9 @@ export class TerminalCarrierCompat {
   }
 
   async call(endpoint: string, payload: unknown, signal: AbortSignal): Promise<TypertRpcResult> {
-    const fields = endpoint === 'terminal/write' ? { data: z.string().max(64 * 1024) } : dimensions
+    const fields = endpoint === 'terminal/write'
+      ? { data: z.string().max(64 * 1024), typed: z.boolean().optional() }
+      : dimensions
     const args: z.infer<typeof attachmentArgs> & Record<string, unknown> = attachmentArgs.extend(fields).parse(z.object({ args: z.unknown() }).strict().parse(payload).args)
     const entry = this.attachments.get(`${args.agentId}/${args.id}`)
     if (!entry || entry.args.attachmentId !== args.attachmentId || !entry.writable) throw new RpcError('PERMISSION_DENIED', 'This terminal input attachment is not writable.')
@@ -117,7 +119,7 @@ export class TerminalCarrierCompat {
     signal.throwIfAborted()
     const sequence = ++entry.sequence
     const value = input.parse({ type: endpoint === 'terminal/write' ? 'write' : 'resize', sequence,
-      ...('data' in args ? { data: args.data } : { cols: args.cols, rows: args.rows }) })
+      ...('data' in args ? { data: args.data, ...(args.typed === true ? { typed: true } : {}) } : { cols: args.cols, rows: args.rows }) })
     const abort = () => entry.control.abort()
     signal.addEventListener('abort', abort, { once: true })
     try {
@@ -175,7 +177,7 @@ export async function openRemoteTerminal(
         if (value.sequence !== ++sequence) throw new RpcError('INVALID_MESSAGE', 'Terminal input sequence is invalid.')
         if (!writable) { output.push({ type: 'ack', sequence, refusal: 'read-only' }); continue }
         const result = await target.dispatch(`terminal/${value.type}`, { args: { ...args, attachmentId,
-          ...(value.type === 'write' ? { data: value.data } : { cols: value.cols, rows: value.rows }) } }, lifetime)
+          ...(value.type === 'write' ? { data: value.data, ...(value.typed === true ? { typed: true } : {}) } : { cols: value.cols, rows: value.rows }) } }, lifetime)
         if (!result.ok) throw Object.assign(new Error(result.error.message), result.error)
         if (!lifetime.aborted) output.push({ type: 'ack', sequence })
       }

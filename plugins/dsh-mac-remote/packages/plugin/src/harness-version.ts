@@ -26,7 +26,16 @@ export function harnessSessionGeneration(version: string | undefined): HarnessSe
   const minor = Number(match[2])
   const patch = Number(match[3])
   // 0.2.0 retains the existing Remote carrier; its on-disk format is unrelated.
+  // DSH 0.3 keeps the established Remote carrier; 0.3-only endpoints are gated separately.
   return major === 0 && ((minor === 1 && patch >= 5) || minor === 2) ? 'v3' : 'legacy'
+}
+
+/** True for DSH 0.3.x and later 0.x releases; selects the expanded Remote endpoint set. */
+export function isDshV03OrNewer(version: string | undefined): boolean {
+  if (version === undefined) return false
+  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version.trim())
+  if (match === null) return false
+  return Number(match[1]) === 0 && Number(match[2]) >= 3
 }
 
 /** Read a candidate manifest, ignoring every package that is not the Harness CLI. */

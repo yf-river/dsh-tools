@@ -24,7 +24,7 @@ import {
 } from '@dsh-remote/protocol'
 import { z } from 'zod'
 import { TerminalPolicy, TERMINAL_CALLS, TERMINAL_STREAMS } from './terminal-policy.js'
-import { harnessSessionGeneration } from './harness-version.js'
+import { harnessSessionGeneration, isDshV03OrNewer } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import { ensureHostWorkspaceDirectory, listRemoteDirectory } from './remote-directory-browser.js'
 import { RpcError } from './rpc-router.js'
@@ -110,52 +110,105 @@ const INLINE_TRANSFER_RESPONSE_BYTES = 2 * 1024 * 1024
 export const HARNESS_REMOTE_ALLOWLIST = [
   '$events',
   '$events/result',
+  'account/cancelSignIn',
+  'account/getBalance',
+  'account/getNotificationContent',
+  'account/getNotifications',
+  'account/getProfile',
+  'account/getState',
+  'account/hasRunningAccountTasks',
+  'account/reportNotificationEvent',
+  'account/startSignIn',
+  'account/watch',
+  'account/watchExpiry',
+  'agentPresets/composed',
+  'connectorAccounts/cancel',
+  'connectorAccounts/start',
   'agentPresets/list',
   'agentPresets/read',
   'agentPresets/select',
+  'agentTeams/setEnabled',
+  'actionCards/act',
+  'appCast/events',
   'commands/execute',
   'commands/list',
+  'desktopFiles/applications',
+  'desktopFiles/canOpen',
+  'desktopFiles/open',
   'credentials/describe',
   'credentials/set',
   'credentials/unset',
+  'connectorAccounts/watch',
+  'deviceHub/presence',
+  'directoryPicker/createDirectory',
   'directoryPicker/list',
   'fileReferences/list',
+  'fileUploads/upload',
+  'frameForwarding/events',
   'goals/clear',
   'goals/complete',
   'goals/create',
   'goals/edit',
+  'goals/get',
   'goals/pause',
   'goals/resume',
   'job/list',
   'job/follow',
+  'job/kill',
   'llm/discoverModels',
   'llm/listConfigurableProviders',
   'llm/listProviders',
   'messageFeedback/delete',
   'messageFeedback/list',
   'messageFeedback/put',
+  'models/catalog',
+  'models/initializeDefaultModel',
+  'mcpManager/probe',
+  'mcpManager/watch',
+  'officeKit/generation',
+  'officeKit/render',
+  'permissionPresets/set',
+  'pluginEvents/follow',
   'pluginInventory/list',
   'pluginManager/listBundles',
   'pluginManager/listPlugins',
   'pluginManager/setBundleEnabled',
   'pluginManager/setPluginEnabled',
   'permissionPresets/catalog',
+  'productAnalytics/enabled',
+  'productAnalytics/report',
+  'productAnalytics/watchPolicy',
   'schedule/list',
   'schedule/catalog',
+  'schedule/create',
+  'schedule/deleteInactive',
+  'schedule/deliveryLimits',
+  'schedule/edit',
   'schedule/history',
+  'schedule/run',
   'schedule/update',
   'schedule/delete',
+  'schedule/view',
   'session/attachment',
   'session/cancel',
   'session/canOpenWorkspacePath',
   'session/control',
   'session/create',
+  'session/events',
   'session/follow',
   'session/fork',
   'session/list',
   'session/modelCatalog',
+  'session/observeEvent',
+  'session/observeProjections',
+  'session/observeState',
   'session/page',
   'session/prompt',
+  'session/state',
+  'session/wait',
+  'sessionFeedback/record',
+  'sessionStatus/follow',
+  'sessionStatus/mark',
   'remoteAccess/follow',
   'session/projections',
   'session/initializeDefaultModel',
@@ -170,11 +223,17 @@ export const HARNESS_REMOTE_ALLOWLIST = [
   'settings/replace',
   'settings/update',
   'skills/list',
+  'terminal/watch',
   'subagents/interruptByParent',
+  'subagents/interruptByUser',
   'subagents/list',
   'subagents/prompt',
+  'subagents/selectModelByUser',
+  'toolResults/watch',
   'userQuestions/answer',
   'userQuestions/attachWait',
+  'userQuestions/holdTimeout',
+  'userQuestions/watchTimeout',
   'claudeCodeMods/watchBand',
   'claudeCodeMods/pressBand',
   'workspaceFiles/list',
@@ -184,8 +243,11 @@ export const HARNESS_REMOTE_ALLOWLIST = [
   'workspaceFiles/readAll',
   'workspaceFiles/readRelated',
   'workspaceFiles/changes',
+  'workspaceFiles/search',
   'officeToPdf/render',
   'officeToPdf/generation',
+  'web/listProviders',
+  'workspace/archiveAllSessions',
   'workspace/archiveSession',
   'workspace/create',
   'workspace/delete',
@@ -200,6 +262,16 @@ export const HARNESS_REMOTE_ALLOWLIST = [
 ] as const
 
 const allowedEndpoints = new Set<string>(HARNESS_REMOTE_ALLOWLIST)
+
+// These streams exist only in the desktop profile; a web-profile Host exports no
+// Remote method for them. Answering with an empty completed stream keeps a
+// connected desktop client quiet instead of logging stream-open failures.
+const DESKTOP_ONLY_STREAMS = new Set([
+  'appCast/events',
+  'frameForwarding/events',
+  'pluginEvents/follow',
+  'productAnalytics/watchPolicy',
+])
 
 /** Host-side adapter from the encrypted peer channel to the official alpha Gateway carrier. */
 export class HarnessRemoteBridge {
@@ -438,6 +510,17 @@ export class HarnessRemoteBridge {
     } catch (error) {
       this.streams.delete(params.streamId)
       controller.abort()
+      const failure = this.gateway.failure(error)
+      if (DESKTOP_ONLY_STREAMS.has(params.endpoint) && failure.code === 'gateway/invocation-unavailable') {
+        await this.publish('harness.remote.stream.closed', { streamId: params.streamId, reason: 'completed' })
+          .catch(() => undefined)
+        return { opened: true, streamId: params.streamId }
+      }
+      this.logger?.warn('harness remote stream open failed', {
+        endpoint: params.endpoint,
+        code: failure.code,
+        message: (error instanceof Error ? error.message : String(error)).slice(0, 300),
+      })
       throw error
     }
     void this.pump(params.streamId, source, controller.signal, params.endpoint === 'session/follow', params.transferFrames)
@@ -619,7 +702,7 @@ function requiresWorkspaceChangePath(version: string | undefined): boolean {
   const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version?.trim() ?? '')
   if (match === null) return false
   return Number(match[1]) === 0
-    && ((Number(match[2]) === 1 && Number(match[3]) >= 7) || Number(match[2]) === 2)
+    && ((Number(match[2]) === 1 && Number(match[3]) >= 7) || Number(match[2]) >= 2)
 }
 
 async function dispatchCommandForHost(
@@ -643,7 +726,7 @@ async function dispatchCommandForHost(
       submittedAttachments: parsed.args.submittedAttachments ?? [],
     },
   }
-  const args = harnessSessionGeneration(harnessVersion) === 'v3' ? currentPayload : legacyPayload
+  const args = harnessSessionGeneration(harnessVersion) === 'v3' || isDshV03OrNewer(harnessVersion) ? currentPayload : legacyPayload
   return gateway.dispatch(
     'commands/execute',
     args,

@@ -15,6 +15,8 @@ const INVALID_REQUEST_RPC_ID = 'invalid-request'
 
 interface HostConnectionHandleLike {
   requestRejection?(request: { headers: IncomingHttpHeaders }): number | undefined
+  /** DSH 0.2.2+ replaces requestRejection with admit; the Web server route enforces it. */
+  admit?(request: unknown): { rejection?: number } | undefined
   rpc: {
     handle?(
       channel: string,
@@ -50,7 +52,7 @@ export function registerControlRoute(
   webServer?: HostWebServerLike,
   statusStream?: ControlStatusStreamLike,
 ): () => Promise<void> {
-  if (webServer !== undefined && connection.requestRejection !== undefined) {
+  if (webServer !== undefined && (connection.requestRejection !== undefined || connection.admit !== undefined)) {
     const dispose = webServer.register({
       kind: 'prefix',
       path: CONTROL_RPC_PREFIX,
@@ -82,6 +84,7 @@ async function handleControlRequest(
   res: ServerResponse,
   statusStream?: ControlStatusStreamLike,
 ): Promise<void> {
+  // DSH 0.2.2+ enforces admission on the registered route before this handler runs.
   const rejection = connection.requestRejection?.(req)
   if (rejection !== undefined) {
     res.writeHead(rejection)

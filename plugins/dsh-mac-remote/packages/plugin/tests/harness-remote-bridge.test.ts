@@ -185,9 +185,50 @@ describe('HarnessRemoteBridge', () => {
       await expect(bridge.call({ endpoint, payload })).resolves.toMatchObject({ ok: true })
       expect(dispatch).toHaveBeenLastCalledWith(endpoint, payload, expect.any(AbortSignal))
     }
-    for (const endpoint of ['schedule/create', 'schedule/arbitrary', 'schedule/updateAll']) {
+    for (const endpoint of ['schedule/create', 'schedule/edit', 'schedule/view']) {
+      await expect(bridge.call({ endpoint, payload: { args: {} } })).resolves.toMatchObject({ ok: true })
+      expect(dispatch).toHaveBeenLastCalledWith(endpoint, { args: {} }, expect.any(AbortSignal))
+    }
+    for (const endpoint of ['schedule/arbitrary', 'schedule/updateAll']) {
       await expect(bridge.call({ endpoint, payload: { args: {} } })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
     }
+  })
+
+  it('forwards the DSH 0.3 model, session-state and desktop endpoints used by the 0.3 UI', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { providers: [] } }))
+    const open = vi.fn(async () => (async function* () { yield { type: 'baseline' } })())
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), vi.fn(async () => undefined), undefined, '0.3.0-rc.3')
+    const calls = [
+      'models/catalog', 'models/initializeDefaultModel', 'web/listProviders', 'session/state', 'session/events',
+      'session/wait', 'userQuestions/holdTimeout', 'goals/get', 'job/kill', 'permissionPresets/set',
+      'subagents/interruptByUser', 'subagents/selectModelByUser', 'workspaceFiles/search', 'workspace/archiveAllSessions',
+      'desktopFiles/applications', 'desktopFiles/canOpen', 'desktopFiles/open',
+      'account/getNotifications', 'account/getProfile', 'account/getBalance', 'account/getState', 'account/watchExpiry',
+      'mcpManager/probe', 'fileUploads/upload', 'agentPresets/composed',
+    ]
+    for (const endpoint of calls) {
+      await expect(bridge.call({ endpoint, payload: { args: {} } }), endpoint).resolves.toMatchObject({ ok: true })
+    }
+    const streams = [
+      'deviceHub/presence', 'pluginEvents/follow', 'frameForwarding/events', 'appCast/events', 'productAnalytics/watchPolicy',
+      'toolResults/watch', 'account/watchExpiry', 'account/watch', 'connectorAccounts/watch', 'mcpManager/watch',
+      'sessionStatus/follow', 'session/observeState', 'session/observeProjections', 'session/observeEvent',
+      'userQuestions/watchTimeout', 'session/control', 'session/follow',
+    ]
+    for (const [index, endpoint] of streams.entries()) {
+      await expect(bridge.openStream({ streamId: `s-${index}`, endpoint, payload: { args: {} } }), endpoint).resolves.toMatchObject({ opened: true })
+    }
+    // Still rejects unknown or privileged endpoints outside the fixed allowlist.
+    for (const endpoint of ['pluginManager/installBundle', 'pluginManager/removeBundle', 'pluginMarket/setIndexes', 'settings/openSettingsDocument', 'account/signOut']) {
+      await expect(bridge.call({ endpoint, payload: { args: {} } }), endpoint).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    }
+  })
+
+  it('keeps session V3 payloads for a 0.3 Host and sends the submittedAttachments command field', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { commandId: 'cmd-1' } }))
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined), undefined, '0.3.0-rc.3')
+    await bridge.call({ endpoint: 'commands/execute', payload: { args: { agentId: 'session-1', line: '/help', images: [] } } })
+    expect(dispatch).toHaveBeenCalledWith('commands/execute', { args: { agentId: 'session-1', line: '/help', submittedAttachments: [] } }, expect.any(AbortSignal))
   })
 
   it('preserves official schedule management requests, conflicts and missing-task results', async () => {
@@ -601,6 +642,28 @@ describe('HarnessRemoteBridge', () => {
       reason: 'failed',
       failure: { code: 'gateway-failed', message: 'Request failed.', details: {} },
     })
+  })
+
+  it('completes desktop-only streams quietly when a web-profile Host does not export them', async () => {
+    const publish = vi.fn(async () => undefined)
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+    const unavailable = async () => { throw Object.assign(new Error('no active Remote method exports this endpoint'), { code: 'gateway/invocation-unavailable' }) }
+    const bridge = new HarnessRemoteBridge(gateway({
+      open: unavailable,
+      failure: () => ({ code: 'gateway/invocation-unavailable', message: 'unavailable', details: {} }),
+    }), publish, logger as never, '0.3.0-rc.3')
+
+    for (const [index, endpoint] of ['appCast/events', 'frameForwarding/events', 'pluginEvents/follow', 'productAnalytics/watchPolicy'].entries()) {
+      await expect(bridge.openStream({ streamId: `desktop-${index}`, endpoint, payload: { args: {} } }), endpoint)
+        .resolves.toEqual({ opened: true, streamId: `desktop-${index}` })
+      expect(publish).toHaveBeenCalledWith('harness.remote.stream.closed', { streamId: `desktop-${index}`, reason: 'completed' })
+    }
+    expect(logger.warn).not.toHaveBeenCalled()
+
+    // Other endpoints keep surfacing a real upstream failure.
+    await expect(bridge.openStream({ streamId: 'session-follow-1', endpoint: 'session/follow', payload: { args: {} } }))
+      .rejects.toMatchObject({ code: 'gateway/invocation-unavailable' })
+    expect(logger.warn).toHaveBeenCalledWith('harness remote stream open failed', expect.objectContaining({ endpoint: 'session/follow' }))
   })
 
   it('routes CodeX terminal calls to the CodeX carrier and keeps device ownership', async () => {

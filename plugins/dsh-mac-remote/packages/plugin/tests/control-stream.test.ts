@@ -275,6 +275,26 @@ describe('loopback status event stream', () => {
     await expect(response.text()).resolves.toBe('unauthorized')
   })
 
+  it('registers the Web server route for a DSH 0.2.2+ carrier that exposes admit instead of requestRejection', async () => {
+    const route = captureRoute()
+    const rpcHandle = vi.fn(() => { throw new Error('Unexpected RPC-only fallback') })
+    const connection = { admit: () => ({}), rpc: { handle: rpcHandle } } as unknown as HostConnectionHandle
+    const stream = new ControlStatusStream(async () => ({ mode: 'local' }))
+    const dispose = registerControlRoute(connection, async () => ({ ok: true, value: {} }), route.webServer, stream)
+
+    expect(route.registered).toBe(true)
+    expect(rpcHandle).not.toHaveBeenCalled()
+
+    const response = fakeResponse()
+    await route.dispatch({ method: 'GET', url: STATUS_STREAM_PATH, headers: {} }, response.response)
+    expect(response.statusCode).toBe(200)
+    expect(response.chunks.join('')).toContain('"mode":"local"')
+
+    await dispose()
+    expect(route.registered).toBe(false)
+    expect(response.ended).toBe(true)
+  })
+
   it('does not throw when a carrier has no web server or rpc handle', async () => {
     const dispose = registerControlRoute(
       { rpc: {} } as unknown as HostConnectionHandle,

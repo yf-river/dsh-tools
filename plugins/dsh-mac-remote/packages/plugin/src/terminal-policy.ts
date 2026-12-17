@@ -4,8 +4,8 @@ import type { TypertRpcResult } from './typert-gateway-contract.js'
 import { parseCodexSessionId } from './codex/session-id.js'
 
 export const TERMINAL_CALLS = new Set(['terminal/environment', 'terminal/shells', 'terminal/list',
-  'terminal/create', 'terminal/write', 'terminal/resize', 'terminal/rename', 'terminal/close'])
-export const TERMINAL_STREAMS = new Set(['terminal/follow', 'terminal/retain'])
+  'terminal/create', 'terminal/write', 'terminal/resize', 'terminal/rename', 'terminal/close', 'terminal/handBack'])
+export const TERMINAL_STREAMS = new Set(['terminal/follow', 'terminal/retain', 'terminal/watch'])
 const id = z.string().regex(/^[A-Za-z0-9_:-]{1,256}$/)
 
 /** Host-lifetime device ownership survives transport reconnects; never supplied by the client. */
@@ -36,7 +36,7 @@ export class TerminalPolicy {
     // authority is resolved by the CodeX Host domain, never by Harness lookup.
     const codexSession = parseCodexSessionId(sessionId)
     void codexSession
-    if (endpoint === 'terminal/environment' || endpoint === 'terminal/shells' || endpoint === 'terminal/list') return {}
+    if (endpoint === 'terminal/environment' || endpoint === 'terminal/shells' || endpoint === 'terminal/list' || endpoint === 'terminal/watch') return {}
     const request = endpoint === 'terminal/create' ? z.object({ id }).passthrough().parse(args.request) : undefined
     const terminalId = id.parse(request?.id ?? args.id)
     const key = `${sessionId}/${terminalId}`

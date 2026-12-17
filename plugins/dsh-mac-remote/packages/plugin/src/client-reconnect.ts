@@ -52,7 +52,8 @@ function canReconnect(error: unknown): boolean {
   // Explicit protocol/authentication failures fail closed, including 4003.
   // Unknown network exceptions (e.g. fetch TypeError) can recover.
   if (failure.code !== undefined && ![
-    'HOST_OFFLINE', 'CONNECTION_FAILED', 'CONNECTION_NOT_FOUND', 'TRANSPORT_CLOSED', 'RPC_TIMEOUT',
+    'HOST_OFFLINE', 'HOST_CLOSED', 'CONNECTION_FAILED', 'CONNECTION_NOT_FOUND', 'TRANSPORT_CLOSED', 'RPC_TIMEOUT',
+    'HEARTBEAT_TIMEOUT', 'HANDSHAKE_TIMEOUT', 'CONNECTION_TIMEOUT',
     'P2P_FAILED', 'TURN_UNAVAILABLE', 'RELAY_UNAVAILABLE', 'RATE_LIMITED', 'SLOW_CONSUMER', 'INTERNAL_ERROR',
   ].includes(String(failure.code))) return false
   return failure.retryable !== false

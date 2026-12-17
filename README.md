@@ -107,6 +107,10 @@ ChainWeaver 的完整产品 bundle：独立发展的 Superagent（任务、来�
 
 **什么时候真的需要它**：多数插件变更不用重启（HMR 会增量重载）。只有 `plugin_manager` 报告 `restart-required`，或改动涉及进程本身（端口、绑定地址）时才用得上。
 
+### [dsh-mac-remote](./plugins/dsh-mac-remote/README.md)
+
+用原生 DSH Desktop 做界面，让会话、侧边栏、工作区和 PTC 落在服务器 Host，并由服务器会话调用 Mac 的 Computer Use。服务器（role: host）只开 LAN 监听并注册 `mac_cua` MCP 客户端，Mac（role: client）把本地 Host 的 RPC 网关切到服务器，同时托管内置 stdio→HTTP 网关和一条同时带 `-L`（LAN）与 `-R`（CUA）的 SSH 隧道。支持一步配对与自动重连，不改 DSH 源码。
+
 ---
 
 ## 写作约定

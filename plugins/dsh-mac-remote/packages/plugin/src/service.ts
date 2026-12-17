@@ -9,6 +9,7 @@ import type { ResolvedConfig } from './config.js'
 import { identityFingerprint, type HostIdentity, type IdentityStore } from './identity-store.js'
 import {
   harnessSessionGeneration,
+  isDshV03OrNewer,
   readHarnessDistributionVersion,
 } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
@@ -144,7 +145,7 @@ export class HostPluginRuntime {
         pluginRoute,
         new WorkspaceUploadHost(workspaceUploadRootResolver(
           peerGateway,
-          () => harnessSessionGeneration(this.harnessVersion) === 'v3',
+          () => harnessSessionGeneration(this.harnessVersion) === 'v3' || isDshV03OrNewer(this.harnessVersion),
           threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           sessionId => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
         ), undefined, context.transportMode),

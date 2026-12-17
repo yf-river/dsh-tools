@@ -195,9 +195,9 @@ var init_utils = __esm({
 function setBigUint64(view, byteOffset, value, isLE3) {
   if (typeof view.setBigUint64 === "function")
     return view.setBigUint64(byteOffset, value, isLE3);
-  const _32n2 = BigInt(32);
+  const _32n3 = BigInt(32);
   const _u32_max = BigInt(4294967295);
-  const wh = Number(value >> _32n2 & _u32_max);
+  const wh = Number(value >> _32n3 & _u32_max);
   const wl = Number(value & _u32_max);
   const h = isLE3 ? 4 : 0;
   const l = isLE3 ? 0 : 4;
@@ -1572,6 +1572,80 @@ var init_curve = __esm({
   }
 });
 
+// node_modules/@noble/hashes/esm/hmac.js
+var HMAC, hmac;
+var init_hmac = __esm({
+  "node_modules/@noble/hashes/esm/hmac.js"() {
+    init_utils();
+    HMAC = class extends Hash {
+      constructor(hash3, _key) {
+        super();
+        this.finished = false;
+        this.destroyed = false;
+        ahash(hash3);
+        const key = toBytes(_key);
+        this.iHash = hash3.create();
+        if (typeof this.iHash.update !== "function")
+          throw new Error("Expected instance of class which extends utils.Hash");
+        this.blockLen = this.iHash.blockLen;
+        this.outputLen = this.iHash.outputLen;
+        const blockLen = this.blockLen;
+        const pad = new Uint8Array(blockLen);
+        pad.set(key.length > blockLen ? hash3.create().update(key).digest() : key);
+        for (let i = 0; i < pad.length; i++)
+          pad[i] ^= 54;
+        this.iHash.update(pad);
+        this.oHash = hash3.create();
+        for (let i = 0; i < pad.length; i++)
+          pad[i] ^= 54 ^ 92;
+        this.oHash.update(pad);
+        clean(pad);
+      }
+      update(buf) {
+        aexists(this);
+        this.iHash.update(buf);
+        return this;
+      }
+      digestInto(out) {
+        aexists(this);
+        abytes(out, this.outputLen);
+        this.finished = true;
+        this.iHash.digestInto(out);
+        this.oHash.update(out);
+        this.oHash.digestInto(out);
+        this.destroy();
+      }
+      digest() {
+        const out = new Uint8Array(this.oHash.outputLen);
+        this.digestInto(out);
+        return out;
+      }
+      _cloneInto(to) {
+        to || (to = Object.create(Object.getPrototypeOf(this), {}));
+        const { oHash, iHash, finished, destroyed, blockLen, outputLen } = this;
+        to = to;
+        to.finished = finished;
+        to.destroyed = destroyed;
+        to.blockLen = blockLen;
+        to.outputLen = outputLen;
+        to.oHash = oHash._cloneInto(to.oHash);
+        to.iHash = iHash._cloneInto(to.iHash);
+        return to;
+      }
+      clone() {
+        return this._cloneInto();
+      }
+      destroy() {
+        this.destroyed = true;
+        this.oHash.destroy();
+        this.iHash.destroy();
+      }
+    };
+    hmac = (hash3, key, message) => new HMAC(hash3, key).update(message).digest();
+    hmac.create = (hash3, key) => new HMAC(hash3, key);
+  }
+});
+
 // node_modules/ms/index.js
 var require_ms = __commonJS({
   "node_modules/ms/index.js"(exports, module) {
@@ -1791,8 +1865,8 @@ var require_common = __commonJS({
         createDebug.namespaces = namespaces;
         createDebug.names = [];
         createDebug.skips = [];
-        const split2 = (typeof namespaces === "string" ? namespaces : "").trim().replace(" ", ",").split(",").filter(Boolean);
-        for (const ns of split2) {
+        const split3 = (typeof namespaces === "string" ? namespaces : "").trim().replace(" ", ",").split(",").filter(Boolean);
+        for (const ns of split3) {
           if (ns[0] === "-") {
             createDebug.skips.push(ns.slice(1));
           } else {
@@ -2035,6 +2109,121 @@ var require_browser = __commonJS({
   }
 });
 
+// node_modules/has-flag/index.js
+var require_has_flag = __commonJS({
+  "node_modules/has-flag/index.js"(exports, module) {
+    "use strict";
+    module.exports = (flag, argv = process.argv) => {
+      const prefix = flag.startsWith("-") ? "" : flag.length === 1 ? "-" : "--";
+      const position = argv.indexOf(prefix + flag);
+      const terminatorPosition = argv.indexOf("--");
+      return position !== -1 && (terminatorPosition === -1 || position < terminatorPosition);
+    };
+  }
+});
+
+// node_modules/supports-color/index.js
+var require_supports_color = __commonJS({
+  "node_modules/supports-color/index.js"(exports, module) {
+    "use strict";
+    var os2 = __require("os");
+    var tty = __require("tty");
+    var hasFlag = require_has_flag();
+    var { env } = process;
+    var forceColor;
+    if (hasFlag("no-color") || hasFlag("no-colors") || hasFlag("color=false") || hasFlag("color=never")) {
+      forceColor = 0;
+    } else if (hasFlag("color") || hasFlag("colors") || hasFlag("color=true") || hasFlag("color=always")) {
+      forceColor = 1;
+    }
+    if ("FORCE_COLOR" in env) {
+      if (env.FORCE_COLOR === "true") {
+        forceColor = 1;
+      } else if (env.FORCE_COLOR === "false") {
+        forceColor = 0;
+      } else {
+        forceColor = env.FORCE_COLOR.length === 0 ? 1 : Math.min(parseInt(env.FORCE_COLOR, 10), 3);
+      }
+    }
+    function translateLevel(level) {
+      if (level === 0) {
+        return false;
+      }
+      return {
+        level,
+        hasBasic: true,
+        has256: level >= 2,
+        has16m: level >= 3
+      };
+    }
+    function supportsColor(haveStream, streamIsTTY) {
+      if (forceColor === 0) {
+        return 0;
+      }
+      if (hasFlag("color=16m") || hasFlag("color=full") || hasFlag("color=truecolor")) {
+        return 3;
+      }
+      if (hasFlag("color=256")) {
+        return 2;
+      }
+      if (haveStream && !streamIsTTY && forceColor === void 0) {
+        return 0;
+      }
+      const min = forceColor || 0;
+      if (env.TERM === "dumb") {
+        return min;
+      }
+      if (process.platform === "win32") {
+        const osRelease = os2.release().split(".");
+        if (Number(osRelease[0]) >= 10 && Number(osRelease[2]) >= 10586) {
+          return Number(osRelease[2]) >= 14931 ? 3 : 2;
+        }
+        return 1;
+      }
+      if ("CI" in env) {
+        if (["TRAVIS", "CIRCLECI", "APPVEYOR", "GITLAB_CI", "GITHUB_ACTIONS", "BUILDKITE"].some((sign) => sign in env) || env.CI_NAME === "codeship") {
+          return 1;
+        }
+        return min;
+      }
+      if ("TEAMCITY_VERSION" in env) {
+        return /^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/.test(env.TEAMCITY_VERSION) ? 1 : 0;
+      }
+      if (env.COLORTERM === "truecolor") {
+        return 3;
+      }
+      if ("TERM_PROGRAM" in env) {
+        const version2 = parseInt((env.TERM_PROGRAM_VERSION || "").split(".")[0], 10);
+        switch (env.TERM_PROGRAM) {
+          case "iTerm.app":
+            return version2 >= 3 ? 3 : 2;
+          case "Apple_Terminal":
+            return 2;
+        }
+      }
+      if (/-256(color)?$/i.test(env.TERM)) {
+        return 2;
+      }
+      if (/^screen|^xterm|^vt100|^vt220|^rxvt|color|ansi|cygwin|linux/i.test(env.TERM)) {
+        return 1;
+      }
+      if ("COLORTERM" in env) {
+        return 1;
+      }
+      return min;
+    }
+    function getSupportLevel(stream) {
+      const level = supportsColor(stream, stream && stream.isTTY);
+      return translateLevel(level);
+    }
+    module.exports = {
+      supportsColor: getSupportLevel,
+      stdout: translateLevel(supportsColor(true, tty.isatty(1))),
+      stderr: translateLevel(supportsColor(true, tty.isatty(2)))
+    };
+  }
+});
+
 // node_modules/debug/src/node.js
 var require_node = __commonJS({
   "node_modules/debug/src/node.js"(exports, module) {
@@ -2053,7 +2242,7 @@ var require_node = __commonJS({
     );
     exports.colors = [6, 2, 3, 4, 5, 1];
     try {
-      const supportsColor = __require("supports-color");
+      const supportsColor = require_supports_color();
       if (supportsColor && (supportsColor.stderr || supportsColor).level >= 2) {
         exports.colors = [
           20,
@@ -2784,7 +2973,7 @@ var require_nacl_fast = __commonJS({
         for (var i = 0; i < 8; i++) sn[i] = n[i + 16];
         return crypto_stream_salsa20_xor(c, cpos, m, mpos, d, sn, s3);
       }
-      var poly1305 = function(key) {
+      var poly13052 = function(key) {
         this.buffer = new Uint8Array(16);
         this.r = new Uint16Array(10);
         this.h = new Uint16Array(10);
@@ -2819,7 +3008,7 @@ var require_nacl_fast = __commonJS({
         this.pad[6] = key[28] & 255 | (key[29] & 255) << 8;
         this.pad[7] = key[30] & 255 | (key[31] & 255) << 8;
       };
-      poly1305.prototype.blocks = function(m, mpos, bytes) {
+      poly13052.prototype.blocks = function(m, mpos, bytes) {
         var hibit = this.fin ? 0 : 1 << 11;
         var t0, t1, t2, t3, t4, t5, t6, t7, c;
         var d0, d1, d2, d3, d4, d5, d6, d7, d8, d9;
@@ -3024,7 +3213,7 @@ var require_nacl_fast = __commonJS({
         this.h[8] = h8;
         this.h[9] = h9;
       };
-      poly1305.prototype.finish = function(mac3, macpos) {
+      poly13052.prototype.finish = function(mac3, macpos) {
         var g = new Uint16Array(10);
         var c, mask, f, i;
         if (this.leftover) {
@@ -3092,7 +3281,7 @@ var require_nacl_fast = __commonJS({
         mac3[macpos + 14] = this.h[7] >>> 0 & 255;
         mac3[macpos + 15] = this.h[7] >>> 8 & 255;
       };
-      poly1305.prototype.update = function(m, mpos, bytes) {
+      poly13052.prototype.update = function(m, mpos, bytes) {
         var i, want;
         if (this.leftover) {
           want = 16 - this.leftover;
@@ -3121,7 +3310,7 @@ var require_nacl_fast = __commonJS({
         }
       };
       function crypto_onetimeauth(out, outpos, m, mpos, n, k) {
-        var s3 = new poly1305(k);
+        var s3 = new poly13052(k);
         s3.update(m, mpos, n);
         s3.finish(out, outpos);
         return 0;
@@ -4207,7 +4396,7 @@ var require_nacl_fast = __commonJS({
         for (i = 0; i < 8; i++) ts64(out, 8 * i, hh[i], hl[i]);
         return 0;
       }
-      function add2(p, q) {
+      function add3(p, q) {
         var a = gf(), b = gf(), c = gf(), d = gf(), e = gf(), f = gf(), g = gf(), h = gf(), t = gf();
         Z(a, p[1], p[0]);
         Z(t, q[1], q[0]);
@@ -4251,8 +4440,8 @@ var require_nacl_fast = __commonJS({
         for (i = 255; i >= 0; --i) {
           b = s3[i / 8 | 0] >> (i & 7) & 1;
           cswap2(p, q, b);
-          add2(q, p);
-          add2(p, p);
+          add3(q, p);
+          add3(p, p);
           cswap2(p, q, b);
         }
       }
@@ -4377,7 +4566,7 @@ var require_nacl_fast = __commonJS({
         reduce(h);
         scalarmult(p, q, h);
         scalarbase(q, sm.subarray(32));
-        add2(p, q);
+        add3(p, q);
         pack(t, p);
         n -= 64;
         if (crypto_verify_32(sm, 0, t, 0)) {
@@ -4438,7 +4627,7 @@ var require_nacl_fast = __commonJS({
         S,
         Z,
         pow2523,
-        add: add2,
+        add: add3,
         set25519,
         modL,
         scalarmult,
@@ -7206,7 +7395,7 @@ var require_Reflect = __commonJS({
           return functionThis() || indirectEvalThis();
         }
       })(function(exporter, root) {
-        var hasOwn3 = Object.prototype.hasOwnProperty;
+        var hasOwn = Object.prototype.hasOwnProperty;
         var supportsSymbol = typeof Symbol === "function";
         var toPrimitiveSymbol = supportsSymbol && typeof Symbol.toPrimitive !== "undefined" ? Symbol.toPrimitive : "@@toPrimitive";
         var iteratorSymbol = supportsSymbol && typeof Symbol.iterator !== "undefined" ? Symbol.iterator : "@@iterator";
@@ -7223,12 +7412,12 @@ var require_Reflect = __commonJS({
             return MakeDictionary({});
           },
           has: downLevel ? function(map2, key) {
-            return hasOwn3.call(map2, key);
+            return hasOwn.call(map2, key);
           } : function(map2, key) {
             return key in map2;
           },
           get: downLevel ? function(map2, key) {
-            return hasOwn3.call(map2, key) ? map2[key] : void 0;
+            return hasOwn.call(map2, key) ? map2[key] : void 0;
           } : function(map2, key) {
             return map2[key];
           }
@@ -7373,8 +7562,8 @@ var require_Reflect = __commonJS({
           return descriptor;
         }
         function OrdinaryHasMetadata(MetadataKey, O, P) {
-          var hasOwn4 = OrdinaryHasOwnMetadata(MetadataKey, O, P);
-          if (hasOwn4)
+          var hasOwn2 = OrdinaryHasOwnMetadata(MetadataKey, O, P);
+          if (hasOwn2)
             return true;
           var parent = OrdinaryGetPrototypeOf(O);
           if (!IsNull(parent))
@@ -7393,8 +7582,8 @@ var require_Reflect = __commonJS({
           return ToBoolean(provider.OrdinaryHasOwnMetadata(MetadataKey, O, P));
         }
         function OrdinaryGetMetadata(MetadataKey, O, P) {
-          var hasOwn4 = OrdinaryHasOwnMetadata(MetadataKey, O, P);
-          if (hasOwn4)
+          var hasOwn2 = OrdinaryHasOwnMetadata(MetadataKey, O, P);
+          if (hasOwn2)
             return OrdinaryGetOwnMetadata(MetadataKey, O, P);
           var parent = OrdinaryGetPrototypeOf(O);
           if (!IsNull(parent))
@@ -8201,7 +8390,7 @@ var require_Reflect = __commonJS({
             return key;
           }
           function GetOrCreateWeakMapTable(target3, create) {
-            if (!hasOwn3.call(target3, rootKey)) {
+            if (!hasOwn.call(target3, rootKey)) {
               if (!create)
                 return void 0;
               Object.defineProperty(target3, rootKey, { value: HashMap.create() });
@@ -8682,17 +8871,8 @@ function __disposeResources(env) {
   }
   return next();
 }
-function __rewriteRelativeImportExtension(path, preserveJsx, extraExtensions, ignoreCase) {
+function __rewriteRelativeImportExtension(path, preserveJsx) {
   if (typeof path === "string" && /^\.\.?\//.test(path)) {
-    if (extraExtensions) {
-      for (var extension in extraExtensions) {
-        var suffix = path.slice(-extension.length);
-        if (suffix === extension || ignoreCase && suffix.toLowerCase() === extension.toLowerCase()) {
-          var output2 = extraExtensions[extension];
-          return output2 === extension ? path : path.slice(0, -extension.length) + output2;
-        }
-      }
-    }
     return path.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function(m, tsx, d, ext, cm) {
       return tsx ? preserveJsx ? ".jsx" : ".js" : d && (!ext || !cm) ? m : d + ext + "." + cm.toLowerCase() + "js";
     });
@@ -9545,7 +9725,7 @@ var require_build4 = __commonJS({
       const retView = new Uint8Array(outputLength);
       for (let i = 0; i < buffers.length; i++) {
         const buffer2 = buffers[i];
-        retView.set(buffer2 instanceof Uint8Array ? buffer2 : new Uint8Array(buffer2), prevLength);
+        retView.set(new Uint8Array(buffer2), prevLength);
         prevLength += buffer2.byteLength;
       }
       return retView.buffer;
@@ -9578,14 +9758,14 @@ var require_build4 = __commonJS({
         this.items = [];
       }
       write(buf) {
-        this.items.push(buf instanceof ArrayBuffer ? buf : concat3([buf]));
+        this.items.push(buf);
       }
       final() {
         return concat3(this.items);
       }
     };
-    var ORIGINAL_VIEW_WRITER_WRITE = ViewWriter.prototype.write;
-    var ORIGINAL_VIEW_WRITER_FINAL = ViewWriter.prototype.final;
+    var powers2 = [new Uint8Array([1])];
+    var digitsString = "0123456789";
     var NAME = "name";
     var VALUE_HEX_VIEW = "valueHexView";
     var IS_HEX_ONLY = "isHexOnly";
@@ -9612,10 +9792,10 @@ var require_build4 = __commonJS({
           this.valueHexView = new Uint8Array(value);
         }
         constructor(...args) {
-          var _b2;
+          var _b;
           super(...args);
           const params = args[0] || {};
-          this.isHexOnly = (_b2 = params.isHexOnly) !== null && _b2 !== void 0 ? _b2 : false;
+          this.isHexOnly = (_b = params.isHexOnly) !== null && _b !== void 0 ? _b : false;
           this.valueHexView = params.valueHex ? pvtsutils__namespace.BufferSourceConverter.toUint8Array(params.valueHex) : EMPTY_VIEW;
         }
         fromBER(inputBuffer, inputOffset, inputLength, _context) {
@@ -9640,10 +9820,7 @@ var require_build4 = __commonJS({
           if (sizeOnly) {
             return new ArrayBuffer(this.valueHexView.byteLength);
           }
-          if (this.valueHexView.buffer instanceof ArrayBuffer && this.valueHexView.byteLength === this.valueHexView.buffer.byteLength) {
-            return this.valueHexView.buffer;
-          }
-          return pvtsutils__namespace.BufferSourceConverter.toArrayBuffer(this.valueHexView);
+          return this.valueHexView.byteLength === this.valueHexView.buffer.byteLength ? this.valueHexView.buffer : this.valueHexView.slice().buffer;
         }
         toJSON() {
           return {
@@ -9692,13 +9869,13 @@ var require_build4 = __commonJS({
     ValueBlock.NAME = "valueBlock";
     var LocalIdentificationBlock = class extends HexBlock(LocalBaseBlock) {
       constructor({ idBlock = {} } = {}) {
-        var _a4, _b2, _c2, _d;
+        var _a4, _b, _c, _d;
         super();
         if (idBlock) {
           this.isHexOnly = (_a4 = idBlock.isHexOnly) !== null && _a4 !== void 0 ? _a4 : false;
           this.valueHexView = idBlock.valueHex ? pvtsutils__namespace.BufferSourceConverter.toUint8Array(idBlock.valueHex) : EMPTY_VIEW;
-          this.tagClass = (_b2 = idBlock.tagClass) !== null && _b2 !== void 0 ? _b2 : -1;
-          this.tagNumber = (_c2 = idBlock.tagNumber) !== null && _c2 !== void 0 ? _c2 : -1;
+          this.tagClass = (_b = idBlock.tagClass) !== null && _b !== void 0 ? _b : -1;
+          this.tagNumber = (_c = idBlock.tagNumber) !== null && _c !== void 0 ? _c : -1;
           this.isConstructed = (_d = idBlock.isConstructed) !== null && _d !== void 0 ? _d : false;
         } else {
           this.tagClass = -1;
@@ -9765,15 +9942,12 @@ var require_build4 = __commonJS({
         if (!checkBufferParams(this, inputView, inputOffset, inputLength)) {
           return -1;
         }
-        const fastArgs = Number.isInteger(inputOffset) && Number.isInteger(inputLength);
-        const intBuffer = fastArgs ? inputView : inputView.subarray(inputOffset, inputOffset + inputLength);
-        const baseIndex = fastArgs ? inputOffset : 0;
-        const bufferLength = fastArgs ? inputLength : intBuffer.length;
-        if (bufferLength === 0) {
+        const intBuffer = inputView.subarray(inputOffset, inputOffset + inputLength);
+        if (intBuffer.length === 0) {
           this.error = "Zero buffer length";
           return -1;
         }
-        const tagClassMask = intBuffer[baseIndex] & 192;
+        const tagClassMask = intBuffer[0] & 192;
         switch (tagClassMask) {
           case 0:
             this.tagClass = 1;
@@ -9791,9 +9965,9 @@ var require_build4 = __commonJS({
             this.error = "Unknown tag class";
             return -1;
         }
-        this.isConstructed = (intBuffer[baseIndex] & 32) === 32;
+        this.isConstructed = (intBuffer[0] & 32) === 32;
         this.isHexOnly = false;
-        const tagNumberMask = intBuffer[baseIndex] & 31;
+        const tagNumberMask = intBuffer[0] & 31;
         if (tagNumberMask !== 31) {
           this.tagNumber = tagNumberMask;
           this.blockLength = 1;
@@ -9801,18 +9975,18 @@ var require_build4 = __commonJS({
           let count = 0;
           while (true) {
             const tagByteIndex = count + 1;
-            if (tagByteIndex >= bufferLength) {
+            if (tagByteIndex >= intBuffer.length) {
               this.error = "End of input reached before message was fully decoded";
               return -1;
             }
             count++;
-            if ((intBuffer[baseIndex + tagByteIndex] & 128) === 0)
+            if ((intBuffer[tagByteIndex] & 128) === 0)
               break;
           }
           this.blockLength = count + 1;
           const intTagNumberBuffer = this.valueHexView = new Uint8Array(count);
           for (let i = 0; i < count; i++)
-            intTagNumberBuffer[i] = intBuffer[baseIndex + i + 1] & 127;
+            intTagNumberBuffer[i] = intBuffer[i + 1] & 127;
           if (this.blockLength <= 9)
             this.tagNumber = pvutils__namespace.utilFromBase(intTagNumberBuffer, 7);
           else {
@@ -9851,50 +10025,45 @@ var require_build4 = __commonJS({
       }
     };
     LocalIdentificationBlock.NAME = "identificationBlock";
-    var ORIGINAL_LOCAL_IDENTIFICATION_TO_BER = LocalIdentificationBlock.prototype.toBER;
-    var ORIGINAL_LOCAL_IDENTIFICATION_FROM_BER = LocalIdentificationBlock.prototype.fromBER;
     var LocalLengthBlock = class extends LocalBaseBlock {
       constructor({ lenBlock = {} } = {}) {
-        var _a4, _b2, _c2;
+        var _a4, _b, _c;
         super();
         this.isIndefiniteForm = (_a4 = lenBlock.isIndefiniteForm) !== null && _a4 !== void 0 ? _a4 : false;
-        this.longFormUsed = (_b2 = lenBlock.longFormUsed) !== null && _b2 !== void 0 ? _b2 : false;
-        this.length = (_c2 = lenBlock.length) !== null && _c2 !== void 0 ? _c2 : 0;
+        this.longFormUsed = (_b = lenBlock.longFormUsed) !== null && _b !== void 0 ? _b : false;
+        this.length = (_c = lenBlock.length) !== null && _c !== void 0 ? _c : 0;
       }
       fromBER(inputBuffer, inputOffset, inputLength) {
         const view = pvtsutils__namespace.BufferSourceConverter.toUint8Array(inputBuffer);
         if (!checkBufferParams(this, view, inputOffset, inputLength)) {
           return -1;
         }
-        const fastArgs = Number.isInteger(inputOffset) && Number.isInteger(inputLength);
-        const intBuffer = fastArgs ? view : view.subarray(inputOffset, inputOffset + inputLength);
-        const baseIndex = fastArgs ? inputOffset : 0;
-        const bufferLength = fastArgs ? inputLength : intBuffer.length;
-        if (bufferLength === 0) {
+        const intBuffer = view.subarray(inputOffset, inputOffset + inputLength);
+        if (intBuffer.length === 0) {
           this.error = "Zero buffer length";
           return -1;
         }
-        if (intBuffer[baseIndex] === 255) {
+        if (intBuffer[0] === 255) {
           this.error = "Length block 0xFF is reserved by standard";
           return -1;
         }
-        this.isIndefiniteForm = intBuffer[baseIndex] === 128;
+        this.isIndefiniteForm = intBuffer[0] === 128;
         if (this.isIndefiniteForm) {
           this.blockLength = 1;
           return inputOffset + this.blockLength;
         }
-        this.longFormUsed = !!(intBuffer[baseIndex] & 128);
+        this.longFormUsed = !!(intBuffer[0] & 128);
         if (this.longFormUsed === false) {
-          this.length = intBuffer[baseIndex];
+          this.length = intBuffer[0];
           this.blockLength = 1;
           return inputOffset + this.blockLength;
         }
-        const count = intBuffer[baseIndex] & 127;
+        const count = intBuffer[0] & 127;
         if (count > 8) {
           this.error = "Too big integer";
           return -1;
         }
-        if (count + 1 > bufferLength) {
+        if (count + 1 > intBuffer.length) {
           this.error = "End of input reached before message was fully decoded";
           return -1;
         }
@@ -9954,375 +10123,7 @@ var require_build4 = __commonJS({
       }
     };
     LocalLengthBlock.NAME = "lengthBlock";
-    var ORIGINAL_LOCAL_LENGTH_TO_BER = LocalLengthBlock.prototype.toBER;
-    var ORIGINAL_LOCAL_LENGTH_FROM_BER = LocalLengthBlock.prototype.fromBER;
     var typeStore = {};
-    var _a$y;
-    var _b;
-    var _c;
-    var originalUint8ArraySliceInfo = findMethod(Uint8Array.prototype, "slice");
-    var originalUint8ArrayConstructor = (_a$y = Object.getOwnPropertyDescriptor(Uint8Array.prototype, "constructor")) === null || _a$y === void 0 ? void 0 : _a$y.value;
-    var originalArrayIterator = (_b = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator)) === null || _b === void 0 ? void 0 : _b.value;
-    var intrinsicTypedArrayByteLength = (_c = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), "byteLength")) === null || _c === void 0 ? void 0 : _c.get;
-    var BUILTIN_DISPATCH_PAYLOAD_THRESHOLD = 16384;
-    var BUILTIN_DISPATCH_MAX_DEPTH = 64;
-    var builtinRegistry;
-    function registerBuiltinEncoder(builtinConstructors, internals) {
-      const current = builtinRegistry;
-      const nextInternals = internals || current;
-      if (!nextInternals) {
-        builtinRegistry = void 0;
-        return;
-      }
-      builtinRegistry = { ...nextInternals, ...builtinConstructors };
-    }
-    function dataProperty(object5, name2) {
-      const descriptor = Object.getOwnPropertyDescriptor(object5, name2);
-      if (!descriptor || !("value" in descriptor))
-        return void 0;
-      return descriptor.value;
-    }
-    function intrinsicPayloadByteLength(value) {
-      if (!intrinsicTypedArrayByteLength || !value || typeof value !== "object")
-        return void 0;
-      try {
-        const byteLength = intrinsicTypedArrayByteLength.call(value);
-        return typeof byteLength === "number" ? byteLength : void 0;
-      } catch {
-        return void 0;
-      }
-    }
-    function largePayloadOrChain(block, depth) {
-      if (depth > BUILTIN_DISPATCH_MAX_DEPTH || !block || typeof block !== "object")
-        return false;
-      const valueBlockDescriptor = Object.getOwnPropertyDescriptor(block, "valueBlock");
-      if (!valueBlockDescriptor || !("value" in valueBlockDescriptor))
-        return false;
-      const valueBlock = valueBlockDescriptor.value;
-      if (!valueBlock || typeof valueBlock !== "object")
-        return false;
-      const payloadDescriptor = Object.getOwnPropertyDescriptor(valueBlock, "valueHexView");
-      if (payloadDescriptor) {
-        if (!("value" in payloadDescriptor))
-          return false;
-        const byteLength = intrinsicPayloadByteLength(payloadDescriptor.value);
-        return byteLength !== void 0 && byteLength >= BUILTIN_DISPATCH_PAYLOAD_THRESHOLD;
-      }
-      const valuesDescriptor = Object.getOwnPropertyDescriptor(valueBlock, "value");
-      if (!valuesDescriptor || !("value" in valuesDescriptor) || !Array.isArray(valuesDescriptor.value))
-        return false;
-      const values = valuesDescriptor.value;
-      const lengthDescriptor = Object.getOwnPropertyDescriptor(values, "length");
-      if (!lengthDescriptor || !("value" in lengthDescriptor) || lengthDescriptor.value !== 1)
-        return false;
-      const indexDescriptor = Object.getOwnPropertyDescriptor(values, "0");
-      if (!indexDescriptor || !("value" in indexDescriptor))
-        return false;
-      return largePayloadOrChain(indexDescriptor.value, depth + 1);
-    }
-    function shouldUseBuiltinEncoder(block) {
-      try {
-        return largePayloadOrChain(block, 0);
-      } catch {
-        return false;
-      }
-    }
-    function sameDataMethod(current, original) {
-      return !!current && "value" in current && current.value === original && current.writable === true && current.enumerable === false && current.configurable === true;
-    }
-    function writerMethodsStable(registry2) {
-      return sameDataMethod(Object.getOwnPropertyDescriptor(registry2.ViewWriter.prototype, "write"), registry2.originalWriterWrite) && sameDataMethod(Object.getOwnPropertyDescriptor(registry2.ViewWriter.prototype, "final"), registry2.originalWriterFinal);
-    }
-    function findMethod(prototype, name2) {
-      let current = prototype;
-      while (current) {
-        const descriptor = Object.getOwnPropertyDescriptor(current, name2);
-        if (descriptor) {
-          if ("value" in descriptor && typeof descriptor.value === "function") {
-            return { declaringPrototype: current, method: descriptor.value };
-          }
-          return void 0;
-        }
-        current = Object.getPrototypeOf(current);
-      }
-      return void 0;
-    }
-    function stableInheritedMethod(prototype, name2, original) {
-      if (!original)
-        return false;
-      let current = prototype;
-      while (current) {
-        const descriptor = Object.getOwnPropertyDescriptor(current, name2);
-        if (current === original.declaringPrototype) {
-          return !!descriptor && "value" in descriptor && descriptor.value === original.method;
-        }
-        if (descriptor)
-          return false;
-        current = Object.getPrototypeOf(current);
-      }
-      return false;
-    }
-    function prototypeMethod(object5, prototype, name2, expected) {
-      if (Object.prototype.hasOwnProperty.call(object5, name2))
-        return false;
-      if (Object.getPrototypeOf(object5) !== prototype)
-        return false;
-      const descriptor = Object.getOwnPropertyDescriptor(prototype, name2);
-      return !!descriptor && "value" in descriptor && descriptor.value === expected;
-    }
-    function inheritedMethod(object5, name2, expected, primitiveConstructor) {
-      if (Object.prototype.hasOwnProperty.call(object5, name2))
-        return false;
-      const prototype = Object.getPrototypeOf(object5);
-      const originalPrimitiveValuePrototype = Object.getPrototypeOf(primitiveConstructor.prototype);
-      if (prototype !== primitiveConstructor.prototype || Object.getPrototypeOf(prototype) !== originalPrimitiveValuePrototype) {
-        return false;
-      }
-      const descriptor = prototype && Object.getOwnPropertyDescriptor(prototype, name2);
-      if (descriptor)
-        return false;
-      const parentDescriptor = Object.getOwnPropertyDescriptor(originalPrimitiveValuePrototype, name2);
-      return !!parentDescriptor && "value" in parentDescriptor && parentDescriptor.value === expected;
-    }
-    function plainPayload(value, allowEmpty = false) {
-      if (!(value instanceof Uint8Array) || Object.getPrototypeOf(value) !== Uint8Array.prototype)
-        return void 0;
-      for (const name2 of ["buffer", "byteOffset", "byteLength", "length", "slice", "constructor"]) {
-        if (Object.prototype.hasOwnProperty.call(value, name2))
-          return void 0;
-      }
-      const constructorDescriptor = Object.getOwnPropertyDescriptor(Uint8Array.prototype, "constructor");
-      if (!constructorDescriptor || !("value" in constructorDescriptor) || constructorDescriptor.value !== originalUint8ArrayConstructor)
-        return void 0;
-      if (!stableInheritedMethod(Uint8Array.prototype, "slice", originalUint8ArraySliceInfo))
-        return void 0;
-      try {
-        const buffer2 = value.buffer;
-        if (!(buffer2 instanceof ArrayBuffer) || Object.getPrototypeOf(buffer2) !== ArrayBuffer.prototype)
-          return void 0;
-        if (Object.prototype.hasOwnProperty.call(buffer2, "byteLength"))
-          return void 0;
-        if (value.byteLength !== value.length || !allowEmpty && value.byteLength === 0)
-          return void 0;
-        if (value.byteOffset < 0 || value.byteOffset + value.byteLength > buffer2.byteLength)
-          return void 0;
-      } catch {
-        return void 0;
-      }
-      return value;
-    }
-    function validIdBlock(block, constructed, registry2) {
-      if (Object.getPrototypeOf(block) !== registry2.LocalIdentificationBlock.prototype)
-        return false;
-      if (!prototypeMethod(block, registry2.LocalIdentificationBlock.prototype, "toBER", registry2.originalIdentificationToBER))
-        return false;
-      const tagClass = dataProperty(block, "tagClass");
-      const tagNumber = dataProperty(block, "tagNumber");
-      const isConstructed2 = dataProperty(block, "isConstructed");
-      const isHexOnly = dataProperty(block, "isHexOnly");
-      const valueHexView = dataProperty(block, "valueHexView");
-      if (typeof tagClass !== "number" || !Number.isInteger(tagClass) || tagClass < 1 || tagClass > 4)
-        return false;
-      if (typeof tagNumber !== "number" || !Number.isInteger(tagNumber) || tagNumber < 0)
-        return false;
-      if (isConstructed2 !== constructed || typeof isHexOnly !== "boolean")
-        return false;
-      if (isHexOnly)
-        return !!plainPayload(valueHexView);
-      return Number.isSafeInteger(tagNumber);
-    }
-    function validLengthBlock(block, allowIndefinite, registry2) {
-      if (Object.getPrototypeOf(block) !== registry2.LocalLengthBlock.prototype)
-        return false;
-      if (!prototypeMethod(block, registry2.LocalLengthBlock.prototype, "toBER", registry2.originalLengthToBER))
-        return false;
-      const indefinite = dataProperty(block, "isIndefiniteForm");
-      const longForm = dataProperty(block, "longFormUsed");
-      const lengthDescriptor = Object.getOwnPropertyDescriptor(block, "length");
-      const length = lengthDescriptor && "value" in lengthDescriptor ? lengthDescriptor.value : void 0;
-      const longFormDescriptor = Object.getOwnPropertyDescriptor(block, "longFormUsed");
-      return typeof indefinite === "boolean" && (indefinite === false || allowIndefinite) && typeof longForm === "boolean" && !!longFormDescriptor && "value" in longFormDescriptor && longFormDescriptor.writable === true && !!lengthDescriptor && "value" in lengthDescriptor && lengthDescriptor.writable === true && typeof length === "number" && Number.isSafeInteger(length) && length >= 0;
-    }
-    function validBaseBlock(block, isConstructed2, registry2) {
-      const idBlock = dataProperty(block, "idBlock");
-      const lenBlock = dataProperty(block, "lenBlock");
-      return !!idBlock && !!lenBlock && validIdBlock(idBlock, isConstructed2, registry2) && validLengthBlock(lenBlock, isConstructed2, registry2);
-    }
-    function constructedChild(block, registry2) {
-      const valueBlock = dataProperty(block, "valueBlock");
-      if (!valueBlock || Object.getPrototypeOf(valueBlock) !== registry2.LocalConstructedValueBlock.prototype)
-        return void 0;
-      if (!prototypeMethod(valueBlock, registry2.LocalConstructedValueBlock.prototype, "toBER", registry2.originalConstructedToBER))
-        return void 0;
-      const values = dataProperty(valueBlock, "value");
-      if (!Array.isArray(values) || Object.getPrototypeOf(values) !== Array.prototype)
-        return void 0;
-      const lengthDescriptor = Object.getOwnPropertyDescriptor(values, "length");
-      if (!lengthDescriptor || !("value" in lengthDescriptor) || lengthDescriptor.value !== 1)
-        return void 0;
-      if (Object.prototype.hasOwnProperty.call(values, Symbol.iterator))
-        return void 0;
-      const iteratorDescriptor = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator);
-      if (!iteratorDescriptor || !("value" in iteratorDescriptor) || iteratorDescriptor.value !== originalArrayIterator)
-        return void 0;
-      const indexDescriptor = Object.getOwnPropertyDescriptor(values, "0");
-      if (!indexDescriptor || !("value" in indexDescriptor))
-        return void 0;
-      if (Object.getOwnPropertyNames(values).length !== 2)
-        return void 0;
-      return indexDescriptor.value;
-    }
-    function bitPayload(block, registry2) {
-      const valueBlock = dataProperty(block, "valueBlock");
-      if (!valueBlock || Object.getPrototypeOf(valueBlock) !== registry2.LocalBitStringValueBlock.prototype)
-        return void 0;
-      if (!prototypeMethod(valueBlock, registry2.LocalBitStringValueBlock.prototype, "toBER", registry2.originalBitStringToBER))
-        return void 0;
-      if (dataProperty(valueBlock, "isConstructed") !== false)
-        return void 0;
-      const unusedBits = dataProperty(valueBlock, "unusedBits");
-      if (typeof unusedBits !== "number" || !Number.isInteger(unusedBits) || unusedBits < 0 || unusedBits > 7)
-        return void 0;
-      const payload = plainPayload(dataProperty(valueBlock, "valueHexView"), true);
-      if (!payload)
-        return void 0;
-      return { payload, prefix: Uint8Array.of(payload.byteLength ? unusedBits : 0) };
-    }
-    function primitivePayload(block, kind, registry2) {
-      const valueBlock = dataProperty(block, "valueBlock");
-      if (!valueBlock)
-        return void 0;
-      if (kind === "integer") {
-        if (Object.getPrototypeOf(valueBlock) !== registry2.LocalIntegerValueBlock.prototype)
-          return void 0;
-        if (!prototypeMethod(valueBlock, registry2.LocalIntegerValueBlock.prototype, "toBER", registry2.originalIntegerToBER))
-          return void 0;
-      } else if (kind === "octet") {
-        if (Object.getPrototypeOf(valueBlock) !== registry2.LocalOctetStringValueBlock.prototype)
-          return void 0;
-        if (!prototypeMethod(valueBlock, registry2.LocalOctetStringValueBlock.prototype, "toBER", registry2.originalOctetStringToBER))
-          return void 0;
-        if (dataProperty(valueBlock, "isConstructed") !== false)
-          return void 0;
-      } else {
-        if (Object.getPrototypeOf(valueBlock) !== registry2.LocalPrimitiveValueBlock.prototype)
-          return void 0;
-        if (!inheritedMethod(valueBlock, "toBER", registry2.originalPrimitiveToBER, registry2.LocalPrimitiveValueBlock))
-          return void 0;
-      }
-      if (kind === "primitive" && dataProperty(valueBlock, "isHexOnly") !== true)
-        return void 0;
-      if (typeof dataProperty(valueBlock, "isHexOnly") !== "boolean")
-        return void 0;
-      return plainPayload(dataProperty(valueBlock, "valueHexView"));
-    }
-    function validOuterMethod(block, registry2) {
-      if (Object.prototype.hasOwnProperty.call(block, "toBER"))
-        return false;
-      let prototype = block;
-      while (prototype) {
-        const descriptor = Object.getOwnPropertyDescriptor(prototype, "toBER");
-        if (descriptor)
-          return "value" in descriptor && descriptor.value === registry2.originalBaseBlockToBER;
-        prototype = Object.getPrototypeOf(prototype);
-      }
-      return false;
-    }
-    function isPrimitive(block, type, registry2) {
-      const constructor = registry2[type];
-      return !!constructor && Object.getPrototypeOf(block) === constructor.prototype;
-    }
-    function isConstructed(block, registry2) {
-      return Object.getPrototypeOf(block) === registry2.Sequence.prototype || Object.getPrototypeOf(block) === registry2.Set.prototype || Object.getPrototypeOf(block) === registry2.Constructed.prototype;
-    }
-    function inspectNode(block, depth, registry2) {
-      if (depth > BUILTIN_DISPATCH_MAX_DEPTH || !block || typeof block !== "object")
-        return void 0;
-      try {
-        if (!validOuterMethod(block, registry2))
-          return void 0;
-        const primitiveKind = isPrimitive(block, "BitString", registry2) ? "bit" : isPrimitive(block, "Integer", registry2) ? "integer" : isPrimitive(block, "OctetString", registry2) ? "octet" : isPrimitive(block, "Primitive", registry2) ? "primitive" : void 0;
-        const constructed = primitiveKind === void 0 && isConstructed(block, registry2);
-        if (!primitiveKind && !constructed)
-          return void 0;
-        if (!validBaseBlock(block, constructed, registry2))
-          return void 0;
-        const idBlock = dataProperty(block, "idBlock");
-        const lenBlock = dataProperty(block, "lenBlock");
-        if (!idBlock || !lenBlock)
-          return void 0;
-        if (primitiveKind) {
-          const bit = primitiveKind === "bit" ? bitPayload(block, registry2) : void 0;
-          const payload = primitiveKind === "bit" ? bit === null || bit === void 0 ? void 0 : bit.payload : primitivePayload(block, primitiveKind, registry2);
-          return payload ? { block, kind: primitiveKind, idBlock, lenBlock, indefinite: false, payload, prefix: bit === null || bit === void 0 ? void 0 : bit.prefix } : void 0;
-        }
-        const child = constructedChild(block, registry2);
-        const validatedChild = child && inspectNode(child, depth + 1, registry2);
-        const indefinite = dataProperty(lenBlock, "isIndefiniteForm");
-        return validatedChild ? { block, kind: "constructed", idBlock, lenBlock, indefinite: indefinite === true, child: validatedChild } : void 0;
-      } catch {
-        return void 0;
-      }
-    }
-    function buildNode(node2, sizeOnly, registry2) {
-      var _a4, _b2;
-      const id6 = Reflect.apply(registry2.originalIdentificationToBER, node2.idBlock, [sizeOnly]);
-      if (!(id6 instanceof ArrayBuffer) || id6.byteLength === 0)
-        throw TypeError("Built-in identifier encoding failed");
-      let payload;
-      if (node2.kind === "constructed") {
-        payload = buildNode(node2.child, sizeOnly, registry2);
-      } else {
-        payload = node2.payload;
-      }
-      const length = (payload instanceof Uint8Array ? payload.byteLength : payload.total) + ((_b2 = (_a4 = node2.prefix) === null || _a4 === void 0 ? void 0 : _a4.byteLength) !== null && _b2 !== void 0 ? _b2 : 0);
-      let len;
-      if (node2.indefinite) {
-        len = Uint8Array.of(128).buffer;
-      } else {
-        node2.lenBlock.length = length;
-        len = Reflect.apply(registry2.originalLengthToBER, node2.lenBlock, [sizeOnly]);
-        if (!(len instanceof ArrayBuffer) || len.byteLength === 0)
-          throw TypeError("Built-in length encoding failed");
-      }
-      const total = id6.byteLength + len.byteLength + length + (node2.indefinite ? 2 : 0);
-      if (!Number.isSafeInteger(total))
-        throw RangeError("Built-in encoding is too large");
-      return { id: id6, len, payload, length, total, indefinite: node2.indefinite, prefix: node2.prefix };
-    }
-    function flatten(node2, output2, offset, sizeOnly) {
-      output2.set(new Uint8Array(node2.id), offset);
-      offset += node2.id.byteLength;
-      output2.set(new Uint8Array(node2.len), offset);
-      offset += node2.len.byteLength;
-      if (node2.prefix) {
-        if (!sizeOnly)
-          output2.set(node2.prefix, offset);
-        offset += node2.prefix.byteLength;
-      }
-      if (node2.payload instanceof Uint8Array) {
-        if (!sizeOnly)
-          output2.set(node2.payload, offset);
-        offset += node2.payload.byteLength;
-      } else {
-        offset = flatten(node2.payload, output2, offset, sizeOnly);
-      }
-      if (node2.indefinite)
-        offset += 2;
-      return offset;
-    }
-    function tryEncodeBuiltin(block, sizeOnly = false) {
-      const registry2 = builtinRegistry;
-      if (!registry2 || !writerMethodsStable(registry2))
-        return void 0;
-      const validated = inspectNode(block, 0, registry2);
-      if (!validated)
-        return void 0;
-      const node2 = buildNode(validated, sizeOnly, registry2);
-      const output2 = new Uint8Array(node2.total);
-      flatten(node2, output2, 0, sizeOnly);
-      return output2.buffer;
-    }
     var BaseBlock = class extends LocalBaseBlock {
       constructor({ name: name2 = EMPTY_STRING, optional: optional2 = false, primitiveSchema, ...parameters } = {}, valueBlockType) {
         super(parameters);
@@ -10353,13 +10154,6 @@ var require_build4 = __commonJS({
         const _writer = writer || new ViewWriter();
         if (!writer) {
           prepareIndefiniteForm(this);
-          if (sizeOnly === true || sizeOnly === false || sizeOnly === void 0) {
-            if (shouldUseBuiltinEncoder(this)) {
-              const encoded = tryEncodeBuiltin(this, sizeOnly === true);
-              if (encoded)
-                return encoded;
-            }
-          }
         }
         const idBlockBuf = this.idBlock.toBER(sizeOnly);
         _writer.write(idBlockBuf);
@@ -10416,7 +10210,6 @@ var require_build4 = __commonJS({
       }
     };
     BaseBlock.NAME = "BaseBlock";
-    var ORIGINAL_BASE_BLOCK_TO_BER = BaseBlock.prototype.toBER;
     function prepareIndefiniteForm(baseBlock) {
       var _a4;
       if (baseBlock instanceof typeStore.Constructed) {
@@ -10461,7 +10254,6 @@ var require_build4 = __commonJS({
       }
     };
     BaseStringBlock.NAME = "BaseStringBlock";
-    var _a$x;
     var LocalPrimitiveValueBlock = class extends HexBlock(ValueBlock) {
       constructor({ isHexOnly = true, ...parameters } = {}) {
         super(parameters);
@@ -10469,7 +10261,6 @@ var require_build4 = __commonJS({
       }
     };
     LocalPrimitiveValueBlock.NAME = "PrimitiveValueBlock";
-    var ORIGINAL_LOCAL_PRIMITIVE_TO_BER = (_a$x = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(LocalPrimitiveValueBlock.prototype), "toBER")) === null || _a$x === void 0 ? void 0 : _a$x.value;
     var _a$w;
     var Primitive = class extends BaseBlock {
       constructor(parameters = {}) {
@@ -10482,83 +10273,6 @@ var require_build4 = __commonJS({
       typeStore.Primitive = _a$w;
     })();
     Primitive.NAME = "PRIMITIVE";
-    var fastParserRegistry;
-    function registerFastParser(constructors) {
-      fastParserRegistry = {
-        Integer: constructors.Integer,
-        Null: constructors.Null,
-        Sequence: constructors.Sequence
-      };
-    }
-    function fastParserContext(context) {
-      const nodes = Object.getOwnPropertyDescriptor(context, "nodesCount");
-      const maxNodes = Object.getOwnPropertyDescriptor(context, "maxNodes");
-      const maxContentLength = Object.getOwnPropertyDescriptor(context, "maxContentLength");
-      if (!nodes || !("value" in nodes) || nodes.writable !== true)
-        return false;
-      if (!maxNodes || !("value" in maxNodes) || !maxContentLength || !("value" in maxContentLength))
-        return false;
-      return typeof nodes.value === "number" && Number.isSafeInteger(nodes.value) && nodes.value >= 0 && typeof maxNodes.value === "number" && Number.isSafeInteger(maxNodes.value) && maxNodes.value >= 0 && typeof maxContentLength.value === "number" && Number.isSafeInteger(maxContentLength.value) && maxContentLength.value >= 0 && nodes.value < maxNodes.value;
-    }
-    function fastParserType(store, name2, value) {
-      const descriptor = Object.getOwnPropertyDescriptor(store, name2);
-      return !!descriptor && "value" in descriptor && descriptor.value === value;
-    }
-    function tryFastFromBER(inputBuffer, inputOffset, inputLength, context) {
-      const registry2 = fastParserRegistry;
-      if (!registry2)
-        return void 0;
-      let Constructor;
-      let length = 0;
-      try {
-        if (Object.getPrototypeOf(inputBuffer) !== Uint8Array.prototype)
-          return void 0;
-        if (!Number.isSafeInteger(inputOffset) || inputOffset < 0 || !Number.isSafeInteger(inputLength) || inputLength < 2) {
-          return void 0;
-        }
-        if (inputOffset > inputBuffer.byteLength || inputLength > inputBuffer.byteLength - inputOffset)
-          return void 0;
-        const tag = inputBuffer[inputOffset];
-        if (tag !== 2 && tag !== 5 && tag !== 48)
-          return void 0;
-        length = inputBuffer[inputOffset + 1];
-        if (length >= 128 || length > inputLength - 2)
-          return void 0;
-        if (tag === 5 && length !== 0)
-          return void 0;
-        if (!fastParserContext(context))
-          return void 0;
-        if (length > Object.getOwnPropertyDescriptor(context, "maxContentLength").value) {
-          return void 0;
-        }
-        const constructorName = tag === 2 ? "Integer" : tag === 5 ? "Null" : "Sequence";
-        Constructor = registry2[constructorName];
-        if (!fastParserType(typeStore, constructorName, Constructor))
-          return void 0;
-        const identificationFromBER = Object.getOwnPropertyDescriptor(LocalIdentificationBlock.prototype, "fromBER");
-        const lengthFromBER = Object.getOwnPropertyDescriptor(LocalLengthBlock.prototype, "fromBER");
-        if (!identificationFromBER || !("value" in identificationFromBER) || identificationFromBER.value !== ORIGINAL_LOCAL_IDENTIFICATION_FROM_BER || !lengthFromBER || !("value" in lengthFromBER) || lengthFromBER.value !== ORIGINAL_LOCAL_LENGTH_FROM_BER)
-          return void 0;
-      } catch {
-        return void 0;
-      }
-      if (!Constructor)
-        return void 0;
-      const result = new Constructor();
-      result.idBlock.tagClass = 1;
-      result.idBlock.tagNumber = inputBuffer[inputOffset] & 31;
-      result.idBlock.isConstructed = inputBuffer[inputOffset] === 48;
-      result.idBlock.isHexOnly = false;
-      result.idBlock.blockLength = 1;
-      result.lenBlock.isIndefiniteForm = false;
-      result.lenBlock.longFormUsed = false;
-      result.lenBlock.length = length;
-      result.lenBlock.blockLength = 1;
-      context.nodesCount += 1;
-      const resultOffset = result.fromBER(inputBuffer, inputOffset + 2, length, context);
-      result.valueBeforeDecodeView = inputBuffer.subarray(inputOffset, inputOffset + result.blockLength);
-      return { offset: resultOffset, result };
-    }
     var DEFAULT_MAX_DEPTH = 100;
     var DEFAULT_MAX_NODES = 1e4;
     var DEFAULT_MAX_CONTENT_LENGTH = 16 * 1024 * 1024;
@@ -10566,14 +10280,13 @@ var require_build4 = __commonJS({
     var MAX_NODES_EXCEEDED_ERROR = "Maximum ASN.1 node count exceeded";
     var MAX_CONTENT_LENGTH_EXCEEDED_ERROR = "Maximum ASN.1 content length exceeded";
     function createFromBerContext(options = {}) {
-      var _a4, _b2, _c2, _d;
+      var _a4, _b, _c;
       return {
         depth: 0,
         maxDepth: (_a4 = options.maxDepth) !== null && _a4 !== void 0 ? _a4 : DEFAULT_MAX_DEPTH,
         nodesCount: 0,
-        maxNodes: (_b2 = options.maxNodes) !== null && _b2 !== void 0 ? _b2 : DEFAULT_MAX_NODES,
-        maxContentLength: (_c2 = options.maxContentLength) !== null && _c2 !== void 0 ? _c2 : DEFAULT_MAX_CONTENT_LENGTH,
-        parseEmbedded: (_d = options.parseEmbedded) !== null && _d !== void 0 ? _d : true
+        maxNodes: (_b = options.maxNodes) !== null && _b !== void 0 ? _b : DEFAULT_MAX_NODES,
+        maxContentLength: (_c = options.maxContentLength) !== null && _c !== void 0 ? _c : DEFAULT_MAX_CONTENT_LENGTH
       };
     }
     function createErrorResult(error62) {
@@ -10621,19 +10334,18 @@ var require_build4 = __commonJS({
       return newObject;
     }
     function localFromBER(inputBuffer, inputOffset = 0, inputLength = inputBuffer.length, context = createFromBerContext()) {
-      const fastResult = tryFastFromBER(inputBuffer, inputOffset, inputLength, context);
-      if (fastResult)
-        return fastResult;
       const incomingOffset = inputOffset;
       let returnObject = new BaseBlock({}, ValueBlock);
-      if (!checkBufferParams(returnObject, inputBuffer, inputOffset, inputLength)) {
+      const baseBlock = new LocalBaseBlock();
+      if (!checkBufferParams(baseBlock, inputBuffer, inputOffset, inputLength)) {
+        returnObject.error = baseBlock.error;
         return {
           offset: -1,
           result: returnObject
         };
       }
-      const fastArgs = Number.isInteger(inputOffset) && Number.isInteger(inputLength);
-      if (fastArgs ? inputLength === 0 : inputBuffer.subarray(inputOffset, inputOffset + inputLength).length === 0) {
+      const intBuffer = inputBuffer.subarray(inputOffset, inputOffset + inputLength);
+      if (!intBuffer.length) {
         returnObject.error = "Zero buffer length";
         return {
           offset: -1,
@@ -10837,9 +10549,7 @@ var require_build4 = __commonJS({
           result
         };
       }
-      const inputView = pvtsutils__namespace.BufferSourceConverter.toUint8Array(inputBuffer);
-      const normalizedInput = options.copyInput === false ? inputView : inputView.slice();
-      return localFromBER(normalizedInput, 0, inputBuffer.byteLength, createFromBerContext(options));
+      return localFromBER(pvtsutils__namespace.BufferSourceConverter.toUint8Array(inputBuffer).slice(), 0, inputBuffer.byteLength, createFromBerContext(options));
     }
     function checkLen(indefiniteLength, length) {
       if (indefiniteLength) {
@@ -10912,7 +10622,6 @@ var require_build4 = __commonJS({
       }
     };
     LocalConstructedValueBlock.NAME = "ConstructedValueBlock";
-    var ORIGINAL_LOCAL_CONSTRUCTED_TO_BER = LocalConstructedValueBlock.prototype.toBER;
     var _a$v;
     var Constructed = class extends BaseBlock {
       constructor(parameters = {}) {
@@ -11050,7 +10759,7 @@ ${values.join("\n")}` : `${blockName} :`;
         return inputOffset + inputLength;
       }
       toBER() {
-        return this.valueHexView.slice().buffer;
+        return this.valueHexView.slice();
       }
       toJSON() {
         return {
@@ -11083,9 +10792,9 @@ ${values.join("\n")}` : `${blockName} :`;
     })();
     Boolean2.NAME = "BOOLEAN";
     var LocalOctetStringValueBlock = class extends HexBlock(LocalConstructedValueBlock) {
-      constructor({ isConstructed: isConstructed2 = false, ...parameters } = {}) {
+      constructor({ isConstructed = false, ...parameters } = {}) {
         super(parameters);
-        this.isConstructed = isConstructed2;
+        this.isConstructed = isConstructed;
       }
       fromBER(inputBuffer, inputOffset, inputLength, context) {
         let resultOffset = 0;
@@ -11129,12 +10838,11 @@ ${values.join("\n")}` : `${blockName} :`;
       }
     };
     LocalOctetStringValueBlock.NAME = "OctetStringValueBlock";
-    var ORIGINAL_LOCAL_OCTET_STRING_TO_BER = LocalOctetStringValueBlock.prototype.toBER;
     var _a$r;
     var OctetString = class extends BaseBlock {
       constructor({ idBlock = {}, lenBlock = {}, ...parameters } = {}) {
-        var _b2, _c2;
-        (_b2 = parameters.isConstructed) !== null && _b2 !== void 0 ? _b2 : parameters.isConstructed = !!((_c2 = parameters.value) === null || _c2 === void 0 ? void 0 : _c2.length);
+        var _b, _c;
+        (_b = parameters.isConstructed) !== null && _b !== void 0 ? _b : parameters.isConstructed = !!((_c = parameters.value) === null || _c === void 0 ? void 0 : _c.length);
         super({
           idBlock: {
             isConstructed: parameters.isConstructed,
@@ -11159,7 +10867,7 @@ ${values.join("\n")}` : `${blockName} :`;
             this.blockLength += this.lenBlock.blockLength;
           return inputOffset;
         }
-        if (!this.valueBlock.isConstructed && (context === null || context === void 0 ? void 0 : context.parseEmbedded) !== false) {
+        if (!this.valueBlock.isConstructed) {
           const view = inputBuffer instanceof ArrayBuffer ? new Uint8Array(inputBuffer) : inputBuffer;
           const buf = view.subarray(inputOffset, inputOffset + inputLength);
           try {
@@ -11202,10 +10910,10 @@ ${values.join("\n")}` : `${blockName} :`;
     })();
     OctetString.NAME = OCTET_STRING_NAME;
     var LocalBitStringValueBlock = class extends HexBlock(LocalConstructedValueBlock) {
-      constructor({ unusedBits = 0, isConstructed: isConstructed2 = false, ...parameters } = {}) {
+      constructor({ unusedBits = 0, isConstructed = false, ...parameters } = {}) {
         super(parameters);
         this.unusedBits = unusedBits;
-        this.isConstructed = isConstructed2;
+        this.isConstructed = isConstructed;
         this.blockLength = this.valueHexView.byteLength;
       }
       fromBER(inputBuffer, inputOffset, inputLength, context) {
@@ -11250,7 +10958,7 @@ ${values.join("\n")}` : `${blockName} :`;
           this.error = "Unused bits for BitString must be in range 0-7";
           return -1;
         }
-        if (!this.unusedBits && (context === null || context === void 0 ? void 0 : context.parseEmbedded) !== false) {
+        if (!this.unusedBits) {
           const buf = intBuffer.subarray(1);
           try {
             if (buf.byteLength) {
@@ -11293,12 +11001,11 @@ ${values.join("\n")}` : `${blockName} :`;
       }
     };
     LocalBitStringValueBlock.NAME = "BitStringValueBlock";
-    var ORIGINAL_LOCAL_BIT_STRING_TO_BER = LocalBitStringValueBlock.prototype.toBER;
     var _a$q;
     var BitString = class extends BaseBlock {
       constructor({ idBlock = {}, lenBlock = {}, ...parameters } = {}) {
-        var _b2, _c2;
-        (_b2 = parameters.isConstructed) !== null && _b2 !== void 0 ? _b2 : parameters.isConstructed = !!((_c2 = parameters.value) === null || _c2 === void 0 ? void 0 : _c2.length);
+        var _b, _c;
+        (_b = parameters.isConstructed) !== null && _b !== void 0 ? _b : parameters.isConstructed = !!((_c = parameters.value) === null || _c === void 0 ? void 0 : _c.length);
         super({
           idBlock: {
             isConstructed: parameters.isConstructed,
@@ -11339,52 +11046,93 @@ ${values.join("\n")}` : `${blockName} :`;
       typeStore.BitString = _a$q;
     })();
     BitString.NAME = BIT_STRING_NAME;
-    function bytesToSignedBigInt(view) {
-      if (!view.byteLength)
-        return BigInt(0);
-      const value = BigInt(`0x${pvtsutils__namespace.Convert.ToHex(view)}`);
-      if (view[0] & 128)
-        return value - (BigInt(1) << BigInt(view.byteLength * 8));
-      return value;
-    }
-    function bytesToSignedDecimal(view) {
-      if (typeof BigInt !== "undefined")
-        return bytesToSignedBigInt(view).toString(10);
-      const BASE = 1e7;
-      const DECIMAL_DIGITS = 7;
-      if (!view.byteLength)
-        return "0";
-      const negative = !!(view[0] & 128);
-      let magnitude = view;
-      if (negative) {
-        magnitude = new Uint8Array(view.length);
-        let carry = 1;
-        for (let i = view.length - 1; i >= 0; i--) {
-          const value = (view[i] ^ 255) + carry;
-          magnitude[i] = value & 255;
-          carry = value >> 8;
-        }
-      }
-      const limbs = [0];
-      for (let index = 0; index < magnitude.length; index++) {
-        let carry = magnitude[index];
-        for (let i = 0; i < limbs.length; i++) {
-          const value = limbs[i] * 256 + carry;
-          limbs[i] = value % BASE;
-          carry = Math.floor(value / BASE);
-        }
-        if (carry)
-          limbs.push(carry);
-      }
-      let top = limbs.length - 1;
-      while (top > 0 && limbs[top] === 0)
-        top--;
-      let result = String(limbs[top]);
-      for (let i = top - 1; i >= 0; i--)
-        result += String(limbs[i]).padStart(DECIMAL_DIGITS, "0");
-      return negative && result !== "0" ? `-${result}` : result;
-    }
     var _a$p;
+    function viewAdd(first2, second) {
+      const c = new Uint8Array([0]);
+      const firstView = new Uint8Array(first2);
+      const secondView = new Uint8Array(second);
+      let firstViewCopy = firstView.slice(0);
+      const firstViewCopyLength = firstViewCopy.length - 1;
+      const secondViewCopy = secondView.slice(0);
+      const secondViewCopyLength = secondViewCopy.length - 1;
+      let value = 0;
+      const max = secondViewCopyLength < firstViewCopyLength ? firstViewCopyLength : secondViewCopyLength;
+      let counter = 0;
+      for (let i = max; i >= 0; i--, counter++) {
+        switch (true) {
+          case counter < secondViewCopy.length:
+            value = firstViewCopy[firstViewCopyLength - counter] + secondViewCopy[secondViewCopyLength - counter] + c[0];
+            break;
+          default:
+            value = firstViewCopy[firstViewCopyLength - counter] + c[0];
+        }
+        c[0] = value / 10;
+        switch (true) {
+          case counter >= firstViewCopy.length:
+            firstViewCopy = pvutils__namespace.utilConcatView(new Uint8Array([value % 10]), firstViewCopy);
+            break;
+          default:
+            firstViewCopy[firstViewCopyLength - counter] = value % 10;
+        }
+      }
+      if (c[0] > 0)
+        firstViewCopy = pvutils__namespace.utilConcatView(c, firstViewCopy);
+      return firstViewCopy;
+    }
+    function power2(n) {
+      if (n >= powers2.length) {
+        for (let p = powers2.length; p <= n; p++) {
+          const c = new Uint8Array([0]);
+          let digits = powers2[p - 1].slice(0);
+          for (let i = digits.length - 1; i >= 0; i--) {
+            const newValue = new Uint8Array([(digits[i] << 1) + c[0]]);
+            c[0] = newValue[0] / 10;
+            digits[i] = newValue[0] % 10;
+          }
+          if (c[0] > 0)
+            digits = pvutils__namespace.utilConcatView(c, digits);
+          powers2.push(digits);
+        }
+      }
+      return powers2[n];
+    }
+    function viewSub(first2, second) {
+      let b = 0;
+      const firstView = new Uint8Array(first2);
+      const secondView = new Uint8Array(second);
+      const firstViewCopy = firstView.slice(0);
+      const firstViewCopyLength = firstViewCopy.length - 1;
+      const secondViewCopy = secondView.slice(0);
+      const secondViewCopyLength = secondViewCopy.length - 1;
+      let value;
+      let counter = 0;
+      for (let i = secondViewCopyLength; i >= 0; i--, counter++) {
+        value = firstViewCopy[firstViewCopyLength - counter] - secondViewCopy[secondViewCopyLength - counter] - b;
+        switch (true) {
+          case value < 0:
+            b = 1;
+            firstViewCopy[firstViewCopyLength - counter] = value + 10;
+            break;
+          default:
+            b = 0;
+            firstViewCopy[firstViewCopyLength - counter] = value;
+        }
+      }
+      if (b > 0) {
+        for (let i = firstViewCopyLength - secondViewCopyLength + 1; i >= 0; i--, counter++) {
+          value = firstViewCopy[firstViewCopyLength - counter] - b;
+          if (value < 0) {
+            b = 1;
+            firstViewCopy[firstViewCopyLength - counter] = value + 10;
+          } else {
+            b = 0;
+            firstViewCopy[firstViewCopyLength - counter] = value;
+            break;
+          }
+        }
+      }
+      return firstViewCopy.slice();
+    }
     var LocalIntegerValueBlock = class extends HexBlock(ValueBlock) {
       setValueHex() {
         if (this.valueHexView.length >= 4) {
@@ -11471,7 +11219,39 @@ ${values.join("\n")}` : `${blockName} :`;
         };
       }
       toString() {
-        return bytesToSignedDecimal(this.valueHexView);
+        const firstBit = this.valueHexView.length * 8 - 1;
+        let digits = new Uint8Array(this.valueHexView.length * 8 / 3);
+        let bitNumber = 0;
+        let currentByte;
+        const asn1View = this.valueHexView;
+        let result = "";
+        let flag = false;
+        for (let byteNumber = asn1View.byteLength - 1; byteNumber >= 0; byteNumber--) {
+          currentByte = asn1View[byteNumber];
+          for (let i = 0; i < 8; i++) {
+            if ((currentByte & 1) === 1) {
+              switch (bitNumber) {
+                case firstBit:
+                  digits = viewSub(power2(bitNumber), digits);
+                  result = "-";
+                  break;
+                default:
+                  digits = viewAdd(digits, power2(bitNumber));
+              }
+            }
+            bitNumber++;
+            currentByte >>= 1;
+          }
+        }
+        for (let i = 0; i < digits.length; i++) {
+          if (digits[i])
+            flag = true;
+          if (flag)
+            result += digitsString.charAt(digits[i]);
+        }
+        if (flag === false)
+          result += digitsString.charAt(0);
+        return result;
       }
     };
     _a$p = LocalIntegerValueBlock;
@@ -11487,8 +11267,6 @@ ${values.join("\n")}` : `${blockName} :`;
         }
       });
     })();
-    var ORIGINAL_LOCAL_INTEGER_TO_BER = LocalIntegerValueBlock.prototype.toBER;
-    var ORIGINAL_LOCAL_INTEGER_TO_STRING = LocalIntegerValueBlock.prototype.toString;
     var _a$o;
     var Integer = class extends BaseBlock {
       constructor(parameters = {}) {
@@ -11498,11 +11276,7 @@ ${values.join("\n")}` : `${blockName} :`;
       }
       toBigInt() {
         assertBigInt();
-        const valueBlock = this.valueBlock;
-        const toString = valueBlock.toString;
-        if (toString === ORIGINAL_LOCAL_INTEGER_TO_STRING)
-          return bytesToSignedBigInt(valueBlock.valueHexView);
-        return BigInt(Reflect.apply(toString, valueBlock, []));
+        return BigInt(this.valueBlock.toString());
       }
       static fromBigInt(value) {
         assertBigInt();
@@ -11574,33 +11348,18 @@ ${values.join("\n")}` : `${blockName} :`;
           return -1;
         }
         const intBuffer = inputView.subarray(inputOffset, inputOffset + inputLength);
-        const fastPath = this.blockLength === 0 && Number.isInteger(inputOffset) && Number.isInteger(inputLength);
-        if (fastPath) {
-          let sidLength = 0;
-          while (sidLength < inputLength) {
-            const octet = intBuffer[sidLength];
-            sidLength++;
-            if ((octet & 128) === 0)
-              break;
-          }
-          this.blockLength = sidLength;
-          this.valueHexView = new Uint8Array(sidLength);
-          for (let i = 0; i < sidLength; i++)
-            this.valueHexView[i] = intBuffer[i] & 127;
-        } else {
-          this.valueHexView = new Uint8Array(inputLength);
-          for (let i = 0; i < inputLength; i++) {
-            this.valueHexView[i] = intBuffer[i] & 127;
-            this.blockLength++;
-            if ((intBuffer[i] & 128) === 0)
-              break;
-          }
-          const tempView = new Uint8Array(this.blockLength);
-          for (let i = 0; i < this.blockLength; i++) {
-            tempView[i] = this.valueHexView[i];
-          }
-          this.valueHexView = tempView;
+        this.valueHexView = new Uint8Array(inputLength);
+        for (let i = 0; i < inputLength; i++) {
+          this.valueHexView[i] = intBuffer[i] & 127;
+          this.blockLength++;
+          if ((intBuffer[i] & 128) === 0)
+            break;
         }
+        const tempView = new Uint8Array(this.blockLength);
+        for (let i = 0; i < this.blockLength; i++) {
+          tempView[i] = this.valueHexView[i];
+        }
+        this.valueHexView = tempView;
         if ((intBuffer[this.blockLength - 1] & 128) !== 0) {
           this.error = "End of input reached before message was fully decoded";
           return -1;
@@ -11636,7 +11395,7 @@ ${values.join("\n")}` : `${blockName} :`;
           for (let i = 0; i < this.blockLength - 1; i++)
             retView2[i] = curView[i] | 128;
           retView2[this.blockLength - 1] = curView[this.blockLength - 1];
-          return pvtsutils__namespace.BufferSourceConverter.toArrayBuffer(retView2);
+          return retView2.buffer;
         }
         const encodedBuf = pvutils__namespace.utilToBase(this.valueDec, 7);
         if (encodedBuf.byteLength === 0) {
@@ -11651,7 +11410,7 @@ ${values.join("\n")}` : `${blockName} :`;
             retView[i] = encodedView[i] | 128;
           retView[len] = encodedView[len];
         }
-        return pvtsutils__namespace.BufferSourceConverter.toArrayBuffer(retView);
+        return retView;
       }
       toString() {
         let result = "";
@@ -11849,32 +11608,17 @@ ${values.join("\n")}` : `${blockName} :`;
         if (!checkBufferParams(this, inputView, inputOffset, inputLength))
           return -1;
         const intBuffer = inputView.subarray(inputOffset, inputOffset + inputLength);
-        const fastPath = this.blockLength === 0 && Number.isInteger(inputOffset) && Number.isInteger(inputLength);
-        if (fastPath) {
-          let sidLength = 0;
-          while (sidLength < inputLength) {
-            const octet = intBuffer[sidLength];
-            sidLength++;
-            if ((octet & 128) === 0)
-              break;
-          }
-          this.blockLength = sidLength;
-          this.valueHexView = new Uint8Array(sidLength);
-          for (let i = 0; i < sidLength; i++)
-            this.valueHexView[i] = intBuffer[i] & 127;
-        } else {
-          this.valueHexView = new Uint8Array(inputLength);
-          for (let i = 0; i < inputLength; i++) {
-            this.valueHexView[i] = intBuffer[i] & 127;
-            this.blockLength++;
-            if ((intBuffer[i] & 128) === 0)
-              break;
-          }
-          const tempView = new Uint8Array(this.blockLength);
-          for (let i = 0; i < this.blockLength; i++)
-            tempView[i] = this.valueHexView[i];
-          this.valueHexView = tempView;
+        this.valueHexView = new Uint8Array(inputLength);
+        for (let i = 0; i < inputLength; i++) {
+          this.valueHexView[i] = intBuffer[i] & 127;
+          this.blockLength++;
+          if ((intBuffer[i] & 128) === 0)
+            break;
         }
+        const tempView = new Uint8Array(this.blockLength);
+        for (let i = 0; i < this.blockLength; i++)
+          tempView[i] = this.valueHexView[i];
+        this.valueHexView = tempView;
         if ((intBuffer[this.blockLength - 1] & 128) !== 0) {
           this.error = "End of input reached before message was fully decoded";
           return -1;
@@ -12360,7 +12104,7 @@ ${values.join("\n")}` : `${blockName} :`;
         return new Date(Date.UTC(this.year, this.month - 1, this.day, this.hour, this.minute, this.second));
       }
       fromString(inputString) {
-        const parser = /(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z/gi;
+        const parser = /(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})Z/ig;
         const parserArray = parser.exec(inputString);
         if (parserArray === null) {
           this.error = "Wrong input string for conversion";
@@ -12379,7 +12123,7 @@ ${values.join("\n")}` : `${blockName} :`;
       }
       toString(encoding = "iso") {
         if (encoding === "iso") {
-          const outputArray = Array.from({ length: 7 });
+          const outputArray = new Array(7);
           outputArray[0] = pvutils__namespace.padNumber(this.year < 2e3 ? this.year - 1900 : this.year - 2e3, 2);
           outputArray[1] = pvutils__namespace.padNumber(this.month, 2);
           outputArray[2] = pvutils__namespace.padNumber(this.day, 2);
@@ -12414,9 +12158,9 @@ ${values.join("\n")}` : `${blockName} :`;
     var _a$5;
     var GeneralizedTime = class extends UTCTime {
       constructor(parameters = {}) {
-        var _b2;
+        var _b;
         super(parameters);
-        (_b2 = this.millisecond) !== null && _b2 !== void 0 ? _b2 : this.millisecond = 0;
+        (_b = this.millisecond) !== null && _b !== void 0 ? _b : this.millisecond = 0;
         this.idBlock.tagClass = 1;
         this.idBlock.tagNumber = 24;
       }
@@ -12488,12 +12232,12 @@ ${values.join("\n")}` : `${blockName} :`;
           dateTimeString = timeString;
         switch (true) {
           case dateTimeString.length === 8:
-            parser = /(\d{4})(\d{2})(\d{2})/gi;
+            parser = /(\d{4})(\d{2})(\d{2})/ig;
             if (fractionPointPosition !== -1)
               throw new Error("Wrong input string for conversion");
             break;
           case dateTimeString.length === 10:
-            parser = /(\d{4})(\d{2})(\d{2})(\d{2})/gi;
+            parser = /(\d{4})(\d{2})(\d{2})(\d{2})/ig;
             if (fractionPointPosition !== -1) {
               let fractionResult = 60 * fractionPart;
               this.minute = Math.floor(fractionResult);
@@ -12504,7 +12248,7 @@ ${values.join("\n")}` : `${blockName} :`;
             }
             break;
           case dateTimeString.length === 12:
-            parser = /(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/gi;
+            parser = /(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/ig;
             if (fractionPointPosition !== -1) {
               let fractionResult = 60 * fractionPart;
               this.second = Math.floor(fractionResult);
@@ -12513,7 +12257,7 @@ ${values.join("\n")}` : `${blockName} :`;
             }
             break;
           case dateTimeString.length === 14:
-            parser = /(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/gi;
+            parser = /(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/ig;
             if (fractionPointPosition !== -1) {
               const fractionResult = 1e3 * fractionPart;
               this.millisecond = Math.floor(fractionResult);
@@ -12571,7 +12315,7 @@ ${values.join("\n")}` : `${blockName} :`;
           outputArray.push(pvutils__namespace.padNumber(this.second, 2));
           if (this.millisecond !== 0) {
             outputArray.push(".");
-            outputArray.push(pvutils__namespace.padNumber(this.millisecond, 3).replace(/0+$/, ""));
+            outputArray.push(pvutils__namespace.padNumber(this.millisecond, 3));
           }
           outputArray.push("Z");
           return outputArray.join("");
@@ -13005,28 +12749,6 @@ ${values.join("\n")}` : `${blockName} :`;
       }
       return compareSchema(asn1.result, asn1.result, inputSchema);
     }
-    registerBuiltinEncoder({ BitString, Integer, OctetString, Primitive, Constructed, Sequence, Set: Set2 }, {
-      BaseBlock,
-      ViewWriter,
-      LocalIdentificationBlock,
-      LocalLengthBlock,
-      LocalIntegerValueBlock,
-      LocalOctetStringValueBlock,
-      LocalConstructedValueBlock,
-      LocalBitStringValueBlock,
-      LocalPrimitiveValueBlock,
-      originalBaseBlockToBER: ORIGINAL_BASE_BLOCK_TO_BER,
-      originalWriterWrite: ORIGINAL_VIEW_WRITER_WRITE,
-      originalWriterFinal: ORIGINAL_VIEW_WRITER_FINAL,
-      originalIdentificationToBER: ORIGINAL_LOCAL_IDENTIFICATION_TO_BER,
-      originalLengthToBER: ORIGINAL_LOCAL_LENGTH_TO_BER,
-      originalIntegerToBER: ORIGINAL_LOCAL_INTEGER_TO_BER,
-      originalOctetStringToBER: ORIGINAL_LOCAL_OCTET_STRING_TO_BER,
-      originalBitStringToBER: ORIGINAL_LOCAL_BIT_STRING_TO_BER,
-      originalConstructedToBER: ORIGINAL_LOCAL_CONSTRUCTED_TO_BER,
-      originalPrimitiveToBER: ORIGINAL_LOCAL_PRIMITIVE_TO_BER
-    });
-    registerFastParser({ Integer, Null, Sequence });
     exports.Any = Any;
     exports.BaseBlock = BaseBlock;
     exports.BaseStringBlock = BaseStringBlock;
@@ -13516,6 +13238,1173 @@ var require_bytes = __commonJS({
   }
 });
 
+// node_modules/@peculiar/asn1-schema/build/cjs/enums.js
+var require_enums = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/enums.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AsnPropTypes = exports.AsnTypeTypes = void 0;
+    var AsnTypeTypes;
+    (function(AsnTypeTypes2) {
+      AsnTypeTypes2[AsnTypeTypes2["Sequence"] = 0] = "Sequence";
+      AsnTypeTypes2[AsnTypeTypes2["Set"] = 1] = "Set";
+      AsnTypeTypes2[AsnTypeTypes2["Choice"] = 2] = "Choice";
+    })(AsnTypeTypes || (exports.AsnTypeTypes = AsnTypeTypes = {}));
+    var AsnPropTypes;
+    (function(AsnPropTypes2) {
+      AsnPropTypes2[AsnPropTypes2["Any"] = 1] = "Any";
+      AsnPropTypes2[AsnPropTypes2["Boolean"] = 2] = "Boolean";
+      AsnPropTypes2[AsnPropTypes2["OctetString"] = 3] = "OctetString";
+      AsnPropTypes2[AsnPropTypes2["BitString"] = 4] = "BitString";
+      AsnPropTypes2[AsnPropTypes2["Integer"] = 5] = "Integer";
+      AsnPropTypes2[AsnPropTypes2["Enumerated"] = 6] = "Enumerated";
+      AsnPropTypes2[AsnPropTypes2["ObjectIdentifier"] = 7] = "ObjectIdentifier";
+      AsnPropTypes2[AsnPropTypes2["Utf8String"] = 8] = "Utf8String";
+      AsnPropTypes2[AsnPropTypes2["BmpString"] = 9] = "BmpString";
+      AsnPropTypes2[AsnPropTypes2["UniversalString"] = 10] = "UniversalString";
+      AsnPropTypes2[AsnPropTypes2["NumericString"] = 11] = "NumericString";
+      AsnPropTypes2[AsnPropTypes2["PrintableString"] = 12] = "PrintableString";
+      AsnPropTypes2[AsnPropTypes2["TeletexString"] = 13] = "TeletexString";
+      AsnPropTypes2[AsnPropTypes2["VideotexString"] = 14] = "VideotexString";
+      AsnPropTypes2[AsnPropTypes2["IA5String"] = 15] = "IA5String";
+      AsnPropTypes2[AsnPropTypes2["GraphicString"] = 16] = "GraphicString";
+      AsnPropTypes2[AsnPropTypes2["VisibleString"] = 17] = "VisibleString";
+      AsnPropTypes2[AsnPropTypes2["GeneralString"] = 18] = "GeneralString";
+      AsnPropTypes2[AsnPropTypes2["CharacterString"] = 19] = "CharacterString";
+      AsnPropTypes2[AsnPropTypes2["UTCTime"] = 20] = "UTCTime";
+      AsnPropTypes2[AsnPropTypes2["GeneralizedTime"] = 21] = "GeneralizedTime";
+      AsnPropTypes2[AsnPropTypes2["DATE"] = 22] = "DATE";
+      AsnPropTypes2[AsnPropTypes2["TimeOfDay"] = 23] = "TimeOfDay";
+      AsnPropTypes2[AsnPropTypes2["DateTime"] = 24] = "DateTime";
+      AsnPropTypes2[AsnPropTypes2["Duration"] = 25] = "Duration";
+      AsnPropTypes2[AsnPropTypes2["TIME"] = 26] = "TIME";
+      AsnPropTypes2[AsnPropTypes2["Null"] = 27] = "Null";
+      AsnPropTypes2[AsnPropTypes2["RelativeObjectIdentifier"] = 28] = "RelativeObjectIdentifier";
+    })(AsnPropTypes || (exports.AsnPropTypes = AsnPropTypes = {}));
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/types/bit_string.js
+var require_bit_string = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/types/bit_string.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.BitString = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var asn1js = tslib_1.__importStar(require_build4());
+    var bytes_1 = require_bytes();
+    var BitString = class {
+      unusedBits = 0;
+      value = new ArrayBuffer(0);
+      constructor(params, unusedBits = 0) {
+        if (params) {
+          if (typeof params === "number") {
+            this.fromNumber(params);
+          } else if ((0, bytes_1.isBufferSource)(params)) {
+            this.unusedBits = unusedBits;
+            this.value = (0, bytes_1.toArrayBuffer)(params);
+          } else {
+            throw TypeError("Unsupported type of 'params' argument for BitString");
+          }
+        }
+      }
+      fromASN(asn) {
+        if (!(asn instanceof asn1js.BitString)) {
+          throw new TypeError("Argument 'asn' is not instance of ASN.1 BitString");
+        }
+        this.unusedBits = asn.valueBlock.unusedBits;
+        this.value = (0, bytes_1.toArrayBuffer)(asn.valueBlock.valueHex);
+        return this;
+      }
+      toASN() {
+        return new asn1js.BitString({
+          unusedBits: this.unusedBits,
+          valueHex: this.value
+        });
+      }
+      toSchema(name2) {
+        return new asn1js.BitString({ name: name2 });
+      }
+      toNumber() {
+        let res = "";
+        const uintArray = new Uint8Array(this.value);
+        for (const octet of uintArray) {
+          res += octet.toString(2).padStart(8, "0");
+        }
+        res = res.split("").reverse().join("");
+        if (this.unusedBits) {
+          res = res.slice(this.unusedBits).padStart(this.unusedBits, "0");
+        }
+        return parseInt(res, 2);
+      }
+      fromNumber(value) {
+        let bits = value.toString(2);
+        const octetSize = bits.length + 7 >> 3;
+        this.unusedBits = (octetSize << 3) - bits.length;
+        const octets = new Uint8Array(octetSize);
+        bits = bits.padStart(octetSize << 3, "0").split("").reverse().join("");
+        let index = 0;
+        while (index < octetSize) {
+          octets[index] = parseInt(bits.slice(index << 3, (index << 3) + 8), 2);
+          index++;
+        }
+        this.value = octets.buffer;
+      }
+    };
+    exports.BitString = BitString;
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/types/octet_string.js
+var require_octet_string = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/types/octet_string.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.OctetString = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var asn1js = tslib_1.__importStar(require_build4());
+    var bytes_1 = require_bytes();
+    var OctetString = class {
+      buffer;
+      get byteLength() {
+        return this.buffer.byteLength;
+      }
+      get byteOffset() {
+        return 0;
+      }
+      constructor(param) {
+        if (typeof param === "number") {
+          this.buffer = new ArrayBuffer(param);
+        } else {
+          if ((0, bytes_1.isBufferSource)(param)) {
+            this.buffer = (0, bytes_1.toArrayBuffer)(param);
+          } else if (Array.isArray(param)) {
+            this.buffer = new Uint8Array(param).buffer;
+          } else {
+            this.buffer = new ArrayBuffer(0);
+          }
+        }
+      }
+      fromASN(asn) {
+        if (!(asn instanceof asn1js.OctetString)) {
+          throw new TypeError("Argument 'asn' is not instance of ASN.1 OctetString");
+        }
+        this.buffer = (0, bytes_1.toArrayBuffer)(asn.valueBlock.valueHex);
+        return this;
+      }
+      toASN() {
+        return new asn1js.OctetString({ valueHex: this.buffer });
+      }
+      toSchema(name2) {
+        return new asn1js.OctetString({ name: name2 });
+      }
+    };
+    exports.OctetString = OctetString;
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/types/index.js
+var require_types = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/types/index.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    tslib_1.__exportStar(require_bit_string(), exports);
+    tslib_1.__exportStar(require_octet_string(), exports);
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/converters.js
+var require_converters = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/converters.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AsnNullConverter = exports.AsnGeneralizedTimeConverter = exports.AsnUTCTimeConverter = exports.AsnCharacterStringConverter = exports.AsnGeneralStringConverter = exports.AsnVisibleStringConverter = exports.AsnGraphicStringConverter = exports.AsnIA5StringConverter = exports.AsnVideotexStringConverter = exports.AsnTeletexStringConverter = exports.AsnPrintableStringConverter = exports.AsnNumericStringConverter = exports.AsnUniversalStringConverter = exports.AsnBmpStringConverter = exports.AsnUtf8StringConverter = exports.AsnConstructedOctetStringConverter = exports.AsnOctetStringConverter = exports.AsnBooleanConverter = exports.AsnRelativeObjectIdentifierConverter = exports.AsnObjectIdentifierConverter = exports.AsnBitStringConverter = exports.AsnIntegerBigIntConverter = exports.AsnIntegerArrayBufferConverter = exports.AsnEnumeratedConverter = exports.AsnIntegerConverter = exports.AsnAnyConverter = void 0;
+    exports.defaultConverter = defaultConverter;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var asn1js = tslib_1.__importStar(require_build4());
+    var bytes_1 = require_bytes();
+    var enums_1 = require_enums();
+    var index_1 = require_types();
+    exports.AsnAnyConverter = {
+      fromASN: (value) => value instanceof asn1js.Null ? null : (0, bytes_1.toArrayBuffer)(value.valueBeforeDecodeView),
+      toASN: (value) => {
+        if (value === null) {
+          return new asn1js.Null();
+        }
+        const schema = asn1js.fromBER(value);
+        if (schema.result.error) {
+          throw new Error(schema.result.error);
+        }
+        return schema.result;
+      }
+    };
+    exports.AsnIntegerConverter = {
+      fromASN: (value) => value.valueBlock.valueHexView.byteLength >= 4 ? value.valueBlock.toString() : value.valueBlock.valueDec,
+      toASN: (value) => new asn1js.Integer({ value: +value })
+    };
+    exports.AsnEnumeratedConverter = {
+      fromASN: (value) => value.valueBlock.valueDec,
+      toASN: (value) => new asn1js.Enumerated({ value })
+    };
+    exports.AsnIntegerArrayBufferConverter = {
+      fromASN: (value) => (0, bytes_1.toArrayBuffer)(value.valueBlock.valueHexView),
+      toASN: (value) => new asn1js.Integer({ valueHex: value })
+    };
+    exports.AsnIntegerBigIntConverter = {
+      fromASN: (value) => value.toBigInt(),
+      toASN: (value) => asn1js.Integer.fromBigInt(value)
+    };
+    exports.AsnBitStringConverter = {
+      fromASN: (value) => (0, bytes_1.toArrayBuffer)(value.valueBlock.valueHexView),
+      toASN: (value) => new asn1js.BitString({ valueHex: value })
+    };
+    exports.AsnObjectIdentifierConverter = {
+      fromASN: (value) => value.valueBlock.toString(),
+      toASN: (value) => new asn1js.ObjectIdentifier({ value })
+    };
+    exports.AsnRelativeObjectIdentifierConverter = {
+      fromASN: (value) => value.valueBlock.toString(),
+      toASN: (value) => new asn1js.RelativeObjectIdentifier({ value })
+    };
+    exports.AsnBooleanConverter = {
+      fromASN: (value) => value.valueBlock.value,
+      toASN: (value) => new asn1js.Boolean({ value })
+    };
+    exports.AsnOctetStringConverter = {
+      fromASN: (value) => (0, bytes_1.toArrayBuffer)(value.valueBlock.valueHexView),
+      toASN: (value) => new asn1js.OctetString({ valueHex: value })
+    };
+    exports.AsnConstructedOctetStringConverter = {
+      fromASN: (value) => new index_1.OctetString(value.getValue()),
+      toASN: (value) => value.toASN()
+    };
+    function createStringConverter(Asn1Type) {
+      return {
+        fromASN: (value) => value.valueBlock.value,
+        toASN: (value) => new Asn1Type({ value })
+      };
+    }
+    exports.AsnUtf8StringConverter = createStringConverter(asn1js.Utf8String);
+    exports.AsnBmpStringConverter = createStringConverter(asn1js.BmpString);
+    exports.AsnUniversalStringConverter = createStringConverter(asn1js.UniversalString);
+    exports.AsnNumericStringConverter = createStringConverter(asn1js.NumericString);
+    exports.AsnPrintableStringConverter = createStringConverter(asn1js.PrintableString);
+    exports.AsnTeletexStringConverter = createStringConverter(asn1js.TeletexString);
+    exports.AsnVideotexStringConverter = createStringConverter(asn1js.VideotexString);
+    exports.AsnIA5StringConverter = createStringConverter(asn1js.IA5String);
+    exports.AsnGraphicStringConverter = createStringConverter(asn1js.GraphicString);
+    exports.AsnVisibleStringConverter = createStringConverter(asn1js.VisibleString);
+    exports.AsnGeneralStringConverter = createStringConverter(asn1js.GeneralString);
+    exports.AsnCharacterStringConverter = createStringConverter(asn1js.CharacterString);
+    exports.AsnUTCTimeConverter = {
+      fromASN: (value) => value.toDate(),
+      toASN: (value) => new asn1js.UTCTime({ valueDate: value })
+    };
+    exports.AsnGeneralizedTimeConverter = {
+      fromASN: (value) => value.toDate(),
+      toASN: (value) => new asn1js.GeneralizedTime({ valueDate: value })
+    };
+    exports.AsnNullConverter = {
+      fromASN: () => null,
+      toASN: () => {
+        return new asn1js.Null();
+      }
+    };
+    function defaultConverter(type) {
+      switch (type) {
+        case enums_1.AsnPropTypes.Any:
+          return exports.AsnAnyConverter;
+        case enums_1.AsnPropTypes.BitString:
+          return exports.AsnBitStringConverter;
+        case enums_1.AsnPropTypes.BmpString:
+          return exports.AsnBmpStringConverter;
+        case enums_1.AsnPropTypes.Boolean:
+          return exports.AsnBooleanConverter;
+        case enums_1.AsnPropTypes.CharacterString:
+          return exports.AsnCharacterStringConverter;
+        case enums_1.AsnPropTypes.Enumerated:
+          return exports.AsnEnumeratedConverter;
+        case enums_1.AsnPropTypes.GeneralString:
+          return exports.AsnGeneralStringConverter;
+        case enums_1.AsnPropTypes.GeneralizedTime:
+          return exports.AsnGeneralizedTimeConverter;
+        case enums_1.AsnPropTypes.GraphicString:
+          return exports.AsnGraphicStringConverter;
+        case enums_1.AsnPropTypes.IA5String:
+          return exports.AsnIA5StringConverter;
+        case enums_1.AsnPropTypes.Integer:
+          return exports.AsnIntegerConverter;
+        case enums_1.AsnPropTypes.Null:
+          return exports.AsnNullConverter;
+        case enums_1.AsnPropTypes.NumericString:
+          return exports.AsnNumericStringConverter;
+        case enums_1.AsnPropTypes.ObjectIdentifier:
+          return exports.AsnObjectIdentifierConverter;
+        case enums_1.AsnPropTypes.RelativeObjectIdentifier:
+          return exports.AsnRelativeObjectIdentifierConverter;
+        case enums_1.AsnPropTypes.OctetString:
+          return exports.AsnOctetStringConverter;
+        case enums_1.AsnPropTypes.PrintableString:
+          return exports.AsnPrintableStringConverter;
+        case enums_1.AsnPropTypes.TeletexString:
+          return exports.AsnTeletexStringConverter;
+        case enums_1.AsnPropTypes.UTCTime:
+          return exports.AsnUTCTimeConverter;
+        case enums_1.AsnPropTypes.UniversalString:
+          return exports.AsnUniversalStringConverter;
+        case enums_1.AsnPropTypes.Utf8String:
+          return exports.AsnUtf8StringConverter;
+        case enums_1.AsnPropTypes.VideotexString:
+          return exports.AsnVideotexStringConverter;
+        case enums_1.AsnPropTypes.VisibleString:
+          return exports.AsnVisibleStringConverter;
+        default:
+          return null;
+      }
+    }
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/helper.js
+var require_helper = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/helper.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.isConvertible = isConvertible;
+    exports.isTypeOfArray = isTypeOfArray;
+    exports.isArrayEqual = isArrayEqual;
+    function isConvertible(target3) {
+      if (typeof target3 === "function" && target3.prototype) {
+        if (target3.prototype.toASN && target3.prototype.fromASN) {
+          return true;
+        } else {
+          return isConvertible(target3.prototype);
+        }
+      } else {
+        return !!(target3 && typeof target3 === "object" && "toASN" in target3 && "fromASN" in target3);
+      }
+    }
+    function isTypeOfArray(target3) {
+      if (target3) {
+        const proto = Object.getPrototypeOf(target3);
+        if (proto?.prototype?.constructor === Array) {
+          return true;
+        }
+        return isTypeOfArray(proto);
+      }
+      return false;
+    }
+    function isArrayEqual(bytes1, bytes2) {
+      if (!(bytes1 && bytes2)) {
+        return false;
+      }
+      if (bytes1.byteLength !== bytes2.byteLength) {
+        return false;
+      }
+      const b1 = new Uint8Array(bytes1);
+      const b2 = new Uint8Array(bytes2);
+      for (let i = 0; i < bytes1.byteLength; i++) {
+        if (b1[i] !== b2[i]) {
+          return false;
+        }
+      }
+      return true;
+    }
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/schema.js
+var require_schema = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/schema.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AsnSchemaStorage = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var asn1js = tslib_1.__importStar(require_build4());
+    var enums_1 = require_enums();
+    var helper_1 = require_helper();
+    var AsnSchemaStorage = class {
+      items = /* @__PURE__ */ new WeakMap();
+      has(target3) {
+        return this.items.has(target3);
+      }
+      get(target3, checkSchema = false) {
+        const schema = this.items.get(target3);
+        if (!schema) {
+          throw new Error(`Cannot get schema for '${target3.prototype.constructor.name}' target`);
+        }
+        if (checkSchema && !schema.schema) {
+          throw new Error(`Schema '${target3.prototype.constructor.name}' doesn't contain ASN.1 schema. Call 'AsnSchemaStorage.cache'.`);
+        }
+        return schema;
+      }
+      cache(target3) {
+        const schema = this.get(target3);
+        if (!schema.schema) {
+          schema.schema = this.create(target3, true);
+        }
+      }
+      createDefault(target3) {
+        const schema = {
+          type: enums_1.AsnTypeTypes.Sequence,
+          items: {}
+        };
+        const parentSchema = this.findParentSchema(target3);
+        if (parentSchema) {
+          Object.assign(schema, parentSchema);
+          schema.items = Object.assign({}, schema.items, parentSchema.items);
+        }
+        return schema;
+      }
+      create(target3, useNames) {
+        const schema = this.items.get(target3) || this.createDefault(target3);
+        const asn1Value = [];
+        for (const key in schema.items) {
+          const item = schema.items[key];
+          const name2 = useNames ? key : "";
+          let asn1Item;
+          if (typeof item.type === "number") {
+            const Asn1TypeName = enums_1.AsnPropTypes[item.type];
+            const Asn1Type = asn1js[Asn1TypeName];
+            if (!Asn1Type) {
+              throw new Error(`Cannot get ASN1 class by name '${Asn1TypeName}'`);
+            }
+            asn1Item = new Asn1Type({ name: name2 });
+          } else if ((0, helper_1.isConvertible)(item.type)) {
+            const instance = new item.type();
+            asn1Item = instance.toSchema(name2);
+          } else if (item.optional) {
+            const itemSchema = this.get(item.type);
+            if (itemSchema.type === enums_1.AsnTypeTypes.Choice) {
+              asn1Item = new asn1js.Any({ name: name2 });
+            } else {
+              asn1Item = this.create(item.type, false);
+              asn1Item.name = name2;
+            }
+          } else {
+            asn1Item = new asn1js.Any({ name: name2 });
+          }
+          const optional2 = !!item.optional || item.defaultValue !== void 0;
+          if (item.repeated) {
+            asn1Item.name = "";
+            const Container = item.repeated === "set" ? asn1js.Set : asn1js.Sequence;
+            asn1Item = new Container({
+              name: "",
+              value: [
+                new asn1js.Repeated({
+                  name: name2,
+                  value: asn1Item
+                })
+              ]
+            });
+          }
+          if (item.context !== null && item.context !== void 0) {
+            if (item.implicit) {
+              if (typeof item.type === "number" || (0, helper_1.isConvertible)(item.type)) {
+                const Container = item.repeated ? asn1js.Constructed : asn1js.Primitive;
+                asn1Value.push(new Container({
+                  name: name2,
+                  optional: optional2,
+                  idBlock: {
+                    tagClass: 3,
+                    tagNumber: item.context
+                  }
+                }));
+              } else {
+                this.cache(item.type);
+                const isRepeated = !!item.repeated;
+                let value = !isRepeated ? this.get(item.type, true).schema : asn1Item;
+                value = "valueBlock" in value ? value.valueBlock.value : value.value;
+                asn1Value.push(new asn1js.Constructed({
+                  name: !isRepeated ? name2 : "",
+                  optional: optional2,
+                  idBlock: {
+                    tagClass: 3,
+                    tagNumber: item.context
+                  },
+                  value
+                }));
+              }
+            } else {
+              asn1Value.push(new asn1js.Constructed({
+                optional: optional2,
+                idBlock: {
+                  tagClass: 3,
+                  tagNumber: item.context
+                },
+                value: [asn1Item]
+              }));
+            }
+          } else {
+            asn1Item.optional = optional2;
+            asn1Value.push(asn1Item);
+          }
+        }
+        switch (schema.type) {
+          case enums_1.AsnTypeTypes.Sequence:
+            return new asn1js.Sequence({
+              value: asn1Value,
+              name: ""
+            });
+          case enums_1.AsnTypeTypes.Set:
+            return new asn1js.Set({
+              value: asn1Value,
+              name: ""
+            });
+          case enums_1.AsnTypeTypes.Choice:
+            return new asn1js.Choice({
+              value: asn1Value,
+              name: ""
+            });
+          default:
+            throw new Error("Unsupported ASN1 type in use");
+        }
+      }
+      set(target3, schema) {
+        this.items.set(target3, schema);
+        return this;
+      }
+      findParentSchema(target3) {
+        const parent = Object.getPrototypeOf(target3);
+        if (parent) {
+          const schema = this.items.get(parent);
+          return schema || this.findParentSchema(parent);
+        }
+        return null;
+      }
+    };
+    exports.AsnSchemaStorage = AsnSchemaStorage;
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/storage.js
+var require_storage = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/storage.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.schemaStorage = void 0;
+    var schema_1 = require_schema();
+    exports.schemaStorage = new schema_1.AsnSchemaStorage();
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/decorators.js
+var require_decorators = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/decorators.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AsnProp = exports.AsnSequenceType = exports.AsnSetType = exports.AsnChoiceType = exports.AsnType = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var converters = tslib_1.__importStar(require_converters());
+    var enums_1 = require_enums();
+    var storage_1 = require_storage();
+    var AsnType = (options) => (target3) => {
+      let schema;
+      if (!storage_1.schemaStorage.has(target3)) {
+        schema = storage_1.schemaStorage.createDefault(target3);
+        storage_1.schemaStorage.set(target3, schema);
+      } else {
+        schema = storage_1.schemaStorage.get(target3);
+      }
+      Object.assign(schema, options);
+    };
+    exports.AsnType = AsnType;
+    var AsnChoiceType = () => (0, exports.AsnType)({ type: enums_1.AsnTypeTypes.Choice });
+    exports.AsnChoiceType = AsnChoiceType;
+    var AsnSetType = (options) => (0, exports.AsnType)({
+      type: enums_1.AsnTypeTypes.Set,
+      ...options
+    });
+    exports.AsnSetType = AsnSetType;
+    var AsnSequenceType = (options) => (0, exports.AsnType)({
+      type: enums_1.AsnTypeTypes.Sequence,
+      ...options
+    });
+    exports.AsnSequenceType = AsnSequenceType;
+    var AsnProp = (options) => (target3, propertyKey) => {
+      let schema;
+      if (!storage_1.schemaStorage.has(target3.constructor)) {
+        schema = storage_1.schemaStorage.createDefault(target3.constructor);
+        storage_1.schemaStorage.set(target3.constructor, schema);
+      } else {
+        schema = storage_1.schemaStorage.get(target3.constructor);
+      }
+      const copyOptions = Object.assign({}, options);
+      if (typeof copyOptions.type === "number" && !copyOptions.converter) {
+        const defaultConverter = converters.defaultConverter(options.type);
+        if (!defaultConverter) {
+          throw new Error(`Cannot get default converter for property '${propertyKey}' of ${target3.constructor.name}`);
+        }
+        copyOptions.converter = defaultConverter;
+      }
+      copyOptions.raw = options.raw;
+      schema.items[propertyKey] = copyOptions;
+    };
+    exports.AsnProp = AsnProp;
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/errors/schema_validation.js
+var require_schema_validation = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/errors/schema_validation.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AsnSchemaValidationError = void 0;
+    var AsnSchemaValidationError = class extends Error {
+      schemas = [];
+    };
+    exports.AsnSchemaValidationError = AsnSchemaValidationError;
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/errors/index.js
+var require_errors = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/errors/index.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    tslib_1.__exportStar(require_schema_validation(), exports);
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/parser.js
+var require_parser = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/parser.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AsnParser = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var asn1js = tslib_1.__importStar(require_build4());
+    var bytes_1 = require_bytes();
+    var enums_1 = require_enums();
+    var converters = tslib_1.__importStar(require_converters());
+    var errors_1 = require_errors();
+    var helper_1 = require_helper();
+    var storage_1 = require_storage();
+    var AsnParser = class {
+      static parse(data2, target3, options) {
+        const asn1Parsed = asn1js.fromBER((0, bytes_1.toArrayBuffer)(data2), options?.berOptions);
+        if (asn1Parsed.result.error) {
+          throw new Error(asn1Parsed.result.error);
+        }
+        const res = this.fromASN(asn1Parsed.result, target3, options);
+        return res;
+      }
+      static fromASN(asn1Schema, target3, options) {
+        try {
+          if ((0, helper_1.isConvertible)(target3)) {
+            const value = new target3();
+            return value.fromASN(asn1Schema);
+          }
+          const schema = storage_1.schemaStorage.get(target3);
+          storage_1.schemaStorage.cache(target3);
+          let targetSchema = schema.schema;
+          const choiceResult = this.handleChoiceTypes(asn1Schema, schema, target3, targetSchema, options);
+          if (choiceResult?.result) {
+            return choiceResult.result;
+          }
+          if (choiceResult?.targetSchema) {
+            targetSchema = choiceResult.targetSchema;
+          }
+          const sequenceResult = this.handleSequenceTypes(asn1Schema, schema, target3, targetSchema);
+          const res = new target3();
+          if ((0, helper_1.isTypeOfArray)(target3)) {
+            return this.handleArrayTypes(asn1Schema, schema, target3, options);
+          }
+          this.processSchemaItems(schema, sequenceResult, res, options);
+          return res;
+        } catch (error62) {
+          if (error62 instanceof errors_1.AsnSchemaValidationError) {
+            error62.schemas.push(target3.name);
+          }
+          throw error62;
+        }
+      }
+      static handleChoiceTypes(asn1Schema, schema, target3, targetSchema, options) {
+        if (asn1Schema.constructor === asn1js.Constructed && schema.type === enums_1.AsnTypeTypes.Choice && asn1Schema.idBlock.tagClass === 3) {
+          for (const key in schema.items) {
+            const schemaItem = schema.items[key];
+            if (schemaItem.context === asn1Schema.idBlock.tagNumber && schemaItem.implicit) {
+              if (typeof schemaItem.type === "function" && storage_1.schemaStorage.has(schemaItem.type)) {
+                const fieldSchema = storage_1.schemaStorage.get(schemaItem.type);
+                if (fieldSchema && fieldSchema.type === enums_1.AsnTypeTypes.Sequence) {
+                  const newSeq = new asn1js.Sequence();
+                  if ("value" in asn1Schema.valueBlock && Array.isArray(asn1Schema.valueBlock.value) && "value" in newSeq.valueBlock) {
+                    newSeq.valueBlock.value = asn1Schema.valueBlock.value;
+                    const fieldValue = this.fromASN(newSeq, schemaItem.type, options);
+                    const res = new target3();
+                    res[key] = fieldValue;
+                    return { result: res };
+                  }
+                }
+              }
+            }
+          }
+        } else if (asn1Schema.constructor === asn1js.Constructed && schema.type !== enums_1.AsnTypeTypes.Choice) {
+          const newTargetSchema = new asn1js.Constructed({
+            idBlock: {
+              tagClass: 3,
+              tagNumber: asn1Schema.idBlock.tagNumber
+            },
+            value: schema.schema.valueBlock.value
+          });
+          for (const key in schema.items) {
+            delete asn1Schema[key];
+          }
+          return { targetSchema: newTargetSchema };
+        }
+        return null;
+      }
+      static handleSequenceTypes(asn1Schema, schema, target3, targetSchema) {
+        if (schema.type === enums_1.AsnTypeTypes.Sequence) {
+          const asn1ComparedSchema = asn1js.compareSchema({}, asn1Schema, targetSchema);
+          if (!asn1ComparedSchema.verified) {
+            throw new errors_1.AsnSchemaValidationError(`Data does not match to ${target3.name} ASN1 schema.${asn1ComparedSchema.result.error ? ` ${asn1ComparedSchema.result.error}` : ""}`);
+          }
+          return asn1ComparedSchema;
+        } else {
+          const asn1ComparedSchema = asn1js.compareSchema({}, asn1Schema, targetSchema);
+          if (!asn1ComparedSchema.verified) {
+            throw new errors_1.AsnSchemaValidationError(`Data does not match to ${target3.name} ASN1 schema.${asn1ComparedSchema.result.error ? ` ${asn1ComparedSchema.result.error}` : ""}`);
+          }
+          return asn1ComparedSchema;
+        }
+      }
+      static processRepeatedField(asn1Elements, asn1Index, schemaItem) {
+        let elementsToProcess = asn1Elements.slice(asn1Index);
+        if (elementsToProcess.length === 1 && elementsToProcess[0].constructor.name === "Sequence") {
+          const seq = elementsToProcess[0];
+          if (seq.valueBlock && seq.valueBlock.value && Array.isArray(seq.valueBlock.value)) {
+            elementsToProcess = seq.valueBlock.value;
+          }
+        }
+        if (typeof schemaItem.type === "number") {
+          const converter = converters.defaultConverter(schemaItem.type);
+          if (!converter)
+            throw new Error(`No converter for ASN.1 type ${schemaItem.type}`);
+          return elementsToProcess.filter((el) => el && el.valueBlock).map((el) => {
+            try {
+              return converter.fromASN(el);
+            } catch {
+              return void 0;
+            }
+          }).filter((v) => v !== void 0);
+        } else {
+          return elementsToProcess.filter((el) => el && el.valueBlock).map((el) => {
+            try {
+              return this.fromASN(el, schemaItem.type);
+            } catch {
+              return void 0;
+            }
+          }).filter((v) => v !== void 0);
+        }
+      }
+      static processPrimitiveField(asn1Element, schemaItem) {
+        const converter = converters.defaultConverter(schemaItem.type);
+        if (!converter)
+          throw new Error(`No converter for ASN.1 type ${schemaItem.type}`);
+        return converter.fromASN(asn1Element);
+      }
+      static isOptionalChoiceField(schemaItem) {
+        return schemaItem.optional && typeof schemaItem.type === "function" && storage_1.schemaStorage.has(schemaItem.type) && storage_1.schemaStorage.get(schemaItem.type).type === enums_1.AsnTypeTypes.Choice;
+      }
+      static processOptionalChoiceField(asn1Element, schemaItem) {
+        try {
+          const value = this.fromASN(asn1Element, schemaItem.type);
+          return {
+            processed: true,
+            value
+          };
+        } catch (err5) {
+          if (err5 instanceof errors_1.AsnSchemaValidationError && /Wrong values for Choice type/.test(err5.message)) {
+            return { processed: false };
+          }
+          throw err5;
+        }
+      }
+      static handleArrayTypes(asn1Schema, schema, target3, options) {
+        if (!("value" in asn1Schema.valueBlock && Array.isArray(asn1Schema.valueBlock.value))) {
+          throw new Error("Cannot get items from the ASN.1 parsed value. ASN.1 object is not constructed.");
+        }
+        const itemType = schema.itemType;
+        if (typeof itemType === "number") {
+          const converter = converters.defaultConverter(itemType);
+          if (!converter) {
+            throw new Error(`Cannot get default converter for array item of ${target3.name} ASN1 schema`);
+          }
+          return target3.from(asn1Schema.valueBlock.value, (element) => converter.fromASN(element));
+        } else {
+          return target3.from(asn1Schema.valueBlock.value, (element) => this.fromASN(element, itemType, options));
+        }
+      }
+      static processSchemaItems(schema, asn1ComparedSchema, res, options) {
+        for (const key in schema.items) {
+          const asn1SchemaValue = asn1ComparedSchema.result[key];
+          if (!asn1SchemaValue) {
+            continue;
+          }
+          const schemaItem = schema.items[key];
+          const schemaItemType = schemaItem.type;
+          let parsedValue;
+          if (typeof schemaItemType === "number" || (0, helper_1.isConvertible)(schemaItemType)) {
+            parsedValue = this.processPrimitiveSchemaItem(asn1SchemaValue, schemaItem, schemaItemType, options);
+          } else {
+            parsedValue = this.processComplexSchemaItem(asn1SchemaValue, schemaItem, schemaItemType, options);
+          }
+          if (parsedValue && typeof parsedValue === "object" && "value" in parsedValue && "raw" in parsedValue) {
+            res[key] = parsedValue.value;
+            res[`${key}Raw`] = parsedValue.raw;
+          } else {
+            res[key] = parsedValue;
+          }
+        }
+      }
+      static processPrimitiveSchemaItem(asn1SchemaValue, schemaItem, schemaItemType, options) {
+        const converter = schemaItem.converter ?? ((0, helper_1.isConvertible)(schemaItemType) ? new schemaItemType() : null);
+        if (!converter) {
+          throw new Error("Converter is empty");
+        }
+        if (schemaItem.repeated) {
+          return this.processRepeatedPrimitiveItem(asn1SchemaValue, schemaItem, converter, options);
+        } else {
+          return this.processSinglePrimitiveItem(asn1SchemaValue, schemaItem, schemaItemType, converter, options);
+        }
+      }
+      static processRepeatedPrimitiveItem(asn1SchemaValue, schemaItem, converter, options) {
+        if (schemaItem.implicit) {
+          const Container = schemaItem.repeated === "sequence" ? asn1js.Sequence : asn1js.Set;
+          const newItem = new Container();
+          newItem.valueBlock = asn1SchemaValue.valueBlock;
+          const newItemAsn = asn1js.fromBER(newItem.toBER(false), options?.berOptions);
+          if (newItemAsn.offset === -1) {
+            throw new Error(`Cannot parse the child item. ${newItemAsn.result.error}`);
+          }
+          if (!("value" in newItemAsn.result.valueBlock && Array.isArray(newItemAsn.result.valueBlock.value))) {
+            throw new Error("Cannot get items from the ASN.1 parsed value. ASN.1 object is not constructed.");
+          }
+          const value = newItemAsn.result.valueBlock.value;
+          return Array.from(value, (element) => converter.fromASN(element));
+        } else {
+          return Array.from(asn1SchemaValue, (element) => converter.fromASN(element));
+        }
+      }
+      static processSinglePrimitiveItem(asn1SchemaValue, schemaItem, schemaItemType, converter, options) {
+        let value = asn1SchemaValue;
+        if (schemaItem.implicit) {
+          let newItem;
+          if ((0, helper_1.isConvertible)(schemaItemType)) {
+            newItem = new schemaItemType().toSchema("");
+          } else {
+            const Asn1TypeName = enums_1.AsnPropTypes[schemaItemType];
+            const Asn1Type = asn1js[Asn1TypeName];
+            if (!Asn1Type) {
+              throw new Error(`Cannot get '${Asn1TypeName}' class from asn1js module`);
+            }
+            newItem = new Asn1Type();
+          }
+          newItem.valueBlock = value.valueBlock;
+          value = asn1js.fromBER(newItem.toBER(false), options?.berOptions).result;
+        }
+        return converter.fromASN(value);
+      }
+      static processComplexSchemaItem(asn1SchemaValue, schemaItem, schemaItemType, options) {
+        if (schemaItem.repeated) {
+          if (!Array.isArray(asn1SchemaValue)) {
+            throw new Error("Cannot get list of items from the ASN.1 parsed value. ASN.1 value should be iterable.");
+          }
+          return Array.from(asn1SchemaValue, (element) => this.fromASN(element, schemaItemType, options));
+        } else {
+          const valueToProcess = this.handleImplicitTagging(asn1SchemaValue, schemaItem, schemaItemType);
+          if (this.isOptionalChoiceField(schemaItem)) {
+            try {
+              return this.fromASN(valueToProcess, schemaItemType, options);
+            } catch (err5) {
+              if (err5 instanceof errors_1.AsnSchemaValidationError && /Wrong values for Choice type/.test(err5.message)) {
+                return void 0;
+              }
+              throw err5;
+            }
+          } else {
+            const parsedValue = this.fromASN(valueToProcess, schemaItemType, options);
+            if (schemaItem.raw) {
+              return {
+                value: parsedValue,
+                raw: asn1SchemaValue.valueBeforeDecodeView
+              };
+            }
+            return parsedValue;
+          }
+        }
+      }
+      static handleImplicitTagging(asn1SchemaValue, schemaItem, schemaItemType) {
+        if (schemaItem.implicit && typeof schemaItem.context === "number") {
+          const schema = storage_1.schemaStorage.get(schemaItemType);
+          if (schema.type === enums_1.AsnTypeTypes.Sequence) {
+            const newSeq = new asn1js.Sequence();
+            if ("value" in asn1SchemaValue.valueBlock && Array.isArray(asn1SchemaValue.valueBlock.value) && "value" in newSeq.valueBlock) {
+              newSeq.valueBlock.value = asn1SchemaValue.valueBlock.value;
+              return newSeq;
+            }
+          } else if (schema.type === enums_1.AsnTypeTypes.Set) {
+            const newSet = new asn1js.Set();
+            if ("value" in asn1SchemaValue.valueBlock && Array.isArray(asn1SchemaValue.valueBlock.value) && "value" in newSet.valueBlock) {
+              newSet.valueBlock.value = asn1SchemaValue.valueBlock.value;
+              return newSet;
+            }
+          }
+        }
+        return asn1SchemaValue;
+      }
+    };
+    exports.AsnParser = AsnParser;
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/serializer.js
+var require_serializer = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/serializer.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AsnSerializer = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var asn1js = tslib_1.__importStar(require_build4());
+    var bytes_1 = require_bytes();
+    var converters = tslib_1.__importStar(require_converters());
+    var enums_1 = require_enums();
+    var helper_1 = require_helper();
+    var storage_1 = require_storage();
+    var AsnSerializer = class _AsnSerializer {
+      static serialize(obj) {
+        if (obj instanceof asn1js.BaseBlock) {
+          return obj.toBER(false);
+        }
+        return this.toASN(obj).toBER(false);
+      }
+      static toASN(obj) {
+        if (obj && typeof obj === "object" && (0, helper_1.isConvertible)(obj)) {
+          return obj.toASN();
+        }
+        if (!(obj && typeof obj === "object")) {
+          throw new TypeError("Parameter 1 should be type of Object.");
+        }
+        const target3 = obj.constructor;
+        const schema = storage_1.schemaStorage.get(target3);
+        storage_1.schemaStorage.cache(target3);
+        let asn1Value = [];
+        if (schema.itemType) {
+          if (!Array.isArray(obj)) {
+            throw new TypeError("Parameter 1 should be type of Array.");
+          }
+          if (typeof schema.itemType === "number") {
+            const converter = converters.defaultConverter(schema.itemType);
+            if (!converter) {
+              throw new Error(`Cannot get default converter for array item of ${target3.name} ASN1 schema`);
+            }
+            asn1Value = obj.map((o) => converter.toASN(o));
+          } else {
+            asn1Value = obj.map((o) => this.toAsnItem({ type: schema.itemType }, "[]", target3, o));
+          }
+        } else {
+          for (const key in schema.items) {
+            const schemaItem = schema.items[key];
+            const objProp = obj[key];
+            if (objProp === void 0 || schemaItem.defaultValue === objProp || typeof schemaItem.defaultValue === "object" && typeof objProp === "object" && (0, helper_1.isArrayEqual)(this.serialize(schemaItem.defaultValue), this.serialize(objProp))) {
+              continue;
+            }
+            const asn1Item = _AsnSerializer.toAsnItem(schemaItem, key, target3, objProp);
+            if (typeof schemaItem.context === "number") {
+              if (schemaItem.implicit) {
+                if (!schemaItem.repeated && (typeof schemaItem.type === "number" || (0, helper_1.isConvertible)(schemaItem.type))) {
+                  const value = {};
+                  value.valueHex = asn1Item instanceof asn1js.Null ? (0, bytes_1.toArrayBuffer)(asn1Item.valueBeforeDecodeView) : asn1Item.valueBlock.toBER();
+                  asn1Value.push(new asn1js.Primitive({
+                    optional: schemaItem.optional,
+                    idBlock: {
+                      tagClass: 3,
+                      tagNumber: schemaItem.context
+                    },
+                    ...value
+                  }));
+                } else {
+                  asn1Value.push(new asn1js.Constructed({
+                    optional: schemaItem.optional,
+                    idBlock: {
+                      tagClass: 3,
+                      tagNumber: schemaItem.context
+                    },
+                    value: asn1Item.valueBlock.value
+                  }));
+                }
+              } else {
+                asn1Value.push(new asn1js.Constructed({
+                  optional: schemaItem.optional,
+                  idBlock: {
+                    tagClass: 3,
+                    tagNumber: schemaItem.context
+                  },
+                  value: [asn1Item]
+                }));
+              }
+            } else if (schemaItem.repeated) {
+              asn1Value = asn1Value.concat(asn1Item);
+            } else {
+              asn1Value.push(asn1Item);
+            }
+          }
+        }
+        let asnSchema;
+        switch (schema.type) {
+          case enums_1.AsnTypeTypes.Sequence:
+            asnSchema = new asn1js.Sequence({ value: asn1Value });
+            break;
+          case enums_1.AsnTypeTypes.Set:
+            asnSchema = new asn1js.Set({ value: asn1Value });
+            break;
+          case enums_1.AsnTypeTypes.Choice:
+            if (!asn1Value[0]) {
+              throw new Error(`Schema '${target3.name}' has wrong data. Choice cannot be empty.`);
+            }
+            asnSchema = asn1Value[0];
+            break;
+        }
+        return asnSchema;
+      }
+      static toAsnItem(schemaItem, key, target3, objProp) {
+        let asn1Item;
+        if (typeof schemaItem.type === "number") {
+          const converter = schemaItem.converter;
+          if (!converter) {
+            throw new Error(`Property '${key}' doesn't have converter for type ${enums_1.AsnPropTypes[schemaItem.type]} in schema '${target3.name}'`);
+          }
+          if (schemaItem.repeated) {
+            if (!Array.isArray(objProp)) {
+              throw new TypeError("Parameter 'objProp' should be type of Array.");
+            }
+            const items = Array.from(objProp, (element) => converter.toASN(element));
+            const Container = schemaItem.repeated === "sequence" ? asn1js.Sequence : asn1js.Set;
+            asn1Item = new Container({ value: items });
+          } else {
+            asn1Item = converter.toASN(objProp);
+          }
+        } else {
+          if (schemaItem.repeated) {
+            if (!Array.isArray(objProp)) {
+              throw new TypeError("Parameter 'objProp' should be type of Array.");
+            }
+            const items = Array.from(objProp, (element) => this.toASN(element));
+            const Container = schemaItem.repeated === "sequence" ? asn1js.Sequence : asn1js.Set;
+            asn1Item = new Container({ value: items });
+          } else {
+            asn1Item = this.toASN(objProp);
+          }
+        }
+        return asn1Item;
+      }
+    };
+    exports.AsnSerializer = AsnSerializer;
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/objects.js
+var require_objects = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/objects.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AsnArray = void 0;
+    var AsnArray = class extends Array {
+      constructor(items = []) {
+        if (typeof items === "number") {
+          super(items);
+        } else {
+          super();
+          for (const item of items) {
+            this.push(item);
+          }
+        }
+      }
+    };
+    exports.AsnArray = AsnArray;
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/convert.js
+var require_convert = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/convert.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AsnConvert = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var asn1js = tslib_1.__importStar(require_build4());
+    var bytes_1 = require_bytes();
+    var parser_1 = require_parser();
+    var serializer_1 = require_serializer();
+    var AsnConvert = class _AsnConvert {
+      static serialize(obj) {
+        return serializer_1.AsnSerializer.serialize(obj);
+      }
+      static parse(data2, target3, options) {
+        return parser_1.AsnParser.parse(data2, target3, options);
+      }
+      static toString(data2, options) {
+        const buf = (0, bytes_1.isBufferSource)(data2) ? (0, bytes_1.toArrayBuffer)(data2) : _AsnConvert.serialize(data2);
+        const asn = asn1js.fromBER(buf, options?.berOptions);
+        if (asn.offset === -1) {
+          throw new Error(`Cannot decode ASN.1 data. ${asn.result.error}`);
+        }
+        return asn.result.toString();
+      }
+    };
+    exports.AsnConvert = AsnConvert;
+  }
+});
+
+// node_modules/@peculiar/asn1-schema/build/cjs/index.js
+var require_cjs = __commonJS({
+  "node_modules/@peculiar/asn1-schema/build/cjs/index.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AsnSerializer = exports.AsnParser = exports.AsnPropTypes = exports.AsnTypeTypes = exports.AsnSetType = exports.AsnSequenceType = exports.AsnChoiceType = exports.AsnType = exports.AsnProp = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    tslib_1.__exportStar(require_converters(), exports);
+    tslib_1.__exportStar(require_types(), exports);
+    var decorators_1 = require_decorators();
+    Object.defineProperty(exports, "AsnProp", { enumerable: true, get: function() {
+      return decorators_1.AsnProp;
+    } });
+    Object.defineProperty(exports, "AsnType", { enumerable: true, get: function() {
+      return decorators_1.AsnType;
+    } });
+    Object.defineProperty(exports, "AsnChoiceType", { enumerable: true, get: function() {
+      return decorators_1.AsnChoiceType;
+    } });
+    Object.defineProperty(exports, "AsnSequenceType", { enumerable: true, get: function() {
+      return decorators_1.AsnSequenceType;
+    } });
+    Object.defineProperty(exports, "AsnSetType", { enumerable: true, get: function() {
+      return decorators_1.AsnSetType;
+    } });
+    var enums_1 = require_enums();
+    Object.defineProperty(exports, "AsnTypeTypes", { enumerable: true, get: function() {
+      return enums_1.AsnTypeTypes;
+    } });
+    Object.defineProperty(exports, "AsnPropTypes", { enumerable: true, get: function() {
+      return enums_1.AsnPropTypes;
+    } });
+    var parser_1 = require_parser();
+    Object.defineProperty(exports, "AsnParser", { enumerable: true, get: function() {
+      return parser_1.AsnParser;
+    } });
+    var serializer_1 = require_serializer();
+    Object.defineProperty(exports, "AsnSerializer", { enumerable: true, get: function() {
+      return serializer_1.AsnSerializer;
+    } });
+    tslib_1.__exportStar(require_errors(), exports);
+    tslib_1.__exportStar(require_objects(), exports);
+    tslib_1.__exportStar(require_convert(), exports);
+  }
+});
+
 // node_modules/@peculiar/utils/build/cjs/encoding/binary.js
 var require_binary = __commonJS({
   "node_modules/@peculiar/utils/build/cjs/encoding/binary.js"(exports) {
@@ -13932,1944 +14821,6 @@ var require_encoding = __commonJS({
   }
 });
 
-// node_modules/@peculiar/utils/build/cjs/pem/pem.js
-var require_pem2 = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/pem/pem.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.pemConverter = exports.pem = void 0;
-    exports.encode = encode20;
-    exports.encodeMany = encodeMany;
-    exports.decode = decode20;
-    exports.find = find;
-    exports.findAll = findAll;
-    exports.decodeFirst = decodeFirst;
-    exports.parse = parse4;
-    exports.format = format;
-    var base64_js_1 = require_base64();
-    var LABEL_REGEX = /^[A-Z0-9][A-Z0-9 ._-]*[A-Z0-9]$/i;
-    var PEM_BLOCK_REGEX = /-----BEGIN ([^-]+)-----([\s\S]*?)-----END \1-----/g;
-    function assertLabel(label) {
-      if (!LABEL_REGEX.test(label)) {
-        throw new TypeError(`Invalid PEM label '${label}'`);
-      }
-    }
-    function wrap(text, lineLength) {
-      const result = [];
-      for (let i = 0; i < text.length; i += lineLength) {
-        result.push(text.slice(i, i + lineLength));
-      }
-      return result;
-    }
-    function parseBody2(body) {
-      const normalized = body.trim().replace(/\r\n/g, "\n");
-      const lines = normalized.split("\n").map((line) => line.trim()).filter(Boolean);
-      const headers = {};
-      let index = 0;
-      for (; index < lines.length; index++) {
-        const line = lines[index];
-        const separator = line.indexOf(":");
-        if (separator <= 0) {
-          break;
-        }
-        headers[line.slice(0, separator).trim()] = line.slice(separator + 1).trim();
-      }
-      return {
-        headers: Object.keys(headers).length ? headers : void 0,
-        base64Lines: lines.slice(index),
-        base64Text: lines.slice(index).join("")
-      };
-    }
-    function detectNewline(text) {
-      return /\r\n/.test(text) ? "\r\n" : "\n";
-    }
-    function collectBlocks(text, options = {}) {
-      const blocks = [];
-      const requestedLabel = options.label;
-      let match;
-      PEM_BLOCK_REGEX.lastIndex = 0;
-      while (match = PEM_BLOCK_REGEX.exec(text)) {
-        const label = match[1].trim();
-        if (requestedLabel && label !== requestedLabel) {
-          continue;
-        }
-        assertLabel(label);
-        const parsed = parseBody2(match[2]);
-        blocks.push({
-          label,
-          data: base64_js_1.base64.decode(parsed.base64Text),
-          headers: parsed.headers,
-          lineLength: parsed.base64Lines[0]?.length ?? 64,
-          newline: detectNewline(match[0])
-        });
-      }
-      if (options.strict && blocks.length === 0) {
-        throw new TypeError(requestedLabel ? `No PEM block with label '${requestedLabel}' was found` : "No PEM blocks were found");
-      }
-      return blocks;
-    }
-    function encode20(label, data2, options = {}) {
-      assertLabel(label);
-      const lineLength = options.lineLength ?? 64;
-      if (!Number.isInteger(lineLength) || lineLength < 1) {
-        throw new RangeError("PEM lineLength must be a positive integer");
-      }
-      const newline = options.newline ?? "\n";
-      const lines = [`-----BEGIN ${label}-----`];
-      if (options.headers) {
-        for (const [name2, value] of Object.entries(options.headers)) {
-          lines.push(`${name2}: ${value}`);
-        }
-        lines.push("");
-      }
-      lines.push(...wrap(base64_js_1.base64.encode(data2), lineLength));
-      lines.push(`-----END ${label}-----`);
-      return `${lines.join(newline)}${newline}`;
-    }
-    function encodeMany(blocks, options = {}) {
-      return blocks.map((block) => encode20(block.label, block.data, { ...options, headers: block.headers ?? options.headers })).join("");
-    }
-    function decode20(text, options = {}) {
-      return collectBlocks(text, options).map(({ lineLength: _lineLength, newline: _newline, ...block }) => block);
-    }
-    function find(text, label) {
-      return decode20(text, { label })[0];
-    }
-    function findAll(text, label) {
-      return decode20(text, { label });
-    }
-    function decodeFirst(text, label) {
-      const [block] = decode20(text, { label, strict: true });
-      return block.data;
-    }
-    function parse4(text, options = {}) {
-      const [block] = collectBlocks(text, { ...options, strict: true });
-      const format2 = {
-        label: block.label,
-        headers: block.headers,
-        lineLength: block.lineLength,
-        newline: block.newline
-      };
-      return {
-        bytes: block.data,
-        format: format2,
-        normalized: encode20(block.label, block.data, format2)
-      };
-    }
-    function format(data2, value) {
-      return encode20(value.label, data2, value);
-    }
-    exports.pem = { decode: decode20, decodeFirst, encode: encode20, encodeMany, find, findAll, format, parse: parse4 };
-    exports.pemConverter = {
-      name: "pem",
-      encode: (data2, options) => {
-        if (!options?.label) {
-          throw new TypeError("PEM label is required");
-        }
-        return encode20(options.label, data2, options);
-      },
-      decode: (text, options) => decodeFirst(text, options?.label),
-      format,
-      is: (text) => typeof text === "string" && /-----BEGIN [^-]+-----/.test(text),
-      parse: parse4
-    };
-  }
-});
-
-// node_modules/@peculiar/utils/build/cjs/pem/index.js
-var require_pem3 = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/pem/index.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.pemConverter = exports.pem = exports.parse = exports.format = exports.findAll = exports.find = exports.encodeMany = exports.encode = exports.decodeFirst = exports.decode = void 0;
-    var pem_js_1 = require_pem2();
-    Object.defineProperty(exports, "decode", { enumerable: true, get: function() {
-      return pem_js_1.decode;
-    } });
-    Object.defineProperty(exports, "decodeFirst", { enumerable: true, get: function() {
-      return pem_js_1.decodeFirst;
-    } });
-    Object.defineProperty(exports, "encode", { enumerable: true, get: function() {
-      return pem_js_1.encode;
-    } });
-    Object.defineProperty(exports, "encodeMany", { enumerable: true, get: function() {
-      return pem_js_1.encodeMany;
-    } });
-    Object.defineProperty(exports, "find", { enumerable: true, get: function() {
-      return pem_js_1.find;
-    } });
-    Object.defineProperty(exports, "findAll", { enumerable: true, get: function() {
-      return pem_js_1.findAll;
-    } });
-    Object.defineProperty(exports, "format", { enumerable: true, get: function() {
-      return pem_js_1.format;
-    } });
-    Object.defineProperty(exports, "parse", { enumerable: true, get: function() {
-      return pem_js_1.parse;
-    } });
-    Object.defineProperty(exports, "pem", { enumerable: true, get: function() {
-      return pem_js_1.pem;
-    } });
-    Object.defineProperty(exports, "pemConverter", { enumerable: true, get: function() {
-      return pem_js_1.pemConverter;
-    } });
-  }
-});
-
-// node_modules/@peculiar/utils/build/cjs/converters/registry.js
-var require_registry = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/converters/registry.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.createConverterRegistry = createConverterRegistry;
-    function keyOf(name2) {
-      return name2.trim().toLowerCase();
-    }
-    function toError(error62) {
-      return error62 instanceof Error ? error62 : new Error(String(error62));
-    }
-    function removeConverter(converters, primaryNames, converter) {
-      for (const alias of [converter.name, ...converter.aliases ?? []]) {
-        converters.delete(keyOf(alias));
-      }
-      primaryNames.delete(keyOf(converter.name));
-    }
-    function requireCapability(converter, name2, capability) {
-      const method = converter[capability];
-      if (typeof method !== "function") {
-        throw new Error(`Converter '${name2}' does not support ${capability}()`);
-      }
-      return method;
-    }
-    function detectConfidence(name2, text, converter) {
-      const normalizedName = keyOf(converter.name || name2);
-      const trimmed = text.trim();
-      if (!trimmed) {
-        return 0;
-      }
-      let accepted = false;
-      if (converter.is) {
-        accepted = converter.is(text);
-      }
-      let decodable = false;
-      try {
-        converter.decode(text);
-        decodable = true;
-      } catch {
-        decodable = false;
-      }
-      if (!accepted && !decodable) {
-        return 0;
-      }
-      switch (normalizedName) {
-        case "pem":
-          return /-----BEGIN [^-]+-----/.test(text) ? 1 : 0;
-        case "hex": {
-          const compact = trimmed.replace(/^0x/i, "").replace(/[\s:.-]/g, "");
-          if (!compact || /[^0-9a-f]/i.test(compact) || compact.length % 2 !== 0) {
-            return 0;
-          }
-          if (/^0x/i.test(trimmed) || /[:\s.-]/.test(trimmed)) {
-            return 0.95;
-          }
-          if (/[a-f]/.test(trimmed) || /[A-F]/.test(trimmed)) {
-            return 0.8;
-          }
-          return 0.45;
-        }
-        case "base64url":
-          if (/[-_]/.test(trimmed)) {
-            return 0.95;
-          }
-          if (/=/.test(trimmed)) {
-            return 0.1;
-          }
-          return 0.6;
-        case "base64":
-          if (/[+/=]/.test(trimmed)) {
-            return 0.9;
-          }
-          return 0.55;
-        case "binary":
-        case "utf8":
-        case "utf16be":
-        case "utf16le":
-          return 0;
-        default:
-          return accepted && decodable ? 0.75 : 0.5;
-      }
-    }
-    function createConverterRegistry(initialConverters = []) {
-      const converters = /* @__PURE__ */ new Map();
-      const primaryNames = /* @__PURE__ */ new Set();
-      const api = {
-        register(converter, options = {}) {
-          if (!converter.name || !keyOf(converter.name)) {
-            throw new TypeError("Converter name is required");
-          }
-          const names = [...new Set([converter.name, ...converter.aliases ?? []].map(keyOf))];
-          const conflicts = /* @__PURE__ */ new Set();
-          for (const name2 of names) {
-            const existing = converters.get(name2);
-            if (!existing) {
-              continue;
-            }
-            if (!options.override) {
-              throw new Error(`Converter '${name2}' is already registered`);
-            }
-            conflicts.add(existing);
-          }
-          for (const conflicting of conflicts) {
-            removeConverter(converters, primaryNames, conflicting);
-          }
-          for (const name2 of names) {
-            converters.set(name2, converter);
-          }
-          primaryNames.add(keyOf(converter.name));
-          return this;
-        },
-        unregister(name2) {
-          const converter = converters.get(keyOf(name2));
-          if (!converter) {
-            return false;
-          }
-          removeConverter(converters, primaryNames, converter);
-          return true;
-        },
-        has(name2) {
-          return converters.has(keyOf(name2));
-        },
-        get(name2) {
-          const converter = converters.get(keyOf(name2));
-          if (!converter) {
-            throw new Error(`Converter '${name2}' is not registered`);
-          }
-          return converter;
-        },
-        list() {
-          return [...primaryNames].map((name2) => this.get(name2));
-        },
-        encode(name2, data2, options) {
-          return this.get(name2).encode(data2, options);
-        },
-        decode(name2, text, options) {
-          return this.get(name2).decode(text, options);
-        },
-        tryDecode(name2, text, options) {
-          try {
-            return { ok: true, bytes: this.decode(name2, text, options) };
-          } catch (error62) {
-            return { ok: false, error: toError(error62) };
-          }
-        },
-        normalize(name2, text, options) {
-          const converter = this.get(name2);
-          return requireCapability(converter, name2, "normalize").call(converter, text, options);
-        },
-        parse(name2, text, options) {
-          const converter = this.get(name2);
-          return requireCapability(converter, name2, "parse").call(converter, text, options);
-        },
-        format(name2, data2, format) {
-          const converter = this.get(name2);
-          return requireCapability(converter, name2, "format").call(converter, data2, format);
-        },
-        transcode(text, options) {
-          const bytes = this.decode(options.from, text, options.fromOptions);
-          return this.encode(options.to, bytes, options.toOptions);
-        },
-        detect(text, options = {}) {
-          const formatNames = options.formats?.length ? options.formats.map((name2) => String(name2)) : this.list().map((converter) => converter.name).filter((name2) => !["binary", "utf8", "utf16be", "utf16le"].includes(keyOf(name2)));
-          const detections = /* @__PURE__ */ new Map();
-          for (const requestedName of formatNames) {
-            const converter = this.get(requestedName);
-            const confidence = detectConfidence(requestedName, text, converter);
-            if (confidence <= 0) {
-              continue;
-            }
-            const format = converter.name;
-            const current = detections.get(format);
-            if (!current || confidence > current.confidence) {
-              detections.set(format, { format, confidence });
-            }
-          }
-          return [...detections.values()].sort((left, right) => right.confidence - left.confidence);
-        }
-      };
-      for (const converter of initialConverters) {
-        api.register(converter);
-      }
-      return api;
-    }
-  }
-});
-
-// node_modules/@peculiar/utils/build/cjs/converters/defaults.js
-var require_defaults = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/converters/defaults.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.defaultConverterRegistry = exports.defaultConverters = exports.utf16leConverter = exports.utf16beConverter = exports.utf8Converter = exports.base64urlConverter = exports.base64Converter = exports.hexConverter = exports.binaryConverter = exports.pemConverter = void 0;
-    var index_js_1 = require_encoding();
-    var index_js_2 = require_pem3();
-    var index_js_3 = require_pem3();
-    Object.defineProperty(exports, "pemConverter", { enumerable: true, get: function() {
-      return index_js_3.pemConverter;
-    } });
-    var registry_js_1 = require_registry();
-    exports.binaryConverter = {
-      name: "binary",
-      aliases: ["latin1"],
-      encode: index_js_1.binary.encode,
-      decode: index_js_1.binary.decode,
-      is: index_js_1.binary.is
-    };
-    exports.hexConverter = {
-      name: "hex",
-      encode: index_js_1.hex.encode,
-      decode: index_js_1.hex.decode,
-      format: index_js_1.hex.format,
-      is: index_js_1.hex.is,
-      normalize: index_js_1.hex.normalize,
-      parse: index_js_1.hex.parse
-    };
-    exports.base64Converter = {
-      name: "base64",
-      aliases: ["b64"],
-      encode: index_js_1.base64.encode,
-      decode: index_js_1.base64.decode,
-      is: index_js_1.base64.is,
-      normalize: index_js_1.base64.normalize
-    };
-    exports.base64urlConverter = {
-      name: "base64url",
-      aliases: ["base64-url", "b64url"],
-      encode: index_js_1.base64url.encode,
-      decode: index_js_1.base64url.decode,
-      is: index_js_1.base64url.is,
-      normalize: index_js_1.base64url.normalize
-    };
-    exports.utf8Converter = {
-      name: "utf8",
-      aliases: ["utf-8"],
-      encode: (data2) => index_js_1.utf8.decode(data2),
-      decode: (text) => index_js_1.utf8.encode(text),
-      is: (text) => typeof text === "string"
-    };
-    exports.utf16beConverter = {
-      name: "utf16be",
-      aliases: ["utf16", "utf-16", "utf-16be"],
-      encode: (data2) => index_js_1.utf16.decode(data2),
-      decode: (text) => index_js_1.utf16.encode(text),
-      is: (text) => typeof text === "string"
-    };
-    exports.utf16leConverter = {
-      name: "utf16le",
-      aliases: ["utf-16le", "ucs2", "usc2"],
-      encode: (data2) => index_js_1.utf16.decode(data2, { littleEndian: true }),
-      decode: (text) => index_js_1.utf16.encode(text, { littleEndian: true }),
-      is: (text) => typeof text === "string"
-    };
-    exports.defaultConverters = [
-      exports.binaryConverter,
-      exports.hexConverter,
-      exports.base64Converter,
-      exports.base64urlConverter,
-      exports.utf8Converter,
-      exports.utf16beConverter,
-      exports.utf16leConverter,
-      index_js_2.pemConverter
-    ];
-    exports.defaultConverterRegistry = (0, registry_js_1.createConverterRegistry)(exports.defaultConverters);
-  }
-});
-
-// node_modules/@peculiar/utils/build/cjs/converters/convert.js
-var require_convert = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/converters/convert.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.convert = void 0;
-    var index_js_1 = require_bytes();
-    var index_js_2 = require_encoding();
-    var defaults_js_1 = require_defaults();
-    function encode20(name2, data2, ...args) {
-      return defaults_js_1.defaultConverterRegistry.encode(name2, data2, ...args);
-    }
-    function decode20(name2, text, ...args) {
-      return defaults_js_1.defaultConverterRegistry.decode(name2, text, ...args);
-    }
-    function tryDecode(name2, text, ...args) {
-      return defaults_js_1.defaultConverterRegistry.tryDecode(name2, text, ...args);
-    }
-    function normalize(name2, text, ...args) {
-      return defaults_js_1.defaultConverterRegistry.normalize(name2, text, ...args);
-    }
-    function parse4(name2, text, ...args) {
-      return defaults_js_1.defaultConverterRegistry.parse(name2, text, ...args);
-    }
-    function format(name2, data2, value) {
-      return defaults_js_1.defaultConverterRegistry.format(name2, data2, value);
-    }
-    function transcode(text, options) {
-      return defaults_js_1.defaultConverterRegistry.transcode(text, options);
-    }
-    function detect(text, options) {
-      return defaults_js_1.defaultConverterRegistry.detect(text, options);
-    }
-    function normalizeEncodingName(encoding) {
-      return encoding.toLowerCase();
-    }
-    exports.convert = {
-      encode: encode20,
-      decode: decode20,
-      tryDecode,
-      normalize,
-      parse: parse4,
-      format,
-      transcode,
-      detect,
-      to(format2, data2, ...args) {
-        return encode20(format2, data2, ...args);
-      },
-      from(format2, text, ...args) {
-        return decode20(format2, text, ...args);
-      },
-      toString(data2, encoding = "utf8") {
-        return encode20(encoding, data2);
-      },
-      fromString(text, encoding = "utf8") {
-        if (normalizeEncodingName(encoding) === "hex") {
-          return (0, index_js_1.toArrayBuffer)(index_js_2.hex.decode(text, { allowOddLength: true }));
-        }
-        return (0, index_js_1.toArrayBuffer)(decode20(encoding, text));
-      },
-      toBase64: index_js_2.base64.encode,
-      fromBase64: (text) => (0, index_js_1.toArrayBuffer)(index_js_2.base64.decode(text)),
-      toBase64Url: index_js_2.base64url.encode,
-      fromBase64Url: (text) => (0, index_js_1.toArrayBuffer)(index_js_2.base64url.decode(text)),
-      toHex: index_js_2.hex.encode,
-      fromHex: (text) => (0, index_js_1.toArrayBuffer)(index_js_2.hex.decode(text, { allowOddLength: true })),
-      toBinary: index_js_2.binary.encode,
-      fromBinary: (text) => (0, index_js_1.toArrayBuffer)(index_js_2.binary.decode(text)),
-      toUtf8String: index_js_2.utf8.decode,
-      fromUtf8String: (text) => (0, index_js_1.toArrayBuffer)(index_js_2.utf8.encode(text)),
-      toUtf16String: (data2, littleEndian = false) => index_js_2.utf16.decode(data2, { littleEndian }),
-      fromUtf16String: (text, littleEndian = false) => (0, index_js_1.toArrayBuffer)(index_js_2.utf16.encode(text, { littleEndian })),
-      isHex: index_js_2.hex.is,
-      isBase64: index_js_2.base64.is,
-      isBase64Url: index_js_2.base64url.is,
-      formatString: index_js_2.base64.normalize
-    };
-  }
-});
-
-// node_modules/@peculiar/utils/build/cjs/converters/index.js
-var require_converters = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/converters/index.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.convert = exports.utf8Converter = exports.utf16leConverter = exports.utf16beConverter = exports.pemConverter = exports.hexConverter = exports.defaultConverters = exports.defaultConverterRegistry = exports.binaryConverter = exports.base64urlConverter = exports.base64Converter = exports.createConverterRegistry = void 0;
-    var registry_js_1 = require_registry();
-    Object.defineProperty(exports, "createConverterRegistry", { enumerable: true, get: function() {
-      return registry_js_1.createConverterRegistry;
-    } });
-    var defaults_js_1 = require_defaults();
-    Object.defineProperty(exports, "base64Converter", { enumerable: true, get: function() {
-      return defaults_js_1.base64Converter;
-    } });
-    Object.defineProperty(exports, "base64urlConverter", { enumerable: true, get: function() {
-      return defaults_js_1.base64urlConverter;
-    } });
-    Object.defineProperty(exports, "binaryConverter", { enumerable: true, get: function() {
-      return defaults_js_1.binaryConverter;
-    } });
-    Object.defineProperty(exports, "defaultConverterRegistry", { enumerable: true, get: function() {
-      return defaults_js_1.defaultConverterRegistry;
-    } });
-    Object.defineProperty(exports, "defaultConverters", { enumerable: true, get: function() {
-      return defaults_js_1.defaultConverters;
-    } });
-    Object.defineProperty(exports, "hexConverter", { enumerable: true, get: function() {
-      return defaults_js_1.hexConverter;
-    } });
-    Object.defineProperty(exports, "pemConverter", { enumerable: true, get: function() {
-      return defaults_js_1.pemConverter;
-    } });
-    Object.defineProperty(exports, "utf16beConverter", { enumerable: true, get: function() {
-      return defaults_js_1.utf16beConverter;
-    } });
-    Object.defineProperty(exports, "utf16leConverter", { enumerable: true, get: function() {
-      return defaults_js_1.utf16leConverter;
-    } });
-    Object.defineProperty(exports, "utf8Converter", { enumerable: true, get: function() {
-      return defaults_js_1.utf8Converter;
-    } });
-    var convert_js_1 = require_convert();
-    Object.defineProperty(exports, "convert", { enumerable: true, get: function() {
-      return convert_js_1.convert;
-    } });
-  }
-});
-
-// node_modules/@peculiar/utils/build/cjs/legacy/buffer-source-converter.js
-var require_buffer_source_converter = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/legacy/buffer-source-converter.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.BufferSourceConverter = void 0;
-    var index_js_1 = require_bytes();
-    var BufferSourceConverter = class {
-      static isArrayBuffer(data2) {
-        return (0, index_js_1.isArrayBuffer)(data2);
-      }
-      static toArrayBuffer(data2) {
-        return (0, index_js_1.toArrayBuffer)(data2);
-      }
-      static toUint8Array(data2) {
-        return (0, index_js_1.toUint8Array)(data2);
-      }
-      static toView(data2, type) {
-        return (0, index_js_1.toView)(data2, type);
-      }
-      static isBufferSource(data2) {
-        return (0, index_js_1.isBufferSource)(data2);
-      }
-      static isArrayBufferView(data2) {
-        return (0, index_js_1.isArrayBufferView)(data2);
-      }
-      static isEqual(a, b) {
-        return (0, index_js_1.equal)(a, b);
-      }
-      static concat(first2, second, ...rest) {
-        if (Array.isArray(first2)) {
-          return typeof second === "function" ? (0, index_js_1.concat)(first2, second) : (0, index_js_1.concat)(first2);
-        }
-        const buffers = [first2, second, ...rest].filter(Boolean);
-        return (0, index_js_1.concat)(buffers);
-      }
-    };
-    exports.BufferSourceConverter = BufferSourceConverter;
-  }
-});
-
-// node_modules/@peculiar/utils/build/cjs/legacy/convert.js
-var require_convert2 = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/legacy/convert.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.Convert = void 0;
-    var index_js_1 = require_converters();
-    function normalizeTextEncoding(encoding) {
-      return encoding === "ascii" ? "binary" : encoding;
-    }
-    var Convert = class _Convert {
-      static DEFAULT_UTF8_ENCODING = "utf8";
-      static isHex(data2) {
-        return index_js_1.convert.isHex(data2);
-      }
-      static isBase64(data2) {
-        return index_js_1.convert.isBase64(data2);
-      }
-      static isBase64Url(data2) {
-        return index_js_1.convert.isBase64Url(data2);
-      }
-      static ToString(buffer2, enc = "utf8") {
-        return index_js_1.convert.toString(buffer2, enc);
-      }
-      static FromString(str, enc = "utf8") {
-        if (!str) {
-          return new ArrayBuffer(0);
-        }
-        return index_js_1.convert.fromString(str, enc);
-      }
-      static ToBase64(buffer2) {
-        return index_js_1.convert.toBase64(buffer2);
-      }
-      static FromBase64(base643) {
-        return index_js_1.convert.fromBase64(base643);
-      }
-      static FromBase64Url(base64url3) {
-        return index_js_1.convert.fromBase64Url(base64url3);
-      }
-      static ToBase64Url(data2) {
-        return index_js_1.convert.toBase64Url(data2);
-      }
-      static FromUtf8String(text, encoding = _Convert.DEFAULT_UTF8_ENCODING) {
-        return index_js_1.convert.fromString(text, normalizeTextEncoding(encoding));
-      }
-      static ToUtf8String(buffer2, encoding = _Convert.DEFAULT_UTF8_ENCODING) {
-        return index_js_1.convert.toString(buffer2, normalizeTextEncoding(encoding));
-      }
-      static FromBinary(text) {
-        return index_js_1.convert.fromBinary(text);
-      }
-      static ToBinary(buffer2) {
-        return index_js_1.convert.toBinary(buffer2);
-      }
-      static ToHex(buffer2) {
-        return index_js_1.convert.toHex(buffer2);
-      }
-      static FromHex(hexString) {
-        return index_js_1.convert.fromHex(hexString);
-      }
-      static ToUtf16String(buffer2, littleEndian = false) {
-        return index_js_1.convert.toUtf16String(buffer2, littleEndian);
-      }
-      static FromUtf16String(text, littleEndian = false) {
-        return index_js_1.convert.fromUtf16String(text, littleEndian);
-      }
-      static Base64Padding(base643) {
-        const padCount = 4 - base643.length % 4;
-        return padCount < 4 ? base643 + "=".repeat(padCount) : base643;
-      }
-      static formatString(data2) {
-        return index_js_1.convert.formatString(data2);
-      }
-    };
-    exports.Convert = Convert;
-  }
-});
-
-// node_modules/@peculiar/utils/build/cjs/legacy/functions.js
-var require_functions = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/legacy/functions.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.assign = assign;
-    exports.combine = combine;
-    exports.isEqual = isEqual;
-    var index_js_1 = require_bytes();
-    function assign(target3, ...sources) {
-      for (const source of sources) {
-        if (!source) {
-          continue;
-        }
-        for (const prop in source) {
-          target3[prop] = source[prop];
-        }
-      }
-      return target3;
-    }
-    function combine(...buf) {
-      return (0, index_js_1.concat)(buf);
-    }
-    function isEqual(bytes1, bytes2) {
-      return (0, index_js_1.equal)(bytes1, bytes2);
-    }
-  }
-});
-
-// node_modules/@peculiar/utils/build/cjs/legacy/index.js
-var require_legacy = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/legacy/index.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.isEqual = exports.combine = exports.assign = exports.Convert = exports.BufferSourceConverter = void 0;
-    var buffer_source_converter_js_1 = require_buffer_source_converter();
-    Object.defineProperty(exports, "BufferSourceConverter", { enumerable: true, get: function() {
-      return buffer_source_converter_js_1.BufferSourceConverter;
-    } });
-    var convert_js_1 = require_convert2();
-    Object.defineProperty(exports, "Convert", { enumerable: true, get: function() {
-      return convert_js_1.Convert;
-    } });
-    var functions_js_1 = require_functions();
-    Object.defineProperty(exports, "assign", { enumerable: true, get: function() {
-      return functions_js_1.assign;
-    } });
-    Object.defineProperty(exports, "combine", { enumerable: true, get: function() {
-      return functions_js_1.combine;
-    } });
-    Object.defineProperty(exports, "isEqual", { enumerable: true, get: function() {
-      return functions_js_1.isEqual;
-    } });
-  }
-});
-
-// node_modules/@peculiar/utils/build/cjs/index.js
-var require_cjs = __commonJS({
-  "node_modules/@peculiar/utils/build/cjs/index.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.bytes = void 0;
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    tslib_1.__exportStar(require_bytes(), exports);
-    exports.bytes = tslib_1.__importStar(require_bytes());
-    tslib_1.__exportStar(require_encoding(), exports);
-    tslib_1.__exportStar(require_pem3(), exports);
-    tslib_1.__exportStar(require_converters(), exports);
-    tslib_1.__exportStar(require_legacy(), exports);
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/enums.js
-var require_enums = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/enums.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AsnPropTypes = exports.AsnTypeTypes = void 0;
-    var AsnTypeTypes;
-    (function(AsnTypeTypes2) {
-      AsnTypeTypes2[AsnTypeTypes2["Sequence"] = 0] = "Sequence";
-      AsnTypeTypes2[AsnTypeTypes2["Set"] = 1] = "Set";
-      AsnTypeTypes2[AsnTypeTypes2["Choice"] = 2] = "Choice";
-    })(AsnTypeTypes || (exports.AsnTypeTypes = AsnTypeTypes = {}));
-    var AsnPropTypes;
-    (function(AsnPropTypes2) {
-      AsnPropTypes2[AsnPropTypes2["Any"] = 1] = "Any";
-      AsnPropTypes2[AsnPropTypes2["Boolean"] = 2] = "Boolean";
-      AsnPropTypes2[AsnPropTypes2["OctetString"] = 3] = "OctetString";
-      AsnPropTypes2[AsnPropTypes2["BitString"] = 4] = "BitString";
-      AsnPropTypes2[AsnPropTypes2["Integer"] = 5] = "Integer";
-      AsnPropTypes2[AsnPropTypes2["Enumerated"] = 6] = "Enumerated";
-      AsnPropTypes2[AsnPropTypes2["ObjectIdentifier"] = 7] = "ObjectIdentifier";
-      AsnPropTypes2[AsnPropTypes2["Utf8String"] = 8] = "Utf8String";
-      AsnPropTypes2[AsnPropTypes2["BmpString"] = 9] = "BmpString";
-      AsnPropTypes2[AsnPropTypes2["UniversalString"] = 10] = "UniversalString";
-      AsnPropTypes2[AsnPropTypes2["NumericString"] = 11] = "NumericString";
-      AsnPropTypes2[AsnPropTypes2["PrintableString"] = 12] = "PrintableString";
-      AsnPropTypes2[AsnPropTypes2["TeletexString"] = 13] = "TeletexString";
-      AsnPropTypes2[AsnPropTypes2["VideotexString"] = 14] = "VideotexString";
-      AsnPropTypes2[AsnPropTypes2["IA5String"] = 15] = "IA5String";
-      AsnPropTypes2[AsnPropTypes2["GraphicString"] = 16] = "GraphicString";
-      AsnPropTypes2[AsnPropTypes2["VisibleString"] = 17] = "VisibleString";
-      AsnPropTypes2[AsnPropTypes2["GeneralString"] = 18] = "GeneralString";
-      AsnPropTypes2[AsnPropTypes2["CharacterString"] = 19] = "CharacterString";
-      AsnPropTypes2[AsnPropTypes2["UTCTime"] = 20] = "UTCTime";
-      AsnPropTypes2[AsnPropTypes2["GeneralizedTime"] = 21] = "GeneralizedTime";
-      AsnPropTypes2[AsnPropTypes2["DATE"] = 22] = "DATE";
-      AsnPropTypes2[AsnPropTypes2["TimeOfDay"] = 23] = "TimeOfDay";
-      AsnPropTypes2[AsnPropTypes2["DateTime"] = 24] = "DateTime";
-      AsnPropTypes2[AsnPropTypes2["Duration"] = 25] = "Duration";
-      AsnPropTypes2[AsnPropTypes2["TIME"] = 26] = "TIME";
-      AsnPropTypes2[AsnPropTypes2["Null"] = 27] = "Null";
-      AsnPropTypes2[AsnPropTypes2["RelativeObjectIdentifier"] = 28] = "RelativeObjectIdentifier";
-    })(AsnPropTypes || (exports.AsnPropTypes = AsnPropTypes = {}));
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/types/bit_string.js
-var require_bit_string = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/types/bit_string.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.BitString = void 0;
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1js = tslib_1.__importStar(require_build4());
-    var utils_1 = require_cjs();
-    var BitString = class {
-      unusedBits = 0;
-      value = new ArrayBuffer(0);
-      constructor(params, unusedBits = 0) {
-        if (params) {
-          if (typeof params === "number") {
-            this.fromNumber(params);
-          } else if ((0, utils_1.isBufferSource)(params)) {
-            this.unusedBits = unusedBits;
-            this.value = (0, utils_1.toArrayBuffer)(params);
-          } else {
-            throw TypeError("Unsupported type of 'params' argument for BitString");
-          }
-        }
-      }
-      fromASN(asn) {
-        if (!(asn instanceof asn1js.BitString)) {
-          throw new TypeError("Argument 'asn' is not instance of ASN.1 BitString");
-        }
-        this.unusedBits = asn.valueBlock.unusedBits;
-        this.value = (0, utils_1.toArrayBuffer)(asn.valueBlock.valueHex);
-        return this;
-      }
-      toASN() {
-        return new asn1js.BitString({
-          unusedBits: this.unusedBits,
-          valueHex: this.value
-        });
-      }
-      toSchema(name2) {
-        return new asn1js.BitString({ name: name2 });
-      }
-      toNumber() {
-        let res = "";
-        const uintArray = new Uint8Array(this.value);
-        for (const octet of uintArray) {
-          res += octet.toString(2).padStart(8, "0");
-        }
-        res = res.split("").reverse().join("");
-        if (this.unusedBits) {
-          res = res.slice(this.unusedBits).padStart(this.unusedBits, "0");
-        }
-        return parseInt(res, 2);
-      }
-      fromNumber(value) {
-        let bits = value.toString(2);
-        const octetSize = bits.length + 7 >> 3;
-        this.unusedBits = (octetSize << 3) - bits.length;
-        const octets = new Uint8Array(octetSize);
-        bits = bits.padStart(octetSize << 3, "0").split("").reverse().join("");
-        let index = 0;
-        while (index < octetSize) {
-          octets[index] = parseInt(bits.slice(index << 3, (index << 3) + 8), 2);
-          index++;
-        }
-        this.value = octets.buffer;
-      }
-    };
-    exports.BitString = BitString;
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/types/octet_string.js
-var require_octet_string = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/types/octet_string.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.OctetString = void 0;
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1js = tslib_1.__importStar(require_build4());
-    var utils_1 = require_cjs();
-    var OctetString = class {
-      buffer;
-      get byteLength() {
-        return this.buffer.byteLength;
-      }
-      get byteOffset() {
-        return 0;
-      }
-      constructor(param) {
-        if (typeof param === "number") {
-          this.buffer = new ArrayBuffer(param);
-        } else {
-          if ((0, utils_1.isBufferSource)(param)) {
-            this.buffer = (0, utils_1.toArrayBuffer)(param);
-          } else if (Array.isArray(param)) {
-            this.buffer = new Uint8Array(param).buffer;
-          } else {
-            this.buffer = new ArrayBuffer(0);
-          }
-        }
-      }
-      fromASN(asn) {
-        if (!(asn instanceof asn1js.OctetString)) {
-          throw new TypeError("Argument 'asn' is not instance of ASN.1 OctetString");
-        }
-        this.buffer = (0, utils_1.toArrayBuffer)(asn.valueBlock.valueHex);
-        return this;
-      }
-      toASN() {
-        return new asn1js.OctetString({ valueHex: this.buffer });
-      }
-      toSchema(name2) {
-        return new asn1js.OctetString({ name: name2 });
-      }
-    };
-    exports.OctetString = OctetString;
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/types/index.js
-var require_types = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/types/index.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    tslib_1.__exportStar(require_bit_string(), exports);
-    tslib_1.__exportStar(require_octet_string(), exports);
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/converters.js
-var require_converters2 = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/converters.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AsnNullConverter = exports.AsnGeneralizedTimeConverter = exports.AsnUTCTimeConverter = exports.AsnCharacterStringConverter = exports.AsnGeneralStringConverter = exports.AsnVisibleStringConverter = exports.AsnGraphicStringConverter = exports.AsnIA5StringConverter = exports.AsnVideotexStringConverter = exports.AsnTeletexStringConverter = exports.AsnPrintableStringConverter = exports.AsnNumericStringConverter = exports.AsnUniversalStringConverter = exports.AsnBmpStringConverter = exports.AsnUtf8StringConverter = exports.AsnConstructedOctetStringConverter = exports.AsnOctetStringConverter = exports.AsnBooleanConverter = exports.AsnRelativeObjectIdentifierConverter = exports.AsnObjectIdentifierConverter = exports.AsnBitStringConverter = exports.AsnIntegerBigIntConverter = exports.AsnIntegerArrayBufferConverter = exports.AsnEnumeratedConverter = exports.AsnIntegerConverter = exports.AsnAnyConverter = void 0;
-    exports.defaultConverter = defaultConverter;
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1js = tslib_1.__importStar(require_build4());
-    var utils_1 = require_cjs();
-    var enums_1 = require_enums();
-    var index_1 = require_types();
-    exports.AsnAnyConverter = {
-      fromASN: (value) => value instanceof asn1js.Null ? null : (0, utils_1.toArrayBuffer)(value.valueBeforeDecodeView),
-      toASN: (value) => {
-        if (value === null) {
-          return new asn1js.Null();
-        }
-        const schema = asn1js.fromBER(value, { maxDepth: Infinity, maxNodes: Infinity, maxContentLength: Infinity });
-        if (schema.result.error) {
-          throw new Error(schema.result.error);
-        }
-        return schema.result;
-      }
-    };
-    exports.AsnIntegerConverter = {
-      fromASN: (value) => value.valueBlock.valueHexView.byteLength >= 4 ? value.valueBlock.toString() : value.valueBlock.valueDec,
-      toASN: (value) => new asn1js.Integer({ value: +value })
-    };
-    exports.AsnEnumeratedConverter = {
-      fromASN: (value) => value.valueBlock.valueDec,
-      toASN: (value) => new asn1js.Enumerated({ value })
-    };
-    exports.AsnIntegerArrayBufferConverter = {
-      fromASN: (value) => (0, utils_1.toArrayBuffer)(value.valueBlock.valueHexView),
-      toASN: (value) => new asn1js.Integer({ valueHex: value })
-    };
-    exports.AsnIntegerBigIntConverter = {
-      fromASN: (value) => value.toBigInt(),
-      toASN: (value) => asn1js.Integer.fromBigInt(value)
-    };
-    exports.AsnBitStringConverter = {
-      fromASN: (value) => (0, utils_1.toArrayBuffer)(value.valueBlock.valueHexView),
-      toASN: (value) => new asn1js.BitString({ valueHex: value })
-    };
-    exports.AsnObjectIdentifierConverter = {
-      fromASN: (value) => value.valueBlock.toString(),
-      toASN: (value) => new asn1js.ObjectIdentifier({ value })
-    };
-    exports.AsnRelativeObjectIdentifierConverter = {
-      fromASN: (value) => value.valueBlock.toString(),
-      toASN: (value) => new asn1js.RelativeObjectIdentifier({ value })
-    };
-    exports.AsnBooleanConverter = {
-      fromASN: (value) => value.valueBlock.value,
-      toASN: (value) => new asn1js.Boolean({ value })
-    };
-    exports.AsnOctetStringConverter = {
-      fromASN: (value) => (0, utils_1.toArrayBuffer)(value.valueBlock.valueHexView),
-      toASN: (value) => new asn1js.OctetString({ valueHex: value })
-    };
-    exports.AsnConstructedOctetStringConverter = {
-      fromASN: (value) => new index_1.OctetString(value.getValue()),
-      toASN: (value) => value.toASN()
-    };
-    function createStringConverter(Asn1Type) {
-      return {
-        fromASN: (value) => value.valueBlock.value,
-        toASN: (value) => new Asn1Type({ value })
-      };
-    }
-    exports.AsnUtf8StringConverter = createStringConverter(asn1js.Utf8String);
-    exports.AsnBmpStringConverter = createStringConverter(asn1js.BmpString);
-    exports.AsnUniversalStringConverter = createStringConverter(asn1js.UniversalString);
-    exports.AsnNumericStringConverter = createStringConverter(asn1js.NumericString);
-    exports.AsnPrintableStringConverter = createStringConverter(asn1js.PrintableString);
-    exports.AsnTeletexStringConverter = createStringConverter(asn1js.TeletexString);
-    exports.AsnVideotexStringConverter = createStringConverter(asn1js.VideotexString);
-    exports.AsnIA5StringConverter = createStringConverter(asn1js.IA5String);
-    exports.AsnGraphicStringConverter = createStringConverter(asn1js.GraphicString);
-    exports.AsnVisibleStringConverter = createStringConverter(asn1js.VisibleString);
-    exports.AsnGeneralStringConverter = createStringConverter(asn1js.GeneralString);
-    exports.AsnCharacterStringConverter = createStringConverter(asn1js.CharacterString);
-    exports.AsnUTCTimeConverter = {
-      fromASN: (value) => value.toDate(),
-      toASN: (value) => new asn1js.UTCTime({ valueDate: value })
-    };
-    exports.AsnGeneralizedTimeConverter = {
-      fromASN: (value) => value.toDate(),
-      toASN: (value) => new asn1js.GeneralizedTime({ valueDate: value })
-    };
-    exports.AsnNullConverter = {
-      fromASN: () => null,
-      toASN: () => {
-        return new asn1js.Null();
-      }
-    };
-    function defaultConverter(type) {
-      switch (type) {
-        case enums_1.AsnPropTypes.Any:
-          return exports.AsnAnyConverter;
-        case enums_1.AsnPropTypes.BitString:
-          return exports.AsnBitStringConverter;
-        case enums_1.AsnPropTypes.BmpString:
-          return exports.AsnBmpStringConverter;
-        case enums_1.AsnPropTypes.Boolean:
-          return exports.AsnBooleanConverter;
-        case enums_1.AsnPropTypes.CharacterString:
-          return exports.AsnCharacterStringConverter;
-        case enums_1.AsnPropTypes.Enumerated:
-          return exports.AsnEnumeratedConverter;
-        case enums_1.AsnPropTypes.GeneralString:
-          return exports.AsnGeneralStringConverter;
-        case enums_1.AsnPropTypes.GeneralizedTime:
-          return exports.AsnGeneralizedTimeConverter;
-        case enums_1.AsnPropTypes.GraphicString:
-          return exports.AsnGraphicStringConverter;
-        case enums_1.AsnPropTypes.IA5String:
-          return exports.AsnIA5StringConverter;
-        case enums_1.AsnPropTypes.Integer:
-          return exports.AsnIntegerConverter;
-        case enums_1.AsnPropTypes.Null:
-          return exports.AsnNullConverter;
-        case enums_1.AsnPropTypes.NumericString:
-          return exports.AsnNumericStringConverter;
-        case enums_1.AsnPropTypes.ObjectIdentifier:
-          return exports.AsnObjectIdentifierConverter;
-        case enums_1.AsnPropTypes.RelativeObjectIdentifier:
-          return exports.AsnRelativeObjectIdentifierConverter;
-        case enums_1.AsnPropTypes.OctetString:
-          return exports.AsnOctetStringConverter;
-        case enums_1.AsnPropTypes.PrintableString:
-          return exports.AsnPrintableStringConverter;
-        case enums_1.AsnPropTypes.TeletexString:
-          return exports.AsnTeletexStringConverter;
-        case enums_1.AsnPropTypes.UTCTime:
-          return exports.AsnUTCTimeConverter;
-        case enums_1.AsnPropTypes.UniversalString:
-          return exports.AsnUniversalStringConverter;
-        case enums_1.AsnPropTypes.Utf8String:
-          return exports.AsnUtf8StringConverter;
-        case enums_1.AsnPropTypes.VideotexString:
-          return exports.AsnVideotexStringConverter;
-        case enums_1.AsnPropTypes.VisibleString:
-          return exports.AsnVisibleStringConverter;
-        default:
-          return null;
-      }
-    }
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/helper.js
-var require_helper = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/helper.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.isConvertible = isConvertible;
-    exports.isTypeOfArray = isTypeOfArray;
-    exports.isArrayEqual = isArrayEqual;
-    function isConvertible(target3) {
-      if (typeof target3 === "function" && target3.prototype) {
-        if (target3.prototype.toASN && target3.prototype.fromASN) {
-          return true;
-        } else {
-          return isConvertible(target3.prototype);
-        }
-      } else {
-        return !!(target3 && typeof target3 === "object" && "toASN" in target3 && "fromASN" in target3);
-      }
-    }
-    function isTypeOfArray(target3) {
-      if (target3) {
-        const proto = Object.getPrototypeOf(target3);
-        if (proto?.prototype?.constructor === Array) {
-          return true;
-        }
-        return isTypeOfArray(proto);
-      }
-      return false;
-    }
-    function isArrayEqual(bytes1, bytes2) {
-      if (!(bytes1 && bytes2)) {
-        return false;
-      }
-      if (bytes1.byteLength !== bytes2.byteLength) {
-        return false;
-      }
-      const b1 = new Uint8Array(bytes1);
-      const b2 = new Uint8Array(bytes2);
-      for (let i = 0; i < bytes1.byteLength; i++) {
-        if (b1[i] !== b2[i]) {
-          return false;
-        }
-      }
-      return true;
-    }
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/schema.js
-var require_schema = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/schema.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AsnSchemaStorage = void 0;
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1js = tslib_1.__importStar(require_build4());
-    var enums_1 = require_enums();
-    var helper_1 = require_helper();
-    var AsnSchemaStorage = class {
-      items = /* @__PURE__ */ new WeakMap();
-      has(target3) {
-        return this.items.has(target3);
-      }
-      get(target3, checkSchema = false) {
-        const schema = this.items.get(target3);
-        if (!schema) {
-          throw new Error(`Cannot get schema for '${target3.prototype.constructor.name}' target`);
-        }
-        if (checkSchema && !schema.schema) {
-          throw new Error(`Schema '${target3.prototype.constructor.name}' doesn't contain ASN.1 schema. Call 'AsnSchemaStorage.cache'.`);
-        }
-        return schema;
-      }
-      cache(target3) {
-        const schema = this.get(target3);
-        if (!schema.schema) {
-          schema.schema = this.create(target3, true);
-        }
-      }
-      createDefault(target3) {
-        const schema = {
-          type: enums_1.AsnTypeTypes.Sequence,
-          items: {}
-        };
-        const parentSchema = this.findParentSchema(target3);
-        if (parentSchema) {
-          Object.assign(schema, parentSchema);
-          schema.items = Object.assign({}, schema.items, parentSchema.items);
-        }
-        return schema;
-      }
-      create(target3, useNames) {
-        const schema = this.items.get(target3) || this.createDefault(target3);
-        const asn1Value = [];
-        for (const key in schema.items) {
-          const item = schema.items[key];
-          const name2 = useNames ? key : "";
-          let asn1Item;
-          if (typeof item.type === "number") {
-            const Asn1TypeName = enums_1.AsnPropTypes[item.type];
-            const Asn1Type = asn1js[Asn1TypeName];
-            if (!Asn1Type) {
-              throw new Error(`Cannot get ASN1 class by name '${Asn1TypeName}'`);
-            }
-            asn1Item = new Asn1Type({ name: name2 });
-          } else if ((0, helper_1.isConvertible)(item.type)) {
-            const instance = new item.type();
-            asn1Item = instance.toSchema(name2);
-          } else if (item.optional) {
-            const itemSchema = this.get(item.type);
-            if (itemSchema.type === enums_1.AsnTypeTypes.Choice) {
-              asn1Item = new asn1js.Any({ name: name2 });
-            } else {
-              asn1Item = this.create(item.type, false);
-              asn1Item.name = name2;
-            }
-          } else {
-            asn1Item = new asn1js.Any({ name: name2 });
-          }
-          const optional2 = !!item.optional || item.defaultValue !== void 0;
-          if (item.repeated) {
-            asn1Item.name = "";
-            const Container = item.repeated === "set" ? asn1js.Set : asn1js.Sequence;
-            asn1Item = new Container({
-              name: "",
-              value: [
-                new asn1js.Repeated({
-                  name: name2,
-                  value: asn1Item
-                })
-              ]
-            });
-          }
-          if (item.context !== null && item.context !== void 0) {
-            if (item.implicit) {
-              if (typeof item.type === "number" || (0, helper_1.isConvertible)(item.type)) {
-                const Container = item.repeated ? asn1js.Constructed : asn1js.Primitive;
-                asn1Value.push(new Container({
-                  name: name2,
-                  optional: optional2,
-                  idBlock: {
-                    tagClass: 3,
-                    tagNumber: item.context
-                  }
-                }));
-              } else {
-                this.cache(item.type);
-                const isRepeated = !!item.repeated;
-                let value = !isRepeated ? this.get(item.type, true).schema : asn1Item;
-                value = "valueBlock" in value ? value.valueBlock.value : value.value;
-                asn1Value.push(new asn1js.Constructed({
-                  name: !isRepeated ? name2 : "",
-                  optional: optional2,
-                  idBlock: {
-                    tagClass: 3,
-                    tagNumber: item.context
-                  },
-                  value
-                }));
-              }
-            } else {
-              asn1Value.push(new asn1js.Constructed({
-                optional: optional2,
-                idBlock: {
-                  tagClass: 3,
-                  tagNumber: item.context
-                },
-                value: [asn1Item]
-              }));
-            }
-          } else {
-            asn1Item.optional = optional2;
-            asn1Value.push(asn1Item);
-          }
-        }
-        switch (schema.type) {
-          case enums_1.AsnTypeTypes.Sequence:
-            return new asn1js.Sequence({
-              value: asn1Value,
-              name: ""
-            });
-          case enums_1.AsnTypeTypes.Set:
-            return new asn1js.Set({
-              value: asn1Value,
-              name: ""
-            });
-          case enums_1.AsnTypeTypes.Choice:
-            return new asn1js.Choice({
-              value: asn1Value,
-              name: ""
-            });
-          default:
-            throw new Error("Unsupported ASN1 type in use");
-        }
-      }
-      set(target3, schema) {
-        this.items.set(target3, schema);
-        return this;
-      }
-      findParentSchema(target3) {
-        const parent = Object.getPrototypeOf(target3);
-        if (parent) {
-          const schema = this.items.get(parent);
-          return schema || this.findParentSchema(parent);
-        }
-        return null;
-      }
-    };
-    exports.AsnSchemaStorage = AsnSchemaStorage;
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/storage.js
-var require_storage = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/storage.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.schemaStorage = void 0;
-    var schema_1 = require_schema();
-    exports.schemaStorage = new schema_1.AsnSchemaStorage();
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/decorators.js
-var require_decorators = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/decorators.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AsnProp = exports.AsnSequenceType = exports.AsnSetType = exports.AsnChoiceType = exports.AsnType = void 0;
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var converters = tslib_1.__importStar(require_converters2());
-    var enums_1 = require_enums();
-    var storage_1 = require_storage();
-    var AsnType = (options) => (target3) => {
-      let schema;
-      if (!storage_1.schemaStorage.has(target3)) {
-        schema = storage_1.schemaStorage.createDefault(target3);
-        storage_1.schemaStorage.set(target3, schema);
-      } else {
-        schema = storage_1.schemaStorage.get(target3);
-      }
-      Object.assign(schema, options);
-    };
-    exports.AsnType = AsnType;
-    var AsnChoiceType = () => (0, exports.AsnType)({ type: enums_1.AsnTypeTypes.Choice });
-    exports.AsnChoiceType = AsnChoiceType;
-    var AsnSetType = (options) => (0, exports.AsnType)({
-      type: enums_1.AsnTypeTypes.Set,
-      ...options
-    });
-    exports.AsnSetType = AsnSetType;
-    var AsnSequenceType = (options) => (0, exports.AsnType)({
-      type: enums_1.AsnTypeTypes.Sequence,
-      ...options
-    });
-    exports.AsnSequenceType = AsnSequenceType;
-    var AsnProp = (options) => (target3, propertyKey) => {
-      let schema;
-      if (!storage_1.schemaStorage.has(target3.constructor)) {
-        schema = storage_1.schemaStorage.createDefault(target3.constructor);
-        storage_1.schemaStorage.set(target3.constructor, schema);
-      } else {
-        schema = storage_1.schemaStorage.get(target3.constructor);
-      }
-      const copyOptions = Object.assign({}, options);
-      if (typeof copyOptions.type === "number" && !copyOptions.converter) {
-        const defaultConverter = converters.defaultConverter(options.type);
-        if (!defaultConverter) {
-          throw new Error(`Cannot get default converter for property '${propertyKey}' of ${target3.constructor.name}`);
-        }
-        copyOptions.converter = defaultConverter;
-      }
-      copyOptions.raw = options.raw;
-      schema.items[propertyKey] = copyOptions;
-    };
-    exports.AsnProp = AsnProp;
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/errors/schema_validation.js
-var require_schema_validation = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/errors/schema_validation.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AsnSchemaValidationError = void 0;
-    var AsnSchemaValidationError = class extends Error {
-      schemas = [];
-    };
-    exports.AsnSchemaValidationError = AsnSchemaValidationError;
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/errors/index.js
-var require_errors = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/errors/index.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    tslib_1.__exportStar(require_schema_validation(), exports);
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/parser.js
-var require_parser = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/parser.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AsnParser = void 0;
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1js = tslib_1.__importStar(require_build4());
-    var utils_1 = require_cjs();
-    var enums_1 = require_enums();
-    var converters = tslib_1.__importStar(require_converters2());
-    var errors_1 = require_errors();
-    var helper_1 = require_helper();
-    var storage_1 = require_storage();
-    var AsnParser = class {
-      static parse(data2, target3, options) {
-        const asn1Parsed = asn1js.fromBER((0, utils_1.toArrayBuffer)(data2), options?.berOptions);
-        if (asn1Parsed.result.error) {
-          throw new Error(asn1Parsed.result.error);
-        }
-        const res = this.fromASN(asn1Parsed.result, target3, options);
-        return res;
-      }
-      static fromASN(asn1Schema, target3, options) {
-        try {
-          if ((0, helper_1.isConvertible)(target3)) {
-            const value = new target3();
-            return value.fromASN(asn1Schema);
-          }
-          const schema = storage_1.schemaStorage.get(target3);
-          storage_1.schemaStorage.cache(target3);
-          let targetSchema = schema.schema;
-          const choiceResult = this.handleChoiceTypes(asn1Schema, schema, target3, targetSchema, options);
-          if (choiceResult?.result) {
-            return choiceResult.result;
-          }
-          if (choiceResult?.targetSchema) {
-            targetSchema = choiceResult.targetSchema;
-          }
-          const sequenceResult = this.handleSequenceTypes(asn1Schema, schema, target3, targetSchema);
-          const res = new target3();
-          if ((0, helper_1.isTypeOfArray)(target3)) {
-            return this.handleArrayTypes(asn1Schema, schema, target3, options);
-          }
-          this.processSchemaItems(schema, sequenceResult, res, options);
-          return res;
-        } catch (error62) {
-          if (error62 instanceof errors_1.AsnSchemaValidationError) {
-            error62.schemas.push(target3.name);
-          }
-          throw error62;
-        }
-      }
-      static handleChoiceTypes(asn1Schema, schema, target3, targetSchema, options) {
-        if (asn1Schema.constructor === asn1js.Constructed && schema.type === enums_1.AsnTypeTypes.Choice && asn1Schema.idBlock.tagClass === 3) {
-          for (const key in schema.items) {
-            const schemaItem = schema.items[key];
-            if (schemaItem.context === asn1Schema.idBlock.tagNumber && schemaItem.implicit) {
-              if (typeof schemaItem.type === "function" && storage_1.schemaStorage.has(schemaItem.type)) {
-                const fieldSchema = storage_1.schemaStorage.get(schemaItem.type);
-                if (fieldSchema && fieldSchema.type === enums_1.AsnTypeTypes.Sequence) {
-                  const newSeq = new asn1js.Sequence();
-                  if ("value" in asn1Schema.valueBlock && Array.isArray(asn1Schema.valueBlock.value) && "value" in newSeq.valueBlock) {
-                    newSeq.valueBlock.value = asn1Schema.valueBlock.value;
-                    const fieldValue = this.fromASN(newSeq, schemaItem.type, options);
-                    const res = new target3();
-                    res[key] = fieldValue;
-                    return { result: res };
-                  }
-                }
-              }
-            }
-          }
-        } else if (asn1Schema.constructor === asn1js.Constructed && schema.type !== enums_1.AsnTypeTypes.Choice) {
-          const newTargetSchema = new asn1js.Constructed({
-            idBlock: {
-              tagClass: 3,
-              tagNumber: asn1Schema.idBlock.tagNumber
-            },
-            value: schema.schema.valueBlock.value
-          });
-          for (const key in schema.items) {
-            delete asn1Schema[key];
-          }
-          return { targetSchema: newTargetSchema };
-        }
-        return null;
-      }
-      static handleSequenceTypes(asn1Schema, schema, target3, targetSchema) {
-        if (schema.type === enums_1.AsnTypeTypes.Sequence) {
-          const asn1ComparedSchema = asn1js.compareSchema({}, asn1Schema, targetSchema);
-          if (!asn1ComparedSchema.verified) {
-            throw new errors_1.AsnSchemaValidationError(`Data does not match to ${target3.name} ASN1 schema.${asn1ComparedSchema.result.error ? ` ${asn1ComparedSchema.result.error}` : ""}`);
-          }
-          return asn1ComparedSchema;
-        } else {
-          const asn1ComparedSchema = asn1js.compareSchema({}, asn1Schema, targetSchema);
-          if (!asn1ComparedSchema.verified) {
-            throw new errors_1.AsnSchemaValidationError(`Data does not match to ${target3.name} ASN1 schema.${asn1ComparedSchema.result.error ? ` ${asn1ComparedSchema.result.error}` : ""}`);
-          }
-          return asn1ComparedSchema;
-        }
-      }
-      static processRepeatedField(asn1Elements, asn1Index, schemaItem) {
-        let elementsToProcess = asn1Elements.slice(asn1Index);
-        if (elementsToProcess.length === 1 && elementsToProcess[0].constructor.name === "Sequence") {
-          const seq = elementsToProcess[0];
-          if (seq.valueBlock && seq.valueBlock.value && Array.isArray(seq.valueBlock.value)) {
-            elementsToProcess = seq.valueBlock.value;
-          }
-        }
-        if (typeof schemaItem.type === "number") {
-          const converter = converters.defaultConverter(schemaItem.type);
-          if (!converter)
-            throw new Error(`No converter for ASN.1 type ${schemaItem.type}`);
-          return elementsToProcess.filter((el) => el && el.valueBlock).map((el) => {
-            try {
-              return converter.fromASN(el);
-            } catch {
-              return void 0;
-            }
-          }).filter((v) => v !== void 0);
-        } else {
-          return elementsToProcess.filter((el) => el && el.valueBlock).map((el) => {
-            try {
-              return this.fromASN(el, schemaItem.type);
-            } catch {
-              return void 0;
-            }
-          }).filter((v) => v !== void 0);
-        }
-      }
-      static processPrimitiveField(asn1Element, schemaItem) {
-        const converter = converters.defaultConverter(schemaItem.type);
-        if (!converter)
-          throw new Error(`No converter for ASN.1 type ${schemaItem.type}`);
-        return converter.fromASN(asn1Element);
-      }
-      static isOptionalChoiceField(schemaItem) {
-        return schemaItem.optional && typeof schemaItem.type === "function" && storage_1.schemaStorage.has(schemaItem.type) && storage_1.schemaStorage.get(schemaItem.type).type === enums_1.AsnTypeTypes.Choice;
-      }
-      static processOptionalChoiceField(asn1Element, schemaItem) {
-        try {
-          const value = this.fromASN(asn1Element, schemaItem.type);
-          return {
-            processed: true,
-            value
-          };
-        } catch (err5) {
-          if (err5 instanceof errors_1.AsnSchemaValidationError && /Wrong values for Choice type/.test(err5.message)) {
-            return { processed: false };
-          }
-          throw err5;
-        }
-      }
-      static handleArrayTypes(asn1Schema, schema, target3, options) {
-        if (!("value" in asn1Schema.valueBlock && Array.isArray(asn1Schema.valueBlock.value))) {
-          throw new Error("Cannot get items from the ASN.1 parsed value. ASN.1 object is not constructed.");
-        }
-        const itemType = schema.itemType;
-        if (typeof itemType === "number") {
-          const converter = converters.defaultConverter(itemType);
-          if (!converter) {
-            throw new Error(`Cannot get default converter for array item of ${target3.name} ASN1 schema`);
-          }
-          return target3.from(asn1Schema.valueBlock.value, (element) => converter.fromASN(element));
-        } else {
-          return target3.from(asn1Schema.valueBlock.value, (element) => this.fromASN(element, itemType, options));
-        }
-      }
-      static processSchemaItems(schema, asn1ComparedSchema, res, options) {
-        for (const key in schema.items) {
-          const asn1SchemaValue = asn1ComparedSchema.result[key];
-          if (!asn1SchemaValue) {
-            continue;
-          }
-          const schemaItem = schema.items[key];
-          const schemaItemType = schemaItem.type;
-          let parsedValue;
-          if (typeof schemaItemType === "number" || (0, helper_1.isConvertible)(schemaItemType)) {
-            parsedValue = this.processPrimitiveSchemaItem(asn1SchemaValue, schemaItem, schemaItemType, options);
-          } else {
-            parsedValue = this.processComplexSchemaItem(asn1SchemaValue, schemaItem, schemaItemType, options);
-          }
-          if (parsedValue && typeof parsedValue === "object" && "value" in parsedValue && "raw" in parsedValue) {
-            res[key] = parsedValue.value;
-            res[`${key}Raw`] = parsedValue.raw;
-          } else {
-            res[key] = parsedValue;
-          }
-        }
-      }
-      static processPrimitiveSchemaItem(asn1SchemaValue, schemaItem, schemaItemType, options) {
-        const converter = schemaItem.converter ?? ((0, helper_1.isConvertible)(schemaItemType) ? new schemaItemType() : null);
-        if (!converter) {
-          throw new Error("Converter is empty");
-        }
-        if (schemaItem.repeated) {
-          return this.processRepeatedPrimitiveItem(asn1SchemaValue, schemaItem, converter, options);
-        } else {
-          return this.processSinglePrimitiveItem(asn1SchemaValue, schemaItem, schemaItemType, converter, options);
-        }
-      }
-      static processRepeatedPrimitiveItem(asn1SchemaValue, schemaItem, converter, options) {
-        if (schemaItem.implicit) {
-          const Container = schemaItem.repeated === "sequence" ? asn1js.Sequence : asn1js.Set;
-          const newItem = new Container();
-          newItem.valueBlock = asn1SchemaValue.valueBlock;
-          const newItemAsn = asn1js.fromBER(newItem.toBER(false), options?.berOptions);
-          if (newItemAsn.offset === -1) {
-            throw new Error(`Cannot parse the child item. ${newItemAsn.result.error}`);
-          }
-          if (!("value" in newItemAsn.result.valueBlock && Array.isArray(newItemAsn.result.valueBlock.value))) {
-            throw new Error("Cannot get items from the ASN.1 parsed value. ASN.1 object is not constructed.");
-          }
-          const value = newItemAsn.result.valueBlock.value;
-          return Array.from(value, (element) => converter.fromASN(element));
-        } else {
-          return Array.from(asn1SchemaValue, (element) => converter.fromASN(element));
-        }
-      }
-      static processSinglePrimitiveItem(asn1SchemaValue, schemaItem, schemaItemType, converter, options) {
-        let value = asn1SchemaValue;
-        if (schemaItem.implicit) {
-          let newItem;
-          if ((0, helper_1.isConvertible)(schemaItemType)) {
-            newItem = new schemaItemType().toSchema("");
-          } else {
-            const Asn1TypeName = enums_1.AsnPropTypes[schemaItemType];
-            const Asn1Type = asn1js[Asn1TypeName];
-            if (!Asn1Type) {
-              throw new Error(`Cannot get '${Asn1TypeName}' class from asn1js module`);
-            }
-            newItem = new Asn1Type();
-          }
-          newItem.valueBlock = value.valueBlock;
-          value = asn1js.fromBER(newItem.toBER(false), options?.berOptions).result;
-        }
-        return converter.fromASN(value);
-      }
-      static processComplexSchemaItem(asn1SchemaValue, schemaItem, schemaItemType, options) {
-        if (schemaItem.repeated) {
-          if (!Array.isArray(asn1SchemaValue)) {
-            throw new Error("Cannot get list of items from the ASN.1 parsed value. ASN.1 value should be iterable.");
-          }
-          return Array.from(asn1SchemaValue, (element) => this.fromASN(element, schemaItemType, options));
-        } else {
-          const valueToProcess = this.handleImplicitTagging(asn1SchemaValue, schemaItem, schemaItemType);
-          if (this.isOptionalChoiceField(schemaItem)) {
-            try {
-              return this.fromASN(valueToProcess, schemaItemType, options);
-            } catch (err5) {
-              if (err5 instanceof errors_1.AsnSchemaValidationError && /Wrong values for Choice type/.test(err5.message)) {
-                return void 0;
-              }
-              throw err5;
-            }
-          } else {
-            const parsedValue = this.fromASN(valueToProcess, schemaItemType, options);
-            if (schemaItem.raw) {
-              return {
-                value: parsedValue,
-                raw: asn1SchemaValue.valueBeforeDecodeView
-              };
-            }
-            return parsedValue;
-          }
-        }
-      }
-      static handleImplicitTagging(asn1SchemaValue, schemaItem, schemaItemType) {
-        if (schemaItem.implicit && typeof schemaItem.context === "number") {
-          const schema = storage_1.schemaStorage.get(schemaItemType);
-          if (schema.type === enums_1.AsnTypeTypes.Sequence) {
-            const newSeq = new asn1js.Sequence();
-            if ("value" in asn1SchemaValue.valueBlock && Array.isArray(asn1SchemaValue.valueBlock.value) && "value" in newSeq.valueBlock) {
-              newSeq.valueBlock.value = asn1SchemaValue.valueBlock.value;
-              return newSeq;
-            }
-          } else if (schema.type === enums_1.AsnTypeTypes.Set) {
-            const newSet = new asn1js.Set();
-            if ("value" in asn1SchemaValue.valueBlock && Array.isArray(asn1SchemaValue.valueBlock.value) && "value" in newSet.valueBlock) {
-              newSet.valueBlock.value = asn1SchemaValue.valueBlock.value;
-              return newSet;
-            }
-          }
-        }
-        return asn1SchemaValue;
-      }
-    };
-    exports.AsnParser = AsnParser;
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/serializer.js
-var require_serializer = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/serializer.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AsnSerializer = void 0;
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1js = tslib_1.__importStar(require_build4());
-    var utils_1 = require_cjs();
-    var converters = tslib_1.__importStar(require_converters2());
-    var enums_1 = require_enums();
-    var helper_1 = require_helper();
-    var storage_1 = require_storage();
-    var AsnSerializer = class _AsnSerializer {
-      static serialize(obj) {
-        if (obj instanceof asn1js.BaseBlock) {
-          return obj.toBER(false);
-        }
-        return this.toASN(obj).toBER(false);
-      }
-      static toASN(obj) {
-        if (obj && typeof obj === "object" && (0, helper_1.isConvertible)(obj)) {
-          return obj.toASN();
-        }
-        if (!(obj && typeof obj === "object")) {
-          throw new TypeError("Parameter 1 should be type of Object.");
-        }
-        const target3 = obj.constructor;
-        const schema = storage_1.schemaStorage.get(target3);
-        storage_1.schemaStorage.cache(target3);
-        let asn1Value = [];
-        if (schema.itemType) {
-          if (!Array.isArray(obj)) {
-            throw new TypeError("Parameter 1 should be type of Array.");
-          }
-          if (typeof schema.itemType === "number") {
-            const converter = converters.defaultConverter(schema.itemType);
-            if (!converter) {
-              throw new Error(`Cannot get default converter for array item of ${target3.name} ASN1 schema`);
-            }
-            asn1Value = obj.map((o) => converter.toASN(o));
-          } else {
-            asn1Value = obj.map((o) => this.toAsnItem({ type: schema.itemType }, "[]", target3, o));
-          }
-        } else {
-          for (const key in schema.items) {
-            const schemaItem = schema.items[key];
-            const objProp = obj[key];
-            if (objProp === void 0 || schemaItem.defaultValue === objProp || typeof schemaItem.defaultValue === "object" && typeof objProp === "object" && (0, helper_1.isArrayEqual)(this.serialize(schemaItem.defaultValue), this.serialize(objProp))) {
-              continue;
-            }
-            const asn1Item = _AsnSerializer.toAsnItem(schemaItem, key, target3, objProp);
-            if (typeof schemaItem.context === "number") {
-              if (schemaItem.implicit) {
-                if (!schemaItem.repeated && (typeof schemaItem.type === "number" || (0, helper_1.isConvertible)(schemaItem.type))) {
-                  const value = {};
-                  value.valueHex = asn1Item instanceof asn1js.Null ? (0, utils_1.toArrayBuffer)(asn1Item.valueBeforeDecodeView) : asn1Item.valueBlock.toBER();
-                  asn1Value.push(new asn1js.Primitive({
-                    optional: schemaItem.optional,
-                    idBlock: {
-                      tagClass: 3,
-                      tagNumber: schemaItem.context
-                    },
-                    ...value
-                  }));
-                } else {
-                  asn1Value.push(new asn1js.Constructed({
-                    optional: schemaItem.optional,
-                    idBlock: {
-                      tagClass: 3,
-                      tagNumber: schemaItem.context
-                    },
-                    value: asn1Item.valueBlock.value
-                  }));
-                }
-              } else {
-                asn1Value.push(new asn1js.Constructed({
-                  optional: schemaItem.optional,
-                  idBlock: {
-                    tagClass: 3,
-                    tagNumber: schemaItem.context
-                  },
-                  value: [asn1Item]
-                }));
-              }
-            } else if (schemaItem.repeated) {
-              asn1Value = asn1Value.concat(asn1Item);
-            } else {
-              asn1Value.push(asn1Item);
-            }
-          }
-        }
-        let asnSchema;
-        switch (schema.type) {
-          case enums_1.AsnTypeTypes.Sequence:
-            asnSchema = new asn1js.Sequence({ value: asn1Value });
-            break;
-          case enums_1.AsnTypeTypes.Set:
-            asnSchema = new asn1js.Set({ value: asn1Value });
-            break;
-          case enums_1.AsnTypeTypes.Choice:
-            if (!asn1Value[0]) {
-              throw new Error(`Schema '${target3.name}' has wrong data. Choice cannot be empty.`);
-            }
-            asnSchema = asn1Value[0];
-            break;
-        }
-        return asnSchema;
-      }
-      static toAsnItem(schemaItem, key, target3, objProp) {
-        let asn1Item;
-        if (typeof schemaItem.type === "number") {
-          const converter = schemaItem.converter;
-          if (!converter) {
-            throw new Error(`Property '${key}' doesn't have converter for type ${enums_1.AsnPropTypes[schemaItem.type]} in schema '${target3.name}'`);
-          }
-          if (schemaItem.repeated) {
-            if (!Array.isArray(objProp)) {
-              throw new TypeError("Parameter 'objProp' should be type of Array.");
-            }
-            const items = Array.from(objProp, (element) => converter.toASN(element));
-            const Container = schemaItem.repeated === "sequence" ? asn1js.Sequence : asn1js.Set;
-            asn1Item = new Container({ value: items });
-          } else {
-            asn1Item = converter.toASN(objProp);
-          }
-        } else {
-          if (schemaItem.repeated) {
-            if (!Array.isArray(objProp)) {
-              throw new TypeError("Parameter 'objProp' should be type of Array.");
-            }
-            const items = Array.from(objProp, (element) => this.toASN(element));
-            const Container = schemaItem.repeated === "sequence" ? asn1js.Sequence : asn1js.Set;
-            asn1Item = new Container({ value: items });
-          } else {
-            asn1Item = this.toASN(objProp);
-          }
-        }
-        return asn1Item;
-      }
-    };
-    exports.AsnSerializer = AsnSerializer;
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/objects.js
-var require_objects = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/objects.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AsnArray = void 0;
-    var AsnArray = class extends Array {
-      constructor(items = []) {
-        if (typeof items === "number") {
-          super(items);
-        } else {
-          super();
-          for (const item of items) {
-            this.push(item);
-          }
-        }
-      }
-    };
-    exports.AsnArray = AsnArray;
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/convert.js
-var require_convert3 = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/convert.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AsnConvert = void 0;
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1js = tslib_1.__importStar(require_build4());
-    var utils_1 = require_cjs();
-    var parser_1 = require_parser();
-    var serializer_1 = require_serializer();
-    var AsnConvert = class _AsnConvert {
-      static serialize(obj) {
-        return serializer_1.AsnSerializer.serialize(obj);
-      }
-      static parse(data2, target3, options) {
-        return parser_1.AsnParser.parse(data2, target3, options);
-      }
-      static toString(data2, options) {
-        const buf = (0, utils_1.isBufferSource)(data2) ? (0, utils_1.toArrayBuffer)(data2) : _AsnConvert.serialize(data2);
-        const asn = asn1js.fromBER(buf, options?.berOptions);
-        if (asn.offset === -1) {
-          throw new Error(`Cannot decode ASN.1 data. ${asn.result.error}`);
-        }
-        return asn.result.toString();
-      }
-    };
-    exports.AsnConvert = AsnConvert;
-  }
-});
-
-// node_modules/@peculiar/asn1-schema/build/cjs/index.js
-var require_cjs2 = __commonJS({
-  "node_modules/@peculiar/asn1-schema/build/cjs/index.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AsnSerializer = exports.AsnParser = exports.AsnPropTypes = exports.AsnTypeTypes = exports.AsnSetType = exports.AsnSequenceType = exports.AsnChoiceType = exports.AsnType = exports.AsnProp = void 0;
-    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    tslib_1.__exportStar(require_converters2(), exports);
-    tslib_1.__exportStar(require_types(), exports);
-    var decorators_1 = require_decorators();
-    Object.defineProperty(exports, "AsnProp", { enumerable: true, get: function() {
-      return decorators_1.AsnProp;
-    } });
-    Object.defineProperty(exports, "AsnType", { enumerable: true, get: function() {
-      return decorators_1.AsnType;
-    } });
-    Object.defineProperty(exports, "AsnChoiceType", { enumerable: true, get: function() {
-      return decorators_1.AsnChoiceType;
-    } });
-    Object.defineProperty(exports, "AsnSequenceType", { enumerable: true, get: function() {
-      return decorators_1.AsnSequenceType;
-    } });
-    Object.defineProperty(exports, "AsnSetType", { enumerable: true, get: function() {
-      return decorators_1.AsnSetType;
-    } });
-    var enums_1 = require_enums();
-    Object.defineProperty(exports, "AsnTypeTypes", { enumerable: true, get: function() {
-      return enums_1.AsnTypeTypes;
-    } });
-    Object.defineProperty(exports, "AsnPropTypes", { enumerable: true, get: function() {
-      return enums_1.AsnPropTypes;
-    } });
-    var parser_1 = require_parser();
-    Object.defineProperty(exports, "AsnParser", { enumerable: true, get: function() {
-      return parser_1.AsnParser;
-    } });
-    var serializer_1 = require_serializer();
-    Object.defineProperty(exports, "AsnSerializer", { enumerable: true, get: function() {
-      return serializer_1.AsnSerializer;
-    } });
-    tslib_1.__exportStar(require_errors(), exports);
-    tslib_1.__exportStar(require_objects(), exports);
-    tslib_1.__exportStar(require_convert3(), exports);
-  }
-});
-
 // node_modules/@peculiar/asn1-x509/build/cjs/ip_converter.js
 var require_ip_converter = __commonJS({
   "node_modules/@peculiar/asn1-x509/build/cjs/ip_converter.js"(exports) {
@@ -16056,7 +15007,7 @@ var require_name = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Name = exports.RDNSequence = exports.RelativeDistinguishedName = exports.AttributeTypeAndValue = exports.AttributeValue = exports.DirectoryString = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var encoding_1 = require_encoding();
     var DirectoryString = class DirectoryString {
       teletexString;
@@ -16171,7 +15122,7 @@ var require_general_name = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GeneralName = exports.EDIPartyName = exports.OtherName = exports.AsnIpConverter = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var ip_converter_1 = require_ip_converter();
     var name_1 = require_name();
     exports.AsnIpConverter = {
@@ -16332,7 +15283,7 @@ var require_authority_information_access = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AuthorityInfoAccessSyntax = exports.AccessDescription = exports.id_pe_authorityInfoAccess = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var general_name_1 = require_general_name();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_pe_authorityInfoAccess = `${object_identifiers_1.id_pe}.1`;
@@ -16373,7 +15324,7 @@ var require_authority_key_identifier = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AuthorityKeyIdentifier = exports.KeyIdentifier = exports.id_ce_authorityKeyIdentifier = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var general_name_1 = require_general_name();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_authorityKeyIdentifier = `${object_identifiers_1.id_ce}.35`;
@@ -16427,7 +15378,7 @@ var require_basic_constraints = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.BasicConstraints = exports.id_ce_basicConstraints = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_basicConstraints = `${object_identifiers_1.id_ce}.19`;
     var BasicConstraints = class {
@@ -16461,7 +15412,7 @@ var require_general_names = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.GeneralNames = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var general_name_1 = require_general_name();
     var GeneralNames = GeneralNames_1 = class GeneralNames extends asn1_schema_1.AsnArray {
       constructor(items) {
@@ -16487,7 +15438,7 @@ var require_certificate_issuer = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CertificateIssuer = exports.id_ce_certificateIssuer = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var general_names_1 = require_general_names();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_certificateIssuer = `${object_identifiers_1.id_ce}.29`;
@@ -16512,7 +15463,7 @@ var require_certificate_policies = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CertificatePolicies = exports.PolicyInformation = exports.PolicyQualifierInfo = exports.Qualifier = exports.UserNotice = exports.NoticeReference = exports.DisplayText = exports.id_ce_certificatePolicies_anyPolicy = exports.id_ce_certificatePolicies = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_certificatePolicies = `${object_identifiers_1.id_ce}.32`;
     exports.id_ce_certificatePolicies_anyPolicy = `${exports.id_ce_certificatePolicies}.0`;
@@ -16653,7 +15604,7 @@ var require_crl_number = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CRLNumber = exports.id_ce_cRLNumber = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_cRLNumber = `${object_identifiers_1.id_ce}.20`;
     var CRLNumber = class CRLNumber {
@@ -16679,7 +15630,7 @@ var require_crl_delta_indicator = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.BaseCRLNumber = exports.id_ce_deltaCRLIndicator = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     var crl_number_1 = require_crl_number();
     exports.id_ce_deltaCRLIndicator = `${object_identifiers_1.id_ce}.27`;
@@ -16700,7 +15651,7 @@ var require_crl_distribution_points = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CRLDistributionPoints = exports.DistributionPoint = exports.DistributionPointName = exports.Reason = exports.ReasonFlags = exports.id_ce_cRLDistributionPoints = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var name_1 = require_name();
     var general_name_1 = require_general_name();
     var object_identifiers_1 = require_object_identifiers();
@@ -16838,7 +15789,7 @@ var require_crl_freshest = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.FreshestCRL = exports.id_ce_freshestCRL = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     var crl_distribution_points_1 = require_crl_distribution_points();
     exports.id_ce_freshestCRL = `${object_identifiers_1.id_ce}.46`;
@@ -16865,7 +15816,7 @@ var require_crl_issuing_distribution_point = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.IssuingDistributionPoint = exports.id_ce_issuingDistributionPoint = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     var crl_distribution_points_1 = require_crl_distribution_points();
     exports.id_ce_issuingDistributionPoint = `${object_identifiers_1.id_ce}.28`;
@@ -16939,7 +15890,7 @@ var require_crl_reason = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CRLReason = exports.CRLReasons = exports.id_ce_cRLReasons = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_cRLReasons = `${object_identifiers_1.id_ce}.21`;
     var CRLReasons;
@@ -16985,7 +15936,7 @@ var require_extended_key_usage = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.id_kp_OCSPSigning = exports.id_kp_timeStamping = exports.id_kp_emailProtection = exports.id_kp_codeSigning = exports.id_kp_clientAuth = exports.id_kp_serverAuth = exports.anyExtendedKeyUsage = exports.ExtendedKeyUsage = exports.id_ce_extKeyUsage = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_extKeyUsage = `${object_identifiers_1.id_ce}.37`;
     var ExtendedKeyUsage = ExtendedKeyUsage_1 = class ExtendedKeyUsage extends asn1_schema_1.AsnArray {
@@ -17018,7 +15969,7 @@ var require_inhibit_any_policy = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.InhibitAnyPolicy = exports.id_ce_inhibitAnyPolicy = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_inhibitAnyPolicy = `${object_identifiers_1.id_ce}.54`;
     var InhibitAnyPolicy = class InhibitAnyPolicy {
@@ -17047,7 +15998,7 @@ var require_invalidity_date = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.InvalidityDate = exports.id_ce_invalidityDate = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_invalidityDate = `${object_identifiers_1.id_ce}.24`;
     var InvalidityDate = class InvalidityDate {
@@ -17076,7 +16027,7 @@ var require_issuer_alternative_name = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.IssueAlternativeName = exports.id_ce_issuerAltName = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var general_names_1 = require_general_names();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_issuerAltName = `${object_identifiers_1.id_ce}.18`;
@@ -17099,7 +16050,7 @@ var require_key_usage = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.KeyUsage = exports.KeyUsageFlags = exports.id_ce_keyUsage = void 0;
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_keyUsage = `${object_identifiers_1.id_ce}.15`;
     var KeyUsageFlags;
@@ -17163,7 +16114,7 @@ var require_name_constraints = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.NameConstraints = exports.GeneralSubtrees = exports.GeneralSubtree = exports.id_ce_nameConstraints = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var general_name_1 = require_general_name();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_nameConstraints = `${object_identifiers_1.id_ce}.30`;
@@ -17242,7 +16193,7 @@ var require_policy_constraints = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PolicyConstraints = exports.id_ce_policyConstraints = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_policyConstraints = `${object_identifiers_1.id_ce}.36`;
     var PolicyConstraints = class {
@@ -17282,7 +16233,7 @@ var require_policy_mappings = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PolicyMappings = exports.PolicyMapping = exports.id_ce_policyMappings = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_policyMappings = `${object_identifiers_1.id_ce}.33`;
     var PolicyMapping = class {
@@ -17323,7 +16274,7 @@ var require_subject_alternative_name = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SubjectAlternativeName = exports.id_ce_subjectAltName = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var general_names_1 = require_general_names();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_subjectAltName = `${object_identifiers_1.id_ce}.17`;
@@ -17347,7 +16298,7 @@ var require_attribute = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Attribute = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var Attribute = class {
       type = "";
       values = [];
@@ -17376,7 +16327,7 @@ var require_subject_directory_attributes = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SubjectDirectoryAttributes = exports.id_ce_subjectDirectoryAttributes = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var attribute_1 = require_attribute();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_subjectDirectoryAttributes = `${object_identifiers_1.id_ce}.9`;
@@ -17418,7 +16369,7 @@ var require_private_key_usage_period = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PrivateKeyUsagePeriod = exports.id_ce_privateKeyUsagePeriod = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     exports.id_ce_privateKeyUsagePeriod = `${object_identifiers_1.id_ce}.16`;
     var PrivateKeyUsagePeriod = class {
@@ -17455,7 +16406,7 @@ var require_entrust_version_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.EntrustVersionInfo = exports.EntrustInfo = exports.EntrustInfoFlags = exports.id_entrust_entrustVersInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     exports.id_entrust_entrustVersInfo = "1.2.840.113533.7.65.0";
     var EntrustInfoFlags;
     (function(EntrustInfoFlags2) {
@@ -17508,7 +16459,7 @@ var require_subject_info_access = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SubjectInfoAccessSyntax = exports.id_pe_subjectInfoAccess = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var object_identifiers_1 = require_object_identifiers();
     var authority_information_access_1 = require_authority_information_access();
     exports.id_pe_subjectInfoAccess = `${object_identifiers_1.id_pe}.11`;
@@ -17569,7 +16520,7 @@ var require_algorithm_identifier = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AlgorithmIdentifier = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var bytes_1 = require_bytes();
     var AlgorithmIdentifier = class _AlgorithmIdentifier {
       algorithm = "";
@@ -17601,7 +16552,7 @@ var require_subject_public_key_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SubjectPublicKeyInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var algorithm_identifier_1 = require_algorithm_identifier();
     var SubjectPublicKeyInfo = class {
       algorithm = new algorithm_identifier_1.AlgorithmIdentifier();
@@ -17627,7 +16578,7 @@ var require_time = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Time = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var Time = class Time {
       utcTime;
       generalTime;
@@ -17635,7 +16586,7 @@ var require_time = __commonJS({
         if (time3) {
           if (typeof time3 === "string" || typeof time3 === "number" || time3 instanceof Date) {
             const date5 = new Date(time3);
-            date5.setUTCMilliseconds(0);
+            date5.setMilliseconds(0);
             if (date5.getUTCFullYear() > 2049) {
               this.generalTime = date5;
             } else {
@@ -17674,7 +16625,7 @@ var require_validity = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Validity = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var time_1 = require_time();
     var Validity = class {
       notBefore = new time_1.Time(/* @__PURE__ */ new Date());
@@ -17704,7 +16655,7 @@ var require_extension = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Extensions = exports.Extension = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var Extension2 = class _Extension {
       static CRITICAL = false;
       extnID = "";
@@ -17765,7 +16716,7 @@ var require_tbs_certificate = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.TBSCertificate = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var algorithm_identifier_1 = require_algorithm_identifier();
     var name_1 = require_name();
     var subject_public_key_info_1 = require_subject_public_key_info();
@@ -17849,7 +16800,7 @@ var require_certificate = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Certificate = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var algorithm_identifier_1 = require_algorithm_identifier();
     var tbs_certificate_1 = require_tbs_certificate();
     var Certificate4 = class {
@@ -17884,7 +16835,7 @@ var require_tbs_cert_list = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.TBSCertList = exports.RevokedCertificate = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var algorithm_identifier_1 = require_algorithm_identifier();
     var name_1 = require_name();
     var time_1 = require_time();
@@ -17973,7 +16924,7 @@ var require_certificate_list = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CertificateList = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var algorithm_identifier_1 = require_algorithm_identifier();
     var tbs_cert_list_1 = require_tbs_cert_list();
     var CertificateList = class {
@@ -18002,7 +16953,7 @@ var require_certificate_list = __commonJS({
 });
 
 // node_modules/@peculiar/asn1-x509/build/cjs/index.js
-var require_cjs3 = __commonJS({
+var require_cjs2 = __commonJS({
   "node_modules/@peculiar/asn1-x509/build/cjs/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -18033,8 +16984,8 @@ var require_issuer_and_serial_number = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.IssuerAndSerialNumber = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var IssuerAndSerialNumber = class {
       issuer = new asn1_x509_1.Name();
       serialNumber = new ArrayBuffer(0);
@@ -18062,8 +17013,8 @@ var require_signer_identifier = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SignerIdentifier = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var issuer_and_serial_number_1 = require_issuer_and_serial_number();
     var SignerIdentifier = class SignerIdentifier {
       subjectKeyIdentifier;
@@ -18096,8 +17047,8 @@ var require_types3 = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.KeyDerivationAlgorithmIdentifier = exports.MessageAuthenticationCodeAlgorithm = exports.ContentEncryptionAlgorithmIdentifier = exports.KeyEncryptionAlgorithmIdentifier = exports.SignatureAlgorithmIdentifier = exports.DigestAlgorithmIdentifier = exports.CMSVersion = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_x509_1 = require_cjs3();
-    var asn1_schema_1 = require_cjs2();
+    var asn1_x509_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var CMSVersion;
     (function(CMSVersion2) {
       CMSVersion2[CMSVersion2["v0"] = 0] = "v0";
@@ -18153,7 +17104,7 @@ var require_attribute2 = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Attribute = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var Attribute = class {
       attrType = "";
       attrValues = [];
@@ -18182,7 +17133,7 @@ var require_signer_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SignerInfos = exports.SignerInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var signer_identifier_1 = require_signer_identifier();
     var types_1 = require_types3();
     var attribute_1 = require_attribute2();
@@ -18257,7 +17208,7 @@ var require_counter_signature = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CounterSignature = exports.id_counterSignature = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var signer_info_1 = require_signer_info();
     exports.id_counterSignature = "1.2.840.113549.1.9.6";
     var CounterSignature = class CounterSignature extends signer_info_1.SignerInfo {
@@ -18275,7 +17226,7 @@ var require_message_digest = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MessageDigest = exports.id_messageDigest = void 0;
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     exports.id_messageDigest = "1.2.840.113549.1.9.4";
     var MessageDigest = class extends asn1_schema_1.OctetString {
     };
@@ -18290,8 +17241,8 @@ var require_signing_time = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SigningTime = exports.id_signingTime = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_x509_1 = require_cjs3();
-    var asn1_schema_1 = require_cjs2();
+    var asn1_x509_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     exports.id_signingTime = "1.2.840.113549.1.9.5";
     var SigningTime = class SigningTime extends asn1_x509_1.Time {
     };
@@ -18323,8 +17274,8 @@ var require_aa_clear_attrs = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ACClearAttrs = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var ACClearAttrs = class {
       acIssuer = new asn1_x509_1.GeneralName();
       acSerial = 0;
@@ -18357,7 +17308,7 @@ var require_attr_spec = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AttrSpec = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var AttrSpec = AttrSpec_1 = class AttrSpec extends asn1_schema_1.AsnArray {
       constructor(items) {
         super(items);
@@ -18381,7 +17332,7 @@ var require_aa_controls = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AAControls = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var attr_spec_1 = require_attr_spec();
     var AAControls = class {
       pathLenConstraint;
@@ -18431,8 +17382,8 @@ var require_issuer_serial = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.IssuerSerial = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var IssuerSerial = class {
       issuer = new asn1_x509_1.GeneralNames();
       serial = new ArrayBuffer(0);
@@ -18467,8 +17418,8 @@ var require_object_digest_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ObjectDigestInfo = exports.DigestedObjectType = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var DigestedObjectType;
     (function(DigestedObjectType2) {
       DigestedObjectType2[DigestedObjectType2["publicKey"] = 0] = "publicKey";
@@ -18510,8 +17461,8 @@ var require_v2_form = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.V2Form = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var issuer_serial_1 = require_issuer_serial();
     var object_digest_info_1 = require_object_digest_info();
     var V2Form = class {
@@ -18555,8 +17506,8 @@ var require_attr_cert_issuer = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AttCertIssuer = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var v2_form_1 = require_v2_form();
     var AttCertIssuer = class AttCertIssuer {
       v1Form;
@@ -18592,7 +17543,7 @@ var require_attr_cert_validity_period = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AttCertValidityPeriod = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var AttCertValidityPeriod = class {
       notBeforeTime = /* @__PURE__ */ new Date();
       notAfterTime = /* @__PURE__ */ new Date();
@@ -18617,8 +17568,8 @@ var require_holder = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Holder = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var issuer_serial_1 = require_issuer_serial();
     var object_digest_info_1 = require_object_digest_info();
     var Holder = class {
@@ -18664,8 +17615,8 @@ var require_attribute_certificate_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AttributeCertificateInfo = exports.AttCertVersion = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var holder_1 = require_holder();
     var attr_cert_issuer_1 = require_attr_cert_issuer();
     var attr_cert_validity_period_1 = require_attr_cert_validity_period();
@@ -18737,8 +17688,8 @@ var require_attribute_certificate = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AttributeCertificate = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var attribute_certificate_info_1 = require_attribute_certificate_info();
     var AttributeCertificate = class {
       acinfo = new attribute_certificate_info_1.AttributeCertificateInfo();
@@ -18767,7 +17718,7 @@ var require_class_list = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ClassList = exports.ClassListFlags = void 0;
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var ClassListFlags;
     (function(ClassListFlags2) {
       ClassListFlags2[ClassListFlags2["unmarked"] = 1] = "unmarked";
@@ -18790,7 +17741,7 @@ var require_security_category = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SecurityCategory = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var SecurityCategory = class {
       type = "";
       value = new ArrayBuffer(0);
@@ -18823,7 +17774,7 @@ var require_clearance = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Clearance = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var class_list_1 = require_class_list();
     var security_category_1 = require_security_category();
     var Clearance = class {
@@ -18860,8 +17811,8 @@ var require_ietf_attr_syntax = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.IetfAttrSyntax = exports.IetfAttrSyntaxValueChoices = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var IetfAttrSyntaxValueChoices = class {
       cotets;
       oid;
@@ -18911,7 +17862,7 @@ var require_object_identifiers2 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.id_at_clearance = exports.id_at_role = exports.id_at = exports.id_aca_encAttrs = exports.id_aca_group = exports.id_aca_chargingIdentity = exports.id_aca_accessIdentity = exports.id_aca_authenticationInfo = exports.id_aca = exports.id_ce_targetInformation = exports.id_pe_ac_proxying = exports.id_pe_aaControls = exports.id_pe_ac_auditIdentity = void 0;
-    var asn1_x509_1 = require_cjs3();
+    var asn1_x509_1 = require_cjs2();
     exports.id_pe_ac_auditIdentity = `${asn1_x509_1.id_pe}.4`;
     exports.id_pe_aaControls = `${asn1_x509_1.id_pe}.6`;
     exports.id_pe_ac_proxying = `${asn1_x509_1.id_pe}.10`;
@@ -18936,8 +17887,8 @@ var require_target = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Targets = exports.Target = exports.TargetCert = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var issuer_serial_1 = require_issuer_serial();
     var object_digest_info_1 = require_object_digest_info();
     var TargetCert = class {
@@ -19021,7 +17972,7 @@ var require_proxy_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ProxyInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var target_1 = require_target();
     var ProxyInfo = ProxyInfo_1 = class ProxyInfo extends asn1_schema_1.AsnArray {
       constructor(items) {
@@ -19046,8 +17997,8 @@ var require_role_syntax = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.RoleSyntax = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var RoleSyntax = class {
       roleAuthority;
       roleName;
@@ -19081,8 +18032,8 @@ var require_svce_auth_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SvceAuthInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var SvceAuthInfo = class {
       service = new asn1_x509_1.GeneralName();
       ident = new asn1_x509_1.GeneralName();
@@ -19108,7 +18059,7 @@ var require_svce_auth_info = __commonJS({
 });
 
 // node_modules/@peculiar/asn1-x509-attr/build/cjs/index.js
-var require_cjs4 = __commonJS({
+var require_cjs3 = __commonJS({
   "node_modules/@peculiar/asn1-x509-attr/build/cjs/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -19144,9 +18095,9 @@ var require_certificate_choices = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CertificateSet = exports.CertificateChoices = exports.OtherCertificateFormat = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
-    var asn1_x509_attr_1 = require_cjs4();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
+    var asn1_x509_attr_1 = require_cjs3();
     var OtherCertificateFormat = class {
       otherCertFormat = "";
       otherCert = new ArrayBuffer(0);
@@ -19213,7 +18164,7 @@ var require_content_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ContentInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var ContentInfo = class {
       contentType = "";
       content = new ArrayBuffer(0);
@@ -19241,7 +18192,7 @@ var require_encapsulated_content_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.EncapsulatedContentInfo = exports.EncapsulatedContent = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var EncapsulatedContent = class EncapsulatedContent {
       single;
       any;
@@ -19287,7 +18238,7 @@ var require_encrypted_content_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.EncryptedContentInfo = exports.EncryptedContent = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var types_1 = require_types3();
     var EncryptedContent = class EncryptedContent {
       value;
@@ -19349,7 +18300,7 @@ var require_other_key_attribute = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.OtherKeyAttribute = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var OtherKeyAttribute = class {
       keyAttrId = "";
       keyAttr;
@@ -19378,8 +18329,8 @@ var require_key_agree_recipient_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.KeyAgreeRecipientInfo = exports.OriginatorIdentifierOrKey = exports.OriginatorPublicKey = exports.RecipientEncryptedKeys = exports.RecipientEncryptedKey = exports.KeyAgreeRecipientIdentifier = exports.RecipientKeyIdentifier = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var types_1 = require_types3();
     var issuer_and_serial_number_1 = require_issuer_and_serial_number();
     var other_key_attribute_1 = require_other_key_attribute();
@@ -19550,8 +18501,8 @@ var require_key_trans_recipient_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.KeyTransRecipientInfo = exports.RecipientIdentifier = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var types_1 = require_types3();
     var issuer_and_serial_number_1 = require_issuer_and_serial_number();
     var RecipientIdentifier = class RecipientIdentifier {
@@ -19607,7 +18558,7 @@ var require_kek_recipient_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.KEKRecipientInfo = exports.KEKIdentifier = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var other_key_attribute_1 = require_other_key_attribute();
     var types_1 = require_types3();
     var KEKIdentifier = class {
@@ -19666,7 +18617,7 @@ var require_password_recipient_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PasswordRecipientInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var types_1 = require_types3();
     var PasswordRecipientInfo = class {
       version = types_1.CMSVersion.v0;
@@ -19704,7 +18655,7 @@ var require_recipient_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.RecipientInfo = exports.OtherRecipientInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var key_agree_recipient_info_1 = require_key_agree_recipient_info();
     var key_trans_recipient_info_1 = require_key_trans_recipient_info();
     var kek_recipient_info_1 = require_kek_recipient_info();
@@ -19786,7 +18737,7 @@ var require_recipient_infos = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.RecipientInfos = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var recipient_info_1 = require_recipient_info();
     var RecipientInfos = RecipientInfos_1 = class RecipientInfos extends asn1_schema_1.AsnArray {
       constructor(items) {
@@ -19812,8 +18763,8 @@ var require_revocation_info_choice = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.RevocationInfoChoices = exports.RevocationInfoChoice = exports.OtherRevocationInfoFormat = exports.id_ri_scvp = exports.id_ri_ocsp_response = exports.id_ri = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     exports.id_ri = `${asn1_x509_1.id_pkix}.16`;
     exports.id_ri_ocsp_response = `${exports.id_ri}.2`;
     exports.id_ri_scvp = `${exports.id_ri}.4`;
@@ -19871,7 +18822,7 @@ var require_originator_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.OriginatorInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var certificate_choices_1 = require_certificate_choices();
     var revocation_info_choice_1 = require_revocation_info_choice();
     var OriginatorInfo = class {
@@ -19909,7 +18860,7 @@ var require_enveloped_data = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.EnvelopedData = exports.UnprotectedAttributes = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var types_1 = require_types3();
     var attribute_1 = require_attribute2();
     var recipient_infos_1 = require_recipient_infos();
@@ -19991,7 +18942,7 @@ var require_signed_data = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SignedData = exports.DigestAlgorithmIdentifiers = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var certificate_choices_1 = require_certificate_choices();
     var types_1 = require_types3();
     var encapsulated_content_info_1 = require_encapsulated_content_info();
@@ -20054,7 +19005,7 @@ var require_signed_data = __commonJS({
 });
 
 // node_modules/@peculiar/asn1-cms/build/cjs/index.js
-var require_cjs5 = __commonJS({
+var require_cjs4 = __commonJS({
   "node_modules/@peculiar/asn1-cms/build/cjs/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -20122,7 +19073,7 @@ var require_algorithms = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ecdsaWithSHA512 = exports.ecdsaWithSHA384 = exports.ecdsaWithSHA256 = exports.ecdsaWithSHA224 = exports.ecdsaWithSHA1 = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_x509_1 = require_cjs3();
+    var asn1_x509_1 = require_cjs2();
     var oid = tslib_1.__importStar(require_object_identifiers4());
     function create(algorithm) {
       return new asn1_x509_1.AlgorithmIdentifier({ algorithm });
@@ -20142,7 +19093,7 @@ var require_rfc3279 = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SpecifiedECDomain = exports.ECPVer = exports.Curve = exports.FieldElement = exports.ECPoint = exports.FieldID = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var FieldID = class FieldID {
       fieldType;
       parameters;
@@ -20243,7 +19194,7 @@ var require_ec_parameters = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ECParameters = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var rfc3279_1 = require_rfc3279();
     var ECParameters = class ECParameters {
       namedCurve;
@@ -20276,7 +19227,7 @@ var require_ec_private_key = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ECPrivateKey = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var ec_parameters_1 = require_ec_parameters();
     var ECPrivateKey = class {
       version = 1;
@@ -20318,7 +19269,7 @@ var require_ec_signature_value = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ECDSASigValue = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var ECDSASigValue = class {
       r = new ArrayBuffer(0);
       s = new ArrayBuffer(0);
@@ -20343,7 +19294,7 @@ var require_ec_signature_value = __commonJS({
 });
 
 // node_modules/@peculiar/asn1-ecc/build/cjs/index.js
-var require_cjs6 = __commonJS({
+var require_cjs5 = __commonJS({
   "node_modules/@peculiar/asn1-ecc/build/cjs/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -20398,8 +19349,8 @@ var require_algorithms2 = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.sha512_256WithRSAEncryption = exports.sha512_224WithRSAEncryption = exports.sha512WithRSAEncryption = exports.sha384WithRSAEncryption = exports.sha256WithRSAEncryption = exports.sha224WithRSAEncryption = exports.sha1WithRSAEncryption = exports.md5WithRSAEncryption = exports.md2WithRSAEncryption = exports.rsaEncryption = exports.pSpecifiedEmpty = exports.mgf1SHA1 = exports.sha512_256 = exports.sha512_224 = exports.sha512 = exports.sha384 = exports.sha256 = exports.sha224 = exports.sha1 = exports.md4 = exports.md2 = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var oid = tslib_1.__importStar(require_object_identifiers5());
     function create(algorithm) {
       return new asn1_x509_1.AlgorithmIdentifier({
@@ -20444,8 +19395,8 @@ var require_rsaes_oaep = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.RSAES_OAEP = exports.RsaEsOaepParams = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var object_identifiers_1 = require_object_identifiers5();
     var algorithms_1 = require_algorithms2();
     var RsaEsOaepParams = class {
@@ -20495,8 +19446,8 @@ var require_rsassa_pss = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.RSASSA_PSS = exports.RsaSaPssParams = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var object_identifiers_1 = require_object_identifiers5();
     var algorithms_1 = require_algorithms2();
     var RsaSaPssParams = class {
@@ -20554,8 +19505,8 @@ var require_rsassa_pkcs1_v1_5 = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DigestInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_x509_1 = require_cjs3();
-    var asn1_schema_1 = require_cjs2();
+    var asn1_x509_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var DigestInfo = class {
       digestAlgorithm = new asn1_x509_1.AlgorithmIdentifier();
       digest = new asn1_schema_1.OctetString();
@@ -20593,7 +19544,7 @@ var require_other_prime_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.OtherPrimeInfos = exports.OtherPrimeInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var OtherPrimeInfo = class {
       prime = new ArrayBuffer(0);
       exponent = new ArrayBuffer(0);
@@ -20644,7 +19595,7 @@ var require_rsa_private_key = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.RSAPrivateKey = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var other_prime_info_1 = require_other_prime_info();
     var RSAPrivateKey = class {
       version = 0;
@@ -20729,7 +19680,7 @@ var require_rsa_public_key = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.RSAPublicKey = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var RSAPublicKey = class {
       modulus = new ArrayBuffer(0);
       publicExponent = new ArrayBuffer(0);
@@ -20754,7 +19705,7 @@ var require_rsa_public_key = __commonJS({
 });
 
 // node_modules/@peculiar/asn1-rsa/build/cjs/index.js
-var require_cjs7 = __commonJS({
+var require_cjs6 = __commonJS({
   "node_modules/@peculiar/asn1-rsa/build/cjs/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -21383,7 +20334,7 @@ var require_registry_base = __commonJS({
 });
 
 // node_modules/tsyringe/dist/cjs/registry.js
-var require_registry2 = __commonJS({
+var require_registry = __commonJS({
   "node_modules/tsyringe/dist/cjs/registry.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -21485,7 +20436,7 @@ var require_dependency_container = __commonJS({
     var providers_1 = require_providers();
     var provider_1 = require_provider();
     var injection_token_1 = require_injection_token();
-    var registry_1 = require_registry2();
+    var registry_1 = require_registry();
     var lifecycle_1 = require_lifecycle();
     var resolution_context_1 = require_resolution_context();
     var error_helpers_1 = require_error_helpers();
@@ -21877,7 +20828,7 @@ var require_injectable = __commonJS({
 });
 
 // node_modules/tsyringe/dist/cjs/decorators/registry.js
-var require_registry3 = __commonJS({
+var require_registry2 = __commonJS({
   "node_modules/tsyringe/dist/cjs/decorators/registry.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -22002,7 +20953,7 @@ var require_decorators2 = __commonJS({
     Object.defineProperty(exports, "injectable", { enumerable: true, get: function() {
       return injectable_1.default;
     } });
-    var registry_1 = require_registry3();
+    var registry_1 = require_registry2();
     Object.defineProperty(exports, "registry", { enumerable: true, get: function() {
       return registry_1.default;
     } });
@@ -22112,7 +21063,7 @@ var require_factories = __commonJS({
 });
 
 // node_modules/tsyringe/dist/cjs/index.js
-var require_cjs8 = __commonJS({
+var require_cjs7 = __commonJS({
   "node_modules/tsyringe/dist/cjs/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -22146,7 +21097,7 @@ var require_attribute3 = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PKCS12AttrSet = exports.PKCS12Attribute = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var PKCS12Attribute = class {
       attrId = "";
       attrValues = [];
@@ -22188,8 +21139,8 @@ var require_authenticated_safe = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AuthenticatedSafe = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_cms_1 = require_cjs5();
+    var asn1_schema_1 = require_cjs();
+    var asn1_cms_1 = require_cjs4();
     var AuthenticatedSafe = AuthenticatedSafe_1 = class AuthenticatedSafe extends asn1_schema_1.AsnArray {
       constructor(items) {
         super(items);
@@ -22250,7 +21201,7 @@ var require_cert_bag = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.id_sdsiCertificate = exports.id_x509Certificate = exports.id_certTypes = exports.CertBag = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var types_1 = require_types5();
     var CertBag = class {
       certId = "";
@@ -22282,7 +21233,7 @@ var require_crl_bag = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.id_x509CRL = exports.id_crlTypes = exports.CRLBag = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var types_1 = require_types5();
     var CRLBag = class {
       crlId = "";
@@ -22313,8 +21264,8 @@ var require_encrypted_private_key_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.EncryptedPrivateKeyInfo = exports.EncryptedData = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var EncryptedData = class extends asn1_schema_1.OctetString {
     };
     exports.EncryptedData = EncryptedData;
@@ -22343,8 +21294,8 @@ var require_private_key_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PrivateKeyInfo = exports.Attributes = exports.PrivateKey = exports.Version = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var Version;
     (function(Version2) {
       Version2[Version2["v1"] = 0] = "v1";
@@ -22396,7 +21347,7 @@ var require_private_key_info = __commonJS({
 });
 
 // node_modules/@peculiar/asn1-pkcs8/build/cjs/index.js
-var require_cjs9 = __commonJS({
+var require_cjs8 = __commonJS({
   "node_modules/@peculiar/asn1-pkcs8/build/cjs/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -22413,8 +21364,8 @@ var require_key_bag = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.KeyBag = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_pkcs8_1 = require_cjs9();
-    var asn1_schema_1 = require_cjs2();
+    var asn1_pkcs8_1 = require_cjs8();
+    var asn1_schema_1 = require_cjs();
     var KeyBag = class KeyBag extends asn1_pkcs8_1.PrivateKeyInfo {
     };
     exports.KeyBag = KeyBag;
@@ -22431,8 +21382,8 @@ var require_pkcs8_shrouded_key_bag = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PKCS8ShroudedKeyBag = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_pkcs8_1 = require_cjs9();
-    var asn1_schema_1 = require_cjs2();
+    var asn1_pkcs8_1 = require_cjs8();
+    var asn1_schema_1 = require_cjs();
     var PKCS8ShroudedKeyBag = class PKCS8ShroudedKeyBag extends asn1_pkcs8_1.EncryptedPrivateKeyInfo {
     };
     exports.PKCS8ShroudedKeyBag = PKCS8ShroudedKeyBag;
@@ -22449,7 +21400,7 @@ var require_secret_bag = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SecretBag = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var SecretBag = class {
       secretTypeId = "";
       secretValue = new ArrayBuffer(0);
@@ -22492,8 +21443,8 @@ var require_mac_data = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MacData = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_rsa_1 = require_cjs7();
-    var asn1_schema_1 = require_cjs2();
+    var asn1_rsa_1 = require_cjs6();
+    var asn1_schema_1 = require_cjs();
     var MacData = class {
       mac = new asn1_rsa_1.DigestInfo();
       macSalt = new asn1_schema_1.OctetString();
@@ -22525,8 +21476,8 @@ var require_pfx = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.PFX = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_cms_1 = require_cjs5();
+    var asn1_schema_1 = require_cjs();
+    var asn1_cms_1 = require_cjs4();
     var mac_data_1 = require_mac_data();
     var PFX = class {
       version = 3;
@@ -22560,7 +21511,7 @@ var require_safe_bag = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.SafeContents = exports.SafeBag = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
+    var asn1_schema_1 = require_cjs();
     var attribute_1 = require_attribute3();
     var SafeBag = class {
       bagId = "";
@@ -22604,7 +21555,7 @@ var require_safe_bag = __commonJS({
 });
 
 // node_modules/@peculiar/asn1-pfx/build/cjs/index.js
-var require_cjs10 = __commonJS({
+var require_cjs9 = __commonJS({
   "node_modules/@peculiar/asn1-pfx/build/cjs/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -22620,7 +21571,7 @@ var require_cjs10 = __commonJS({
 });
 
 // node_modules/@peculiar/asn1-pkcs9/build/cjs/index.js
-var require_cjs11 = __commonJS({
+var require_cjs10 = __commonJS({
   "node_modules/@peculiar/asn1-pkcs9/build/cjs/index.js"(exports) {
     "use strict";
     var ExtensionRequest_1;
@@ -22630,12 +21581,12 @@ var require_cjs11 = __commonJS({
     exports.DateOfBirth = exports.UnstructuredAddress = exports.UnstructuredName = exports.EmailAddress = exports.EncryptedPrivateKeyInfo = exports.UserPKCS12 = exports.Pkcs7PDU = exports.PKCS9String = exports.id_at_pseudonym = exports.crlTypes = exports.id_certTypes = exports.id_smime = exports.id_pkcs9_mr_signingTimeMatch = exports.id_pkcs9_mr_caseIgnoreMatch = exports.id_pkcs9_sx_signingTime = exports.id_pkcs9_sx_pkcs9String = exports.id_pkcs9_at_countryOfResidence = exports.id_pkcs9_at_countryOfCitizenship = exports.id_pkcs9_at_gender = exports.id_pkcs9_at_placeOfBirth = exports.id_pkcs9_at_dateOfBirth = exports.id_ietf_at = exports.id_pkcs9_at_pkcs7PDU = exports.id_pkcs9_at_sequenceNumber = exports.id_pkcs9_at_randomNonce = exports.id_pkcs9_at_encryptedPrivateKeyInfo = exports.id_pkcs9_at_pkcs15Token = exports.id_pkcs9_at_userPKCS12 = exports.id_pkcs9_at_localKeyId = exports.id_pkcs9_at_friendlyName = exports.id_pkcs9_at_smimeCapabilities = exports.id_pkcs9_at_extensionRequest = exports.id_pkcs9_at_signingDescription = exports.id_pkcs9_at_extendedCertificateAttributes = exports.id_pkcs9_at_unstructuredAddress = exports.id_pkcs9_at_challengePassword = exports.id_pkcs9_at_counterSignature = exports.id_pkcs9_at_signingTime = exports.id_pkcs9_at_messageDigest = exports.id_pkcs9_at_contentType = exports.id_pkcs9_at_unstructuredName = exports.id_pkcs9_at_emailAddress = exports.id_pkcs9_oc_naturalPerson = exports.id_pkcs9_oc_pkcsEntity = exports.id_pkcs9_mr = exports.id_pkcs9_sx = exports.id_pkcs9_at = exports.id_pkcs9_oc = exports.id_pkcs9_mo = exports.id_pkcs9 = void 0;
     exports.SMIMECapabilities = exports.SMIMECapability = exports.SigningDescription = exports.LocalKeyId = exports.FriendlyName = exports.ExtendedCertificateAttributes = exports.ExtensionRequest = exports.ChallengePassword = exports.CounterSignature = exports.SequenceNumber = exports.RandomNonce = exports.SigningTime = exports.MessageDigest = exports.ContentType = exports.Pseudonym = exports.CountryOfResidence = exports.CountryOfCitizenship = exports.Gender = exports.PlaceOfBirth = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var cms = tslib_1.__importStar(require_cjs5());
-    var pfx = tslib_1.__importStar(require_cjs10());
-    var pkcs8 = tslib_1.__importStar(require_cjs9());
-    var x5092 = tslib_1.__importStar(require_cjs3());
-    var attr = tslib_1.__importStar(require_cjs4());
+    var asn1_schema_1 = require_cjs();
+    var cms = tslib_1.__importStar(require_cjs4());
+    var pfx = tslib_1.__importStar(require_cjs9());
+    var pkcs8 = tslib_1.__importStar(require_cjs8());
+    var x5092 = tslib_1.__importStar(require_cjs2());
+    var attr = tslib_1.__importStar(require_cjs3());
     exports.id_pkcs9 = "1.2.840.113549.1.9";
     exports.id_pkcs9_mo = `${exports.id_pkcs9}.0`;
     exports.id_pkcs9_oc = `${exports.id_pkcs9}.24`;
@@ -22936,8 +21887,8 @@ var require_attributes2 = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.Attributes = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var Attributes = Attributes_1 = class Attributes extends asn1_schema_1.AsnArray {
       constructor(items) {
         super(items);
@@ -22961,8 +21912,8 @@ var require_certification_request_info = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CertificationRequestInfo = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var attributes_1 = require_attributes2();
     var CertificationRequestInfo = class {
       version = 0;
@@ -23001,8 +21952,8 @@ var require_certification_request = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CertificationRequest = void 0;
     var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1_schema_1 = require_cjs2();
-    var asn1_x509_1 = require_cjs3();
+    var asn1_schema_1 = require_cjs();
+    var asn1_x509_1 = require_cjs2();
     var certification_request_info_1 = require_certification_request_info();
     var CertificationRequest = class {
       certificationRequestInfo = new certification_request_info_1.CertificationRequestInfo();
@@ -23030,7 +21981,7 @@ var require_certification_request = __commonJS({
 });
 
 // node_modules/@peculiar/asn1-csr/build/cjs/index.js
-var require_cjs12 = __commonJS({
+var require_cjs11 = __commonJS({
   "node_modules/@peculiar/asn1-csr/build/cjs/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -23046,16 +21997,16 @@ var require_x509_cjs = __commonJS({
   "node_modules/@peculiar/x509/build/x509.cjs.js"(exports) {
     "use strict";
     require_Reflect();
-    var asn1Schema = require_cjs2();
-    var asn1X509 = require_cjs3();
+    var asn1Schema = require_cjs();
+    var asn1X509 = require_cjs2();
     var pvtsutils = require_build3();
     var tslib = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
-    var asn1Cms = require_cjs5();
-    var asn1Ecc = require_cjs6();
-    var asn1Rsa = require_cjs7();
-    var tsyringe = require_cjs8();
-    var asnPkcs9 = require_cjs11();
-    var asn1Csr = require_cjs12();
+    var asn1Cms = require_cjs4();
+    var asn1Ecc = require_cjs5();
+    var asn1Rsa = require_cjs6();
+    var tsyringe = require_cjs7();
+    var asnPkcs9 = require_cjs10();
+    var asn1Csr = require_cjs11();
     function _interopNamespaceDefault(e) {
       var n = /* @__PURE__ */ Object.create(null);
       if (e) {
@@ -28383,80 +27334,6 @@ var require_src2 = __commonJS({
   }
 });
 
-// node_modules/@noble/hashes/esm/hmac.js
-var HMAC, hmac2;
-var init_hmac = __esm({
-  "node_modules/@noble/hashes/esm/hmac.js"() {
-    init_utils();
-    HMAC = class extends Hash {
-      constructor(hash3, _key) {
-        super();
-        this.finished = false;
-        this.destroyed = false;
-        ahash(hash3);
-        const key = toBytes(_key);
-        this.iHash = hash3.create();
-        if (typeof this.iHash.update !== "function")
-          throw new Error("Expected instance of class which extends utils.Hash");
-        this.blockLen = this.iHash.blockLen;
-        this.outputLen = this.iHash.outputLen;
-        const blockLen = this.blockLen;
-        const pad = new Uint8Array(blockLen);
-        pad.set(key.length > blockLen ? hash3.create().update(key).digest() : key);
-        for (let i = 0; i < pad.length; i++)
-          pad[i] ^= 54;
-        this.iHash.update(pad);
-        this.oHash = hash3.create();
-        for (let i = 0; i < pad.length; i++)
-          pad[i] ^= 54 ^ 92;
-        this.oHash.update(pad);
-        clean(pad);
-      }
-      update(buf) {
-        aexists(this);
-        this.iHash.update(buf);
-        return this;
-      }
-      digestInto(out) {
-        aexists(this);
-        abytes(out, this.outputLen);
-        this.finished = true;
-        this.iHash.digestInto(out);
-        this.oHash.update(out);
-        this.oHash.digestInto(out);
-        this.destroy();
-      }
-      digest() {
-        const out = new Uint8Array(this.oHash.outputLen);
-        this.digestInto(out);
-        return out;
-      }
-      _cloneInto(to) {
-        to || (to = Object.create(Object.getPrototypeOf(this), {}));
-        const { oHash, iHash, finished, destroyed, blockLen, outputLen } = this;
-        to = to;
-        to.finished = finished;
-        to.destroyed = destroyed;
-        to.blockLen = blockLen;
-        to.outputLen = outputLen;
-        to.oHash = oHash._cloneInto(to.oHash);
-        to.iHash = iHash._cloneInto(to.iHash);
-        return to;
-      }
-      clone() {
-        return this._cloneInto();
-      }
-      destroy() {
-        this.destroyed = true;
-        this.oHash.destroy();
-        this.iHash.destroy();
-      }
-    };
-    hmac2 = (hash3, key, message) => new HMAC(hash3, key).update(message).digest();
-    hmac2.create = (hash3, key) => new HMAC(hash3, key);
-  }
-});
-
 // node_modules/@noble/curves/esm/abstract/weierstrass.js
 function _splitEndoScalar(k, basis, n) {
   const [[a1, b1], [a2, b2]] = basis;
@@ -29045,7 +27922,7 @@ function ecdsa(Point, hash3, ecdsaOpts = {}) {
     bits2int_modN: "function"
   });
   const randomBytes13 = ecdsaOpts.randomBytes || randomBytes2;
-  const hmac4 = ecdsaOpts.hmac || ((key, ...msgs) => hmac2(hash3, key, concatBytes(...msgs)));
+  const hmac4 = ecdsaOpts.hmac || ((key, ...msgs) => hmac(hash3, key, concatBytes(...msgs)));
   const { Fp: Fp2, Fn: Fn2 } = Point;
   const { ORDER: CURVE_ORDER, BITS: fnBits } = Fn2;
   const { keygen, getPublicKey, getSharedSecret, utils, lengths } = ecdh(Point, ecdsaOpts);
@@ -32613,7 +31490,7 @@ function createECDHEPSKKeyExchange() {
   exchange.keyType = keyTypes.PSK;
   return exchange;
 }
-function createCipher(cipher) {
+function createCipher2(cipher) {
   switch (cipher) {
     case cipherSuites.TLS_RSA_WITH_AES_128_GCM_SHA256:
       return createAEADCipher(
@@ -33728,9 +32605,9 @@ function getHostAddresses(useIpv4, useIpv6, options = {}) {
 function enumerate2(arr) {
   return arr.map((v, i) => [i, v]);
 }
-function divide(from, split2) {
-  const arr = from.split(split2);
-  return [arr[0], arr.slice(1).join(split2)];
+function divide(from, split3) {
+  const arr = from.split(split3);
+  return [arr[0], arr.slice(1).join(split3)];
 }
 function getDataChannelMessageSize(data2) {
   return Buffer.isBuffer(data2) ? data2.length : Buffer.byteLength(data2);
@@ -38888,7 +37765,7 @@ var init_lib = __esm({
           this.cipher.localRandom.serialize(),
           this.cipher.remoteRandom.serialize()
         );
-        this.cipher.cipher = createCipher(this.cipher.cipherSuite);
+        this.cipher.cipher = createCipher2(this.cipher.cipherSuite);
         this.cipher.cipher.init(
           this.cipher.masterSecret,
           this.cipher.remoteRandom.serialize(),
@@ -39861,7 +38738,7 @@ var init_lib = __esm({
         cipher.remoteRandom.serialize(),
         cipher.localRandom.serialize()
       );
-      cipher.cipher = createCipher(cipher.cipherSuite);
+      cipher.cipher = createCipher2(cipher.cipherSuite);
       cipher.cipher.init(
         cipher.masterSecret,
         cipher.localRandom.serialize(),
@@ -45418,10 +44295,10 @@ var init_lib = __esm({
             break;
           case StreamAddOutgoingParam.type:
             {
-              const add2 = param;
-              this._inboundStreamsCount += add2.newStreams;
-              const res = new ReconfigResponseParam(add2.requestSequence, 1);
-              this.reconfigResponseSeq = add2.requestSequence;
+              const add3 = param;
+              this._inboundStreamsCount += add3.newStreams;
+              const res = new ReconfigResponseParam(add3.requestSequence, 1);
+              this.reconfigResponseSeq = add3.requestSequence;
               await this.sendReconfigParam(res);
             }
             break;
@@ -56445,38 +55322,36 @@ var require_Alias = __commonJS({
           if (node2.anchor === this.source)
             found = node2;
         }
-        if (found && ctx) {
-          const { anchors: anchors2, doc: doc2, maxAliasCount } = ctx;
-          let data2 = anchors2.get(found);
-          if (!data2) {
-            toJS.toJS(found, null, ctx);
-            data2 = anchors2.get(found);
-          }
-          if (data2?.res === void 0) {
-            const msg = "This should not happen: Alias anchor was not resolved?";
-            throw new ReferenceError(msg);
-          }
-          if (maxAliasCount >= 0) {
-            data2.count += 1;
-            if (data2.aliasCount === 0)
-              data2.aliasCount = getAliasCount(doc2, found, anchors2);
-            if (data2.count * data2.aliasCount > maxAliasCount) {
-              const msg = "Excessive alias count indicates a resource exhaustion attack";
-              throw new ReferenceError(msg);
-            }
-          }
-        }
         return found;
       }
       toJSON(_arg, ctx) {
         if (!ctx)
           return { source: this.source };
-        const source = this.resolve(ctx.doc, ctx);
+        const { anchors: anchors2, doc, maxAliasCount } = ctx;
+        const source = this.resolve(doc, ctx);
         if (!source) {
           const msg = `Unresolved alias (the anchor must be set before the alias): ${this.source}`;
           throw new ReferenceError(msg);
         }
-        return ctx.anchors.get(source).res;
+        let data2 = anchors2.get(source);
+        if (!data2) {
+          toJS.toJS(source, null, ctx);
+          data2 = anchors2.get(source);
+        }
+        if (data2?.res === void 0) {
+          const msg = "This should not happen: Alias anchor was not resolved?";
+          throw new ReferenceError(msg);
+        }
+        if (maxAliasCount >= 0) {
+          data2.count += 1;
+          if (data2.aliasCount === 0)
+            data2.aliasCount = getAliasCount(doc, source, anchors2);
+          if (data2.count * data2.aliasCount > maxAliasCount) {
+            const msg = "Excessive alias count indicates a resource exhaustion attack";
+            throw new ReferenceError(msg);
+          }
+        }
+        return data2.res;
       }
       toString(ctx, _onComment, _onChompKeep) {
         const src = `*${this.source}`;
@@ -56805,7 +55680,7 @@ var require_foldFlowLines = __commonJS({
         else
           end = lineWidth - indentAtStart;
       }
-      let split2 = void 0;
+      let split3 = void 0;
       let prev = void 0;
       let overflow = false;
       let i = -1;
@@ -56838,18 +55713,18 @@ var require_foldFlowLines = __commonJS({
           if (mode2 === FOLD_BLOCK)
             i = consumeMoreIndentedLines(text, i, indent.length);
           end = i + indent.length + endStep;
-          split2 = void 0;
+          split3 = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
             const next = text[i + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
-              split2 = i;
+              split3 = i;
           }
           if (i >= end) {
-            if (split2) {
-              folds.push(split2);
-              end = split2 + endStep;
-              split2 = void 0;
+            if (split3) {
+              folds.push(split3);
+              end = split3 + endStep;
+              split3 = void 0;
             } else if (mode2 === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
@@ -56862,7 +55737,7 @@ var require_foldFlowLines = __commonJS({
               folds.push(j);
               escapedFolds[j] = true;
               end = j + endStep;
-              split2 = void 0;
+              split3 = void 0;
             } else {
               overflow = true;
             }
@@ -57831,7 +56706,7 @@ var require_YAMLMap = __commonJS({
       static from(schema, obj, ctx) {
         const { keepUndefined, replacer } = ctx;
         const map2 = new this(schema);
-        const add2 = (key, value) => {
+        const add3 = (key, value) => {
           if (typeof replacer === "function")
             value = replacer.call(obj, key, value);
           else if (Array.isArray(replacer) && !replacer.includes(key))
@@ -57841,10 +56716,10 @@ var require_YAMLMap = __commonJS({
         };
         if (obj instanceof Map) {
           for (const [key, value] of obj)
-            add2(key, value);
+            add3(key, value);
         } else if (obj && typeof obj === "object") {
           for (const key of Object.keys(obj))
-            add2(key, obj[key]);
+            add3(key, obj[key]);
         }
         if (typeof schema.sortMapEntries === "function") {
           map2.items.sort(schema.sortMapEntries);
@@ -60396,13 +59271,13 @@ var require_resolve_block_scalar = __commonJS({
       return { mode: mode2, indent, chomp, comment, length };
     }
     function splitLines(source) {
-      const split2 = source.split(/\n( *)/);
-      const first2 = split2[0];
+      const split3 = source.split(/\n( *)/);
+      const first2 = split3[0];
       const m = first2.match(/^( *)/);
       const line0 = m?.[1] ? [m[1], first2.slice(m[1].length)] : ["", first2];
       const lines = [line0];
-      for (let i = 1; i < split2.length; i += 2)
-        lines.push([split2[i], split2[i + 1]]);
+      for (let i = 1; i < split3.length; i += 2)
+        lines.push([split3[i], split3[i + 1]]);
       return lines;
     }
     exports.resolveBlockScalar = resolveBlockScalar;
@@ -60478,38 +59353,37 @@ var require_resolve_flow_scalar = __commonJS({
       }
       if (badChar)
         onError(0, "BAD_SCALAR_START", `Plain value cannot start with ${badChar}`);
-      return unfoldLines(source);
+      return foldLines(source);
     }
     function singleQuotedValue(source, onError) {
       if (source[source.length - 1] !== "'" || source.length === 1)
         onError(source.length, "MISSING_CHAR", "Missing closing 'quote");
-      return unfoldLines(source.slice(1, -1)).replace(/''/g, "'");
+      return foldLines(source.slice(1, -1)).replace(/''/g, "'");
     }
-    function unfoldLines(source) {
-      const line = /(.*?)\r?\n/sy;
-      let match = line.exec(source);
+    function foldLines(source) {
+      let first2, line;
+      try {
+        first2 = new RegExp("(.*?)(?<![ 	])[ 	]*\r?\n", "sy");
+        line = new RegExp("[ 	]*(.*?)(?:(?<![ 	])[ 	]*)?\r?\n", "sy");
+      } catch {
+        first2 = /(.*?)[ \t]*\r?\n/sy;
+        line = /[ \t]*(.*?)[ \t]*\r?\n/sy;
+      }
+      let match = first2.exec(source);
       if (!match)
         return source;
-      let trimEnd, trimBoth;
-      try {
-        trimEnd = new RegExp("(?<![ 	])[ 	]+$");
-        trimBoth = new RegExp("^[ 	]+|(?<![ 	])[ 	]+$", "g");
-      } catch {
-        trimEnd = /[ \t]+$/;
-        trimBoth = /^[ \t]+|[ \t]+$/g;
-      }
-      let res = match[1].replace(trimEnd, "");
+      let res = match[1];
       let sep2 = " ";
-      let pos = line.lastIndex;
+      let pos = first2.lastIndex;
+      line.lastIndex = pos;
       while (match = line.exec(source)) {
-        const lm = match[1].replace(trimBoth, "");
-        if (lm === "") {
+        if (match[1] === "") {
           if (sep2 === "\n")
             res += sep2;
           else
             sep2 = "\n";
         } else {
-          res += sep2 + lm;
+          res += sep2 + match[1];
           sep2 = " ";
         }
         pos = line.lastIndex;
@@ -89858,6 +88732,23 @@ var TransportState = class {
 };
 
 // node_modules/@noble/hashes/_u64.js
+var U32_MASK642 = /* @__PURE__ */ (() => BigInt(2 ** 32 - 1))();
+var _32n2 = /* @__PURE__ */ BigInt(32);
+function fromBig2(n, le = false) {
+  if (le)
+    return { h: Number(n & U32_MASK642), l: Number(n >> _32n2 & U32_MASK642) };
+  return { h: Number(n >> _32n2 & U32_MASK642) | 0, l: Number(n & U32_MASK642) | 0 };
+}
+function split2(lst, le = false) {
+  const len = lst.length;
+  let Ah = new Uint32Array(len);
+  let Al = new Uint32Array(len);
+  for (let i = 0; i < len; i++) {
+    const { h, l } = fromBig2(lst[i], le);
+    [Ah[i], Al[i]] = [h, l];
+  }
+  return [Ah, Al];
+}
 var fromNumH = (n) => n / 2 ** 32 | 0;
 var fromNumL = (n) => n >>> 0;
 function setU64FromNum(view, byteOffset, n, isLE3) {
@@ -89866,30 +88757,36 @@ function setU64FromNum(view, byteOffset, n, isLE3) {
   view.setUint32(byteOffset, isLE3 ? l : h, isLE3);
   view.setUint32(byteOffset + 4, isLE3 ? h : l, isLE3);
 }
+var shrSH2 = (h, _l, s3) => h >>> s3;
+var shrSL2 = (h, l, s3) => h << 32 - s3 | l >>> s3;
+var rotrSH2 = (h, l, s3) => h >>> s3 | l << 32 - s3;
+var rotrSL2 = (h, l, s3) => h << 32 - s3 | l >>> s3;
+var rotrBH2 = (h, l, s3) => h << 64 - s3 | l >>> s3 - 32;
+var rotrBL2 = (h, l, s3) => h >>> s3 - 32 | l << 64 - s3;
+var rotr32H = (_h, l) => l;
+var rotr32L = (h, _l) => h;
+function add2(Ah, Al, Bh, Bl) {
+  const l = (Al >>> 0) + (Bl >>> 0);
+  return { h: Ah + Bh + (l / 2 ** 32 | 0) | 0, l: l | 0 };
+}
+var add3L2 = (Al, Bl, Cl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0);
+var add3H2 = (low, Ah, Bh, Ch) => Ah + Bh + Ch + (low / 2 ** 32 | 0) | 0;
+var add4L2 = (Al, Bl, Cl, Dl) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0);
+var add4H2 = (low, Ah, Bh, Ch, Dh) => Ah + Bh + Ch + Dh + (low / 2 ** 32 | 0) | 0;
+var add5L2 = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
+var add5H2 = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
 
 // node_modules/@noble/hashes/utils.js
 function isBytes2(a) {
   return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
 }
 var atitle = (title) => title ? `"${title}" ` : "";
-var hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 function anumber2(n, title = "") {
   if (typeof n !== "number")
     throw new TypeError(atitle(title) + "expected number, got " + typeof n);
   if (!Number.isSafeInteger(n) || n < 0)
     throw new RangeError(atitle(title) + "expected integer >= 0, got " + n);
   return n;
-}
-function _checkOutputLength(length, title = "outputLen") {
-  anumber2(length, title);
-  if (length >= 2 ** 29)
-    throw new RangeError(atitle(title) + "expected fewer than 2^29 bytes");
-  return length;
-}
-function abool(value, title = "") {
-  if (typeof value !== "boolean")
-    throw new TypeError(atitle(title) + "expected boolean, got type=" + typeof value);
-  return value;
 }
 function abytes2(value, length, title = "") {
   if (isBytes2(value) && (length === void 0 || value.length === length))
@@ -89910,27 +88807,16 @@ function copyBytes2(bytes) {
 function ahash2(h) {
   if (typeof h !== "function" || typeof h.create !== "function")
     throw new TypeError("expected hash wrapped by utils.createHasher");
-  if (Object.prototype.hasOwnProperty.call(h, "tupleMode") && h.tupleMode)
-    throw new TypeError("expected a byte-stream hash");
   anumber2(h.outputLen);
   anumber2(h.blockLen);
   if (h.outputLen < 1 || h.blockLen < 1)
     throw new Error("hash blockLen / outputLen must be >= 1");
 }
 var aobject = (value, label) => {
-  if (value === null || typeof value !== "object" || Array.isArray(value) || Object.prototype.toString.call(value) !== "[object Object]")
-    throw new TypeError(atitle(label === "object" ? "" : label) + "expected object, got type=" + typeof value);
-};
-var aopts = (value, label) => {
-  aobject(value, label);
-  if (ArrayBuffer.isView(value))
-    throw new TypeError(`"${label}" expected object, got ArrayBuffer view`);
-  if (hasOwn(value, "__proto__"))
-    throw new TypeError(`"${label}.__proto__" is not allowed`);
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new TypeError((label === "object" ? "" : `"${label}" `) + "expected object, got type=" + typeof value);
 };
 function aexists2(instance, checkFinished = true) {
-  if (checkFinished !== true && checkFinished !== false)
-    throw new TypeError('"checkFinished" expected boolean, got type=' + typeof checkFinished);
   if (instance.destroyed)
     throw new Error("hash was destroyed");
   if (checkFinished && instance.finished)
@@ -89954,6 +88840,9 @@ function clean2(...arrays) {
 function createView2(arr) {
   return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
 }
+function rotr2(word, shift) {
+  return word << 32 - shift | word >>> shift;
+}
 var isLE = /* @__PURE__ */ (() => new Uint8Array(new Uint32Array([287454020]).buffer)[0] === 68)();
 function byteSwap(word) {
   return word << 24 & 4278190080 | word << 8 & 16711680 | word >>> 8 & 65280 | word >>> 24 & 255;
@@ -89975,16 +88864,11 @@ function bytesToHex2(bytes) {
   abytes2(bytes);
   if (hasHexBuiltin2)
     return bytes.toHex();
-  const batch = [];
   let hex3 = "";
-  for (const byte of bytes) {
-    batch.push(hexes2[byte]);
-    if (batch.length === 4096) {
-      hex3 += batch.join("");
-      batch.length = 0;
-    }
+  for (let i = 0; i < bytes.length; i++) {
+    hex3 += hexes2[bytes[i]];
   }
-  return hex3 + batch.join("");
+  return hex3;
 }
 function asciiToBase162(ch) {
   return ch >= 48 && ch <= 57 ? ch - 48 : ch >= 65 && ch <= 70 ? ch - (65 - 10) : ch >= 97 && ch <= 102 ? ch - (97 - 10) : void 0;
@@ -90032,89 +88916,25 @@ function concatBytes2(...arrays) {
   }
   return res;
 }
-function checkOpts(defaults, opts, title = "opts", keys = []) {
-  aopts(defaults, "defaults");
+function checkOpts(defaults, opts, title = "opts") {
+  aobject(defaults, "defaults");
   if (opts !== void 0)
-    aopts(opts, title);
-  const merged = Object.assign(/* @__PURE__ */ Object.create(null), defaults, opts);
-  if (opts === void 0)
-    return merged;
-  const proto = Object.getPrototypeOf(opts);
-  if ((proto === Object.prototype || proto === null) && Object.getOwnPropertyNames(opts).length === Object.keys(opts).length)
-    return merged;
-  for (const k of keys.concat(Object.keys(defaults))) {
-    if (hasOwn(opts, k)) {
-      if (!Object.prototype.propertyIsEnumerable.call(opts, k))
-        merged[k] = opts[k];
-    } else if (k in opts) {
-      for (let p = proto; p !== null; p = Object.getPrototypeOf(p)) {
-        if (!hasOwn(p, k))
-          continue;
-        if (p === Object.prototype)
-          break;
-        throw new TypeError(`"${k}" option must be an own property`);
-      }
-    }
-  }
+    aobject(opts, title);
+  const merged = Object.assign(defaults, opts);
   return merged;
 }
-function _hashOnce(hash3, message) {
-  try {
-    _checkOutputLength(hash3.outputLen);
-    return hash3.update(message).digest();
-  } catch (error62) {
-    hash3.destroy();
-    throw error62;
-  }
-}
-function _digestOutput(hash3) {
-  let out;
-  try {
-    out = new Uint8Array(_checkOutputLength(hash3.outputLen));
-    hash3.digestInto(out);
-    return out;
-  } catch (error62) {
-    if (out)
-      clean2(out);
-    hash3.destroy();
-    throw error62;
-  }
-}
-function _wrapShortHash(stateful, maxLen, direct, onlyDefaultOpts = false) {
-  const U8_PROTOTYPE = Uint8Array.prototype;
-  const GET_PROTOTYPE = Object.getPrototypeOf;
-  const IS_VIEW = ArrayBuffer.isView;
-  const HAS_OWN = Object.prototype.hasOwnProperty;
-  const GET_TAG = Object.getOwnPropertyDescriptor(GET_PROTOTYPE(U8_PROTOTYPE), Symbol.toStringTag).get;
-  const oneShot = (msg, opts) => (
-    // These intrinsic checks cannot invoke input-controlled code: Proxies fail isView before
-    // getPrototypeOf, while subclasses, Buffer, cross-realm views, and forged metadata stay on the
-    // stateful path. Passing all checks guarantees a plain Uint8Array, so abytes(msg) is skipped.
-    onlyDefaultOpts && opts !== void 0 || !IS_VIEW(msg) || GET_PROTOTYPE(msg) !== U8_PROTOTYPE || GET_TAG.call(msg) !== "Uint8Array" || HAS_OWN.call(msg, "length") || HAS_OWN.call(msg, "buffer") || HAS_OWN.call(msg, "byteOffset") || HAS_OWN.call(msg, "byteLength") || msg.length > maxLen ? stateful(msg, opts) : direct(msg, msg.length)
-  );
-  return Object.freeze(Object.assign(oneShot, stateful));
-}
-function _initHasher(hashC, hashCons, info) {
+function createHasher2(hashCons, info = {}) {
+  if (typeof hashCons !== "function")
+    throw new TypeError('"hashCons" expected function, got type=' + typeof hashCons);
+  info = checkOpts({}, info, "info");
+  const hashC = (msg, opts) => hashCons(opts).update(msg).digest();
   const tmp = hashCons(void 0);
   hashC.outputLen = tmp.outputLen;
   hashC.blockLen = tmp.blockLen;
   hashC.canXOF = tmp.canXOF;
   hashC.create = (opts) => hashCons(opts);
-  if (info)
-    Object.assign(hashC, info);
+  Object.assign(hashC, info);
   return Object.freeze(hashC);
-}
-function _createHasher(hashCons, info) {
-  const hashC = (msg, opts) => {
-    const h = hashCons(opts);
-    try {
-      return h.update(msg).digest();
-    } catch (error62) {
-      h.destroy();
-      throw error62;
-    }
-  };
-  return _initHasher(hashC, hashCons, info);
 }
 function randomBytes3(bytesLength = 32) {
   anumber2(bytesLength, "bytesLength");
@@ -90132,6 +88952,12 @@ var oidNist = (suffix) => ({
 });
 
 // node_modules/@noble/hashes/_md.js
+function Chi2(a, b, c) {
+  return a & b ^ ~a & c;
+}
+function Maj2(a, b, c) {
+  return a & b ^ a & c ^ b & c;
+}
 var HashMD2 = class {
   blockLen;
   outputLen;
@@ -90146,10 +88972,6 @@ var HashMD2 = class {
   pos = 0;
   destroyed = false;
   constructor(blockLen, outputLen, padOffset, isLE3) {
-    anumber2(blockLen, "blockLen");
-    anumber2(outputLen, "outputLen");
-    anumber2(padOffset, "padOffset");
-    abool(isLE3, "isLE");
     this.blockLen = blockLen;
     this.outputLen = outputLen;
     this.padOffset = padOffset;
@@ -90166,14 +88988,6 @@ var HashMD2 = class {
     for (let pos = 0; pos < len; ) {
       const take = Math.min(blockLen - this.pos, len - pos);
       if (take === blockLen) {
-        if (len - pos < 2 * blockLen && data2.byteLength - pos >= blockLen) {
-          buffer2.set(len === blockLen ? data2 : data2.subarray(pos, pos + blockLen));
-          this.process(view, 0);
-          buffer2.fill(0);
-          pos += blockLen;
-          processed = true;
-          continue;
-        }
         const dataView = createView2(data2);
         for (; blockLen <= len - pos; pos += blockLen)
           this.process(dataView, pos);
@@ -90209,25 +89023,14 @@ var HashMD2 = class {
     setU64FromNum(view, blockLen - 8, this.length * 8, isLE3);
     this.process(view, 0);
     this.roundClean();
+    const oview = out === buffer2 ? view : createView2(out);
     const len = this.outputLen;
     const outLen = len / 4;
     const state = this.get();
     if (len % 4 || outLen > state.length)
       throw new Error("invalid outputLen");
-    for (let i = 0, p = 0; i < outLen; i++, p += 4) {
-      const w = state[i];
-      if (isLE3) {
-        out[p] = w;
-        out[p + 1] = w >>> 8;
-        out[p + 2] = w >>> 16;
-        out[p + 3] = w >>> 24;
-      } else {
-        out[p] = w >>> 24;
-        out[p + 1] = w >>> 16;
-        out[p + 2] = w >>> 8;
-        out[p + 3] = w;
-      }
-    }
+    for (let i = 0; i < outLen; i++)
+      oview.setUint32(4 * i, state[i], isLE3);
   }
   digest() {
     const { buffer: buffer2, outputLen } = this;
@@ -90250,27 +89053,16 @@ var HashMD2 = class {
     return this._cloneInto();
   }
 };
-function _primeRoots(out, fn, check2) {
-  let h = 0;
-  for (let p = 2, i = 0; i < out.length; p++) {
-    let d = 2;
-    while (p % d)
-      d++;
-    if (d === p) {
-      const w = fn(p) % 1 * 2 ** 32 | 0;
-      out[i++] = w;
-      h = (h << 5) - h + w | 0;
-    }
-  }
-  if (h !== check2)
-    throw new Error("invalid SHA2 constants");
-  return out;
-}
-var SHA256_IV2 = /* @__PURE__ */ _primeRoots(
-  /* @__PURE__ */ new Uint32Array(8),
-  Math.sqrt,
-  -1516613119
-);
+var SHA256_IV2 = /* @__PURE__ */ Uint32Array.from([
+  1779033703,
+  3144134277,
+  1013904242,
+  2773480762,
+  1359893119,
+  2600822924,
+  528734635,
+  1541459225
+]);
 var SHA512_IV2 = /* @__PURE__ */ Uint32Array.from([
   1779033703,
   4089235720,
@@ -90291,150 +89083,158 @@ var SHA512_IV2 = /* @__PURE__ */ Uint32Array.from([
 ]);
 
 // node_modules/@noble/hashes/sha2.js
-var SHA256_K2 = /* @__PURE__ */ _primeRoots(
-  /* @__PURE__ */ new Int32Array(64),
-  Math.cbrt,
-  -366505483
-);
-var SHA256_W2 = /* @__PURE__ */ new Int32Array(/* @__PURE__ */ new ArrayBuffer(64));
-var sha256OneShotBusy = false;
-function setBig32(out, pos, word) {
-  out[pos] = word >>> 24;
-  out[pos + 1] = word >>> 16;
-  out[pos + 2] = word >>> 8;
-  out[pos + 3] = word;
-}
-var SHA256_S = /* @__PURE__ */ new Int32Array(8);
-function sha256Compress(S, W) {
-  let A = S[0], B = S[1], C = S[2], D = S[3], E = S[4], F = S[5], G = S[6], H = S[7];
-  let T1 = 0, T2 = 0;
-  for (let i = 0; i < 64; i += 2) {
-    const j = i & 15;
-    let w0 = W[j];
-    if (i >= 16) {
-      const W15 = W[j + 1 & 15], W2 = W[j + 14 & 15];
-      w0 = (w0 + ((W15 >>> 7 | W15 << 25) ^ (W15 >>> 18 | W15 << 14) ^ W15 >>> 3) | 0) + (W[j + 9 & 15] + ((W2 >>> 17 | W2 << 15) ^ (W2 >>> 19 | W2 << 13) ^ W2 >>> 10) | 0) | 0;
-      W[j] = w0;
-    }
-    T1 = ((H + SHA256_K2[i] | 0) + w0 | 0) + (G ^ E & (F ^ G)) | 0;
-    T1 = T1 + ((E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7)) | 0;
-    T2 = ((A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10)) + (A & B ^ C & (A ^ B)) | 0;
-    H = G;
-    G = F;
-    F = E;
-    E = D + T1 | 0;
-    D = C;
-    C = B;
-    B = A;
-    A = T1 + T2 | 0;
-    const j1 = i + 1 & 15;
-    let w1 = W[j1];
-    if (i >= 16) {
-      const W15 = W[j1 + 1 & 15], W2 = W[j1 + 14 & 15];
-      w1 = (w1 + ((W15 >>> 7 | W15 << 25) ^ (W15 >>> 18 | W15 << 14) ^ W15 >>> 3) | 0) + (W[j1 + 9 & 15] + ((W2 >>> 17 | W2 << 15) ^ (W2 >>> 19 | W2 << 13) ^ W2 >>> 10) | 0) | 0;
-      W[j1] = w1;
-    }
-    T1 = ((H + SHA256_K2[i + 1] | 0) + w1 | 0) + (G ^ E & (F ^ G)) | 0;
-    T1 = T1 + ((E >>> 6 | E << 26) ^ (E >>> 11 | E << 21) ^ (E >>> 25 | E << 7)) | 0;
-    T2 = ((A >>> 2 | A << 30) ^ (A >>> 13 | A << 19) ^ (A >>> 22 | A << 10)) + (A & B ^ C & (A ^ B)) | 0;
-    H = G;
-    G = F;
-    F = E;
-    E = D + T1 | 0;
-    D = C;
-    C = B;
-    B = A;
-    A = T1 + T2 | 0;
-  }
-  S[0] = A + S[0] | 0;
-  S[1] = B + S[1] | 0;
-  S[2] = C + S[2] | 0;
-  S[3] = D + S[3] | 0;
-  S[4] = E + S[4] | 0;
-  S[5] = F + S[5] | 0;
-  S[6] = G + S[6] | 0;
-  S[7] = H + S[7] | 0;
-}
-function sha256OneShotCore(input4, len, IV, outputLen, W, S) {
-  S.set(IV);
-  for (let start = 0; ; start += 64) {
-    const blockLen = Math.min(64, Math.max(0, len - start));
-    let pos = 0;
-    for (; pos + 4 <= blockLen; pos += 4) {
-      const offset = start + pos;
-      W[pos >>> 2] = input4[offset] << 24 | input4[offset + 1] << 16 | input4[offset + 2] << 8 | input4[offset + 3];
-    }
-    for (let i = pos >>> 2; i < 16; i++)
-      W[i] = 0;
-    let word = 0;
-    let shift = 24;
-    for (; pos < blockLen; pos++, shift -= 8)
-      word |= input4[start + pos] << shift;
-    if (len >= start && blockLen < 64)
-      W[pos >>> 2] = word | 128 << shift;
-    const last = len - start < 56;
-    if (last)
-      W[15] = len * 8;
-    sha256Compress(S, W);
-    if (last)
-      break;
-  }
-  const out = new Uint8Array(outputLen);
-  for (let pos = 0; pos < outputLen; pos += 4)
-    setBig32(out, pos, S[pos >>> 2]);
-  return out;
-}
-function sha256HashOneShot(input4, len, IV, outputLen) {
-  const shared = !sha256OneShotBusy;
-  const W = shared ? SHA256_W2 : new Int32Array(16);
-  const S = shared ? SHA256_S : new Int32Array(8);
-  if (shared)
-    sha256OneShotBusy = true;
-  try {
-    return sha256OneShotCore(input4, len, IV, outputLen, W, S);
-  } finally {
-    for (let i = 0; i < 16; i++)
-      W[i] = 0;
-    for (let i = 0; i < 8; i++)
-      S[i] = 0;
-    if (shared)
-      sha256OneShotBusy = false;
-  }
-}
-function sha256Wrap(stateful, IV) {
-  const outputLen = stateful.outputLen;
-  return _wrapShortHash(stateful, 119, (input4, len) => sha256HashOneShot(input4, len, IV, outputLen));
-}
+var SHA256_K2 = /* @__PURE__ */ Uint32Array.from([
+  1116352408,
+  1899447441,
+  3049323471,
+  3921009573,
+  961987163,
+  1508970993,
+  2453635748,
+  2870763221,
+  3624381080,
+  310598401,
+  607225278,
+  1426881987,
+  1925078388,
+  2162078206,
+  2614888103,
+  3248222580,
+  3835390401,
+  4022224774,
+  264347078,
+  604807628,
+  770255983,
+  1249150122,
+  1555081692,
+  1996064986,
+  2554220882,
+  2821834349,
+  2952996808,
+  3210313671,
+  3336571891,
+  3584528711,
+  113926993,
+  338241895,
+  666307205,
+  773529912,
+  1294757372,
+  1396182291,
+  1695183700,
+  1986661051,
+  2177026350,
+  2456956037,
+  2730485921,
+  2820302411,
+  3259730800,
+  3345764771,
+  3516065817,
+  3600352804,
+  4094571909,
+  275423344,
+  430227734,
+  506948616,
+  659060556,
+  883997877,
+  958139571,
+  1322822218,
+  1537002063,
+  1747873779,
+  1955562222,
+  2024104815,
+  2227730452,
+  2361852424,
+  2428436474,
+  2756734187,
+  3204031479,
+  3329325298
+]);
+var SHA256_W2 = /* @__PURE__ */ new Uint32Array(64);
 var SHA2_32B = class extends HashMD2 {
-  // Chaining value in one Int32Array(8), updated in place by the shared sha256Compress().
-  S;
+  // We cannot use array here since array allows indexing by variable
+  // which means optimizer/compiler cannot use registers.
+  // Numeric initializers matter: starting the fields as `undefined` changes
+  // V8's field representation and makes sha256 3x slower (measured).
+  A = 0;
+  B = 0;
+  C = 0;
+  D = 0;
+  E = 0;
+  F = 0;
+  G = 0;
+  H = 0;
   constructor(outputLen, IV) {
     super(64, outputLen, 8, false);
-    const S = new Int32Array(8);
-    S.set(IV);
-    this.S = S;
+    this.A = IV[0] | 0;
+    this.B = IV[1] | 0;
+    this.C = IV[2] | 0;
+    this.D = IV[3] | 0;
+    this.E = IV[4] | 0;
+    this.F = IV[5] | 0;
+    this.G = IV[6] | 0;
+    this.H = IV[7] | 0;
   }
   get() {
-    return this.S;
+    const { A, B, C, D, E, F, G, H } = this;
+    return [A, B, C, D, E, F, G, H];
+  }
+  // prettier-ignore
+  set(A, B, C, D, E, F, G, H) {
+    this.A = A | 0;
+    this.B = B | 0;
+    this.C = C | 0;
+    this.D = D | 0;
+    this.E = E | 0;
+    this.F = F | 0;
+    this.G = G | 0;
+    this.H = H | 0;
   }
   _cloneInto(to) {
-    (to ||= new this.constructor()).S.set(this.S);
+    (to ||= new this.constructor()).set(...this.get());
     return this._cloneIntoMeta(to);
   }
   process(view, offset) {
     for (let i = 0; i < 16; i++, offset += 4)
-      SHA256_W2[i] = view.getInt32(offset, false);
-    sha256Compress(this.S, SHA256_W2);
+      SHA256_W2[i] = view.getUint32(offset, false);
+    for (let i = 16; i < 64; i++) {
+      const W15 = SHA256_W2[i - 15];
+      const W2 = SHA256_W2[i - 2];
+      const s0 = rotr2(W15, 7) ^ rotr2(W15, 18) ^ W15 >>> 3;
+      const s1 = rotr2(W2, 17) ^ rotr2(W2, 19) ^ W2 >>> 10;
+      SHA256_W2[i] = s1 + SHA256_W2[i - 7] + s0 + SHA256_W2[i - 16] | 0;
+    }
+    let { A, B, C, D, E, F, G, H } = this;
+    for (let i = 0; i < 64; i++) {
+      const sigma1 = rotr2(E, 6) ^ rotr2(E, 11) ^ rotr2(E, 25);
+      const T1 = H + sigma1 + Chi2(E, F, G) + SHA256_K2[i] + SHA256_W2[i] | 0;
+      const sigma0 = rotr2(A, 2) ^ rotr2(A, 13) ^ rotr2(A, 22);
+      const T2 = sigma0 + Maj2(A, B, C) | 0;
+      H = G;
+      G = F;
+      F = E;
+      E = D + T1 | 0;
+      D = C;
+      C = B;
+      B = A;
+      A = T1 + T2 | 0;
+    }
+    A = A + this.A | 0;
+    B = B + this.B | 0;
+    C = C + this.C | 0;
+    D = D + this.D | 0;
+    E = E + this.E | 0;
+    F = F + this.F | 0;
+    G = G + this.G | 0;
+    H = H + this.H | 0;
+    this.set(A, B, C, D, E, F, G, H);
   }
   roundClean() {
-    for (let i = 0; i < 16; i++)
-      SHA256_W2[i] = 0;
+    clean2(SHA256_W2);
   }
   destroy() {
     this.destroyed = true;
-    this.buffer.fill(0);
-    for (let i = 0; i < 8; i++)
-      this.S[i] = 0;
+    this.set(0, 0, 0, 0, 0, 0, 0, 0);
+    clean2(this.buffer);
   }
 };
 var _SHA256 = class extends SHA2_32B {
@@ -90442,191 +89242,227 @@ var _SHA256 = class extends SHA2_32B {
     super(32, SHA256_IV2);
   }
 };
-var SHA512_K = /* @__PURE__ */ (() => {
-  const K = new Uint32Array(160);
-  const big = BigInt;
-  const _2n10 = big(2);
-  const _3n6 = big(3);
-  const _2_32n = big(2 ** 32);
-  for (let p = 2, i = 0; i < 160; p++) {
-    let d = 2;
-    while (p % d)
-      d++;
-    if (d < p)
-      continue;
-    const n = big(p) << big(192);
-    let y = big(Math.ceil(Math.cbrt(p) * 2 ** 40)) << big(24);
-    let x;
-    do {
-      x = y;
-      y = (_2n10 * x + n / (x * x)) / _3n6;
-    } while (y < x);
-    K[i++] = Number(x / _2_32n);
-    K[i++] = Number(x % _2_32n);
-  }
-  return K;
-})();
-var SHA512_W_H2 = /* @__PURE__ */ new Uint32Array(16);
-var SHA512_W_L2 = /* @__PURE__ */ new Uint32Array(16);
-var SHA512_S = /* @__PURE__ */ new Int32Array(16);
-var sha512OneShotBusy = false;
-function sha512Compress(S, Wh, Wl) {
-  let Ah = S[0] | 0;
-  let Al = S[1] | 0;
-  let Bh = S[2] | 0;
-  let Bl = S[3] | 0;
-  let Ch = S[4] | 0;
-  let Cl = S[5] | 0;
-  let Dh = S[6] | 0;
-  let Dl = S[7] | 0;
-  let Eh = S[8] | 0;
-  let El = S[9] | 0;
-  let Fh = S[10] | 0;
-  let Fl = S[11] | 0;
-  let Gh = S[12] | 0;
-  let Gl = S[13] | 0;
-  let Hh = S[14] | 0;
-  let Hl = S[15] | 0;
-  for (let i = 0; i < 80; i++) {
-    const j = i & 15;
-    if (i >= 16) {
-      const xh = Wh[j + 1 & 15];
-      const xl = Wl[j + 1 & 15];
-      const yh = Wh[j + 14 & 15];
-      const yl = Wl[j + 14 & 15];
-      const s0h = xh >>> 1 ^ xl << 31 ^ xh >>> 8 ^ xl << 24 ^ xh >>> 7;
-      const s0l = xh << 31 ^ xl >>> 1 ^ xh << 24 ^ xl >>> 8 ^ xh << 25 ^ xl >>> 7;
-      const s1h = yh >>> 19 ^ yl << 13 ^ yh << 3 ^ yl >>> 29 ^ yh >>> 6;
-      const s1l = yh << 13 ^ yl >>> 19 ^ yh >>> 29 ^ yl << 3 ^ yh << 26 ^ yl >>> 6;
-      const lo = Wl[j + 9 & 15] + Wl[j] + (s0l >>> 0) + (s1l >>> 0);
-      Wh[j] = Wh[j + 9 & 15] + Wh[j] + s0h + s1h + (lo / 2 ** 32 | 0);
-      Wl[j] = lo;
-    }
-    const S1h = Eh >>> 14 ^ El << 18 ^ Eh >>> 18 ^ El << 14 ^ Eh << 23 ^ El >>> 9;
-    const S1l = Eh << 18 ^ El >>> 14 ^ Eh << 14 ^ El >>> 18 ^ Eh >>> 9 ^ El << 23;
-    const t1l = (Hl >>> 0) + SHA512_K[2 * i + 1] + Wl[j] + ((Gl ^ El & (Fl ^ Gl)) >>> 0) + (S1l >>> 0);
-    const T1h = Hh + SHA512_K[2 * i] + Wh[j] + (Gh ^ Eh & (Fh ^ Gh)) + S1h;
-    const S0h = Ah >>> 28 ^ Al << 4 ^ Ah << 30 ^ Al >>> 2 ^ Ah << 25 ^ Al >>> 7;
-    const S0l = Ah << 4 ^ Al >>> 28 ^ Ah >>> 2 ^ Al << 30 ^ Ah >>> 7 ^ Al << 25;
-    const MAJh = Ah & Bh ^ Ch & (Ah ^ Bh);
-    const MAJl = Al & Bl ^ Cl & (Al ^ Bl);
-    Hh = Gh;
-    Hl = Gl;
-    Gh = Fh;
-    Gl = Fl;
-    Fh = Eh;
-    Fl = El;
-    const el = (Dl >>> 0) + t1l;
-    Eh = Dh + T1h + (el / 2 ** 32 | 0) | 0;
-    El = el | 0;
-    Dh = Ch;
-    Dl = Cl;
-    Ch = Bh;
-    Cl = Bl;
-    Bh = Ah;
-    Bl = Al;
-    const al = t1l + (S0l >>> 0) + (MAJl >>> 0);
-    Ah = T1h + S0h + MAJh + (al / 2 ** 32 | 0) | 0;
-    Al = al | 0;
-  }
-  let l = (S[1] >>> 0) + (Al >>> 0);
-  S[0] += Ah + (l / 2 ** 32 | 0);
-  S[1] = l;
-  l = (S[3] >>> 0) + (Bl >>> 0);
-  S[2] += Bh + (l / 2 ** 32 | 0);
-  S[3] = l;
-  l = (S[5] >>> 0) + (Cl >>> 0);
-  S[4] += Ch + (l / 2 ** 32 | 0);
-  S[5] = l;
-  l = (S[7] >>> 0) + (Dl >>> 0);
-  S[6] += Dh + (l / 2 ** 32 | 0);
-  S[7] = l;
-  l = (S[9] >>> 0) + (El >>> 0);
-  S[8] += Eh + (l / 2 ** 32 | 0);
-  S[9] = l;
-  l = (S[11] >>> 0) + (Fl >>> 0);
-  S[10] += Fh + (l / 2 ** 32 | 0);
-  S[11] = l;
-  l = (S[13] >>> 0) + (Gl >>> 0);
-  S[12] += Gh + (l / 2 ** 32 | 0);
-  S[13] = l;
-  l = (S[15] >>> 0) + (Hl >>> 0);
-  S[14] += Hh + (l / 2 ** 32 | 0);
-  S[15] = l;
-}
-function sha512PaddedWord(input4, len, pos) {
-  if (pos + 4 <= len)
-    return input4[pos] << 24 | input4[pos + 1] << 16 | input4[pos + 2] << 8 | input4[pos + 3];
-  let word = 0;
-  for (let k = 0; k < 4 && pos + k <= len; k++)
-    word |= (pos + k < len ? input4[pos + k] : 128) << 24 - 8 * k;
-  return word;
-}
-function sha512OneShotCore(input4, len, IV, outputLen, S, Wh, Wl) {
-  S.set(IV);
-  const end = len < 112 ? 128 : 256;
-  for (let block = 0; block < end; block += 128) {
-    for (let i = 0; i < 16; i++) {
-      Wh[i] = sha512PaddedWord(input4, len, block + i * 8);
-      Wl[i] = sha512PaddedWord(input4, len, block + i * 8 + 4);
-    }
-    if (block + 128 === end)
-      Wl[15] = len * 8;
-    sha512Compress(S, Wh, Wl);
-  }
-  const out = new Uint8Array(outputLen);
-  for (let pos = 0; pos < outputLen; pos += 4)
-    setBig32(out, pos, S[pos >>> 2]);
-  return out;
-}
-function sha512HashOneShot(input4, len, IV, outputLen) {
-  const shared = !sha512OneShotBusy;
-  const S = shared ? SHA512_S : new Int32Array(16);
-  const Wh = shared ? SHA512_W_H2 : new Uint32Array(16);
-  const Wl = shared ? SHA512_W_L2 : new Uint32Array(16);
-  if (shared)
-    sha512OneShotBusy = true;
-  try {
-    return sha512OneShotCore(input4, len, IV, outputLen, S, Wh, Wl);
-  } finally {
-    clean2(S, Wh, Wl);
-    if (shared)
-      sha512OneShotBusy = false;
-  }
-}
-function sha512Wrap(stateful, IV) {
-  const outputLen = stateful.outputLen;
-  return _wrapShortHash(stateful, 239, (input4, len) => sha512HashOneShot(input4, len, IV, outputLen));
-}
+var K5122 = /* @__PURE__ */ (() => split2([
+  "0x428a2f98d728ae22",
+  "0x7137449123ef65cd",
+  "0xb5c0fbcfec4d3b2f",
+  "0xe9b5dba58189dbbc",
+  "0x3956c25bf348b538",
+  "0x59f111f1b605d019",
+  "0x923f82a4af194f9b",
+  "0xab1c5ed5da6d8118",
+  "0xd807aa98a3030242",
+  "0x12835b0145706fbe",
+  "0x243185be4ee4b28c",
+  "0x550c7dc3d5ffb4e2",
+  "0x72be5d74f27b896f",
+  "0x80deb1fe3b1696b1",
+  "0x9bdc06a725c71235",
+  "0xc19bf174cf692694",
+  "0xe49b69c19ef14ad2",
+  "0xefbe4786384f25e3",
+  "0x0fc19dc68b8cd5b5",
+  "0x240ca1cc77ac9c65",
+  "0x2de92c6f592b0275",
+  "0x4a7484aa6ea6e483",
+  "0x5cb0a9dcbd41fbd4",
+  "0x76f988da831153b5",
+  "0x983e5152ee66dfab",
+  "0xa831c66d2db43210",
+  "0xb00327c898fb213f",
+  "0xbf597fc7beef0ee4",
+  "0xc6e00bf33da88fc2",
+  "0xd5a79147930aa725",
+  "0x06ca6351e003826f",
+  "0x142929670a0e6e70",
+  "0x27b70a8546d22ffc",
+  "0x2e1b21385c26c926",
+  "0x4d2c6dfc5ac42aed",
+  "0x53380d139d95b3df",
+  "0x650a73548baf63de",
+  "0x766a0abb3c77b2a8",
+  "0x81c2c92e47edaee6",
+  "0x92722c851482353b",
+  "0xa2bfe8a14cf10364",
+  "0xa81a664bbc423001",
+  "0xc24b8b70d0f89791",
+  "0xc76c51a30654be30",
+  "0xd192e819d6ef5218",
+  "0xd69906245565a910",
+  "0xf40e35855771202a",
+  "0x106aa07032bbd1b8",
+  "0x19a4c116b8d2d0c8",
+  "0x1e376c085141ab53",
+  "0x2748774cdf8eeb99",
+  "0x34b0bcb5e19b48a8",
+  "0x391c0cb3c5c95a63",
+  "0x4ed8aa4ae3418acb",
+  "0x5b9cca4f7763e373",
+  "0x682e6ff3d6b2b8a3",
+  "0x748f82ee5defb2fc",
+  "0x78a5636f43172f60",
+  "0x84c87814a1f0ab72",
+  "0x8cc702081a6439ec",
+  "0x90befffa23631e28",
+  "0xa4506cebde82bde9",
+  "0xbef9a3f7b2c67915",
+  "0xc67178f2e372532b",
+  "0xca273eceea26619c",
+  "0xd186b8c721c0c207",
+  "0xeada7dd6cde0eb1e",
+  "0xf57d4f7fee6ed178",
+  "0x06f067aa72176fba",
+  "0x0a637dc5a2c898a6",
+  "0x113f9804bef90dae",
+  "0x1b710b35131c471b",
+  "0x28db77f523047d84",
+  "0x32caab7b40c72493",
+  "0x3c9ebe0a15c9bebc",
+  "0x431d67c49c100d4c",
+  "0x4cc5d4becb3e42b6",
+  "0x597f299cfc657e2a",
+  "0x5fcb6fab3ad6faec",
+  "0x6c44198c4a475817"
+].map((n) => BigInt(n))))();
+var SHA512_Kh2 = /* @__PURE__ */ (() => K5122[0])();
+var SHA512_Kl2 = /* @__PURE__ */ (() => K5122[1])();
+var SHA512_W_H2 = /* @__PURE__ */ new Uint32Array(80);
+var SHA512_W_L2 = /* @__PURE__ */ new Uint32Array(80);
 var SHA2_64B = class extends HashMD2 {
-  // Chaining value as sixteen high/low u32 halves: Ah, Al, Bh, Bl, ..., Hh, Hl. The shared
-  // compressor updates it in place, so `process()` copies no state in or out. Int32Array matches
-  // the compressor's other callers (one element type at every call site).
-  S;
+  // We cannot use array here since array allows indexing by variable
+  // which means optimizer/compiler cannot use registers.
+  // h -- high 32 bits, l -- low 32 bits
+  // Numeric initializers matter: starting the fields as `undefined` changes
+  // V8's field representation and slows hashing down (measured on sha256).
+  Ah = 0;
+  Al = 0;
+  Bh = 0;
+  Bl = 0;
+  Ch = 0;
+  Cl = 0;
+  Dh = 0;
+  Dl = 0;
+  Eh = 0;
+  El = 0;
+  Fh = 0;
+  Fl = 0;
+  Gh = 0;
+  Gl = 0;
+  Hh = 0;
+  Hl = 0;
   constructor(outputLen, IV) {
     super(128, outputLen, 16, false);
-    this.S = new Int32Array(IV);
+    this.Ah = IV[0] | 0;
+    this.Al = IV[1] | 0;
+    this.Bh = IV[2] | 0;
+    this.Bl = IV[3] | 0;
+    this.Ch = IV[4] | 0;
+    this.Cl = IV[5] | 0;
+    this.Dh = IV[6] | 0;
+    this.Dl = IV[7] | 0;
+    this.Eh = IV[8] | 0;
+    this.El = IV[9] | 0;
+    this.Fh = IV[10] | 0;
+    this.Fl = IV[11] | 0;
+    this.Gh = IV[12] | 0;
+    this.Gl = IV[13] | 0;
+    this.Hh = IV[14] | 0;
+    this.Hl = IV[15] | 0;
   }
+  // prettier-ignore
   get() {
-    return this.S;
+    const { Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl } = this;
+    return [Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl];
+  }
+  // prettier-ignore
+  set(Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl) {
+    this.Ah = Ah | 0;
+    this.Al = Al | 0;
+    this.Bh = Bh | 0;
+    this.Bl = Bl | 0;
+    this.Ch = Ch | 0;
+    this.Cl = Cl | 0;
+    this.Dh = Dh | 0;
+    this.Dl = Dl | 0;
+    this.Eh = Eh | 0;
+    this.El = El | 0;
+    this.Fh = Fh | 0;
+    this.Fl = Fl | 0;
+    this.Gh = Gh | 0;
+    this.Gl = Gl | 0;
+    this.Hh = Hh | 0;
+    this.Hl = Hl | 0;
   }
   _cloneInto(to) {
-    (to ||= new this.constructor()).S.set(this.S);
+    (to ||= new this.constructor()).set(...this.get());
     return this._cloneIntoMeta(to);
   }
   process(view, offset) {
-    for (let i = 0; i < 16; i++, offset += 8) {
+    for (let i = 0; i < 16; i++, offset += 4) {
       SHA512_W_H2[i] = view.getUint32(offset);
-      SHA512_W_L2[i] = view.getUint32(offset + 4);
+      SHA512_W_L2[i] = view.getUint32(offset += 4);
     }
-    sha512Compress(this.S, SHA512_W_H2, SHA512_W_L2);
+    for (let i = 16; i < 80; i++) {
+      const W15h = SHA512_W_H2[i - 15] | 0;
+      const W15l = SHA512_W_L2[i - 15] | 0;
+      const s0h = rotrSH2(W15h, W15l, 1) ^ rotrSH2(W15h, W15l, 8) ^ shrSH2(W15h, W15l, 7);
+      const s0l = rotrSL2(W15h, W15l, 1) ^ rotrSL2(W15h, W15l, 8) ^ shrSL2(W15h, W15l, 7);
+      const W2h = SHA512_W_H2[i - 2] | 0;
+      const W2l = SHA512_W_L2[i - 2] | 0;
+      const s1h = rotrSH2(W2h, W2l, 19) ^ rotrBH2(W2h, W2l, 61) ^ shrSH2(W2h, W2l, 6);
+      const s1l = rotrSL2(W2h, W2l, 19) ^ rotrBL2(W2h, W2l, 61) ^ shrSL2(W2h, W2l, 6);
+      const SUMl = add4L2(s0l, s1l, SHA512_W_L2[i - 7], SHA512_W_L2[i - 16]);
+      const SUMh = add4H2(SUMl, s0h, s1h, SHA512_W_H2[i - 7], SHA512_W_H2[i - 16]);
+      SHA512_W_H2[i] = SUMh | 0;
+      SHA512_W_L2[i] = SUMl | 0;
+    }
+    let { Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl } = this;
+    for (let i = 0; i < 80; i++) {
+      const sigma1h = rotrSH2(Eh, El, 14) ^ rotrSH2(Eh, El, 18) ^ rotrBH2(Eh, El, 41);
+      const sigma1l = rotrSL2(Eh, El, 14) ^ rotrSL2(Eh, El, 18) ^ rotrBL2(Eh, El, 41);
+      const CHIh = Eh & Fh ^ ~Eh & Gh;
+      const CHIl = El & Fl ^ ~El & Gl;
+      const T1ll = add5L2(Hl, sigma1l, CHIl, SHA512_Kl2[i], SHA512_W_L2[i]);
+      const T1h = add5H2(T1ll, Hh, sigma1h, CHIh, SHA512_Kh2[i], SHA512_W_H2[i]);
+      const T1l = T1ll | 0;
+      const sigma0h = rotrSH2(Ah, Al, 28) ^ rotrBH2(Ah, Al, 34) ^ rotrBH2(Ah, Al, 39);
+      const sigma0l = rotrSL2(Ah, Al, 28) ^ rotrBL2(Ah, Al, 34) ^ rotrBL2(Ah, Al, 39);
+      const MAJh = Ah & Bh ^ Ah & Ch ^ Bh & Ch;
+      const MAJl = Al & Bl ^ Al & Cl ^ Bl & Cl;
+      Hh = Gh | 0;
+      Hl = Gl | 0;
+      Gh = Fh | 0;
+      Gl = Fl | 0;
+      Fh = Eh | 0;
+      Fl = El | 0;
+      ({ h: Eh, l: El } = add2(Dh | 0, Dl | 0, T1h | 0, T1l | 0));
+      Dh = Ch | 0;
+      Dl = Cl | 0;
+      Ch = Bh | 0;
+      Cl = Bl | 0;
+      Bh = Ah | 0;
+      Bl = Al | 0;
+      const All = add3L2(T1l, sigma0l, MAJl);
+      Ah = add3H2(All, T1h, sigma0h, MAJh);
+      Al = All | 0;
+    }
+    ({ h: Ah, l: Al } = add2(this.Ah | 0, this.Al | 0, Ah | 0, Al | 0));
+    ({ h: Bh, l: Bl } = add2(this.Bh | 0, this.Bl | 0, Bh | 0, Bl | 0));
+    ({ h: Ch, l: Cl } = add2(this.Ch | 0, this.Cl | 0, Ch | 0, Cl | 0));
+    ({ h: Dh, l: Dl } = add2(this.Dh | 0, this.Dl | 0, Dh | 0, Dl | 0));
+    ({ h: Eh, l: El } = add2(this.Eh | 0, this.El | 0, Eh | 0, El | 0));
+    ({ h: Fh, l: Fl } = add2(this.Fh | 0, this.Fl | 0, Fh | 0, Fl | 0));
+    ({ h: Gh, l: Gl } = add2(this.Gh | 0, this.Gl | 0, Gh | 0, Gl | 0));
+    ({ h: Hh, l: Hl } = add2(this.Hh | 0, this.Hl | 0, Hh | 0, Hl | 0));
+    this.set(Ah, Al, Bh, Bl, Ch, Cl, Dh, Dl, Eh, El, Fh, Fl, Gh, Gl, Hh, Hl);
   }
   roundClean() {
     clean2(SHA512_W_H2, SHA512_W_L2);
   }
   destroy() {
     this.destroyed = true;
-    clean2(this.buffer, this.S);
+    clean2(this.buffer);
+    this.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   }
 };
 var _SHA512 = class extends SHA2_64B {
@@ -90634,13 +89470,13 @@ var _SHA512 = class extends SHA2_64B {
     super(64, SHA512_IV2);
   }
 };
-var sha2562 = /* @__PURE__ */ sha256Wrap(
-  /* @__PURE__ */ _createHasher(() => new _SHA256(), /* @__PURE__ */ oidNist(1)),
-  SHA256_IV2
+var sha2562 = /* @__PURE__ */ createHasher2(
+  () => new _SHA256(),
+  /* @__PURE__ */ oidNist(1)
 );
-var sha5122 = /* @__PURE__ */ sha512Wrap(
-  /* @__PURE__ */ _createHasher(() => new _SHA512(), /* @__PURE__ */ oidNist(3)),
-  SHA512_IV2
+var sha5122 = /* @__PURE__ */ createHasher2(
+  () => new _SHA512(),
+  /* @__PURE__ */ oidNist(3)
 );
 
 // node_modules/@noble/curves/utils.js
@@ -90655,25 +89491,9 @@ function aarray(item, title, inner = () => {
 var abytes3 = (value, length, title) => abytes2(value, length, title);
 var anumber3 = anumber2;
 function aobject2(value, title = "object") {
-  if (value === null || typeof value !== "object" || Array.isArray(value) || ArrayBuffer.isView(value) || Object.prototype.toString.call(value) !== "[object Object]")
+  if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new TypeError(title === "object" ? "expected valid options object" : `"${title}" expected object, got type=${typeof value}`);
   return value;
-}
-var hasOwn2 = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-function _getOwnOption(options, key) {
-  const o = options;
-  if (hasOwn2(o, key))
-    return options[key];
-  if (!(key in o))
-    return void 0;
-  for (let p = Object.getPrototypeOf(o); p !== null; p = Object.getPrototypeOf(p)) {
-    if (!hasOwn2(p, key))
-      continue;
-    if (p === Object.prototype)
-      return void 0;
-    throw new TypeError(`param "${String(key)}" is invalid: expected own property`);
-  }
-  return void 0;
 }
 function afunction(value, title) {
   if (typeof value !== "function")
@@ -90687,7 +89507,7 @@ var randomBytes4 = (bytesLength) => randomBytes3(bytesLength);
 var _0n7 = /* @__PURE__ */ BigInt(0);
 var _1n7 = /* @__PURE__ */ BigInt(1);
 var atitle2 = (title) => title ? `"${title}" ` : "";
-function abool2(value, title = "") {
+function abool(value, title = "") {
   if (typeof value !== "boolean")
     throw new TypeError(atitle2(title) + "expected boolean, got type=" + typeof value);
   return value;
@@ -90754,7 +89574,7 @@ function bitLen2(n) {
   return n === _0n7 ? 0 : n.toString(2).length;
 }
 var bitMask2 = (n) => {
-  anumber3(n, "n");
+  asafenumber(n, "n");
   return (_1n7 << BigInt(n)) - _1n7;
 };
 function validateObject2(object5, fields = {}, optFields = {}, title = "object") {
@@ -90763,15 +89583,9 @@ function validateObject2(object5, fields = {}, optFields = {}, title = "object")
   aobject2(optFields, "optFields");
   function checkField(fieldName, expectedType, isOpt) {
     const label = title === "object" ? `param "${String(fieldName)}"` : `"${title}.${String(fieldName)}"`;
-    let val;
-    if (!isOpt && expectedType === "function") {
-      val = object5[fieldName];
-    } else {
-      try {
-        val = _getOwnOption(object5, fieldName);
-      } catch {
-        throw new TypeError(`${label} is invalid: expected own property`);
-      }
+    const val = object5[fieldName];
+    if (!Object.hasOwn(object5, fieldName) && (isOpt ? val !== void 0 : expectedType !== "function")) {
+      throw new TypeError(`${label} is invalid: expected own property`);
     }
     if (isOpt && val === void 0)
       return;
@@ -91028,7 +89842,7 @@ function validateField2(field) {
 function FpInvertBatch2(Fp2, nums, passZero = false) {
   validateField2(Fp2);
   aarray(nums, "nums");
-  abool2(passZero, "passZero");
+  abool(passZero, "passZero");
   const F = Fp2;
   const inverted = new Array(nums.length).fill(passZero ? F.ZERO : void 0);
   const multipliedAcc = nums.reduce((acc, num, i) => {
@@ -91088,28 +89902,18 @@ var _Field = class {
       throw new Error("invalid field: expected ORDER > 1, got " + ORDER);
     let _nbitLength = void 0;
     this.isLE = false;
-    validateObject2(opts, {}, {
-      BITS: "number",
-      sqrt: "function",
-      isLE: "boolean",
-      allowedLengths: "object",
-      modFromBytes: "boolean"
-    });
-    const BITS = _getOwnOption(opts, "BITS");
-    const sqrt = _getOwnOption(opts, "sqrt");
-    const isLE3 = _getOwnOption(opts, "isLE");
-    const allowedLengths = _getOwnOption(opts, "allowedLengths");
-    const modFromBytes = _getOwnOption(opts, "modFromBytes");
-    if (typeof BITS === "number")
-      _nbitLength = BITS;
-    if (typeof sqrt === "function")
-      Object.defineProperty(this, "sqrt", { value: sqrt, enumerable: true });
-    if (typeof isLE3 === "boolean")
-      this.isLE = isLE3;
-    if (allowedLengths)
-      this._lengths = Object.freeze(allowedLengths.slice());
-    if (typeof modFromBytes === "boolean")
-      this._mod = modFromBytes;
+    if (opts != null && typeof opts === "object") {
+      if (typeof opts.BITS === "number")
+        _nbitLength = opts.BITS;
+      if (typeof opts.sqrt === "function")
+        Object.defineProperty(this, "sqrt", { value: opts.sqrt, enumerable: true });
+      if (typeof opts.isLE === "boolean")
+        this.isLE = opts.isLE;
+      if (opts.allowedLengths)
+        this._lengths = Object.freeze(opts.allowedLengths.slice());
+      if (typeof opts.modFromBytes === "boolean")
+        this._mod = opts.modFromBytes;
+    }
     const { nBitLength, nByteLength } = nLength2(ORDER, _nbitLength);
     if (nByteLength > 2048)
       throw new Error("invalid field: expected ORDER of <= 2048 bytes");
@@ -91187,7 +89991,6 @@ var _Field = class {
   }
   fromBytes(bytes, skipValidation = false) {
     abytes3(bytes);
-    abool2(skipValidation, "skipValidation");
     const { _lengths: allowedLengths, BYTES, isLE: isLE3, ORDER, _mod: modFromBytes } = this;
     if (allowedLengths) {
       if (bytes.length < 1 || !allowedLengths.includes(bytes.length) || bytes.length > BYTES) {
@@ -91215,7 +90018,7 @@ var _Field = class {
   // We can't move this out because Fp6, Fp12 implement it
   // and it's unclear what to return in there.
   cmov(a, b, condition) {
-    abool2(condition, "condition");
+    abool(condition, "condition");
     return condition ? b : a;
   }
 };
@@ -91251,14 +90054,13 @@ function normalizeZ2(c, points) {
   return points.map((p, i) => c.fromAffine(p.toAffine(invertedZs[i])));
 }
 function validateW2(W, bits, min = 1) {
-  anumber3(W, "windowSize");
-  if (W < min || W > bits)
-    throw new RangeError("invalid window size, expected [" + min + ".." + bits + "], got W=" + W);
+  if (!Number.isSafeInteger(W) || W < min || W > bits)
+    throw new Error("invalid window size, expected [" + min + ".." + bits + "], got W=" + W);
 }
 function validateTableBytes(numPoints, fpBytes) {
   const bytes = numPoints * (4 * fpBytes + 128);
   if (bytes > TABLE_BYTES_MAX)
-    throw new RangeError("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
+    throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
 }
 function probeRandomBytes(randomBytes13, length) {
   if (randomBytes13 === void 0)
@@ -91563,7 +90365,7 @@ var ScalarMultiplier = class {
 function mulAddUnsafe(c, points, scalars, allowOversized = false) {
   validatePointCons(c);
   validateMSMPoints2(points, c);
-  abool2(allowOversized, "allowOversized");
+  abool(allowOversized, "allowOversized");
   validateMSMScalars2(scalars, c.Fn, allowOversized ? c.Fn.ORDER ** _4n3 : void 0);
   if (points.length !== scalars.length)
     throw new Error("arrays of points and scalars must have equal length");
@@ -91589,25 +90391,20 @@ function createCurveFields(type, CURVE, curveOpts = {}, FpFnLE) {
   if (!CURVE || typeof CURVE !== "object")
     throw new Error(`expected valid ${type} CURVE object`);
   validateObject2(curveOpts);
-  const _b = type === "weierstrass" ? "b" : "d";
-  const own2 = {};
-  for (const p of ["p", "n", "h", "Gx", "Gy", "a", _b]) {
-    const val = _getOwnOption(CURVE, p);
-    if (val !== void 0)
-      own2[p] = val;
-  }
   for (const p of ["p", "n", "h"]) {
-    const val = own2[p];
+    const val = CURVE[p];
     if (!(isPosBig2(val) && val !== _0n9))
       throw new Error(`CURVE.${p} must be positive bigint`);
   }
-  const Fp2 = createField2(own2.p, _getOwnOption(curveOpts, "Fp"), FpFnLE);
-  const Fn2 = createField2(own2.n, _getOwnOption(curveOpts, "Fn"), FpFnLE);
-  for (const p of ["Gx", "Gy", "a", _b]) {
-    if (!Fp2.isValid(own2[p]))
+  const Fp2 = createField2(CURVE.p, curveOpts.Fp, FpFnLE);
+  const Fn2 = createField2(CURVE.n, curveOpts.Fn, FpFnLE);
+  const _b = type === "weierstrass" ? "b" : "d";
+  const params = ["Gx", "Gy", "a", _b];
+  for (const p of params) {
+    if (!Fp2.isValid(CURVE[p]))
       throw new Error(`CURVE.${p} must be valid field element of CURVE.Fp`);
   }
-  CURVE = Object.freeze({ ...CURVE, ...own2 });
+  CURVE = Object.freeze(Object.assign({}, CURVE));
   return { CURVE, Fp: Fp2, Fn: Fn2 };
 }
 function createKeygen(randomSecretKey, getPublicKey) {
@@ -91631,9 +90428,9 @@ function isEdValidXY2(Fp2, CURVE, x, y) {
   return Fp2.eql(left, right);
 }
 function edwards2(params, extraOpts = {}) {
-  validateObject2(extraOpts, {}, { FpFnLE: "boolean" }, "extraOpts");
+  validateObject2(extraOpts, {}, {}, "extraOpts");
   const opts = extraOpts;
-  const validated = createCurveFields("edwards", params, opts, _getOwnOption(opts, "FpFnLE"));
+  const validated = createCurveFields("edwards", params, opts, opts.FpFnLE);
   const { Fp: Fp2, Fn: Fn2 } = validated;
   let CURVE = validated.CURVE;
   const { h: cofactor } = CURVE;
@@ -91642,31 +90439,26 @@ function edwards2(params, extraOpts = {}) {
   if (FpLegendre2(Fp2, CURVE.d) !== -1)
     throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
   validateObject2(opts, {}, { uvRatio: "function", randomBytes: "function" });
-  const randomBytes13 = _getOwnOption(opts, "randomBytes") ?? randomBytes4;
-  const uvRatioOpt = _getOwnOption(opts, "uvRatio");
+  const randomBytes13 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
   const MASK = _2n6 << BigInt(Fp2.BYTES * 8) - _1n10;
-  if (!Fp2.isLE)
-    throw new RangeError("edwards: Fp must be little-endian");
-  if (Fp2.ORDER >= MASK >> _1n10)
-    throw new RangeError("edwards: Fp needs a spare top bit for the sign of x, use wider Fp");
   function isOdd(n) {
     if (!Fp2.isOdd)
       throw new Error("Field does not have .isOdd()");
     return Fp2.isOdd(n);
   }
-  const uvRatio3 = uvRatioOpt === void 0 ? (u, v) => {
+  const uvRatio3 = opts.uvRatio === void 0 ? (u, v) => {
     try {
       return { isValid: true, value: Fp2.sqrt(Fp2.div(u, v)) };
     } catch (e) {
       return { isValid: false, value: _0n10 };
     }
-  } : uvRatioOpt;
+  } : opts.uvRatio;
   if (!isEdValidXY2(Fp2, CURVE, CURVE.Gx, CURVE.Gy))
     throw new Error("bad curve params: generator point");
   const mulA = Fp2.eql(CURVE.a, Fp2.neg(Fp2.ONE)) ? (x) => Fp2.neg(x) : Fp2.eql(CURVE.a, Fp2.ONE) ? (x) => x : (x) => Fp2.mul(CURVE.a, x);
   function acoord(title, n, banZero = false) {
     const min = banZero ? _1n10 : _0n10;
-    aInRange2("coordinate " + title, n, min, Fp2.ORDER);
+    aInRange2("coordinate " + title, n, min, MASK);
     return n;
   }
   function aedpoint(other) {
@@ -91710,7 +90502,7 @@ function edwards2(params, extraOpts = {}) {
       const len = Fp2.BYTES;
       const { a, d } = CURVE;
       bytes = copyBytes3(abytes3(bytes, len, "point"));
-      abool2(zip215, "zip215");
+      abool(zip215, "zip215");
       const normed = copyBytes3(bytes);
       const lastByte = bytes[len - 1];
       normed[len - 1] = lastByte & ~128;
@@ -91722,14 +90514,14 @@ function edwards2(params, extraOpts = {}) {
       const v = Fp2.sub(Fp2.mulN(d, y2), a);
       let { isValid, value: x } = uvRatio3(u, v);
       if (!isValid)
-        throw new RangeError("bad point: invalid y coordinate");
+        throw new Error("bad point: invalid y coordinate");
       const isXOdd = isOdd(x);
       const isLastByteOdd = (lastByte & 128) !== 0;
       if (!zip215 && Fp2.is0(x) && isLastByteOdd)
-        throw new RangeError("bad point: x=0 and x_0=1");
+        throw new Error("bad point: x=0 and x_0=1");
       if (isLastByteOdd !== isXOdd)
         x = Fp2.neg(x);
-      return Point.fromAffine({ x, y: zip215 ? Fp2.create(y) : y });
+      return Point.fromAffine({ x, y });
     }
     static fromHex(hex3, zip215 = false) {
       return Point.fromBytes(hexToBytes3(hex3), zip215);
@@ -91741,7 +90533,6 @@ function edwards2(params, extraOpts = {}) {
       return this.toAffine().y;
     }
     precompute(windowSize = 6, isLazy = true) {
-      abool2(isLazy, "isLazy");
       wnaf.setWindowSize(this, windowSize);
       if (!isLazy)
         this.multiply(_2n6);
@@ -91752,7 +90543,7 @@ function edwards2(params, extraOpts = {}) {
       const p = this;
       const { a, d } = CURVE;
       if (p.is0())
-        throw new RangeError("bad point: ZERO");
+        throw new Error("bad point: ZERO");
       const { X, Y, Z, T } = p;
       const X2 = Fp2.sqr(X);
       const Y2 = Fp2.sqr(Y);
@@ -91762,11 +90553,11 @@ function edwards2(params, extraOpts = {}) {
       const left = Fp2.mul(Fp2.add(aX2, Y2), Z2);
       const right = Fp2.add(Z4, Fp2.mul(d, Fp2.mul(X2, Y2)));
       if (!Fp2.eql(left, right))
-        throw new RangeError("bad point: equation left != right (1)");
+        throw new Error("bad point: equation left != right (1)");
       const XY = Fp2.mul(X, Y);
       const ZT = Fp2.mul(Z, T);
       if (!Fp2.eql(XY, ZT))
-        throw new RangeError("bad point: equation left != right (2)");
+        throw new Error("bad point: equation left != right (2)");
     }
     // Compare one point to another.
     equals(other) {
@@ -91943,16 +90734,7 @@ function validateOpts2(curve) {
     randomBytes: "function",
     scalarMultBase: "function"
   });
-  const c = curve;
-  return Object.freeze({
-    ...c,
-    P: c.P,
-    type: c.type,
-    adjustScalarBytes: c.adjustScalarBytes,
-    powPminus2: c.powPminus2,
-    randomBytes: _getOwnOption(c, "randomBytes"),
-    scalarMultBase: _getOwnOption(c, "scalarMultBase")
-  });
+  return Object.freeze({ ...curve });
 }
 function montgomery2(curveDef) {
   const CURVE = validateOpts2(curveDef);
@@ -92016,7 +90798,7 @@ function montgomery2(curveDef) {
     aInRange2("u", u, _0n11, P);
     aInRange2("scalar", scalar, minScalar, maxScalar);
     const k = scalar;
-    const x_1 = P + u;
+    const x_1 = u;
     let x_2 = _1n11;
     let z_2 = _0n11;
     let x_3 = u;
@@ -92552,17 +91334,282 @@ function raiseInv() {
 }
 
 // node_modules/@noble/hashes/_blake.js
-var BSIGMA = /* @__PURE__ */ (() => {
-  const hex3 = "0123456789abcdefea489fd61c02b753b8c052fdae3671947931dcbe265a40f8905724afe1bc683d2c6a0b834d75fe19c51fed4a0763928bdb7ec13950f4862a6fe9b308c2d714a5a2847615fb9e3cd0";
-  const t = new Uint8Array(256);
-  for (let i = 0; i < 256; i++)
-    t[i] = parseInt(hex3[i % 160], 16);
-  return t;
-})();
+var BSIGMA = /* @__PURE__ */ Uint8Array.from([
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  14,
+  10,
+  4,
+  8,
+  9,
+  15,
+  13,
+  6,
+  1,
+  12,
+  0,
+  2,
+  11,
+  7,
+  5,
+  3,
+  11,
+  8,
+  12,
+  0,
+  5,
+  2,
+  15,
+  13,
+  10,
+  14,
+  3,
+  6,
+  7,
+  1,
+  9,
+  4,
+  7,
+  9,
+  3,
+  1,
+  13,
+  12,
+  11,
+  14,
+  2,
+  6,
+  5,
+  10,
+  4,
+  0,
+  15,
+  8,
+  9,
+  0,
+  5,
+  7,
+  2,
+  4,
+  10,
+  15,
+  14,
+  1,
+  11,
+  12,
+  6,
+  8,
+  3,
+  13,
+  2,
+  12,
+  6,
+  10,
+  0,
+  11,
+  8,
+  3,
+  4,
+  13,
+  7,
+  5,
+  15,
+  14,
+  1,
+  9,
+  12,
+  5,
+  1,
+  15,
+  14,
+  13,
+  4,
+  10,
+  0,
+  7,
+  6,
+  3,
+  9,
+  2,
+  8,
+  11,
+  13,
+  11,
+  7,
+  14,
+  12,
+  1,
+  3,
+  9,
+  5,
+  0,
+  15,
+  4,
+  8,
+  6,
+  2,
+  10,
+  6,
+  15,
+  14,
+  9,
+  11,
+  3,
+  0,
+  8,
+  12,
+  2,
+  13,
+  7,
+  1,
+  4,
+  10,
+  5,
+  10,
+  2,
+  8,
+  4,
+  7,
+  6,
+  1,
+  5,
+  15,
+  11,
+  9,
+  14,
+  3,
+  12,
+  13,
+  0,
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  14,
+  10,
+  4,
+  8,
+  9,
+  15,
+  13,
+  6,
+  1,
+  12,
+  0,
+  2,
+  11,
+  7,
+  5,
+  3,
+  // Blake1, unused in others
+  11,
+  8,
+  12,
+  0,
+  5,
+  2,
+  15,
+  13,
+  10,
+  14,
+  3,
+  6,
+  7,
+  1,
+  9,
+  4,
+  7,
+  9,
+  3,
+  1,
+  13,
+  12,
+  11,
+  14,
+  2,
+  6,
+  5,
+  10,
+  4,
+  0,
+  15,
+  8,
+  9,
+  0,
+  5,
+  7,
+  2,
+  4,
+  10,
+  15,
+  14,
+  1,
+  11,
+  12,
+  6,
+  8,
+  3,
+  13,
+  2,
+  12,
+  6,
+  10,
+  0,
+  11,
+  8,
+  3,
+  4,
+  13,
+  7,
+  5,
+  15,
+  14,
+  1,
+  9
+]);
+function G1s(a, b, c, d, x) {
+  a = a + b + x | 0;
+  d = rotr2(d ^ a, 16);
+  c = c + d | 0;
+  b = rotr2(b ^ c, 12);
+  return { a, b, c, d };
+}
+function G2s(a, b, c, d, x) {
+  a = a + b + x | 0;
+  d = rotr2(d ^ a, 8);
+  c = c + d | 0;
+  b = rotr2(b ^ c, 7);
+  return { a, b, c, d };
+}
 
 // node_modules/@noble/hashes/blake2.js
-var B2_KEYS = ["dkLen", "key", "salt", "personalization"];
-var B2B_IV = /* @__PURE__ */ Int32Array.from([
+var B2B_IV = /* @__PURE__ */ Uint32Array.from([
   4089235720,
   1779033703,
   2227873595,
@@ -92580,13 +91627,59 @@ var B2B_IV = /* @__PURE__ */ Int32Array.from([
   327033209,
   1541459225
 ]);
-var BSIGMA2 = /* @__PURE__ */ (() => {
-  const t = new Uint8Array(192);
-  for (let i = 0; i < 192; i++)
-    t[i] = BSIGMA[i] << 1;
-  return t;
-})();
-var swapWordsIfBE = swap32IfBE;
+var BBUF = /* @__PURE__ */ new Uint32Array(32);
+function G1b(a, b, c, d, msg, x) {
+  const Xl = msg[x], Xh = msg[x + 1];
+  let Al = BBUF[2 * a], Ah = BBUF[2 * a + 1];
+  let Bl = BBUF[2 * b], Bh = BBUF[2 * b + 1];
+  let Cl = BBUF[2 * c], Ch = BBUF[2 * c + 1];
+  let Dl = BBUF[2 * d], Dh = BBUF[2 * d + 1];
+  const ll = add3L2(Al, Bl, Xl);
+  Ah = add3H2(ll, Ah, Bh, Xh);
+  Al = ll | 0;
+  let xh = Dh ^ Ah, xl = Dl ^ Al;
+  Dh = rotr32H(xh, xl);
+  Dl = rotr32L(xh, xl);
+  ({ h: Ch, l: Cl } = add2(Ch, Cl, Dh, Dl));
+  xh = Bh ^ Ch;
+  xl = Bl ^ Cl;
+  Bh = rotrSH2(xh, xl, 24);
+  Bl = rotrSL2(xh, xl, 24);
+  BBUF[2 * a] = Al;
+  BBUF[2 * a + 1] = Ah;
+  BBUF[2 * b] = Bl;
+  BBUF[2 * b + 1] = Bh;
+  BBUF[2 * c] = Cl;
+  BBUF[2 * c + 1] = Ch;
+  BBUF[2 * d] = Dl;
+  BBUF[2 * d + 1] = Dh;
+}
+function G2b(a, b, c, d, msg, x) {
+  const Xl = msg[x], Xh = msg[x + 1];
+  let Al = BBUF[2 * a], Ah = BBUF[2 * a + 1];
+  let Bl = BBUF[2 * b], Bh = BBUF[2 * b + 1];
+  let Cl = BBUF[2 * c], Ch = BBUF[2 * c + 1];
+  let Dl = BBUF[2 * d], Dh = BBUF[2 * d + 1];
+  const ll = add3L2(Al, Bl, Xl);
+  Ah = add3H2(ll, Ah, Bh, Xh);
+  Al = ll | 0;
+  let xh = Dh ^ Ah, xl = Dl ^ Al;
+  Dh = rotrSH2(xh, xl, 16);
+  Dl = rotrSL2(xh, xl, 16);
+  ({ h: Ch, l: Cl } = add2(Ch, Cl, Dh, Dl));
+  xh = Bh ^ Ch;
+  xl = Bl ^ Cl;
+  Bh = rotrBH2(xh, xl, 63);
+  Bl = rotrBL2(xh, xl, 63);
+  BBUF[2 * a] = Al;
+  BBUF[2 * a + 1] = Ah;
+  BBUF[2 * b] = Bl;
+  BBUF[2 * b + 1] = Bh;
+  BBUF[2 * c] = Cl;
+  BBUF[2 * c + 1] = Ch;
+  BBUF[2 * d] = Dl;
+  BBUF[2 * d + 1] = Dh;
+}
 function checkBlake2Opts(outputLen, opts = {}, keyLen, saltLen, persLen) {
   anumber2(keyLen);
   if (outputLen <= 0 || outputLen > keyLen)
@@ -92600,10 +91693,8 @@ function checkBlake2Opts(outputLen, opts = {}, keyLen, saltLen, persLen) {
     abytes2(personalization, persLen, "personalization");
 }
 var _BLAKE2 = class {
-  S;
   buffer;
   buffer32;
-  words;
   finished = false;
   destroyed = false;
   length = 0;
@@ -92611,14 +91702,13 @@ var _BLAKE2 = class {
   blockLen;
   outputLen;
   canXOF = false;
-  constructor(blockLen, outputLen, words) {
+  constructor(blockLen, outputLen) {
     anumber2(blockLen);
     anumber2(outputLen);
     this.blockLen = blockLen;
     this.outputLen = outputLen;
     this.buffer = new Uint8Array(blockLen);
-    this.words = words || Uint32Array;
-    this.buffer32 = new this.words(this.buffer.buffer, 0, blockLen >>> 2);
+    this.buffer32 = u32(this.buffer);
   }
   update(data2) {
     aexists2(this);
@@ -92629,21 +91719,21 @@ var _BLAKE2 = class {
     const buf = data2.buffer;
     for (let pos = 0; pos < len; ) {
       if (this.pos === blockLen) {
-        swapWordsIfBE(buffer32);
+        swap32IfBE(buffer32);
         this.compress(buffer32, 0, false);
-        swapWordsIfBE(buffer32);
+        swap32IfBE(buffer32);
         this.pos = 0;
       }
       const take = Math.min(blockLen - this.pos, len - pos);
       const dataOffset = offset + pos;
       if (take === blockLen && !(dataOffset % 4) && pos + take < len) {
-        const data32 = new this.words(buf, dataOffset, Math.floor((len - pos) / 4));
-        swapWordsIfBE(data32);
+        const data32 = new Uint32Array(buf, dataOffset, Math.floor((len - pos) / 4));
+        swap32IfBE(data32);
         for (let pos32 = 0; pos + blockLen < len; pos32 += buffer32.length, pos += blockLen) {
           this.length += blockLen;
           this.compress(data32, pos32, false);
         }
-        swapWordsIfBE(data32);
+        swap32IfBE(data32);
         continue;
       }
       buffer2.set(pos === 0 && take === len ? data2 : data2.subarray(pos, pos + take), this.pos);
@@ -92661,9 +91751,9 @@ var _BLAKE2 = class {
     const { pos, buffer32 } = this;
     this.finished = true;
     this.buffer.fill(0, pos);
-    swapWordsIfBE(buffer32);
+    swap32IfBE(buffer32);
     this.compress(buffer32, 0, true);
-    swapWordsIfBE(buffer32);
+    swap32IfBE(buffer32);
     const state = this.get();
     const out32 = out === this.buffer ? buffer32 : u32(out);
     const full = Math.floor(this.outputLen / 4);
@@ -92687,8 +91777,7 @@ var _BLAKE2 = class {
   _cloneInto(to) {
     const { buffer: buffer2, length, finished, destroyed, outputLen, pos } = this;
     to ||= new this.constructor({ dkLen: outputLen });
-    if (this.S)
-      to.S.set(this.S);
+    to.set(...this.get());
     to.buffer.set(buffer2);
     to.destroyed = destroyed;
     to.finished = finished;
@@ -92703,11 +91792,26 @@ var _BLAKE2 = class {
 };
 var _BLAKE2b = class extends _BLAKE2 {
   // Same IV words as SHA-512 / BLAKE2b, encoded as LE u32 low/high halves.
-  S = B2B_IV.slice();
+  v0l = B2B_IV[0] | 0;
+  v0h = B2B_IV[1] | 0;
+  v1l = B2B_IV[2] | 0;
+  v1h = B2B_IV[3] | 0;
+  v2l = B2B_IV[4] | 0;
+  v2h = B2B_IV[5] | 0;
+  v3l = B2B_IV[6] | 0;
+  v3h = B2B_IV[7] | 0;
+  v4l = B2B_IV[8] | 0;
+  v4h = B2B_IV[9] | 0;
+  v5l = B2B_IV[10] | 0;
+  v5h = B2B_IV[11] | 0;
+  v6l = B2B_IV[12] | 0;
+  v6h = B2B_IV[13] | 0;
+  v7l = B2B_IV[14] | 0;
+  v7h = B2B_IV[15] | 0;
   constructor(opts = {}) {
-    opts = checkOpts({}, opts, "opts", B2_KEYS);
+    opts = checkOpts({}, opts);
     const olen = opts.dkLen === void 0 ? 64 : opts.dkLen;
-    super(128, olen, Int32Array);
+    super(128, olen);
     checkBlake2Opts(olen, opts, 64, 16, 16);
     let { key, personalization, salt } = opts;
     let keyLength2 = 0;
@@ -92715,17 +91819,22 @@ var _BLAKE2b = class extends _BLAKE2 {
       abytes2(key, void 0, "key");
       keyLength2 = key.length;
     }
-    const H = this.S;
-    H[0] ^= this.outputLen | keyLength2 << 8 | 1 << 16 | 1 << 24;
+    this.v0l ^= this.outputLen | keyLength2 << 8 | 1 << 16 | 1 << 24;
     if (salt !== void 0) {
+      abytes2(salt, void 0, "salt");
       const slt = u32(copyBytes2(salt));
-      for (let i = 0; i < 4; i++)
-        H[8 + i] ^= swap8IfBE(slt[i]);
+      this.v4l ^= swap8IfBE(slt[0]);
+      this.v4h ^= swap8IfBE(slt[1]);
+      this.v5l ^= swap8IfBE(slt[2]);
+      this.v5h ^= swap8IfBE(slt[3]);
     }
     if (personalization !== void 0) {
+      abytes2(personalization, void 0, "personalization");
       const pers = u32(copyBytes2(personalization));
-      for (let i = 0; i < 4; i++)
-        H[12 + i] ^= swap8IfBE(pers[i]);
+      this.v6l ^= swap8IfBE(pers[0]);
+      this.v6h ^= swap8IfBE(pers[1]);
+      this.v7l ^= swap8IfBE(pers[2]);
+      this.v7h ^= swap8IfBE(pers[3]);
     }
     if (key !== void 0) {
       const tmp = new Uint8Array(this.blockLen);
@@ -92734,340 +91843,141 @@ var _BLAKE2b = class extends _BLAKE2 {
       clean2(tmp);
     }
   }
-  get() {
-    return this.S;
-  }
-  // BEGIN generated BLAKE2b compression
-  // Generated by test/misc/unrolled-blake2.js from RFC 7693 SIGMA. Do not edit by hand.
-  // Work vector in 32 scalar locals, one round body looped twelve times with pure int32
-  // unsigned-compare carries and pre-doubled BSIGMA2 (avoids float64 carries and divisions).
   // prettier-ignore
-  compress(msg, offset, isLast) {
-    const length = this.length, H = this.S;
-    let v0l = H[0], v0h = H[1];
-    let v1l = H[2], v1h = H[3];
-    let v2l = H[4], v2h = H[5];
-    let v3l = H[6], v3h = H[7];
-    let v4l = H[8], v4h = H[9];
-    let v5l = H[10], v5h = H[11];
-    let v6l = H[12], v6h = H[13];
-    let v7l = H[14], v7h = H[15];
-    let v8l = B2B_IV[0], v8h = B2B_IV[1];
-    let v9l = B2B_IV[2], v9h = B2B_IV[3];
-    let v10l = B2B_IV[4], v10h = B2B_IV[5];
-    let v11l = B2B_IV[6], v11h = B2B_IV[7];
-    let v12l = B2B_IV[8] ^ (length | 0), v12h = B2B_IV[9] ^ (length / 4294967296 | 0);
-    let v13l = B2B_IV[10], v13h = B2B_IV[11];
-    let v14l = isLast ? ~B2B_IV[12] : B2B_IV[12], v14h = isLast ? ~B2B_IV[13] : B2B_IV[13];
-    let v15l = B2B_IV[14], v15h = B2B_IV[15];
-    let xh = 0, xl = 0, m = 0;
-    const S = BSIGMA2;
-    for (let j = 0; j < 192; j += 16) {
-      m = S[j];
-      xl = v0l + v4l | 0;
-      xh = +(xl >>> 0 < v0l >>> 0);
-      v0l = xl + msg[offset + m] | 0;
-      xh = xh + +(v0l >>> 0 < xl >>> 0) | 0;
-      v0h = ((v0h + v4h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v12h ^ v0h;
-      xl = v12l ^ v0l;
-      v12h = xl;
-      v12l = xh;
-      xl = v8l + v12l | 0;
-      v8h = (v8h + v12h | 0) + +(xl >>> 0 < v8l >>> 0) | 0;
-      v8l = xl;
-      xh = v4h ^ v8h;
-      xl = v4l ^ v8l;
-      v4h = xh >>> 24 | xl << 8;
-      v4l = xh << 8 | xl >>> 24;
-      m = S[j + 1];
-      xl = v0l + v4l | 0;
-      xh = +(xl >>> 0 < v0l >>> 0);
-      v0l = xl + msg[offset + m] | 0;
-      xh = xh + +(v0l >>> 0 < xl >>> 0) | 0;
-      v0h = ((v0h + v4h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v12h ^ v0h;
-      xl = v12l ^ v0l;
-      v12h = xh >>> 16 | xl << 16;
-      v12l = xh << 16 | xl >>> 16;
-      xl = v8l + v12l | 0;
-      v8h = (v8h + v12h | 0) + +(xl >>> 0 < v8l >>> 0) | 0;
-      v8l = xl;
-      xh = v4h ^ v8h;
-      xl = v4l ^ v8l;
-      v4h = xh << 1 | xl >>> 31;
-      v4l = xh >>> 31 | xl << 1;
-      m = S[j + 2];
-      xl = v1l + v5l | 0;
-      xh = +(xl >>> 0 < v1l >>> 0);
-      v1l = xl + msg[offset + m] | 0;
-      xh = xh + +(v1l >>> 0 < xl >>> 0) | 0;
-      v1h = ((v1h + v5h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v13h ^ v1h;
-      xl = v13l ^ v1l;
-      v13h = xl;
-      v13l = xh;
-      xl = v9l + v13l | 0;
-      v9h = (v9h + v13h | 0) + +(xl >>> 0 < v9l >>> 0) | 0;
-      v9l = xl;
-      xh = v5h ^ v9h;
-      xl = v5l ^ v9l;
-      v5h = xh >>> 24 | xl << 8;
-      v5l = xh << 8 | xl >>> 24;
-      m = S[j + 3];
-      xl = v1l + v5l | 0;
-      xh = +(xl >>> 0 < v1l >>> 0);
-      v1l = xl + msg[offset + m] | 0;
-      xh = xh + +(v1l >>> 0 < xl >>> 0) | 0;
-      v1h = ((v1h + v5h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v13h ^ v1h;
-      xl = v13l ^ v1l;
-      v13h = xh >>> 16 | xl << 16;
-      v13l = xh << 16 | xl >>> 16;
-      xl = v9l + v13l | 0;
-      v9h = (v9h + v13h | 0) + +(xl >>> 0 < v9l >>> 0) | 0;
-      v9l = xl;
-      xh = v5h ^ v9h;
-      xl = v5l ^ v9l;
-      v5h = xh << 1 | xl >>> 31;
-      v5l = xh >>> 31 | xl << 1;
-      m = S[j + 4];
-      xl = v2l + v6l | 0;
-      xh = +(xl >>> 0 < v2l >>> 0);
-      v2l = xl + msg[offset + m] | 0;
-      xh = xh + +(v2l >>> 0 < xl >>> 0) | 0;
-      v2h = ((v2h + v6h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v14h ^ v2h;
-      xl = v14l ^ v2l;
-      v14h = xl;
-      v14l = xh;
-      xl = v10l + v14l | 0;
-      v10h = (v10h + v14h | 0) + +(xl >>> 0 < v10l >>> 0) | 0;
-      v10l = xl;
-      xh = v6h ^ v10h;
-      xl = v6l ^ v10l;
-      v6h = xh >>> 24 | xl << 8;
-      v6l = xh << 8 | xl >>> 24;
-      m = S[j + 5];
-      xl = v2l + v6l | 0;
-      xh = +(xl >>> 0 < v2l >>> 0);
-      v2l = xl + msg[offset + m] | 0;
-      xh = xh + +(v2l >>> 0 < xl >>> 0) | 0;
-      v2h = ((v2h + v6h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v14h ^ v2h;
-      xl = v14l ^ v2l;
-      v14h = xh >>> 16 | xl << 16;
-      v14l = xh << 16 | xl >>> 16;
-      xl = v10l + v14l | 0;
-      v10h = (v10h + v14h | 0) + +(xl >>> 0 < v10l >>> 0) | 0;
-      v10l = xl;
-      xh = v6h ^ v10h;
-      xl = v6l ^ v10l;
-      v6h = xh << 1 | xl >>> 31;
-      v6l = xh >>> 31 | xl << 1;
-      m = S[j + 6];
-      xl = v3l + v7l | 0;
-      xh = +(xl >>> 0 < v3l >>> 0);
-      v3l = xl + msg[offset + m] | 0;
-      xh = xh + +(v3l >>> 0 < xl >>> 0) | 0;
-      v3h = ((v3h + v7h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v15h ^ v3h;
-      xl = v15l ^ v3l;
-      v15h = xl;
-      v15l = xh;
-      xl = v11l + v15l | 0;
-      v11h = (v11h + v15h | 0) + +(xl >>> 0 < v11l >>> 0) | 0;
-      v11l = xl;
-      xh = v7h ^ v11h;
-      xl = v7l ^ v11l;
-      v7h = xh >>> 24 | xl << 8;
-      v7l = xh << 8 | xl >>> 24;
-      m = S[j + 7];
-      xl = v3l + v7l | 0;
-      xh = +(xl >>> 0 < v3l >>> 0);
-      v3l = xl + msg[offset + m] | 0;
-      xh = xh + +(v3l >>> 0 < xl >>> 0) | 0;
-      v3h = ((v3h + v7h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v15h ^ v3h;
-      xl = v15l ^ v3l;
-      v15h = xh >>> 16 | xl << 16;
-      v15l = xh << 16 | xl >>> 16;
-      xl = v11l + v15l | 0;
-      v11h = (v11h + v15h | 0) + +(xl >>> 0 < v11l >>> 0) | 0;
-      v11l = xl;
-      xh = v7h ^ v11h;
-      xl = v7l ^ v11l;
-      v7h = xh << 1 | xl >>> 31;
-      v7l = xh >>> 31 | xl << 1;
-      m = S[j + 8];
-      xl = v0l + v5l | 0;
-      xh = +(xl >>> 0 < v0l >>> 0);
-      v0l = xl + msg[offset + m] | 0;
-      xh = xh + +(v0l >>> 0 < xl >>> 0) | 0;
-      v0h = ((v0h + v5h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v15h ^ v0h;
-      xl = v15l ^ v0l;
-      v15h = xl;
-      v15l = xh;
-      xl = v10l + v15l | 0;
-      v10h = (v10h + v15h | 0) + +(xl >>> 0 < v10l >>> 0) | 0;
-      v10l = xl;
-      xh = v5h ^ v10h;
-      xl = v5l ^ v10l;
-      v5h = xh >>> 24 | xl << 8;
-      v5l = xh << 8 | xl >>> 24;
-      m = S[j + 9];
-      xl = v0l + v5l | 0;
-      xh = +(xl >>> 0 < v0l >>> 0);
-      v0l = xl + msg[offset + m] | 0;
-      xh = xh + +(v0l >>> 0 < xl >>> 0) | 0;
-      v0h = ((v0h + v5h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v15h ^ v0h;
-      xl = v15l ^ v0l;
-      v15h = xh >>> 16 | xl << 16;
-      v15l = xh << 16 | xl >>> 16;
-      xl = v10l + v15l | 0;
-      v10h = (v10h + v15h | 0) + +(xl >>> 0 < v10l >>> 0) | 0;
-      v10l = xl;
-      xh = v5h ^ v10h;
-      xl = v5l ^ v10l;
-      v5h = xh << 1 | xl >>> 31;
-      v5l = xh >>> 31 | xl << 1;
-      m = S[j + 10];
-      xl = v1l + v6l | 0;
-      xh = +(xl >>> 0 < v1l >>> 0);
-      v1l = xl + msg[offset + m] | 0;
-      xh = xh + +(v1l >>> 0 < xl >>> 0) | 0;
-      v1h = ((v1h + v6h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v12h ^ v1h;
-      xl = v12l ^ v1l;
-      v12h = xl;
-      v12l = xh;
-      xl = v11l + v12l | 0;
-      v11h = (v11h + v12h | 0) + +(xl >>> 0 < v11l >>> 0) | 0;
-      v11l = xl;
-      xh = v6h ^ v11h;
-      xl = v6l ^ v11l;
-      v6h = xh >>> 24 | xl << 8;
-      v6l = xh << 8 | xl >>> 24;
-      m = S[j + 11];
-      xl = v1l + v6l | 0;
-      xh = +(xl >>> 0 < v1l >>> 0);
-      v1l = xl + msg[offset + m] | 0;
-      xh = xh + +(v1l >>> 0 < xl >>> 0) | 0;
-      v1h = ((v1h + v6h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v12h ^ v1h;
-      xl = v12l ^ v1l;
-      v12h = xh >>> 16 | xl << 16;
-      v12l = xh << 16 | xl >>> 16;
-      xl = v11l + v12l | 0;
-      v11h = (v11h + v12h | 0) + +(xl >>> 0 < v11l >>> 0) | 0;
-      v11l = xl;
-      xh = v6h ^ v11h;
-      xl = v6l ^ v11l;
-      v6h = xh << 1 | xl >>> 31;
-      v6l = xh >>> 31 | xl << 1;
-      m = S[j + 12];
-      xl = v2l + v7l | 0;
-      xh = +(xl >>> 0 < v2l >>> 0);
-      v2l = xl + msg[offset + m] | 0;
-      xh = xh + +(v2l >>> 0 < xl >>> 0) | 0;
-      v2h = ((v2h + v7h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v13h ^ v2h;
-      xl = v13l ^ v2l;
-      v13h = xl;
-      v13l = xh;
-      xl = v8l + v13l | 0;
-      v8h = (v8h + v13h | 0) + +(xl >>> 0 < v8l >>> 0) | 0;
-      v8l = xl;
-      xh = v7h ^ v8h;
-      xl = v7l ^ v8l;
-      v7h = xh >>> 24 | xl << 8;
-      v7l = xh << 8 | xl >>> 24;
-      m = S[j + 13];
-      xl = v2l + v7l | 0;
-      xh = +(xl >>> 0 < v2l >>> 0);
-      v2l = xl + msg[offset + m] | 0;
-      xh = xh + +(v2l >>> 0 < xl >>> 0) | 0;
-      v2h = ((v2h + v7h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v13h ^ v2h;
-      xl = v13l ^ v2l;
-      v13h = xh >>> 16 | xl << 16;
-      v13l = xh << 16 | xl >>> 16;
-      xl = v8l + v13l | 0;
-      v8h = (v8h + v13h | 0) + +(xl >>> 0 < v8l >>> 0) | 0;
-      v8l = xl;
-      xh = v7h ^ v8h;
-      xl = v7l ^ v8l;
-      v7h = xh << 1 | xl >>> 31;
-      v7l = xh >>> 31 | xl << 1;
-      m = S[j + 14];
-      xl = v3l + v4l | 0;
-      xh = +(xl >>> 0 < v3l >>> 0);
-      v3l = xl + msg[offset + m] | 0;
-      xh = xh + +(v3l >>> 0 < xl >>> 0) | 0;
-      v3h = ((v3h + v4h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v14h ^ v3h;
-      xl = v14l ^ v3l;
-      v14h = xl;
-      v14l = xh;
-      xl = v9l + v14l | 0;
-      v9h = (v9h + v14h | 0) + +(xl >>> 0 < v9l >>> 0) | 0;
-      v9l = xl;
-      xh = v4h ^ v9h;
-      xl = v4l ^ v9l;
-      v4h = xh >>> 24 | xl << 8;
-      v4l = xh << 8 | xl >>> 24;
-      m = S[j + 15];
-      xl = v3l + v4l | 0;
-      xh = +(xl >>> 0 < v3l >>> 0);
-      v3l = xl + msg[offset + m] | 0;
-      xh = xh + +(v3l >>> 0 < xl >>> 0) | 0;
-      v3h = ((v3h + v4h | 0) + msg[offset + m + 1] | 0) + xh | 0;
-      xh = v14h ^ v3h;
-      xl = v14l ^ v3l;
-      v14h = xh >>> 16 | xl << 16;
-      v14l = xh << 16 | xl >>> 16;
-      xl = v9l + v14l | 0;
-      v9h = (v9h + v14h | 0) + +(xl >>> 0 < v9l >>> 0) | 0;
-      v9l = xl;
-      xh = v4h ^ v9h;
-      xl = v4l ^ v9l;
-      v4h = xh << 1 | xl >>> 31;
-      v4l = xh >>> 31 | xl << 1;
-    }
-    H[0] ^= v0l ^ v8l;
-    H[1] ^= v0h ^ v8h;
-    H[2] ^= v1l ^ v9l;
-    H[3] ^= v1h ^ v9h;
-    H[4] ^= v2l ^ v10l;
-    H[5] ^= v2h ^ v10h;
-    H[6] ^= v3l ^ v11l;
-    H[7] ^= v3h ^ v11h;
-    H[8] ^= v4l ^ v12l;
-    H[9] ^= v4h ^ v12h;
-    H[10] ^= v5l ^ v13l;
-    H[11] ^= v5h ^ v13h;
-    H[12] ^= v6l ^ v14l;
-    H[13] ^= v6h ^ v14h;
-    H[14] ^= v7l ^ v15l;
-    H[15] ^= v7h ^ v15h;
+  get() {
+    let { v0l, v0h, v1l, v1h, v2l, v2h, v3l, v3h, v4l, v4h, v5l, v5h, v6l, v6h, v7l, v7h } = this;
+    return [v0l, v0h, v1l, v1h, v2l, v2h, v3l, v3h, v4l, v4h, v5l, v5h, v6l, v6h, v7l, v7h];
   }
-  // END generated BLAKE2b compression
+  // prettier-ignore
+  set(v0l, v0h, v1l, v1h, v2l, v2h, v3l, v3h, v4l, v4h, v5l, v5h, v6l, v6h, v7l, v7h) {
+    this.v0l = v0l | 0;
+    this.v0h = v0h | 0;
+    this.v1l = v1l | 0;
+    this.v1h = v1h | 0;
+    this.v2l = v2l | 0;
+    this.v2h = v2h | 0;
+    this.v3l = v3l | 0;
+    this.v3h = v3h | 0;
+    this.v4l = v4l | 0;
+    this.v4h = v4h | 0;
+    this.v5l = v5l | 0;
+    this.v5h = v5h | 0;
+    this.v6l = v6l | 0;
+    this.v6h = v6h | 0;
+    this.v7l = v7l | 0;
+    this.v7h = v7h | 0;
+  }
+  compress(msg, offset, isLast) {
+    const { v0l, v0h, v1l, v1h, v2l, v2h, v3l, v3h, v4l, v4h, v5l, v5h, v6l, v6h, v7l, v7h } = this;
+    {
+      BBUF[0] = v0l;
+      BBUF[1] = v0h;
+      BBUF[2] = v1l;
+      BBUF[3] = v1h;
+      BBUF[4] = v2l;
+      BBUF[5] = v2h;
+      BBUF[6] = v3l;
+      BBUF[7] = v3h;
+      BBUF[8] = v4l;
+      BBUF[9] = v4h;
+      BBUF[10] = v5l;
+      BBUF[11] = v5h;
+      BBUF[12] = v6l;
+      BBUF[13] = v6h;
+      BBUF[14] = v7l;
+      BBUF[15] = v7h;
+    }
+    BBUF.set(B2B_IV, 16);
+    const l = fromNumL(this.length);
+    const h = fromNumH(this.length);
+    BBUF[24] = B2B_IV[8] ^ l;
+    BBUF[25] = B2B_IV[9] ^ h;
+    if (isLast) {
+      BBUF[28] = ~BBUF[28];
+      BBUF[29] = ~BBUF[29];
+    }
+    let j = 0;
+    const s3 = BSIGMA;
+    for (let i = 0; i < 12; i++) {
+      G1b(0, 4, 8, 12, msg, offset + 2 * s3[j++]);
+      G2b(0, 4, 8, 12, msg, offset + 2 * s3[j++]);
+      G1b(1, 5, 9, 13, msg, offset + 2 * s3[j++]);
+      G2b(1, 5, 9, 13, msg, offset + 2 * s3[j++]);
+      G1b(2, 6, 10, 14, msg, offset + 2 * s3[j++]);
+      G2b(2, 6, 10, 14, msg, offset + 2 * s3[j++]);
+      G1b(3, 7, 11, 15, msg, offset + 2 * s3[j++]);
+      G2b(3, 7, 11, 15, msg, offset + 2 * s3[j++]);
+      G1b(0, 5, 10, 15, msg, offset + 2 * s3[j++]);
+      G2b(0, 5, 10, 15, msg, offset + 2 * s3[j++]);
+      G1b(1, 6, 11, 12, msg, offset + 2 * s3[j++]);
+      G2b(1, 6, 11, 12, msg, offset + 2 * s3[j++]);
+      G1b(2, 7, 8, 13, msg, offset + 2 * s3[j++]);
+      G2b(2, 7, 8, 13, msg, offset + 2 * s3[j++]);
+      G1b(3, 4, 9, 14, msg, offset + 2 * s3[j++]);
+      G2b(3, 4, 9, 14, msg, offset + 2 * s3[j++]);
+    }
+    this.v0l ^= BBUF[0] ^ BBUF[16];
+    this.v0h ^= BBUF[1] ^ BBUF[17];
+    this.v1l ^= BBUF[2] ^ BBUF[18];
+    this.v1h ^= BBUF[3] ^ BBUF[19];
+    this.v2l ^= BBUF[4] ^ BBUF[20];
+    this.v2h ^= BBUF[5] ^ BBUF[21];
+    this.v3l ^= BBUF[6] ^ BBUF[22];
+    this.v3h ^= BBUF[7] ^ BBUF[23];
+    this.v4l ^= BBUF[8] ^ BBUF[24];
+    this.v4h ^= BBUF[9] ^ BBUF[25];
+    this.v5l ^= BBUF[10] ^ BBUF[26];
+    this.v5h ^= BBUF[11] ^ BBUF[27];
+    this.v6l ^= BBUF[12] ^ BBUF[28];
+    this.v6h ^= BBUF[13] ^ BBUF[29];
+    this.v7l ^= BBUF[14] ^ BBUF[30];
+    this.v7h ^= BBUF[15] ^ BBUF[31];
+    clean2(BBUF);
+  }
   destroy() {
     this.destroyed = true;
-    clean2(this.buffer32, this.S);
+    clean2(this.buffer32);
+    this.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
   }
 };
-var blake2b = /* @__PURE__ */ _createHasher((opts) => new _BLAKE2b(opts));
-var B2S_IV = /* @__PURE__ */ Int32Array.from(SHA256_IV2);
+var blake2b = /* @__PURE__ */ createHasher2((opts) => new _BLAKE2b(opts));
+function _compress(s3, offset, msg, rounds, v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15) {
+  let j = 0;
+  for (let i = 0; i < rounds; i++) {
+    ({ a: v0, b: v4, c: v8, d: v12 } = G1s(v0, v4, v8, v12, msg[offset + s3[j++]]));
+    ({ a: v0, b: v4, c: v8, d: v12 } = G2s(v0, v4, v8, v12, msg[offset + s3[j++]]));
+    ({ a: v1, b: v5, c: v9, d: v13 } = G1s(v1, v5, v9, v13, msg[offset + s3[j++]]));
+    ({ a: v1, b: v5, c: v9, d: v13 } = G2s(v1, v5, v9, v13, msg[offset + s3[j++]]));
+    ({ a: v2, b: v6, c: v10, d: v14 } = G1s(v2, v6, v10, v14, msg[offset + s3[j++]]));
+    ({ a: v2, b: v6, c: v10, d: v14 } = G2s(v2, v6, v10, v14, msg[offset + s3[j++]]));
+    ({ a: v3, b: v7, c: v11, d: v15 } = G1s(v3, v7, v11, v15, msg[offset + s3[j++]]));
+    ({ a: v3, b: v7, c: v11, d: v15 } = G2s(v3, v7, v11, v15, msg[offset + s3[j++]]));
+    ({ a: v0, b: v5, c: v10, d: v15 } = G1s(v0, v5, v10, v15, msg[offset + s3[j++]]));
+    ({ a: v0, b: v5, c: v10, d: v15 } = G2s(v0, v5, v10, v15, msg[offset + s3[j++]]));
+    ({ a: v1, b: v6, c: v11, d: v12 } = G1s(v1, v6, v11, v12, msg[offset + s3[j++]]));
+    ({ a: v1, b: v6, c: v11, d: v12 } = G2s(v1, v6, v11, v12, msg[offset + s3[j++]]));
+    ({ a: v2, b: v7, c: v8, d: v13 } = G1s(v2, v7, v8, v13, msg[offset + s3[j++]]));
+    ({ a: v2, b: v7, c: v8, d: v13 } = G2s(v2, v7, v8, v13, msg[offset + s3[j++]]));
+    ({ a: v3, b: v4, c: v9, d: v14 } = G1s(v3, v4, v9, v14, msg[offset + s3[j++]]));
+    ({ a: v3, b: v4, c: v9, d: v14 } = G2s(v3, v4, v9, v14, msg[offset + s3[j++]]));
+  }
+  return { v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15 };
+}
+var B2S_IV = /* @__PURE__ */ SHA256_IV2.slice();
 var _BLAKE2s = class extends _BLAKE2 {
   // Internal state, same as SHA-256
-  S = B2S_IV.slice();
+  v0 = B2S_IV[0] | 0;
+  v1 = B2S_IV[1] | 0;
+  v2 = B2S_IV[2] | 0;
+  v3 = B2S_IV[3] | 0;
+  v4 = B2S_IV[4] | 0;
+  v5 = B2S_IV[5] | 0;
+  v6 = B2S_IV[6] | 0;
+  v7 = B2S_IV[7] | 0;
   constructor(opts = {}) {
-    opts = checkOpts({}, opts, "opts", B2_KEYS);
+    opts = checkOpts({}, opts);
     const olen = opts.dkLen === void 0 ? 32 : opts.dkLen;
-    super(64, olen, Int32Array);
+    super(64, olen);
     checkBlake2Opts(olen, opts, 32, 8, 8);
     let { key, personalization, salt } = opts;
     let keyLength2 = 0;
@@ -93075,17 +91985,18 @@ var _BLAKE2s = class extends _BLAKE2 {
       abytes2(key, void 0, "key");
       keyLength2 = key.length;
     }
-    const H = this.S;
-    H[0] ^= this.outputLen | keyLength2 << 8 | 1 << 16 | 1 << 24;
+    this.v0 ^= this.outputLen | keyLength2 << 8 | 1 << 16 | 1 << 24;
     if (salt !== void 0) {
+      abytes2(salt, void 0, "salt");
       const slt = u32(copyBytes2(salt));
-      H[4] ^= swap8IfBE(slt[0]);
-      H[5] ^= swap8IfBE(slt[1]);
+      this.v4 ^= swap8IfBE(slt[0]);
+      this.v5 ^= swap8IfBE(slt[1]);
     }
     if (personalization !== void 0) {
+      abytes2(personalization, void 0, "personalization");
       const pers = u32(copyBytes2(personalization));
-      H[6] ^= swap8IfBE(pers[0]);
-      H[7] ^= swap8IfBE(pers[1]);
+      this.v6 ^= swap8IfBE(pers[0]);
+      this.v7 ^= swap8IfBE(pers[1]);
     }
     if (key !== void 0) {
       const tmp = new Uint8Array(this.blockLen);
@@ -93095,187 +92006,40 @@ var _BLAKE2s = class extends _BLAKE2 {
     }
   }
   get() {
-    return this.S;
+    const { v0, v1, v2, v3, v4, v5, v6, v7 } = this;
+    return [v0, v1, v2, v3, v4, v5, v6, v7];
   }
-  // BEGIN generated BLAKE2s compression
-  // Generated by test/misc/unrolled-blake2.js from RFC 7693 SIGMA. Do not edit by hand.
-  // Loop form with binary `| 0` additions and separate `^=` before shifts; smaller than ten
-  // unrolled rounds while keeping both V8 and JSC in int32 arithmetic.
   // prettier-ignore
-  compress(msg, offset, isLast) {
-    const length = this.length, H = this.S;
-    let v0 = H[0], v1 = H[1], v2 = H[2], v3 = H[3];
-    let v4 = H[4], v5 = H[5], v6 = H[6], v7 = H[7];
-    let v8 = B2S_IV[0], v9 = B2S_IV[1], v10 = B2S_IV[2], v11 = B2S_IV[3];
-    let v12 = B2S_IV[4] ^ (length | 0), v13 = B2S_IV[5] ^ (length / 4294967296 | 0);
-    let v14 = isLast ? ~B2S_IV[6] : B2S_IV[6], v15 = B2S_IV[7];
-    const S = BSIGMA;
-    for (let j = 0; j < 160; j += 16) {
-      v0 = (v0 + (msg[offset + S[j]] | 0) | 0) + v4 | 0;
-      v1 = (v1 + (msg[offset + S[j + 2]] | 0) | 0) + v5 | 0;
-      v2 = (v2 + (msg[offset + S[j + 4]] | 0) | 0) + v6 | 0;
-      v3 = (v3 + (msg[offset + S[j + 6]] | 0) | 0) + v7 | 0;
-      v12 ^= v0;
-      v12 = v12 >>> 16 | v12 << 16;
-      v13 ^= v1;
-      v13 = v13 >>> 16 | v13 << 16;
-      v14 ^= v2;
-      v14 = v14 >>> 16 | v14 << 16;
-      v15 ^= v3;
-      v15 = v15 >>> 16 | v15 << 16;
-      v8 = v8 + v12 | 0;
-      v9 = v9 + v13 | 0;
-      v10 = v10 + v14 | 0;
-      v11 = v11 + v15 | 0;
-      v4 ^= v8;
-      v4 = v4 >>> 12 | v4 << 20;
-      v5 ^= v9;
-      v5 = v5 >>> 12 | v5 << 20;
-      v6 ^= v10;
-      v6 = v6 >>> 12 | v6 << 20;
-      v7 ^= v11;
-      v7 = v7 >>> 12 | v7 << 20;
-      v0 = (v0 + (msg[offset + S[j + 1]] | 0) | 0) + v4 | 0;
-      v1 = (v1 + (msg[offset + S[j + 3]] | 0) | 0) + v5 | 0;
-      v2 = (v2 + (msg[offset + S[j + 5]] | 0) | 0) + v6 | 0;
-      v3 = (v3 + (msg[offset + S[j + 7]] | 0) | 0) + v7 | 0;
-      v12 ^= v0;
-      v12 = v12 >>> 8 | v12 << 24;
-      v13 ^= v1;
-      v13 = v13 >>> 8 | v13 << 24;
-      v14 ^= v2;
-      v14 = v14 >>> 8 | v14 << 24;
-      v15 ^= v3;
-      v15 = v15 >>> 8 | v15 << 24;
-      v8 = v8 + v12 | 0;
-      v9 = v9 + v13 | 0;
-      v10 = v10 + v14 | 0;
-      v11 = v11 + v15 | 0;
-      v4 ^= v8;
-      v4 = v4 >>> 7 | v4 << 25;
-      v5 ^= v9;
-      v5 = v5 >>> 7 | v5 << 25;
-      v6 ^= v10;
-      v6 = v6 >>> 7 | v6 << 25;
-      v7 ^= v11;
-      v7 = v7 >>> 7 | v7 << 25;
-      v0 = (v0 + (msg[offset + S[j + 8]] | 0) | 0) + v5 | 0;
-      v1 = (v1 + (msg[offset + S[j + 10]] | 0) | 0) + v6 | 0;
-      v2 = (v2 + (msg[offset + S[j + 12]] | 0) | 0) + v7 | 0;
-      v3 = (v3 + (msg[offset + S[j + 14]] | 0) | 0) + v4 | 0;
-      v15 ^= v0;
-      v15 = v15 >>> 16 | v15 << 16;
-      v12 ^= v1;
-      v12 = v12 >>> 16 | v12 << 16;
-      v13 ^= v2;
-      v13 = v13 >>> 16 | v13 << 16;
-      v14 ^= v3;
-      v14 = v14 >>> 16 | v14 << 16;
-      v10 = v10 + v15 | 0;
-      v11 = v11 + v12 | 0;
-      v8 = v8 + v13 | 0;
-      v9 = v9 + v14 | 0;
-      v5 ^= v10;
-      v5 = v5 >>> 12 | v5 << 20;
-      v6 ^= v11;
-      v6 = v6 >>> 12 | v6 << 20;
-      v7 ^= v8;
-      v7 = v7 >>> 12 | v7 << 20;
-      v4 ^= v9;
-      v4 = v4 >>> 12 | v4 << 20;
-      v0 = (v0 + (msg[offset + S[j + 9]] | 0) | 0) + v5 | 0;
-      v1 = (v1 + (msg[offset + S[j + 11]] | 0) | 0) + v6 | 0;
-      v2 = (v2 + (msg[offset + S[j + 13]] | 0) | 0) + v7 | 0;
-      v3 = (v3 + (msg[offset + S[j + 15]] | 0) | 0) + v4 | 0;
-      v15 ^= v0;
-      v15 = v15 >>> 8 | v15 << 24;
-      v12 ^= v1;
-      v12 = v12 >>> 8 | v12 << 24;
-      v13 ^= v2;
-      v13 = v13 >>> 8 | v13 << 24;
-      v14 ^= v3;
-      v14 = v14 >>> 8 | v14 << 24;
-      v10 = v10 + v15 | 0;
-      v11 = v11 + v12 | 0;
-      v8 = v8 + v13 | 0;
-      v9 = v9 + v14 | 0;
-      v5 ^= v10;
-      v5 = v5 >>> 7 | v5 << 25;
-      v6 ^= v11;
-      v6 = v6 >>> 7 | v6 << 25;
-      v7 ^= v8;
-      v7 = v7 >>> 7 | v7 << 25;
-      v4 ^= v9;
-      v4 = v4 >>> 7 | v4 << 25;
-    }
-    H[0] ^= v0 ^ v8;
-    H[1] ^= v1 ^ v9;
-    H[2] ^= v2 ^ v10;
-    H[3] ^= v3 ^ v11;
-    H[4] ^= v4 ^ v12;
-    H[5] ^= v5 ^ v13;
-    H[6] ^= v6 ^ v14;
-    H[7] ^= v7 ^ v15;
+  set(v0, v1, v2, v3, v4, v5, v6, v7) {
+    this.v0 = v0 | 0;
+    this.v1 = v1 | 0;
+    this.v2 = v2 | 0;
+    this.v3 = v3 | 0;
+    this.v4 = v4 | 0;
+    this.v5 = v5 | 0;
+    this.v6 = v6 | 0;
+    this.v7 = v7 | 0;
   }
-  // END generated BLAKE2s compression
+  compress(msg, offset, isLast) {
+    const l = fromNumL(this.length);
+    const h = fromNumH(this.length);
+    const { v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15 } = _compress(BSIGMA, offset, msg, 10, this.v0, this.v1, this.v2, this.v3, this.v4, this.v5, this.v6, this.v7, B2S_IV[0], B2S_IV[1], B2S_IV[2], B2S_IV[3], l ^ B2S_IV[4], h ^ B2S_IV[5], isLast ? ~B2S_IV[6] : B2S_IV[6], B2S_IV[7]);
+    this.v0 ^= v0 ^ v8;
+    this.v1 ^= v1 ^ v9;
+    this.v2 ^= v2 ^ v10;
+    this.v3 ^= v3 ^ v11;
+    this.v4 ^= v4 ^ v12;
+    this.v5 ^= v5 ^ v13;
+    this.v6 ^= v6 ^ v14;
+    this.v7 ^= v7 ^ v15;
+  }
   destroy() {
     this.destroyed = true;
-    clean2(this.buffer32, this.S);
+    clean2(this.buffer32);
+    this.set(0, 0, 0, 0, 0, 0, 0, 0);
   }
 };
-function blake2sWrap(stateful) {
-  const sharedState = { length: 0, S: new Int32Array(8) };
-  const sharedMsg = new Int32Array(new ArrayBuffer(64));
-  let busy = false;
-  const compress = Function.prototype.call.bind(_BLAKE2s.prototype.compress);
-  function core(input4, len, msg, state) {
-    let pos = 0;
-    for (; pos + 4 <= len; pos += 4)
-      msg[pos >>> 2] = input4[pos] | input4[pos + 1] << 8 | input4[pos + 2] << 16 | input4[pos + 3] << 24;
-    let word = 0;
-    for (let shift = 0; pos < len; pos++, shift += 8)
-      word |= input4[pos] << shift;
-    if (pos & 3)
-      msg[pos >>> 2] = word;
-    const S = state.S;
-    state.length = len;
-    S.set(B2S_IV);
-    S[0] ^= 16842784;
-    compress(state, msg, 0, true);
-    const out = new Uint8Array(32);
-    for (let i = 0; i < 8; i++) {
-      const v = S[i];
-      const off = i << 2;
-      out[off] = v;
-      out[off + 1] = v >>> 8;
-      out[off + 2] = v >>> 16;
-      out[off + 3] = v >>> 24;
-    }
-    return out;
-  }
-  const hashOneShot = (input4, len) => {
-    const shared = !busy;
-    const state = shared ? sharedState : { length: 0, S: new Int32Array(8) };
-    const words = shared ? sharedMsg : new Int32Array(16);
-    if (shared)
-      busy = true;
-    try {
-      return core(input4, len, words, state);
-    } finally {
-      for (let i = 0; i < 16; i++)
-        words[i] = 0;
-      for (let i = 0; i < 8; i++)
-        state.S[i] = 0;
-      state.length = 0;
-      if (shared)
-        busy = false;
-    }
-  };
-  return _wrapShortHash(stateful, 64, hashOneShot, true);
-}
-var blake2s = /* @__PURE__ */ blake2sWrap(
-  /* @__PURE__ */ _createHasher((opts) => new _BLAKE2s(opts))
-);
+var blake2s = /* @__PURE__ */ createHasher2((opts) => new _BLAKE2s(opts));
 
 // node_modules/@noble/hashes/hmac.js
 var _HMAC = class {
@@ -93296,35 +92060,15 @@ var _HMAC = class {
     this.outputLen = this.iHash.outputLen;
     const blockLen = this.blockLen;
     const pad = new Uint8Array(blockLen);
-    let hashedKey;
-    let oHash;
-    try {
-      if (key.length > blockLen) {
-        const keyHash = hash3.create();
-        try {
-          hashedKey = new Uint8Array(_checkOutputLength(keyHash.outputLen));
-          keyHash.update(key).digestInto(hashedKey);
-        } finally {
-          keyHash.destroy();
-        }
-      }
-      pad.set(hashedKey ?? key);
-      for (let i = 0; i < pad.length; i++)
-        pad[i] ^= 54;
-      this.iHash.update(pad);
-      this.oHash = oHash = hash3.create();
-      for (let i = 0; i < pad.length; i++)
-        pad[i] ^= 54 ^ 92;
-      oHash.update(pad);
-    } catch (error62) {
-      this.iHash.destroy();
-      oHash?.destroy();
-      throw error62;
-    } finally {
-      clean2(pad);
-      if (hashedKey)
-        clean2(hashedKey);
-    }
+    pad.set(key.length > blockLen ? hash3.create().update(key).digest() : key);
+    for (let i = 0; i < pad.length; i++)
+      pad[i] ^= 54;
+    this.iHash.update(pad);
+    this.oHash = hash3.create();
+    for (let i = 0; i < pad.length; i++)
+      pad[i] ^= 54 ^ 92;
+    this.oHash.update(pad);
+    clean2(pad);
   }
   update(buf) {
     aexists2(this);
@@ -93342,11 +92086,11 @@ var _HMAC = class {
     this.destroy();
   }
   digest() {
-    aexists2(this);
-    return _digestOutput(this);
+    const out = new Uint8Array(this.oHash.outputLen);
+    this.digestInto(out);
+    return out;
   }
   _cloneInto(to) {
-    const existing = to;
     to ||= Object.create(Object.getPrototypeOf(this), {});
     const { oHash, iHash, finished, destroyed, blockLen, outputLen, canXOF } = this;
     to = to;
@@ -93355,8 +92099,8 @@ var _HMAC = class {
     to.blockLen = blockLen;
     to.outputLen = outputLen;
     to.canXOF = canXOF;
-    to.oHash = oHash._cloneInto(existing?.oHash);
-    to.iHash = iHash._cloneInto(existing?.iHash);
+    to.oHash = oHash._cloneInto(to.oHash);
+    to.iHash = iHash._cloneInto(to.iHash);
     return to;
   }
   clone() {
@@ -93368,8 +92112,8 @@ var _HMAC = class {
     this.iHash.destroy();
   }
 };
-var hmac = /* @__PURE__ */ (() => {
-  const hmac_ = ((hash3, key, message) => _hashOnce(new _HMAC(hash3, key), message));
+var hmac2 = /* @__PURE__ */ (() => {
+  const hmac_ = ((hash3, key, message) => new _HMAC(hash3, key).update(message).digest());
   hmac_.create = (hash3, key) => new _HMAC(hash3, key);
   return hmac_;
 })();
@@ -93377,7 +92121,7 @@ var hmac = /* @__PURE__ */ (() => {
 // node_modules/@lukeburns/clatterjs/dist/crypto/hash.js
 function makeHash(name2, hash3, hashLen, blockLen) {
   const doHash = (data2) => hash3.create().update(data2).digest();
-  const hmac1 = (key, data2) => hmac(hash3, key, data2);
+  const hmac1 = (key, data2) => hmac2(hash3, key, data2);
   const hmacMany = (key, parts) => hmac1(key, parts.length === 1 ? parts[0] : concatBytes2(...parts));
   return {
     name: name2,
@@ -93414,7 +92158,7 @@ function isBytes4(a) {
   return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
 }
 var atitle3 = (title) => title ? `"${title}" ` : "";
-function abool3(value, title = "") {
+function abool2(value, title = "") {
   if (typeof value !== "boolean")
     throw new TypeError(atitle3(title) + "expected boolean, got type=" + typeof value);
   return value;
@@ -93439,8 +92183,33 @@ function abytes4(value, length, title = "") {
     throw new TypeError(message);
   throw new RangeError(message);
 }
+var aobject3 = (value, label) => {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new TypeError(label === "object" ? "expected valid options object" : `"${label}" expected object, got type=${typeof value}`);
+};
+function aexists3(instance, checkFinished = true) {
+  if (instance.destroyed)
+    throw new Error("hash was destroyed");
+  if (checkFinished && instance.finished)
+    throw new Error("digest() was already called");
+}
+function aoutput3(out, instance) {
+  abytes4(out, void 0, "output");
+  const min = instance.outputLen;
+  if (!(out.length >= min)) {
+    throw new RangeError('"output" expected length >= ' + min);
+  }
+}
 function u322(arr) {
   return new Uint32Array(arr.buffer, arr.byteOffset, Math.floor(arr.byteLength / 4));
+}
+function clean3(...arrays) {
+  for (let i = 0; i < arrays.length; i++) {
+    arrays[i].fill(0);
+  }
+}
+function createView3(arr) {
+  return new DataView(arr.buffer, arr.byteOffset, arr.byteLength);
 }
 var isLE2 = /* @__PURE__ */ (() => new Uint8Array(new Uint32Array([287454020]).buffer)[0] === 68)();
 function byteSwap2(word) {
@@ -93453,12 +92222,11 @@ function byteSwap322(arr) {
   return arr;
 }
 var swap32IfBE2 = isLE2 ? (u) => u : byteSwap322;
-function overlapBytes(a, b) {
-  if (!a.byteLength || !b.byteLength)
-    return false;
-  return a.buffer === b.buffer && // best we can do, may fail with an obscure Proxy
-  a.byteOffset < b.byteOffset + b.byteLength && // a starts before b end
-  b.byteOffset < a.byteOffset + a.byteLength;
+function checkOpts2(defaults, opts) {
+  aobject3(defaults, "defaults");
+  aobject3(opts, "opts");
+  const merged = Object.assign(defaults, opts);
+  return merged;
 }
 function equalBytes2(a, b) {
   a = abytes4(a);
@@ -93470,18 +92238,15 @@ function equalBytes2(a, b) {
     diff |= a[i] ^ b[i];
   return diff === 0;
 }
-function _checkExtraAAD(args, withAAD, start = 0) {
-  for (let i = start; i < args.length; i++) {
-    if (isBytes4(args[i]))
-      throw new TypeError(withAAD ? "AAD expected as a single argument" : "AAD not supported");
-  }
-}
-function _consumeEncryption(consumed) {
-  if (!consumed)
-    return true;
-  const error62 = new Error("cannot encrypt() twice with same key + nonce");
-  Object.defineProperty(error62, "code", { value: "ERR_CIPHER_ENCRYPT_TWICE" });
-  throw error62;
+function wrapMacConstructor(keyLen, macCons, fromMsg) {
+  const mac3 = macCons;
+  const getArgs = fromMsg || (() => []);
+  const macC = (msg, key) => mac3(key, ...getArgs(msg)).update(msg).digest();
+  const tmp = mac3(new Uint8Array(keyLen), ...getArgs(new Uint8Array(0)));
+  macC.outputLen = tmp.outputLen;
+  macC.blockLen = tmp.blockLen;
+  macC.create = (key, ...args) => mac3(key, ...args);
+  return macC;
 }
 var wrapCipher = /* @__NO_SIDE_EFFECTS__ */ (params, constructor) => {
   function wrappedCipher(key, ...args) {
@@ -93489,26 +92254,30 @@ var wrapCipher = /* @__NO_SIDE_EFFECTS__ */ (params, constructor) => {
     if (params.nonceLength !== void 0) {
       const nonce = args[0];
       abytes4(nonce, params.varSizeNonce ? void 0 : params.nonceLength, "nonce");
-      args[0] = copyBytes4(nonce);
     }
     const tagl = params.tagLength;
     const aadStart = params.nonceLength !== void 0 ? 1 : 0;
-    if (!params.withAAD)
-      _checkExtraAAD(args, false, aadStart);
+    if (!params.withAAD) {
+      for (let i = aadStart; i < args.length; i++)
+        if (isBytes4(args[i]))
+          throw new Error("AAD not supported");
+    }
     if (params.withAAD && args[aadStart] !== void 0)
       abytes4(args[aadStart], void 0, "AAD");
     const cipher = constructor(key, ...args);
     const checkOutput = (fnLength, output2) => {
       if (output2 !== void 0) {
         if (fnLength !== 2)
-          throw new TypeError("cipher output not supported");
+          throw new Error("cipher output not supported");
         abytes4(output2, void 0, "output");
       }
     };
-    let consumed = false;
+    let called = false;
     const wrCipher = {
       encrypt(data2, output2) {
-        consumed = _consumeEncryption(consumed);
+        if (called)
+          throw new Error("cannot encrypt() twice with same key + nonce");
+        called = true;
         abytes4(data2, void 0, "data");
         checkOutput(cipher.encrypt.length, output2);
         return cipher.encrypt(data2, output2);
@@ -93527,8 +92296,6 @@ var wrapCipher = /* @__NO_SIDE_EFFECTS__ */ (params, constructor) => {
   return wrappedCipher;
 };
 function getOutput(expectedLength, out, onlyAligned = true) {
-  anumber4(expectedLength, "expectedLength");
-  abool3(onlyAligned, "onlyAligned");
   if (out === void 0)
     return new Uint8Array(expectedLength);
   abytes4(out, expectedLength, "output");
@@ -93536,264 +92303,400 @@ function getOutput(expectedLength, out, onlyAligned = true) {
     throw new Error("invalid output, must be aligned");
   return out;
 }
+function u64Lengths(dataLength, aadLength, isLE3) {
+  anumber4(dataLength);
+  anumber4(aadLength);
+  abool2(isLE3);
+  const num = new Uint8Array(16);
+  const view = createView3(num);
+  view.setBigUint64(0, BigInt(aadLength), isLE3);
+  view.setBigUint64(8, BigInt(dataLength), isLE3);
+  return num;
+}
 function isAligned32(bytes) {
   return bytes.byteOffset % 4 === 0;
 }
 function copyBytes4(bytes) {
-  abytes4(bytes);
-  const res = new Uint8Array(bytes.length);
-  res.set(bytes);
-  return res;
+  return Uint8Array.from(abytes4(bytes));
 }
 
 // node_modules/@noble/ciphers/_arx.js
+var encodeStr = (str) => Uint8Array.from(str.split(""), (c) => c.charCodeAt(0));
+var sigma16_32 = /* @__PURE__ */ (() => swap32IfBE2(u322(encodeStr("expand 16-byte k"))))();
+var sigma32_32 = /* @__PURE__ */ (() => swap32IfBE2(u322(encodeStr("expand 32-byte k"))))();
 function rotl(a, b) {
   return a << b | a >>> 32 - b;
 }
-function _getPoly1305Output(length, output2, key, nonce, AAD) {
-  const out = getOutput(length, output2, false);
-  if (output2 && (overlapBytes(out, key) || overlapBytes(out, nonce)))
-    throw new RangeError("output overlapping key or nonce is not supported");
-  if (output2 && AAD && overlapBytes(out, AAD))
-    throw new RangeError("output overlapping AAD is not supported");
-  return out;
+var BLOCK_LEN = 64;
+var BLOCK_LEN32 = 16;
+var MAX_COUNTER = /* @__PURE__ */ (() => 2 ** 32 - 1)();
+var U32_EMPTY = /* @__PURE__ */ Uint32Array.of();
+function runCipher(core, sigma, key, nonce, data2, output2, counter, rounds) {
+  const len = data2.length;
+  const block = new Uint8Array(BLOCK_LEN);
+  const b32 = u322(block);
+  const isAligned = isLE2 && isAligned32(data2) && isAligned32(output2);
+  const d32 = isAligned ? u322(data2) : U32_EMPTY;
+  const o32 = isAligned ? u322(output2) : U32_EMPTY;
+  if (!isLE2) {
+    for (let pos = 0; pos < len; counter++) {
+      core(sigma, key, nonce, b32, counter, rounds);
+      swap32IfBE2(b32);
+      if (counter >= MAX_COUNTER)
+        throw new Error("arx: counter overflow");
+      const take = Math.min(BLOCK_LEN, len - pos);
+      for (let j = 0, posj; j < take; j++) {
+        posj = pos + j;
+        output2[posj] = data2[posj] ^ block[j];
+      }
+      pos += take;
+    }
+    return;
+  }
+  for (let pos = 0; pos < len; counter++) {
+    core(sigma, key, nonce, b32, counter, rounds);
+    if (counter >= MAX_COUNTER)
+      throw new Error("arx: counter overflow");
+    const take = Math.min(BLOCK_LEN, len - pos);
+    if (isAligned && take === BLOCK_LEN) {
+      const pos32 = pos / 4;
+      if (pos % 4 !== 0)
+        throw new Error("arx: invalid block position");
+      for (let j = 0, posj; j < BLOCK_LEN32; j++) {
+        posj = pos32 + j;
+        o32[posj] = d32[posj] ^ b32[j];
+      }
+      pos += BLOCK_LEN;
+      continue;
+    }
+    for (let j = 0, posj; j < take; j++) {
+      posj = pos + j;
+      output2[posj] = data2[posj] ^ block[j];
+    }
+    pos += take;
+  }
+}
+function createCipher(core, opts) {
+  const { allowShortKeys, extendNonceFn, counterLength, counterRight, rounds } = checkOpts2({ allowShortKeys: false, counterLength: 8, counterRight: false, rounds: 20 }, opts);
+  if (typeof core !== "function")
+    throw new Error("core must be a function");
+  anumber4(counterLength);
+  anumber4(rounds);
+  abool2(counterRight);
+  abool2(allowShortKeys);
+  return (key, nonce, data2, output2, counter = 0) => {
+    abytes4(key, void 0, "key");
+    abytes4(nonce, void 0, "nonce");
+    abytes4(data2, void 0, "data");
+    const len = data2.length;
+    output2 = getOutput(len, output2, false);
+    anumber4(counter);
+    if (counter < 0 || counter >= MAX_COUNTER)
+      throw new Error("arx: counter overflow");
+    const toClean = [];
+    let l = key.length;
+    let k;
+    let sigma;
+    if (l === 32) {
+      toClean.push(k = copyBytes4(key));
+      sigma = sigma32_32;
+    } else if (l === 16 && allowShortKeys) {
+      k = new Uint8Array(32);
+      k.set(key);
+      k.set(key, 16);
+      sigma = sigma16_32;
+      toClean.push(k);
+    } else {
+      abytes4(key, 32, "arx key");
+      throw new Error("invalid key size");
+    }
+    if (!isLE2 || !isAligned32(nonce))
+      toClean.push(nonce = copyBytes4(nonce));
+    let k32 = u322(k);
+    if (extendNonceFn) {
+      if (nonce.length !== 24)
+        throw new Error("arx: extended nonce must be 24 bytes");
+      const n16 = nonce.subarray(0, 16);
+      if (isLE2)
+        extendNonceFn(sigma, k32, u322(n16), k32);
+      else {
+        const sigmaRaw = swap32IfBE2(Uint32Array.from(sigma));
+        extendNonceFn(sigmaRaw, k32, u322(n16), k32);
+        clean3(sigmaRaw);
+        swap32IfBE2(k32);
+      }
+      nonce = nonce.subarray(16);
+    } else if (!isLE2)
+      swap32IfBE2(k32);
+    const nonceNcLen = 16 - counterLength;
+    if (nonceNcLen !== nonce.length)
+      throw new Error(`arx: nonce must be ${nonceNcLen} or 16 bytes`);
+    if (nonceNcLen !== 12) {
+      const nc3 = new Uint8Array(12);
+      nc3.set(nonce, counterRight ? 0 : 12 - nonce.length);
+      nonce = nc3;
+      toClean.push(nonce);
+    }
+    const n32 = swap32IfBE2(u322(nonce));
+    try {
+      runCipher(core, sigma, k32, n32, data2, output2, counter, rounds);
+      return output2;
+    } finally {
+      clean3(...toClean);
+    }
+  };
 }
 
 // node_modules/@noble/ciphers/_poly1305.js
-var TWO_22 = 4194304;
-var INV_22 = 1 / 4194304;
-var INV_32 = 1 / 4294967296;
-function polyCarryFold(st, off) {
-  let c = 0;
-  for (let i = 0; i < 5; i++) {
-    const v = st[off + i] + c;
-    c = Math.floor(v * INV_22);
-    st[off + i] = v - c * TWO_22;
+function u8to16(a, i) {
+  return a[i++] & 255 | (a[i++] & 255) << 8;
+}
+var Poly1305 = class {
+  blockLen = 16;
+  outputLen = 16;
+  buffer = new Uint8Array(16);
+  r = new Uint16Array(10);
+  // Allocating 1 array with .subarray() here is slower than 3
+  h = new Uint16Array(10);
+  pad = new Uint16Array(8);
+  pos = 0;
+  finished = false;
+  destroyed = false;
+  // Can be speed-up using BigUint64Array, at the cost of complexity
+  constructor(key) {
+    key = copyBytes4(abytes4(key, 32, "key"));
+    const t0 = u8to16(key, 0);
+    const t1 = u8to16(key, 2);
+    const t2 = u8to16(key, 4);
+    const t3 = u8to16(key, 6);
+    const t4 = u8to16(key, 8);
+    const t5 = u8to16(key, 10);
+    const t6 = u8to16(key, 12);
+    const t7 = u8to16(key, 14);
+    this.r[0] = t0 & 8191;
+    this.r[1] = (t0 >>> 13 | t1 << 3) & 8191;
+    this.r[2] = (t1 >>> 10 | t2 << 6) & 7939;
+    this.r[3] = (t2 >>> 7 | t3 << 9) & 8191;
+    this.r[4] = (t3 >>> 4 | t4 << 12) & 255;
+    this.r[5] = t4 >>> 1 & 8190;
+    this.r[6] = (t4 >>> 14 | t5 << 2) & 8191;
+    this.r[7] = (t5 >>> 11 | t6 << 5) & 8065;
+    this.r[8] = (t6 >>> 8 | t7 << 8) & 8191;
+    this.r[9] = t7 >>> 5 & 127;
+    for (let i = 0; i < 8; i++)
+      this.pad[i] = u8to16(key, 16 + 2 * i);
   }
-  let h5 = st[off + 5] + c;
-  c = Math.floor(h5 / 1048576);
-  st[off + 5] = h5 - c * 1048576;
-  let h0 = st[off] + c * 5;
-  c = Math.floor(h0 * INV_22);
-  st[off] = h0 - c * TWO_22;
-  for (let i = 1; i < 5; i++) {
-    const v = st[off + i] + c;
-    c = v >>> 22;
-    st[off + i] = v & 4194303;
+  process(data2, offset, isLast = false) {
+    const hibit = isLast ? 0 : 1 << 11;
+    const { h, r } = this;
+    const r0 = r[0];
+    const r1 = r[1];
+    const r2 = r[2];
+    const r3 = r[3];
+    const r4 = r[4];
+    const r5 = r[5];
+    const r6 = r[6];
+    const r7 = r[7];
+    const r8 = r[8];
+    const r9 = r[9];
+    const t0 = u8to16(data2, offset + 0);
+    const t1 = u8to16(data2, offset + 2);
+    const t2 = u8to16(data2, offset + 4);
+    const t3 = u8to16(data2, offset + 6);
+    const t4 = u8to16(data2, offset + 8);
+    const t5 = u8to16(data2, offset + 10);
+    const t6 = u8to16(data2, offset + 12);
+    const t7 = u8to16(data2, offset + 14);
+    let h0 = h[0] + (t0 & 8191);
+    let h1 = h[1] + ((t0 >>> 13 | t1 << 3) & 8191);
+    let h2 = h[2] + ((t1 >>> 10 | t2 << 6) & 8191);
+    let h3 = h[3] + ((t2 >>> 7 | t3 << 9) & 8191);
+    let h4 = h[4] + ((t3 >>> 4 | t4 << 12) & 8191);
+    let h5 = h[5] + (t4 >>> 1 & 8191);
+    let h6 = h[6] + ((t4 >>> 14 | t5 << 2) & 8191);
+    let h7 = h[7] + ((t5 >>> 11 | t6 << 5) & 8191);
+    let h8 = h[8] + ((t6 >>> 8 | t7 << 8) & 8191);
+    let h9 = h[9] + (t7 >>> 5 | hibit);
+    let c = 0;
+    let d0 = c + h0 * r0 + h1 * (5 * r9) + h2 * (5 * r8) + h3 * (5 * r7) + h4 * (5 * r6);
+    c = d0 >>> 13;
+    d0 &= 8191;
+    d0 += h5 * (5 * r5) + h6 * (5 * r4) + h7 * (5 * r3) + h8 * (5 * r2) + h9 * (5 * r1);
+    c += d0 >>> 13;
+    d0 &= 8191;
+    let d1 = c + h0 * r1 + h1 * r0 + h2 * (5 * r9) + h3 * (5 * r8) + h4 * (5 * r7);
+    c = d1 >>> 13;
+    d1 &= 8191;
+    d1 += h5 * (5 * r6) + h6 * (5 * r5) + h7 * (5 * r4) + h8 * (5 * r3) + h9 * (5 * r2);
+    c += d1 >>> 13;
+    d1 &= 8191;
+    let d2 = c + h0 * r2 + h1 * r1 + h2 * r0 + h3 * (5 * r9) + h4 * (5 * r8);
+    c = d2 >>> 13;
+    d2 &= 8191;
+    d2 += h5 * (5 * r7) + h6 * (5 * r6) + h7 * (5 * r5) + h8 * (5 * r4) + h9 * (5 * r3);
+    c += d2 >>> 13;
+    d2 &= 8191;
+    let d3 = c + h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * (5 * r9);
+    c = d3 >>> 13;
+    d3 &= 8191;
+    d3 += h5 * (5 * r8) + h6 * (5 * r7) + h7 * (5 * r6) + h8 * (5 * r5) + h9 * (5 * r4);
+    c += d3 >>> 13;
+    d3 &= 8191;
+    let d4 = c + h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0;
+    c = d4 >>> 13;
+    d4 &= 8191;
+    d4 += h5 * (5 * r9) + h6 * (5 * r8) + h7 * (5 * r7) + h8 * (5 * r6) + h9 * (5 * r5);
+    c += d4 >>> 13;
+    d4 &= 8191;
+    let d5 = c + h0 * r5 + h1 * r4 + h2 * r3 + h3 * r2 + h4 * r1;
+    c = d5 >>> 13;
+    d5 &= 8191;
+    d5 += h5 * r0 + h6 * (5 * r9) + h7 * (5 * r8) + h8 * (5 * r7) + h9 * (5 * r6);
+    c += d5 >>> 13;
+    d5 &= 8191;
+    let d6 = c + h0 * r6 + h1 * r5 + h2 * r4 + h3 * r3 + h4 * r2;
+    c = d6 >>> 13;
+    d6 &= 8191;
+    d6 += h5 * r1 + h6 * r0 + h7 * (5 * r9) + h8 * (5 * r8) + h9 * (5 * r7);
+    c += d6 >>> 13;
+    d6 &= 8191;
+    let d7 = c + h0 * r7 + h1 * r6 + h2 * r5 + h3 * r4 + h4 * r3;
+    c = d7 >>> 13;
+    d7 &= 8191;
+    d7 += h5 * r2 + h6 * r1 + h7 * r0 + h8 * (5 * r9) + h9 * (5 * r8);
+    c += d7 >>> 13;
+    d7 &= 8191;
+    let d8 = c + h0 * r8 + h1 * r7 + h2 * r6 + h3 * r5 + h4 * r4;
+    c = d8 >>> 13;
+    d8 &= 8191;
+    d8 += h5 * r3 + h6 * r2 + h7 * r1 + h8 * r0 + h9 * (5 * r9);
+    c += d8 >>> 13;
+    d8 &= 8191;
+    let d9 = c + h0 * r9 + h1 * r8 + h2 * r7 + h3 * r6 + h4 * r5;
+    c = d9 >>> 13;
+    d9 &= 8191;
+    d9 += h5 * r4 + h6 * r3 + h7 * r2 + h8 * r1 + h9 * r0;
+    c += d9 >>> 13;
+    d9 &= 8191;
+    c = (c << 2) + c | 0;
+    c = c + d0 | 0;
+    d0 = c & 8191;
+    c = c >>> 13;
+    d1 += c;
+    h[0] = d0;
+    h[1] = d1;
+    h[2] = d2;
+    h[3] = d3;
+    h[4] = d4;
+    h[5] = d5;
+    h[6] = d6;
+    h[7] = d7;
+    h[8] = d8;
+    h[9] = d9;
   }
-  h5 = st[off + 5] + c;
-  c = h5 >>> 20;
-  st[off + 5] = h5 & 1048575;
-  h0 = st[off] + c * 5;
-  c = h0 >>> 22;
-  st[off] = h0 & 4194303;
-  st[off + 1] += c;
-}
-function _polyInitR2(st) {
-  const r0 = st[6];
-  const r1 = st[7];
-  const r2 = st[8];
-  const r3 = st[9];
-  const r4 = st[10];
-  const r5 = st[11];
-  const s1 = 20 * r1;
-  const s22 = 20 * r2;
-  const s3 = 20 * r3;
-  const s4 = 20 * r4;
-  const s5 = 20 * r5;
-  st[12] = r0 * r0 + r1 * s5 + r2 * s4 + r3 * s3 + r4 * s22 + r5 * s1;
-  st[13] = r0 * r1 + r1 * r0 + r2 * s5 + r3 * s4 + r4 * s3 + r5 * s22;
-  st[14] = r0 * r2 + r1 * r1 + r2 * r0 + r3 * s5 + r4 * s4 + r5 * s3;
-  st[15] = r0 * r3 + r1 * r2 + r2 * r1 + r3 * r0 + r4 * s5 + r5 * s4;
-  st[16] = r0 * r4 + r1 * r3 + r2 * r2 + r3 * r1 + r4 * r0 + r5 * s5;
-  st[17] = r0 * r5 + r1 * r4 + r2 * r3 + r3 * r2 + r4 * r1 + r5 * r0;
-  polyCarryFold(st, 12);
-}
-function _polyBlocks2Way(st, m32, n32) {
-  let h0 = st[0];
-  let h1 = st[1];
-  let h2 = st[2];
-  let h3 = st[3];
-  let h4 = st[4];
-  let h5 = st[5];
-  const r0 = st[6];
-  const r1 = st[7];
-  const r2 = st[8];
-  const r3 = st[9];
-  const r4 = st[10];
-  const r5 = st[11];
-  const q0 = st[12];
-  const q1 = st[13];
-  const q2 = st[14];
-  const q3 = st[15];
-  const q4 = st[16];
-  const q5 = st[17];
-  const s1 = 20 * r1;
-  const s22 = 20 * r2;
-  const s3 = 20 * r3;
-  const s4 = 20 * r4;
-  const s5 = 20 * r5;
-  const p1 = 20 * q1;
-  const p2 = 20 * q2;
-  const p3 = 20 * q3;
-  const p4 = 20 * q4;
-  const p5 = 20 * q5;
-  for (let i = 0; i < n32; i += 8) {
-    const a0 = m32[i];
-    const a1 = m32[i + 1];
-    const a2 = m32[i + 2];
-    const a3 = m32[i + 3];
-    const b0 = m32[i + 4];
-    const b1 = m32[i + 5];
-    const b2 = m32[i + 6];
-    const b3 = m32[i + 7];
-    h0 += a0 & 4194303;
-    h1 += (a0 >>> 22 | a1 << 10) & 4194303;
-    h2 += (a1 >>> 12 | a2 << 20) & 4194303;
-    h3 += a2 >>> 2 & 4194303;
-    h4 += (a2 >>> 24 | a3 << 8) & 4194303;
-    h5 += a3 >>> 14 | 262144;
-    const m0 = b0 & 4194303;
-    const m1 = (b0 >>> 22 | b1 << 10) & 4194303;
-    const m2 = (b1 >>> 12 | b2 << 20) & 4194303;
-    const m3 = b2 >>> 2 & 4194303;
-    const m4 = (b2 >>> 24 | b3 << 8) & 4194303;
-    const m5 = b3 >>> 14 | 262144;
-    const d0 = h0 * q0 + h1 * p5 + h2 * p4 + h3 * p3 + h4 * p2 + h5 * p1 + m0 * r0 + m1 * s5 + m2 * s4 + m3 * s3 + m4 * s22 + m5 * s1;
-    const d1 = h0 * q1 + h1 * q0 + h2 * p5 + h3 * p4 + h4 * p3 + h5 * p2 + m0 * r1 + m1 * r0 + m2 * s5 + m3 * s4 + m4 * s3 + m5 * s22;
-    const d2 = h0 * q2 + h1 * q1 + h2 * q0 + h3 * p5 + h4 * p4 + h5 * p3 + m0 * r2 + m1 * r1 + m2 * r0 + m3 * s5 + m4 * s4 + m5 * s3;
-    const d3 = h0 * q3 + h1 * q2 + h2 * q1 + h3 * q0 + h4 * p5 + h5 * p4 + m0 * r3 + m1 * r2 + m2 * r1 + m3 * r0 + m4 * s5 + m5 * s4;
-    const d4 = h0 * q4 + h1 * q3 + h2 * q2 + h3 * q1 + h4 * q0 + h5 * p5 + m0 * r4 + m1 * r3 + m2 * r2 + m3 * r1 + m4 * r0 + m5 * s5;
-    const d5 = h0 * q5 + h1 * q4 + h2 * q3 + h3 * q2 + h4 * q1 + h5 * q0 + m0 * r5 + m1 * r4 + m2 * r3 + m3 * r2 + m4 * r1 + m5 * r0;
-    const c0 = d0 * INV_22 | 0;
-    const c1 = d1 * INV_22 | 0;
-    const c2 = d2 * INV_22 | 0;
-    const c3 = d3 * INV_22 | 0;
-    const c4 = d4 * INV_22 | 0;
-    const c5 = d5 * INV_22 | 0;
-    const t0 = (d0 & 4194303) + c5 * 20;
-    const t1 = (d1 & 4194303) + c0;
-    const t2 = (d2 & 4194303) + c1;
-    const t3 = (d3 & 4194303) + c2;
-    const t4 = (d4 & 4194303) + c3;
-    const t5 = (d5 & 4194303) + c4;
-    h0 = (t0 & 4194303) + (t5 >>> 22) * 20;
-    h1 = (t1 & 4194303) + (t0 >>> 22);
-    h2 = (t2 & 4194303) + (t1 >>> 22);
-    h3 = (t3 & 4194303) + (t2 >>> 22);
-    h4 = (t4 & 4194303) + (t3 >>> 22);
-    h5 = (t5 & 4194303) + (t4 >>> 22);
+  finalize() {
+    const { h, pad } = this;
+    const g = new Uint16Array(10);
+    let c = h[1] >>> 13;
+    h[1] &= 8191;
+    for (let i = 2; i < 10; i++) {
+      h[i] += c;
+      c = h[i] >>> 13;
+      h[i] &= 8191;
+    }
+    h[0] += c * 5;
+    c = h[0] >>> 13;
+    h[0] &= 8191;
+    h[1] += c;
+    c = h[1] >>> 13;
+    h[1] &= 8191;
+    h[2] += c;
+    g[0] = h[0] + 5;
+    c = g[0] >>> 13;
+    g[0] &= 8191;
+    for (let i = 1; i < 10; i++) {
+      g[i] = h[i] + c;
+      c = g[i] >>> 13;
+      g[i] &= 8191;
+    }
+    g[9] -= 1 << 13;
+    let mask = (c ^ 1) - 1;
+    for (let i = 0; i < 10; i++)
+      g[i] &= mask;
+    mask = ~mask;
+    for (let i = 0; i < 10; i++)
+      h[i] = h[i] & mask | g[i];
+    h[0] = (h[0] | h[1] << 13) & 65535;
+    h[1] = (h[1] >>> 3 | h[2] << 10) & 65535;
+    h[2] = (h[2] >>> 6 | h[3] << 7) & 65535;
+    h[3] = (h[3] >>> 9 | h[4] << 4) & 65535;
+    h[4] = (h[4] >>> 12 | h[5] << 1 | h[6] << 14) & 65535;
+    h[5] = (h[6] >>> 2 | h[7] << 11) & 65535;
+    h[6] = (h[7] >>> 5 | h[8] << 8) & 65535;
+    h[7] = (h[8] >>> 8 | h[9] << 5) & 65535;
+    let f = h[0] + pad[0];
+    h[0] = f & 65535;
+    for (let i = 1; i < 8; i++) {
+      f = (h[i] + pad[i] | 0) + (f >>> 16) | 0;
+      h[i] = f & 65535;
+    }
+    clean3(g);
   }
-  st[0] = h0;
-  st[1] = h1;
-  st[2] = h2;
-  st[3] = h3;
-  st[4] = h4;
-  st[5] = h5;
-}
-function _polyStep1(st, w0, w1, w2, w3, hibit = 262144) {
-  const r0 = st[6];
-  const r1 = st[7];
-  const r2 = st[8];
-  const r3 = st[9];
-  const r4 = st[10];
-  const r5 = st[11];
-  const s1 = 20 * r1;
-  const s22 = 20 * r2;
-  const s3 = 20 * r3;
-  const s4 = 20 * r4;
-  const s5 = 20 * r5;
-  const h0 = st[0] + (w0 & 4194303);
-  const h1 = st[1] + ((w0 >>> 22 | w1 << 10) & 4194303);
-  const h2 = st[2] + ((w1 >>> 12 | w2 << 20) & 4194303);
-  const h3 = st[3] + (w2 >>> 2 & 4194303);
-  const h4 = st[4] + ((w2 >>> 24 | w3 << 8) & 4194303);
-  const h5 = st[5] + (w3 >>> 14 | hibit);
-  const d0 = h0 * r0 + h1 * s5 + h2 * s4 + h3 * s3 + h4 * s22 + h5 * s1;
-  const d1 = h0 * r1 + h1 * r0 + h2 * s5 + h3 * s4 + h4 * s3 + h5 * s22;
-  const d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s5 + h4 * s4 + h5 * s3;
-  const d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s5 + h5 * s4;
-  const d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0 + h5 * s5;
-  const d5 = h0 * r5 + h1 * r4 + h2 * r3 + h3 * r2 + h4 * r1 + h5 * r0;
-  const c0 = d0 * INV_22 | 0;
-  const c1 = d1 * INV_22 | 0;
-  const c2 = d2 * INV_22 | 0;
-  const c3 = d3 * INV_22 | 0;
-  const c4 = d4 * INV_22 | 0;
-  const c5 = d5 * INV_22 | 0;
-  const t0 = (d0 & 4194303) + c5 * 20;
-  const t1 = (d1 & 4194303) + c0;
-  const t2 = (d2 & 4194303) + c1;
-  const t3 = (d3 & 4194303) + c2;
-  const t4 = (d4 & 4194303) + c3;
-  const t5 = (d5 & 4194303) + c4;
-  st[0] = (t0 & 4194303) + (t5 >>> 22) * 20;
-  st[1] = (t1 & 4194303) + (t0 >>> 22);
-  st[2] = (t2 & 4194303) + (t1 >>> 22);
-  st[3] = (t3 & 4194303) + (t2 >>> 22);
-  st[4] = (t4 & 4194303) + (t3 >>> 22);
-  st[5] = (t5 & 4194303) + (t4 >>> 22);
-}
-function _polyInitKey(st, k0, k1, k2, k3, wantR2) {
-  k0 &= 268435455;
-  k1 &= 268435452;
-  k2 &= 268435452;
-  k3 &= 268435452;
-  st.fill(0, 0, 6);
-  st[6] = k0 & 4194303;
-  st[7] = (k0 >>> 22 | k1 << 10) & 4194303;
-  st[8] = (k1 >>> 12 | k2 << 20) & 4194303;
-  st[9] = k2 >>> 2 & 4194303;
-  st[10] = (k2 >>> 24 | k3 << 8) & 4194303;
-  st[11] = k3 >>> 14;
-  if (wantR2)
-    _polyInitR2(st);
-}
-function _polyFinalize(st, pad, out, off) {
-  polyCarryFold(st, 0);
-  let h0 = st[0];
-  let h1 = st[1];
-  let h2 = st[2];
-  let h3 = st[3];
-  let h4 = st[4];
-  let h5 = st[5];
-  let g0 = h0 + 5;
-  let c = g0 >>> 22;
-  g0 &= 4194303;
-  let g1 = h1 + c;
-  c = g1 >>> 22;
-  g1 &= 4194303;
-  let g2 = h2 + c;
-  c = g2 >>> 22;
-  g2 &= 4194303;
-  let g3 = h3 + c;
-  c = g3 >>> 22;
-  g3 &= 4194303;
-  let g4 = h4 + c;
-  c = g4 >>> 22;
-  g4 &= 4194303;
-  let g5 = h5 + c;
-  c = g5 >>> 20;
-  g5 &= 1048575;
-  const mask = -c;
-  const nmask = ~mask;
-  h0 = h0 & nmask | g0 & mask;
-  h1 = h1 & nmask | g1 & mask;
-  h2 = h2 & nmask | g2 & mask;
-  h3 = h3 & nmask | g3 & mask;
-  h4 = h4 & nmask | g4 & mask;
-  h5 = h5 & nmask | g5 & mask;
-  let f = 0;
-  for (let i = 0; i < 4; i++) {
-    const oi = i === 0 ? (h0 | h1 << 22) >>> 0 : i === 1 ? (h1 >>> 10 | h2 << 12) >>> 0 : i === 2 ? (h2 >>> 20 | h3 << 2 | h4 << 24) >>> 0 : (h4 >>> 8 | h5 << 14) >>> 0;
-    f = oi + pad[i] + Math.floor(f * INV_32);
-    const w = f | 0;
-    out[off + i * 4] = w;
-    out[off + i * 4 + 1] = w >>> 8;
-    out[off + i * 4 + 2] = w >>> 16;
-    out[off + i * 4 + 3] = w >>> 24;
+  update(data2) {
+    aexists3(this);
+    abytes4(data2);
+    data2 = copyBytes4(data2);
+    const { buffer: buffer2, blockLen } = this;
+    const len = data2.length;
+    for (let pos = 0; pos < len; ) {
+      const take = Math.min(blockLen - this.pos, len - pos);
+      if (take === blockLen) {
+        for (; blockLen <= len - pos; pos += blockLen)
+          this.process(data2, pos);
+        continue;
+      }
+      buffer2.set(data2.subarray(pos, pos + take), this.pos);
+      this.pos += take;
+      pos += take;
+      if (this.pos === blockLen) {
+        this.process(buffer2, 0, false);
+        this.pos = 0;
+      }
+    }
+    return this;
   }
-}
+  destroy() {
+    this.destroyed = true;
+    clean3(this.h, this.r, this.buffer, this.pad);
+  }
+  digestInto(out) {
+    aexists3(this);
+    aoutput3(out, this);
+    this.finished = true;
+    const { buffer: buffer2, h } = this;
+    let { pos } = this;
+    if (pos) {
+      buffer2[pos++] = 1;
+      for (; pos < 16; pos++)
+        buffer2[pos] = 0;
+      this.process(buffer2, 0, true);
+    }
+    this.finalize();
+    let opos = 0;
+    for (let i = 0; i < 8; i++) {
+      out[opos++] = h[i] >>> 0;
+      out[opos++] = h[i] >>> 8;
+    }
+  }
+  digest() {
+    const { buffer: buffer2, outputLen } = this;
+    this.digestInto(buffer2);
+    const res = buffer2.slice(0, outputLen);
+    this.destroy();
+    return res;
+  }
+};
+var poly1305 = /* @__PURE__ */ wrapMacConstructor(32, (key) => new Poly1305(key));
 
 // node_modules/@noble/ciphers/chacha.js
 function chachaCore(s3, k, n, out, cnt, rounds = 20) {
@@ -93883,207 +92786,66 @@ function chachaCore(s3, k, n, out, cnt, rounds = 20) {
   out[oi++] = y14 + x14 | 0;
   out[oi++] = y15 + x15 | 0;
 }
-var SIGMA32 = /* @__PURE__ */ Uint32Array.of(1634760805, 857760878, 2036477234, 1797285236);
-var AEAD_K = /* @__PURE__ */ new Uint32Array(8);
-var AEAD_N = /* @__PURE__ */ new Uint32Array(3);
-var AEAD_I = /* @__PURE__ */ new Uint32Array(4);
-var AEAD_I1 = /* @__PURE__ */ (() => AEAD_I.subarray(1))();
-var BLK_U8 = /* @__PURE__ */ new Uint8Array(64);
-var BLK_U32 = /* @__PURE__ */ (() => new Uint32Array(BLK_U8.buffer))();
-var CHUNK_U8 = /* @__PURE__ */ new Uint8Array(4096);
-var CHUNK_I32 = /* @__PURE__ */ (() => new Int32Array(CHUNK_U8.buffer))();
-var POLY_ST = /* @__PURE__ */ new Float64Array(18);
-var POLY_PAD = /* @__PURE__ */ new Uint32Array(4);
-var TAG_BUF = /* @__PURE__ */ new Uint8Array(16);
-function i32le(b, i) {
-  return b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24;
+var chacha20 = /* @__PURE__ */ createCipher(chachaCore, {
+  counterRight: false,
+  counterLength: 4,
+  allowShortKeys: false
+});
+var ZEROS16 = /* @__PURE__ */ new Uint8Array(16);
+var updatePadded = (h, msg) => {
+  h.update(msg);
+  const leftover = msg.length % 16;
+  if (leftover)
+    h.update(ZEROS16.subarray(leftover));
+};
+var ZEROS32 = /* @__PURE__ */ new Uint8Array(32);
+function computeTag(fn, key, nonce, ciphertext, AAD) {
+  if (AAD !== void 0)
+    abytes4(AAD, void 0, "AAD");
+  const authKey = fn(key, nonce, ZEROS32);
+  const lengths = u64Lengths(ciphertext.length, AAD ? AAD.length : 0, true);
+  const h = poly1305.create(authKey);
+  if (AAD)
+    updatePadded(h, AAD);
+  updatePadded(h, ciphertext);
+  h.update(lengths);
+  const res = h.digest();
+  clean3(authKey, lengths);
+  return res;
 }
-var MAX_AEAD_LENGTH = 4294967294 * 64;
-function checkAeadLength(len) {
-  if (len > MAX_AEAD_LENGTH)
-    throw new Error("arx: counter overflow");
-}
-function loadAeadKeyNonce(key, nonce, isX) {
-  if (key.length !== 32)
-    abytes4(key, 32, "arx key");
-  for (let i = 0; i < 8; i++)
-    AEAD_K[i] = i32le(key, i * 4);
-  if (isX) {
-    if (nonce.length !== 24)
-      throw new Error("arx: extended nonce must be 24 bytes");
-    for (let i = 0; i < 4; i++)
-      AEAD_I[i] = i32le(nonce, i * 4);
-    chachaCore(SIGMA32, AEAD_K, AEAD_I1, BLK_U32, AEAD_I[0]);
-    AEAD_K[0] = BLK_U32[0] - SIGMA32[0] | 0;
-    AEAD_K[1] = BLK_U32[1] - SIGMA32[1] | 0;
-    AEAD_K[2] = BLK_U32[2] - SIGMA32[2] | 0;
-    AEAD_K[3] = BLK_U32[3] - SIGMA32[3] | 0;
-    AEAD_K[4] = BLK_U32[12] - AEAD_I[0] | 0;
-    AEAD_K[5] = BLK_U32[13] - AEAD_I[1] | 0;
-    AEAD_K[6] = BLK_U32[14] - AEAD_I[2] | 0;
-    AEAD_K[7] = BLK_U32[15] - AEAD_I[3] | 0;
-    AEAD_N[0] = 0;
-    AEAD_N[1] = i32le(nonce, 16);
-    AEAD_N[2] = i32le(nonce, 20);
-  } else {
-    if (nonce.length !== 12)
-      throw new Error("arx: nonce must be 12 or 16 bytes");
-    AEAD_N[0] = i32le(nonce, 0);
-    AEAD_N[1] = i32le(nonce, 4);
-    AEAD_N[2] = i32le(nonce, 8);
-  }
-}
-function xorAeadPayload(src, dst) {
-  const len = src.length;
-  const fullBytes = len - len % 64;
-  let cnt = 1;
-  if (fullBytes > 0) {
-    if (isLE2 && ((src.byteOffset | dst.byteOffset) & 3) === 0) {
-      const d32 = u322(src);
-      const o32 = u322(dst);
-      const fullWords = fullBytes / 4;
-      for (let p = 0; p < fullWords; p += 16, cnt++) {
-        chachaCore(SIGMA32, AEAD_K, AEAD_N, BLK_U32, cnt);
-        for (let j = 0; j < 16; j++)
-          o32[p + j] = d32[p + j] ^ BLK_U32[j];
+var _poly1305_aead = (xorStream) => (key, nonce, AAD) => {
+  const tagLength = 16;
+  return {
+    encrypt(plaintext, output2) {
+      const plength = plaintext.length;
+      output2 = getOutput(plength + tagLength, output2, false);
+      output2.set(plaintext);
+      const oPlain = output2.subarray(0, -tagLength);
+      xorStream(key, nonce, oPlain, oPlain, 1);
+      const tag = computeTag(xorStream, key, nonce, oPlain, AAD);
+      output2.set(tag, plength);
+      clean3(tag);
+      return output2;
+    },
+    decrypt(ciphertext, output2) {
+      output2 = getOutput(ciphertext.length - tagLength, output2, false);
+      const data2 = ciphertext.subarray(0, -tagLength);
+      const passedTag = ciphertext.subarray(-tagLength);
+      const tag = computeTag(xorStream, key, nonce, data2, AAD);
+      if (!equalBytes2(passedTag, tag)) {
+        clean3(tag);
+        throw new Error("invalid tag");
       }
-    } else {
-      for (let pos = 0; pos < fullBytes; pos += 64, cnt++) {
-        chachaCore(SIGMA32, AEAD_K, AEAD_N, BLK_U32, cnt);
-        if (!isLE2)
-          swap32IfBE2(BLK_U32);
-        for (let j = 0; j < 64; j++)
-          dst[pos + j] = src[pos + j] ^ BLK_U8[j];
-      }
+      output2.set(ciphertext.subarray(0, -tagLength));
+      xorStream(key, nonce, output2, output2, 1);
+      clean3(tag);
+      return output2;
     }
-  }
-  const rem = len - fullBytes;
-  if (rem > 0) {
-    chachaCore(SIGMA32, AEAD_K, AEAD_N, BLK_U32, cnt);
-    if (!isLE2)
-      swap32IfBE2(BLK_U32);
-    for (let j = 0; j < rem; j++)
-      dst[fullBytes + j] = src[fullBytes + j] ^ BLK_U8[j];
-  }
-}
-function absorbPadded(buf) {
-  const len = buf.length;
-  let pos = 0;
-  if (len >= 128 && isLE2) {
-    const full32 = len - len % 32;
-    if ((buf.byteOffset & 3) === 0) {
-      _polyBlocks2Way(POLY_ST, new Int32Array(buf.buffer, buf.byteOffset, full32 / 4), full32 / 4);
-      pos = full32;
-    } else {
-      for (; pos < full32; ) {
-        const take = Math.min(4096, full32 - pos);
-        CHUNK_U8.set(buf.subarray(pos, pos + take));
-        _polyBlocks2Way(POLY_ST, CHUNK_I32, take >>> 2);
-        pos += take;
-      }
-      CHUNK_I32.fill(0);
-    }
-  }
-  const full16 = len - len % 16;
-  for (; pos < full16; pos += 16) {
-    _polyStep1(POLY_ST, i32le(buf, pos), i32le(buf, pos + 4), i32le(buf, pos + 8), i32le(buf, pos + 12));
-  }
-  const rem = len - full16;
-  if (rem > 0) {
-    BLK_U32.fill(0, 0, 4);
-    for (let j = 0; j < rem; j++)
-      BLK_U8[j] = buf[full16 + j];
-    _polyStep1(POLY_ST, i32le(BLK_U8, 0), i32le(BLK_U8, 4), i32le(BLK_U8, 8), i32le(BLK_U8, 12));
-  }
-}
-function computeTag(ct, aad, tagOut, off, authKey) {
-  const aadLen = aad ? aad.length : 0;
-  const wantR2 = isLE2 && (ct.length >= 128 || aadLen >= 128);
-  if (authKey) {
-    for (let i = 0; i < 4; i++)
-      POLY_PAD[i] = i32le(authKey, 16 + i * 4) >>> 0;
-    _polyInitKey(POLY_ST, i32le(authKey, 0), i32le(authKey, 4), i32le(authKey, 8), i32le(authKey, 12), wantR2);
-  } else {
-    chachaCore(SIGMA32, AEAD_K, AEAD_N, BLK_U32, 0);
-    POLY_PAD[0] = BLK_U32[4];
-    POLY_PAD[1] = BLK_U32[5];
-    POLY_PAD[2] = BLK_U32[6];
-    POLY_PAD[3] = BLK_U32[7];
-    _polyInitKey(POLY_ST, BLK_U32[0] | 0, BLK_U32[1] | 0, BLK_U32[2] | 0, BLK_U32[3] | 0, wantR2);
-  }
-  if (aadLen > 0)
-    absorbPadded(aad);
-  if (ct.length > 0)
-    absorbPadded(ct);
-  _polyStep1(POLY_ST, aadLen | 0, Math.floor(aadLen / 4294967296) | 0, ct.length | 0, Math.floor(ct.length / 4294967296) | 0);
-  _polyFinalize(POLY_ST, POLY_PAD, tagOut, off);
-}
-function wipeAead(clearTag) {
-  AEAD_K.fill(0);
-  AEAD_N.fill(0);
-  AEAD_I.fill(0);
-  BLK_U32.fill(0);
-  POLY_ST.fill(0);
-  POLY_PAD.fill(0);
-  if (clearTag)
-    TAG_BUF.fill(0);
-}
-function pinAAD(AAD) {
-  return AAD === void 0 ? void 0 : abytes4(AAD, void 0, "AAD").subarray(0, AAD.length);
-}
-function makeAead(isX) {
-  return (key, nonce, AAD, ...extra) => {
-    _checkExtraAAD(extra, true);
-    return {
-      encrypt(plaintext, output2) {
-        const aad = pinAAD(AAD);
-        const plength = plaintext.length;
-        checkAeadLength(plength);
-        const out = _getPoly1305Output(plength + 16, output2, key, nonce, aad);
-        const oPlain = out.subarray(0, plength);
-        try {
-          loadAeadKeyNonce(key, nonce, isX);
-          let src = plaintext;
-          if (output2 && overlapBytes(plaintext, oPlain) && plaintext.byteOffset < oPlain.byteOffset) {
-            oPlain.set(plaintext);
-            src = oPlain;
-          }
-          xorAeadPayload(src, oPlain);
-          computeTag(oPlain, aad, out, plength);
-          return out;
-        } finally {
-          wipeAead(false);
-        }
-      },
-      decrypt(ciphertext, output2) {
-        const aad = pinAAD(AAD);
-        const plength = ciphertext.length - 16;
-        checkAeadLength(plength);
-        const out = _getPoly1305Output(plength, output2, key, nonce);
-        const data2 = ciphertext.subarray(0, plength);
-        const passedTag = ciphertext.subarray(plength);
-        try {
-          loadAeadKeyNonce(key, nonce, isX);
-          computeTag(data2, aad, TAG_BUF, 0);
-          if (!equalBytes2(passedTag, TAG_BUF))
-            throw new Error("invalid tag");
-          let src = data2;
-          if (output2 && overlapBytes(data2, out) && data2.byteOffset < out.byteOffset) {
-            out.set(data2);
-            src = out;
-          }
-          xorAeadPayload(src, out);
-          return out;
-        } finally {
-          wipeAead(true);
-        }
-      }
-    };
   };
-}
+};
 var chacha20poly1305 = /* @__PURE__ */ wrapCipher(
   { blockSize: 64, nonceLength: 12, tagLength: 16, withAAD: true },
-  /* @__PURE__ */ makeAead(false)
+  /* @__PURE__ */ _poly1305_aead(chacha20)
 );
 
 // node_modules/@lukeburns/clatterjs/dist/crypto/cipher.js
@@ -95284,10 +94046,14 @@ function canReconnect(error62) {
   const failure5 = error62;
   if (failure5.code !== void 0 && ![
     "HOST_OFFLINE",
+    "HOST_CLOSED",
     "CONNECTION_FAILED",
     "CONNECTION_NOT_FOUND",
     "TRANSPORT_CLOSED",
     "RPC_TIMEOUT",
+    "HEARTBEAT_TIMEOUT",
+    "HANDSHAKE_TIMEOUT",
+    "CONNECTION_TIMEOUT",
     "P2P_FAILED",
     "TURN_UNAVAILABLE",
     "RELAY_UNAVAILABLE",
@@ -98814,7 +97580,7 @@ var STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`;
 var ENDPOINT_SEGMENT_PATTERN = /^[A-Za-z0-9_$.-]+$/;
 var INVALID_REQUEST_RPC_ID = "invalid-request";
 function registerControlRoute(connection, handler, webServer, statusStream) {
-  if (webServer !== void 0 && connection.requestRejection !== void 0) {
+  if (webServer !== void 0 && (connection.requestRejection !== void 0 || connection.admit !== void 0)) {
     const dispose = webServer.register({
       kind: "prefix",
       path: CONTROL_RPC_PREFIX,
@@ -98952,6 +97718,12 @@ function harnessSessionGeneration(version2) {
   const minor = Number(match[2]);
   const patch = Number(match[3]);
   return major === 0 && (minor === 1 && patch >= 5 || minor === 2) ? "v3" : "legacy";
+}
+function isDshV03OrNewer(version2) {
+  if (version2 === void 0) return false;
+  const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2.trim());
+  if (match === null) return false;
+  return Number(match[1]) === 0 && Number(match[2]) >= 3;
 }
 async function readHarnessManifestVersion(manifestPath) {
   try {
@@ -101088,7 +99860,7 @@ var identity2 = external_exports.string().regex(/^[A-Za-z0-9_:-]{1,256}$/);
 var attachmentArgs = external_exports.object({ agentId: identity2, id: identity2, attachmentId: identity2 }).strict();
 var dimensions = { cols: external_exports.number().int().min(1).max(1e3), rows: external_exports.number().int().min(1).max(1e3) };
 var input2 = external_exports.discriminatedUnion("type", [
-  external_exports.object({ type: external_exports.literal("write"), sequence: external_exports.number().int().positive().safe(), data: external_exports.string().max(64 * 1024) }).strict(),
+  external_exports.object({ type: external_exports.literal("write"), sequence: external_exports.number().int().positive().safe(), data: external_exports.string().max(64 * 1024), typed: external_exports.boolean().optional() }).strict(),
   external_exports.object({ type: external_exports.literal("resize"), sequence: external_exports.number().int().positive().safe(), ...dimensions }).strict()
 ]);
 function usesDuplexTerminal(version2) {
@@ -101193,7 +99965,7 @@ var TerminalCarrierCompat = class {
     })();
   }
   async call(endpoint, payload, signal) {
-    const fields = endpoint === "terminal/write" ? { data: external_exports.string().max(64 * 1024) } : dimensions;
+    const fields = endpoint === "terminal/write" ? { data: external_exports.string().max(64 * 1024), typed: external_exports.boolean().optional() } : dimensions;
     const args = attachmentArgs.extend(fields).parse(external_exports.object({ args: external_exports.unknown() }).strict().parse(payload).args);
     const entry = this.attachments.get(`${args.agentId}/${args.id}`);
     if (!entry || entry.args.attachmentId !== args.attachmentId || !entry.writable) throw new RpcError("PERMISSION_DENIED", "This terminal input attachment is not writable.");
@@ -101203,7 +99975,7 @@ var TerminalCarrierCompat = class {
     const value = input2.parse({
       type: endpoint === "terminal/write" ? "write" : "resize",
       sequence: sequence2,
-      ..."data" in args ? { data: args.data } : { cols: args.cols, rows: args.rows }
+      ..."data" in args ? { data: args.data, ...args.typed === true ? { typed: true } : {} } : { cols: args.cols, rows: args.rows }
     });
     const abort = () => entry.control.abort();
     signal.addEventListener("abort", abort, { once: true });
@@ -101283,7 +100055,7 @@ async function openRemoteTerminal(target3, payload, signal, uplink) {
         const result = await target3.dispatch(`terminal/${value.type}`, { args: {
           ...args,
           attachmentId,
-          ...value.type === "write" ? { data: value.data } : { cols: value.cols, rows: value.rows }
+          ...value.type === "write" ? { data: value.data, ...value.typed === true ? { typed: true } : {} } : { cols: value.cols, rows: value.rows }
         } }, lifetime);
         if (!result.ok) throw Object.assign(new Error(result.error.message), result.error);
         if (!lifetime.aborted) output2.push({ type: "ack", sequence: sequence2 });
@@ -101592,21 +100364,21 @@ function resolveExternalNodeBinaryForRtc() {
 }
 function nodeBinaryCandidates() {
   const candidates = [];
-  const add2 = (value) => {
+  const add3 = (value) => {
     if (value === void 0 || value.trim() === "") return;
     if (!candidates.includes(value)) candidates.push(value);
   };
-  add2(process.env.DSH_DESKTOP_REMOTE_NODE);
-  add2(process.env.NODE);
-  add2(process.execPath);
-  for (const part of (process.env.PATH ?? "").split(delimiter)) add2(join6(part, process.platform === "win32" ? "node.exe" : "node"));
-  add2("/opt/homebrew/bin/node");
-  add2("/usr/local/bin/node");
-  add2("/usr/bin/node");
-  add2(join6(process.env.HOME ?? "", ".volta", "bin", process.platform === "win32" ? "node.exe" : "node"));
-  add2(join6(process.env.HOME ?? "", ".asdf", "shims", process.platform === "win32" ? "node.exe" : "node"));
-  add2(join6(process.env.HOME ?? "", ".local", "bin", process.platform === "win32" ? "node.exe" : "node"));
-  for (const nvmNode of nvmNodeCandidates()) add2(nvmNode);
+  add3(process.env.DSH_DESKTOP_REMOTE_NODE);
+  add3(process.env.NODE);
+  add3(process.execPath);
+  for (const part of (process.env.PATH ?? "").split(delimiter)) add3(join6(part, process.platform === "win32" ? "node.exe" : "node"));
+  add3("/opt/homebrew/bin/node");
+  add3("/usr/local/bin/node");
+  add3("/usr/bin/node");
+  add3(join6(process.env.HOME ?? "", ".volta", "bin", process.platform === "win32" ? "node.exe" : "node"));
+  add3(join6(process.env.HOME ?? "", ".asdf", "shims", process.platform === "win32" ? "node.exe" : "node"));
+  add3(join6(process.env.HOME ?? "", ".local", "bin", process.platform === "win32" ? "node.exe" : "node"));
+  for (const nvmNode of nvmNodeCandidates()) add3(nvmNode);
   return candidates;
 }
 function nvmNodeCandidates() {
@@ -107322,9 +106094,10 @@ var TERMINAL_CALLS = /* @__PURE__ */ new Set([
   "terminal/write",
   "terminal/resize",
   "terminal/rename",
-  "terminal/close"
+  "terminal/close",
+  "terminal/handBack"
 ]);
-var TERMINAL_STREAMS = /* @__PURE__ */ new Set(["terminal/follow", "terminal/retain"]);
+var TERMINAL_STREAMS = /* @__PURE__ */ new Set(["terminal/follow", "terminal/retain", "terminal/watch"]);
 var id4 = external_exports.string().regex(/^[A-Za-z0-9_:-]{1,256}$/);
 var TerminalPolicy = class _TerminalPolicy {
   constructor(enabled, deviceId, owners) {
@@ -107353,7 +106126,7 @@ var TerminalPolicy = class _TerminalPolicy {
     const sessionId = id4.parse(rawSessionId);
     const codexSession = parseCodexSessionId(sessionId);
     void codexSession;
-    if (endpoint === "terminal/environment" || endpoint === "terminal/shells" || endpoint === "terminal/list") return {};
+    if (endpoint === "terminal/environment" || endpoint === "terminal/shells" || endpoint === "terminal/list" || endpoint === "terminal/watch") return {};
     const request = endpoint === "terminal/create" ? external_exports.object({ id: id4 }).passthrough().parse(args.request) : void 0;
     const terminalId = id4.parse(request?.id ?? args.id);
     const key = `${sessionId}/${terminalId}`;
@@ -114182,52 +112955,105 @@ var INLINE_TRANSFER_RESPONSE_BYTES3 = 2 * 1024 * 1024;
 var HARNESS_REMOTE_ALLOWLIST = [
   "$events",
   "$events/result",
+  "account/cancelSignIn",
+  "account/getBalance",
+  "account/getNotificationContent",
+  "account/getNotifications",
+  "account/getProfile",
+  "account/getState",
+  "account/hasRunningAccountTasks",
+  "account/reportNotificationEvent",
+  "account/startSignIn",
+  "account/watch",
+  "account/watchExpiry",
+  "agentPresets/composed",
+  "connectorAccounts/cancel",
+  "connectorAccounts/start",
   "agentPresets/list",
   "agentPresets/read",
   "agentPresets/select",
+  "agentTeams/setEnabled",
+  "actionCards/act",
+  "appCast/events",
   "commands/execute",
   "commands/list",
+  "desktopFiles/applications",
+  "desktopFiles/canOpen",
+  "desktopFiles/open",
   "credentials/describe",
   "credentials/set",
   "credentials/unset",
+  "connectorAccounts/watch",
+  "deviceHub/presence",
+  "directoryPicker/createDirectory",
   "directoryPicker/list",
   "fileReferences/list",
+  "fileUploads/upload",
+  "frameForwarding/events",
   "goals/clear",
   "goals/complete",
   "goals/create",
   "goals/edit",
+  "goals/get",
   "goals/pause",
   "goals/resume",
   "job/list",
   "job/follow",
+  "job/kill",
   "llm/discoverModels",
   "llm/listConfigurableProviders",
   "llm/listProviders",
   "messageFeedback/delete",
   "messageFeedback/list",
   "messageFeedback/put",
+  "models/catalog",
+  "models/initializeDefaultModel",
+  "mcpManager/probe",
+  "mcpManager/watch",
+  "officeKit/generation",
+  "officeKit/render",
+  "permissionPresets/set",
+  "pluginEvents/follow",
   "pluginInventory/list",
   "pluginManager/listBundles",
   "pluginManager/listPlugins",
   "pluginManager/setBundleEnabled",
   "pluginManager/setPluginEnabled",
   "permissionPresets/catalog",
+  "productAnalytics/enabled",
+  "productAnalytics/report",
+  "productAnalytics/watchPolicy",
   "schedule/list",
   "schedule/catalog",
+  "schedule/create",
+  "schedule/deleteInactive",
+  "schedule/deliveryLimits",
+  "schedule/edit",
   "schedule/history",
+  "schedule/run",
   "schedule/update",
   "schedule/delete",
+  "schedule/view",
   "session/attachment",
   "session/cancel",
   "session/canOpenWorkspacePath",
   "session/control",
   "session/create",
+  "session/events",
   "session/follow",
   "session/fork",
   "session/list",
   "session/modelCatalog",
+  "session/observeEvent",
+  "session/observeProjections",
+  "session/observeState",
   "session/page",
   "session/prompt",
+  "session/state",
+  "session/wait",
+  "sessionFeedback/record",
+  "sessionStatus/follow",
+  "sessionStatus/mark",
   "remoteAccess/follow",
   "session/projections",
   "session/initializeDefaultModel",
@@ -114242,11 +113068,17 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "settings/replace",
   "settings/update",
   "skills/list",
+  "terminal/watch",
   "subagents/interruptByParent",
+  "subagents/interruptByUser",
   "subagents/list",
   "subagents/prompt",
+  "subagents/selectModelByUser",
+  "toolResults/watch",
   "userQuestions/answer",
   "userQuestions/attachWait",
+  "userQuestions/holdTimeout",
+  "userQuestions/watchTimeout",
   "claudeCodeMods/watchBand",
   "claudeCodeMods/pressBand",
   "workspaceFiles/list",
@@ -114256,8 +113088,11 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "workspaceFiles/readAll",
   "workspaceFiles/readRelated",
   "workspaceFiles/changes",
+  "workspaceFiles/search",
   "officeToPdf/render",
   "officeToPdf/generation",
+  "web/listProviders",
+  "workspace/archiveAllSessions",
   "workspace/archiveSession",
   "workspace/create",
   "workspace/delete",
@@ -114271,6 +113106,12 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "workspace/unpinSession"
 ];
 var allowedEndpoints = new Set(HARNESS_REMOTE_ALLOWLIST);
+var DESKTOP_ONLY_STREAMS = /* @__PURE__ */ new Set([
+  "appCast/events",
+  "frameForwarding/events",
+  "pluginEvents/follow",
+  "productAnalytics/watchPolicy"
+]);
 var HarnessRemoteBridge = class {
   constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace) {
     this.gateway = gateway;
@@ -114482,6 +113323,16 @@ var HarnessRemoteBridge = class {
     } catch (error62) {
       this.streams.delete(params.streamId);
       controller.abort();
+      const failure5 = this.gateway.failure(error62);
+      if (DESKTOP_ONLY_STREAMS.has(params.endpoint) && failure5.code === "gateway/invocation-unavailable") {
+        await this.publish("harness.remote.stream.closed", { streamId: params.streamId, reason: "completed" }).catch(() => void 0);
+        return { opened: true, streamId: params.streamId };
+      }
+      this.logger?.warn("harness remote stream open failed", {
+        endpoint: params.endpoint,
+        code: failure5.code,
+        message: (error62 instanceof Error ? error62.message : String(error62)).slice(0, 300)
+      });
       throw error62;
     }
     void this.pump(params.streamId, source, controller.signal, params.endpoint === "session/follow", params.transferFrames);
@@ -114633,7 +113484,7 @@ function isDshV02OrNewer(version2) {
 function requiresWorkspaceChangePath(version2) {
   const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2?.trim() ?? "");
   if (match === null) return false;
-  return Number(match[1]) === 0 && (Number(match[2]) === 1 && Number(match[3]) >= 7 || Number(match[2]) === 2);
+  return Number(match[1]) === 0 && (Number(match[2]) === 1 && Number(match[3]) >= 7 || Number(match[2]) >= 2);
 }
 async function dispatchCommandForHost(gateway, payload, signal, harnessVersion) {
   const parsed = commandExecutePayloadSchema.parse(payload);
@@ -114651,7 +113502,7 @@ async function dispatchCommandForHost(gateway, payload, signal, harnessVersion) 
       submittedAttachments: parsed.args.submittedAttachments ?? []
     }
   };
-  const args = harnessSessionGeneration(harnessVersion) === "v3" ? currentPayload : legacyPayload;
+  const args = harnessSessionGeneration(harnessVersion) === "v3" || isDshV03OrNewer(harnessVersion) ? currentPayload : legacyPayload;
   return gateway.dispatch(
     "commands/execute",
     args,
@@ -114909,7 +113760,7 @@ var HostPluginRuntime = class {
         pluginRoute,
         new WorkspaceUploadHost(workspaceUploadRootResolver(
           peerGateway,
-          () => harnessSessionGeneration(this.harnessVersion) === "v3",
+          () => harnessSessionGeneration(this.harnessVersion) === "v3" || isDshV03OrNewer(this.harnessVersion),
           (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           (sessionId) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId)
         ), void 0, context.transportMode)
