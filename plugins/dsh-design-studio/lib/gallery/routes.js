@@ -191,14 +191,22 @@ export function createLibraryRoutes({ admit, readBody, json, tracker, library, h
     return w && !w.hidden ? w : null
   }
 
-  function synced() {
-    try { library.sync(storeLoad()) } catch (e) { if (e.code !== 'ENOENT') log(e) }
-  }
-
   async function works(req, res) {
     if (!admit(req, res)) return
+    try { return await handleWorks(req, res) } catch (e) {
+      if (e.code !== 'worksUnavailable') throw e
+      return json(res, 503, { error: e.code })
+    }
+  }
+
+  async function handleWorks(req, res) {
     if (req.method === 'GET') {
-      synced()
+      let saved
+      try { saved = storeLoad() } catch (e) { if (e.code !== 'ENOENT') log(e) }
+      try { library.sync(saved) } catch (e) {
+        if (e.code === 'worksUnavailable') throw e
+        log(e) // 同步落盘失败仍可展示原有的健康记录
+      }
       const market = catalog()
       const listed = new Map([...(market?.designs || []), ...(market?.systems || [])].filter(e => e.shareHash).map(e => [e.shareHash, e]))
       const all = library.list()
@@ -264,6 +272,7 @@ export function createLibraryRoutes({ admit, readBody, json, tracker, library, h
           await tracker.relocate?.(moved, location)
           return json(res, 200, { ok: true, work: describeWork(moved), ...(body.session ? { state: tracker.snapshot(String(body.session)) } : {}) })
         } catch (e) {
+          if (e.code === 'worksUnavailable') throw e
           log(e)
           return json(res, e.code === 'workDestinationConflict' ? 409 : 400, { error: e.code || 'backup', msg: e.message })
         }
@@ -385,13 +394,16 @@ export function createLibraryRoutes({ admit, readBody, json, tracker, library, h
     const single = matchingActive ? live.scope === 'file' : !!work.file
     let versionRow, archived
     if (versionNumber) {
-      const version = history.find(live, versionNumber, body.at)
-      if (!version) return json(res, 404, { error: 'gone' })
-      try { archived = history.contents(live, version) } catch (e) { return json(res, 400, { error: e.code || 'backup', msg: e.message }) }
-      versionRow = history.list(live).find(row => row.n === versionNumber)
+      try {
+        const version = history.find(live, versionNumber, body.at)
+        if (!version) return json(res, 404, { error: 'gone' })
+        archived = history.contents(live, version)
+        versionRow = history.list(live).find(row => row.n === versionNumber && row.at === version.at)
+        if (!versionRow) return json(res, 404, { error: 'gone' })
+      } catch (e) { return json(res, 400, { error: e.code || 'backup', msg: e.message }) }
     }
-    const screens = versionRow?.screens || (matchingActive ? tracker.scopeFor?.(live).pages || allScreens(dir) : single ? [path.basename(work.file)] : allScreens(dir))
-    if (!screens.length) return json(res, 400, { error: 'noScreens' })
+    const screens = versionRow ? versionRow.screens : (matchingActive ? tracker.scopeFor?.(live).pages || allScreens(dir) : single ? [path.basename(work.file)] : allScreens(dir))
+    if (!Array.isArray(screens) || !screens.length) return json(res, 400, { error: 'noScreens' })
     const rd = archived ? key => archived.get(key) || null : dirReader(dir)
     if (screens.some(key => { try { return pageUsesComponents(rd(key)?.toString('utf8') || '', rd) } catch { return false } })) return json(res, 400, { error: 'compShare' })
     if (single && body.share) return json(res, 400, { error: 'scope' })
@@ -534,6 +546,7 @@ export function createLibraryRoutes({ admit, readBody, json, tracker, library, h
       json(res, 200, { snap: tracker.snapshot(session), dir: r.dir, title: t, screens: r.screens, license: prepared.manifest.license, derivedFrom: typeof prepared.manifest.derivedFrom === 'string' ? prepared.manifest.derivedFrom.slice(0, 300) : '', kind: prepared.manifest.kind, flags: prepared.flags.slice(0, 20) })
     } catch (e) {
       log(e)
+      if (e.code === 'worksUnavailable') return json(res, 503, { error: e.code })
       json(res, 500, { error: e.message })
     }
   }

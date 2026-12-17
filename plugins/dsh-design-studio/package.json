@@ -1,6 +1,6 @@
 {
   "name": "dsh-design-studio",
-  "version": "2.6.0",
+  "version": "2.10.0",
   "type": "module",
   "scripts": {
     "test": "node --test --test-concurrency=1 test/*.mjs"
@@ -25,6 +25,9 @@
     "./auto": "./lib/auto.js",
     "./auto/locale/*.json": "./locale/auto/*.json",
     "./auto/icon": "./icon.svg",
+    "./default-on": "./lib/default-on.js",
+    "./default-on/locale/*.json": "./locale/default-on/*.json",
+    "./default-on/icon": "./icon.svg",
     "./offline": "./lib/offline.js",
     "./offline/locale/*.json": "./locale/offline/*.json",
     "./offline/icon": "./icon.svg",
@@ -74,7 +77,7 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": ">=0.1.0-rc.1 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0"
+    "@deepseek-ai/dsh-tools": ">=0.1.0-rc.1 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-tools": {

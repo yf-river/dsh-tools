@@ -11,7 +11,7 @@ import { specToJsonSchema, studio } from './shared.js'
 export const previewTool = {
   name: 'preview_page',
   description:
-    '在右侧「设计工作台」实时预览本机 HTML 文件或开发服务器（后续改动自动刷新，无需重复调用）。做设计前先加载 ui-design 技能；仅把回答做成一页且有 show_page 时改用 show_page。',
+    '在右侧「设计工作台」实时预览本机 HTML 设计稿或开发服务器（后续改动自动刷新，无需重复调用）。新画或改设计稿前先加载 ui-design 技能；直接改已有前端代码未要求先画设计稿时不主动新建设计稿；仅把回答做成一页且有 show_page 时改用 show_page。',
   parameters: specToJsonSchema({
     target: { type: 'string', required: true, description: '本机 HTML 绝对路径，或开发服务器地址/端口（如 5173）' },
     kind: {
@@ -73,10 +73,15 @@ export const previewTool = {
       ? `传入的设备与设计已保存的设置不同，已保留用户设置${saved.length ? `（${saved.join('、')} CSS px）` : '（未开启多设备）'}。请按此设置继续，若需更改，请让用户在右侧「多设备」里更新。`
       : ''
     const what = actual.kind === 'file' ? actual.file : `localhost:${actual.port}${actual.path}`
+    const cwd = tracker.cwdOf(id)
+    const rootWarn = target.kind === 'file' && cwd && canonicalPath(target.root) === canonicalPath(cwd) &&
+      (fs.existsSync(path.join(cwd, 'package.json')) || fs.existsSync(path.join(cwd, '.git')))
+      ? '提醒：设计文件直接建在了工作区最外层，新设计请放到独立子文件夹（如 design/）以免污染项目根目录。'
+      : ''
     const many = actual.scope === 'directory' ? '同目录再写别的 HTML 文件，会作为新的一屏并排出现。' : ''
     const over = opened.hidden ? `右侧最多显示 ${opened.screens.length} 屏，还有 ${opened.hidden} 屏没显示。` : ''
     return {
-      text: `已在右侧「设计工作台」打开 ${what}。${target.kind === 'file' ? (actual.scope === 'file' ? '这个文件一改就自动刷新。' : '这个目录里的文件一改就自动刷新。' + many) : '开发服务器的热更新照常生效。'}${over}${conflict}${devices?.length ? '适配设备：'+devices.join('、')+' CSS px。' : ''}${target.kind === 'file' ? compLine(id) : ''}`,
+      text: `已在右侧「设计工作台」打开 ${what}。${target.kind === 'file' ? (actual.scope === 'file' ? '这个文件一改就自动刷新。' : '这个目录里的文件一改就自动刷新。' + many) : '开发服务器的热更新照常生效。'}${over}${conflict}${rootWarn}${devices?.length ? '适配设备：'+devices.join('、')+' CSS px。' : ''}${target.kind === 'file' ? compLine(id) : ''}`,
       url: opened.url,
     }
   },

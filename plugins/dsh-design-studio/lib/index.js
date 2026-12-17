@@ -11,6 +11,7 @@
  * 拆成几行，每行在 DSH「插件」页里有自己的开关（见 cordis.patch.yml）：
  *   dsh-design-studio        工作台本体：右侧栏、接口、预览服务器、跟踪会话（这个文件的 apply）
  *   dsh-design-studio/auto   自动打开预览（auto.js）
+ *   dsh-design-studio/default-on  新会话默认启用设计台（default-on.js）
  *   dsh-design-studio/tool   preview_page、check_design、look_design 三个工具（tool.js）
  *   dsh-design-studio/skill  ui-design 技能（skill.js）
  *   preset-design            设计模式：标准模式的全套工具 + 上面两行，人设换成做设计的
@@ -61,9 +62,11 @@ import { baseFor, freshDir, slugOf } from './gallery/use.js'
 import { createLibraryRoutes } from './gallery/routes.js'
 import { createMarket } from './gallery/market.js'
 import { createMarketRoutes } from './gallery/market-routes.js'
+import { decodeEntities, tokenize } from './gallery/html.js'
 import { createIcons, loadIconIndex, loadBuiltinIcons } from './icons.js'
 import { createPhotos, loadPhotoIndex, isPhotoAsset } from './photos.js'
-import { scopeFor, sigOf, createTracker, parseTarget, classSigs, exportOrder } from './core.js'
+import { scopeFor, sigOf, createSessionStore, createTracker, parseTarget, classSigs, exportOrder } from './core.js'
+import { atomicWrite, withFileLock } from './design-transactions.js'
 import { createDrafts } from './draft.js'
 import { createHistory } from './history.js'
 import { matchesTarget } from './design-scope.js'
@@ -71,22 +74,22 @@ import { createPhone } from './phone.js'
 import { createPublicShare } from './tunnel.js'
 import { qrMatrix } from './qr.js'
 import { makePdf, makePptx, jpegInfo } from './doc.js'
-import { createBrowser } from './browser.js'
+import { createBrowser, resolveBrowserPath } from './browser.js'
 import { createCanvasThumbs, createDirRevs } from './canvthumb.js'
 import { SYSTEMS_DIR, listSystems, setDefault, skillSection, tokensOf, getSystem, createSystem, updateSystem, duplicateSystem, deleteSystem, resolveSystemDir, writeOwn } from './system.js'
 import { listFrames, frameSection, frameDir, renameFrame, removeFrame } from './frames.js'
 import { readRules, saveRules, rulesNotice, RULES_MAX } from './rules.js'
-import { listMotion, motionFile, MOTION_DIR } from './motion.js'
+import { listMotion, MOTION_DIR } from './motion.js'
 import { readTweaks, applyTweaks, syncFonts, libFontsUsed, hardColors } from './tweaks.js'
 import { createFonts, loadFontIndex, loadFontPreviews, libFontOf, stackOf, syncFontBlock, fontBlockIds, libFontIdOf, FONT_DIR } from './fonts.js'
 import { readAnnotations, annotationSection } from './annotations.js'
 import { createImpl } from './impl.js'
 import { FRAMEWORKS, detectProject, projectFor, defaultFramework, implUrl, implServe, defaultDest, pickedDest, within, pinRoots, frameCss } from './handoff.js'
 import { designKey, designNotice, editsNotice, latestUser, noticeMessage, langOf, relevantDesign, startsNewDesign } from './edits.js'
-import { statesOfFile } from './states.js'
+import { STATE_RE, statesOfFile } from './states.js'
 import { projectDirectory } from './embedded-trust.js'
 import { APP_PATH as STANDALONE_APP_PATH, createStandaloneHandler } from './standalone.js'
-import { MOCK_FILE, MOCK_MAX, mockOfBuf, mockScript, saveMock } from './mock.js'
+import { MOCK_FILE, MOCK_MAX, mockExpr, mockOfBuf, mockScript, saveMock } from './mock.js'
 import { expandPreview, precheckScreens, dirReader, versionReader, hasCompDir } from './comp-io.js'
 import { REFS_DIR, designFor, resolvePath, studio } from './tools/shared.js'
 import { compOf } from './tools/preview.js'
@@ -97,7 +100,7 @@ export { studio } from './tools/shared.js'
 export { previewTool, readDesignChangesTool } from './tools/preview.js'
 export { checkTool, lookTool } from './tools/inspect.js'
 export { compareTool, handoffTool, implRefill, implRoot, isDesignFile } from './tools/handoff.js'
-export { findIconsTool, fontTool, frameTool, photoTool, styleTool, systemTool, useIconsTool } from './tools/assets.js'
+export { findComponentsTool, findIconsTool, fontTool, frameTool, photoTool, styleTool, systemTool, useIconsTool } from './tools/assets.js'
 
 export const name = 'dsh-design-studio'
 export const inject = ['webServer']
@@ -121,9 +124,39 @@ const DOC_CHUNK = 40 // 分批传的时候一批最多几页（截图一张几�
 const DOC_JOB_BYTES = 1024 * 1024 * 1024 // 一份 PDF / PPT 攒的图片最多这么多
 const DOC_JOB_TTL = 10 * 60 * 1000 // 一批传完到下一批最多等多久（右侧栏关了、换了设计就别一直占着内存）
 const CHECK_WAIT = 30000 // check_design 等右侧栏量完的最长时间（右侧栏每屏最多等 6 秒载入 + 15 秒量完，几屏一起量）
+const LOOK_WAIT = 60000 // look_design 无浏览器降级时等右侧栏抓图的最长时间（单张 capture 最多 30s，留足空间）
+const MAX_LOOK_SHOT = 6 * 1024 * 1024 // 单张侧栏回传图上限
+const MAX_LOOK_BASE64 = 4 * Math.ceil(MAX_LOOK_SHOT / 3)
+const MAX_LOOK_BODY = 4 * MAX_LOOK_BASE64 + MAX_BODY
+const LOOK_POLL_TTL = 12000 // 后台 5 秒低频心跳下也能稳定识别侧栏在线，关闭后 12 秒内过期（#41/#44）
+const LOOK_ERROR_GRACE = 1500
 const HISTORY_DIR = path.join(os.homedir(), '.dsh', 'cache', 'dsh-design-studio', 'history')
 // 每个会话预览的是什么，存这里（DSH 重启后接着显示）
 const STORE_FILE = path.join(os.homedir(), '.dsh', 'cache', 'dsh-design-studio.json')
+const settingsFile = () => path.join(os.homedir(), '.dsh', 'cache', 'dsh-design-studio-settings.json')
+function loadStudioSettings() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))
+    return { browserPath: typeof raw?.browserPath === 'string' ? raw.browserPath.trim() : '' }
+  } catch { return { browserPath: '' } }
+}
+function saveStudioSettings(patch) {
+  const file = settingsFile()
+  const next = { ...loadStudioSettings(), ...patch }
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { flag: 'wx', mode: 0o600 })
+    fs.renameSync(tmp, file)
+  } catch (e) {
+    if (e.code !== 'EEXIST') { try { fs.unlinkSync(tmp) } catch { /* 已收走或未创建 */ } }
+    throw e
+  }
+  return next
+}
+// 沿用旧版每会话一个文件的路径。无文件的老会话保持开启，新会话的默认开和关都留标记。
+const DISABLED_DIR = path.join(os.homedir(), '.dsh', 'cache', 'dsh-design-studio-disabled')
+const SESSION_ID_MAX = 256
 const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'ui-design')
 const PICKER_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'picker.js')
 // 首页风格墙（2.0）：每套风格几屏成品样板（tools/showcase-shots.mjs 从设计市场的模板截的），随插件发
@@ -136,9 +169,9 @@ const SKILL_RANK = 600 // 和 DSH 自带的技能同一档；用户 / 项目里�
 export const designSkill = {
   name: 'ui-design',
   description:
-    '做或改网页、App、小程序、桌面、嵌入式、海报、幻灯片、简历、单据、大屏、路线图/导图、DSH 插件等视觉设计前先加载。' +
-    '只把回答做成一页（对比/表格/清单/计算器）且有 show_page 时直接用 show_page，不加载。',
-  whenToUse: '要做或改界面 / 视觉设计时（把回答做成一页且有 show_page 时用 show_page）',
+    '从零设计或修改设计稿（网页、App、小程序、桌面、嵌入式、海报、幻灯片、简历、单据、大屏、路线图/导图、DSH 插件）前先加载。' +
+    '直接修改已有前端工程代码（未要求先出设计稿）时，或只把回答做成一页且有 show_page 时，不加载。',
+  whenToUse: '要新画或改设计稿时（直接改已有前端代码未要求出设计稿，或用 show_page 时不加载）',
   invocation: { modelInvocable: true, userInvocable: true },
   provider: 'dsh-design-studio',
   source: 'bundled',
@@ -147,10 +180,23 @@ export const designSkill = {
   locator: path.join(SKILL_DIR, 'SKILL.md'),
 }
 
+// DSH 查未挂载会话的技能目录时只传预设作用域，不含会话 ID。保留通用目录，
+// 不猜测它属于哪个会话。实际模型调用以独立的 agent 作用域查询，list 和 get 都要检查。
+const skillSessionId = (options) => {
+  const sid = options && options.scope && options.scope.session && options.scope.session.id
+  return sid ? String(sid) : ''
+}
+
 export const skillProvider = {
   name: 'dsh-design-studio',
-  list: () => Promise.resolve([designSkill]),
-  async get() {
+  list: (options) => {
+    const sid = skillSessionId(options)
+    if (sid && !studio.isEnabled(sid)) return Promise.resolve([])
+    return Promise.resolve([designSkill])
+  },
+  async get(_candidate, options) {
+    const sid = skillSessionId(options)
+    if (sid && !studio.isEnabled(sid)) return undefined
     const { name, description, whenToUse, invocation, provider, source, resourceBase } = designSkill
     // 用户的设计系统（默认用哪套、库里有哪些）每次现读，提了新的下次加载技能就知道
     let extra = ''
@@ -163,14 +209,7 @@ export const skillProvider = {
 
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || '' } catch { return '' } })()
 
-const fileStore = {
-  load: () => JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')),
-  save: (data) => {
-    fs.mkdirSync(path.dirname(STORE_FILE), { recursive: true })
-    fs.writeFileSync(STORE_FILE + '.tmp', JSON.stringify(data), { mode: 0o600 })
-    fs.renameSync(STORE_FILE + '.tmp', STORE_FILE)
-  },
-}
+const fileStore = createSessionStore(STORE_FILE)
 
 function ownHost(ctx) {
   try { return new URL(ctx.webServer.getOrigin()).host } catch { return '' }
@@ -199,6 +238,155 @@ function json(res, code, body) {
   res.end(JSON.stringify(body))
 }
 
+const RAW_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+}
+const RAW_SANDBOX = 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals'
+
+function validBundleKey(key) {
+  return typeof key === 'string' && /^[^\\\x00-\x1f\x7f]+\.html?$/i.test(key)
+    && key.split('/').every(part => part && part !== '.' && part !== '..')
+}
+
+// This script runs on the DSH origin. Screen HTML is only ever sent to the opaque frame.
+function rawShell(scope, initial, validKey, statePattern, sandbox) {
+  const status = document.getElementById('status')
+  let frame = document.getElementById('f')
+  let pending
+
+  async function load({ key, state, hash }, push = false) {
+    if (!validKey(key)) return
+    const url = new URL(location.href)
+    url.search = new URLSearchParams({ ...scope, key, raw: '1' })
+    if (typeof state === 'string' && statePattern.test(state)) url.searchParams.set('state', state)
+    url.hash = typeof hash === 'string' && hash.startsWith('#') ? hash : ''
+    const doc = new URL(url)
+    doc.hash = ''
+    doc.searchParams.set('raw', 'doc')
+    pending?.abort()
+    const controller = pending = new AbortController()
+    try {
+      const response = await fetch(doc, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+      if (!response.ok) throw new Error(String(response.status))
+      const screen = await response.json()
+      if (controller.signal.aborted) return
+      const next = frame.cloneNode(false)
+      next.setAttribute('sandbox', screen.strict ? 'allow-scripts' : sandbox)
+      doc.searchParams.set('raw', 'frame')
+      next.src = doc.href + url.hash
+      next.addEventListener('load', () => {
+        if (next === frame) next.contentWindow.postMessage({ dshRawScreen: 1, html: screen.html, hash: url.hash }, '*')
+      }, { once: true })
+      if (push && url.href !== location.href) history.pushState(null, '', url)
+      document.title = screen.title
+      status.hidden = true
+      frame.replaceWith(next)
+      frame = next
+    } catch {
+      if (!controller.signal.aborted) status.hidden = false
+    }
+  }
+
+  addEventListener('message', ({ source, origin, data }) => {
+    if (source === frame.contentWindow && origin === 'null' && data?.dshRawNav === 1) load(data, true)
+  })
+  addEventListener('popstate', () => {
+    const query = new URLSearchParams(location.search)
+    load({ key: query.get('key') || initial.key, state: query.get('state') || '', hash: location.hash })
+  })
+  load({ ...initial, hash: location.hash })
+}
+
+// Serve the receiver over HTTP so the shell's CSP does not propagate into the rendered design.
+// A direct srcdoc inherits that policy, blocking the state script and bundled media.
+function rawFrame() {
+  addEventListener('message', function show({ source, origin, data }) {
+    if (source !== parent || origin !== location.origin || data?.dshRawScreen !== 1 || typeof data.html !== 'string') return
+    removeEventListener('message', show)
+    document.open()
+    let id = ''
+    try { id = decodeURIComponent((data.hash || location.hash || '').slice(1)) } catch { id = '' }
+    const jump = () => {
+      if (!id) return
+      const anchor = document.getElementById(id) || document.getElementsByName(id)[0]
+      if (!anchor) return
+      anchor.scrollIntoView()
+      if (!scrollY) {
+        const y = anchor.getBoundingClientRect().top
+        if (y > 0) scrollTo(0, Math.round(y))
+      }
+    }
+    if (id) {
+      document.addEventListener('DOMContentLoaded', jump, { once: true })
+      addEventListener('load', jump, { once: true })
+    }
+    document.write(data.html)
+    document.close()
+    if (id) {
+      jump()
+      setTimeout(jump, 0)
+      requestAnimationFrame(jump)
+    }
+  })
+}
+
+function rawLinkBridge(strict) {
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented) return
+    const link = event.target.closest?.('a, area')
+    if (!link) return
+    const href = (link.getAttribute('href') || link.getAttribute('xlink:href') || '').trim()
+    if (!href) return
+    if (link.hasAttribute('data-dsh-raw-nav') && href.startsWith('?')) {
+      const url = new URL(href, location.href)
+      if (url.searchParams.get('raw') === '1' && url.searchParams.get('key')) {
+        event.preventDefault()
+        parent.postMessage({
+          dshRawNav: 1, key: url.searchParams.get('key'), state: url.searchParams.get('state'),
+          hash: url.hash || (href.endsWith('#') ? '#' : ''),
+        }, '*')
+        return
+      }
+    }
+    if (strict || href.startsWith('#') || link.hasAttribute('download')) return
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    let url, baseOrigin = ''
+    try { url = new URL(href, location.href); baseOrigin = new URL(location.href).origin } catch { return }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return
+    if (url.origin === baseOrigin) return
+    const target = (link.getAttribute('target') || '').trim().toLowerCase()
+    if (target && target !== '_self') return
+    event.preventDefault()
+    window.open(url.href, '_blank', 'noopener,noreferrer')
+  })
+}
+
+function sendRawShell(res, scope, initial) {
+  const nonce = crypto.randomBytes(16).toString('base64')
+  const args = JSON.stringify([scope, initial]).replace(/</g, '\\u003c')
+  res.writeHead(200, {
+    ...RAW_HEADERS,
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + nonce
+      + "'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  })
+  res.end('<!doctype html><html style="height:100%"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Design preview</title>'
+    + '<body style="height:100%;margin:0"><p id="status" role="status" hidden>Preview unavailable</p>'
+    + '<iframe id="f" title="Design preview" style="border:0;width:100%;height:100%;display:block"></iframe>'
+    + '<script nonce="' + nonce + '">(' + rawShell + ')(...' + args + ', ' + validBundleKey + ', ' + STATE_RE + ', "' + RAW_SANDBOX + '")</script></body></html>')
+}
+
+function sendRawFrame(res) {
+  res.writeHead(200, {
+    ...RAW_HEADERS,
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': "frame-ancestors 'self'; sandbox " + RAW_SANDBOX,
+  })
+  res.end('<!doctype html><meta charset="utf-8"><script>(' + rawFrame + ')()</script>')
+}
+
 function readBody(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0
@@ -217,12 +405,172 @@ function readBody(req, limit = MAX_BODY) {
   })
 }
 
+function disabledMarker(dir, key) {
+  return path.join(dir, crypto.createHash('sha256').update(key).digest('hex') + '.json')
+}
+
+export function createDisabledStore(dir, log = () => {}) {
+  const implicit = Object.freeze({ enabled: true, source: 'implicit' })
+  const manualOff = Object.freeze({ enabled: false, source: 'manual' })
+  const keyOf = sid => {
+    const key = typeof sid === 'string' ? sid.trim() : ''
+    return key.length <= SESSION_ID_MAX ? key : ''
+  }
+  const statusOf = sid => {
+    const key = keyOf(sid)
+    if (!key) return implicit
+    try {
+      const data = JSON.parse(fs.readFileSync(disabledMarker(dir, key), 'utf8'))
+      if (data?.id !== key) throw new Error('invalid session toggle marker')
+      if (data.enabled === true) return { enabled: true, source: data.auto === true ? 'default' : 'manual' }
+      if (data.enabled === false && data.auto === true) return { enabled: false, source: 'default' }
+      return manualOff // 2.8.6 及以前只写 { id }
+    } catch (e) {
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return implicit
+      // 旧版只要文件存在就关闭。空文件、损坏或读不到时同样保护用户的关闭选择，手动操作可修复。
+      log(e)
+      return manualOff
+    }
+  }
+  const invalidateSkills = () => {
+    for (const fn of [...studio.skillInvalidators]) {
+      try { fn() } catch (e) { log(e) }
+    }
+  }
+  // DSH 按作用域缓存技能目录。这里只记上次看到的布尔值，读开关仍以磁盘为准。
+  const seen = new Map()
+  const observe = sid => {
+    const key = keyOf(sid)
+    const st = statusOf(key)
+    if (key) {
+      const prev = seen.get(key)
+      seen.set(key, st.enabled) // 先记再通知，目录刷新重入时不会反复失效
+      if (prev !== undefined && prev !== st.enabled) invalidateSkills()
+    }
+    return st
+  }
+  const update = (sid, on, auto) => {
+    const key = keyOf(sid)
+    if (!key) return true
+    const file = disabledMarker(dir, key)
+    const enabled = on === true
+    // 临时锁只串行化同一会话的读改写。锁里重读，避免另一实例的手动选择被默认值覆盖。
+    const before = withFileLock(file + '.lock', () => {
+      const st = statusOf(key)
+      if (auto && (st.source === 'manual' || (st.source === 'default' && st.enabled === enabled))) return st
+      atomicWrite(file, JSON.stringify({ id: key, enabled, ...(auto ? { auto: true } : {}) }), 0o600)
+      return st
+    })
+    if (auto && before.source === 'manual') return before.enabled
+    if (before.enabled !== enabled) {
+      if (seen.has(key)) seen.set(key, enabled)
+      invalidateSkills()
+    }
+    return enabled
+  }
+  return {
+    statusOf, observe,
+    isEnabled: sid => observe(sid).enabled,
+    setEnabled: (sid, on) => update(sid, on, false),
+    stampDefault: (sid, on) => update(sid, on, true),
+    forget: sid => seen.delete(keyOf(sid)),
+  }
+}
+
 export function apply(ctx) {
   const log = (e) => {
     try { ctx.logger.warn(`dsh-design-studio: ${e && e.message ? e.message : e}`) } catch { /* 没 logger 就算了 */ }
   }
+  const disabledStore = createDisabledStore(DISABLED_DIR, log)
+  const toggleFields = sid => {
+    const { enabled, source } = disabledStore.statusOf(sid)
+    return { enabled, enabledBy: source }
+  }
+  // 这些服务是可选的。Cordis 不允许直接读取未 inject 的服务，用 get 兼容旧版。
+  const service = name => ctx.get?.(name) ?? (Object.hasOwn(ctx, name) ? ctx[name] : undefined)
+  const resolveSessionPreset = session => {
+    const presets = service('agentPresets')
+    return presets?.presetForSession?.(session) ?? session.header?.agentPreset ?? presets?.defaultId ?? null
+  }
+  const applyPreset = (id, preset) => {
+    disabledStore.stampDefault(id, preset === 'design' || studio.defaultOn > 0)
+  }
+  const isStarted = session => {
+    const boundary = service('agents')?.turnBoundaryOf?.(session)
+    return boundary ? boundary.lastTurn !== 0 || boundary.openTurnStartSeq !== null
+      : Boolean(session.events?.length || session.seq || session.firstLiveSeq)
+  }
+  const canReapplyDefault = session => {
+    if (!session?.id || session.header?.parentSession || session.header?.isSeeded || (session.inheritedEventCount ?? 0) > 0) return false
+    return !isStarted(session)
+  }
+  // session/created 同样会在恢复会话时发出。监听器同步抛错会让 DSH 撤销整次创建。
+  const stampSession = (session, mounted = false) => {
+    try {
+      const id = session?.id
+      if (!id) return
+      const { source } = disabledStore.observe(id)
+      // 磁盘上已有默认标记的空白会话（重启复用或主插件晚于 default-on 挂载）跟随当前默认值重算。
+      if (source === 'default' && canReapplyDefault(session)) return applyPreset(id, resolveSessionPreset(session))
+      if (source !== 'implicit') return
+      const header = session.header || {}
+      const inherited = session.inheritedEventCount ?? 0
+      // 新分支从继承前缀末尾开始，恢复的会话则从完整旧日志末尾开始。
+      if (session.firstLifecycleSeq > inherited) return
+      // 0.2.2 恢复空日志也会补 session/end-seed。新建普通会话在创建回调时尚无任何事件。
+      if (!mounted && !header.isSeeded && session.firstLifecycleSeq === 0 && session.seq > 0) return
+      // 启动时已挂载、或旧版缺少生命周期信息时，保守地只补最近一分钟的新会话。
+      if ((mounted || session.firstLifecycleSeq == null) && Date.now() - header.createdAt > 60_000) return
+      if (isStarted(session) && !header.isSeeded && !inherited) return
+      if (header.parentSession) {
+        if (!disabledStore.isEnabled(header.parentSession)) disabledStore.stampDefault(id, false)
+        return
+      }
+      // DSH 的独立 fork 只有继承前缀，没有父 ID，不用普通新会话的默认值覆盖它。
+      if (header.isSeeded || inherited > 0) return
+      applyPreset(id, resolveSessionPreset(session))
+    } catch (e) { log(e) }
+  }
+  // DSH 会直接复用已挂载的空白会话。已有默认标记的会话无需再按创建时间推断新旧。
+  const restampBlank = () => {
+    try {
+      for (const session of service('sessions')?.list?.() ?? []) {
+        try {
+          if (!canReapplyDefault(session) || disabledStore.statusOf(session.id).source !== 'default') continue
+          applyPreset(session.id, resolveSessionPreset(session))
+        } catch (e) { log(e) } // 单个会话写入失败不影响其余会话
+      }
+    } catch (e) { log(e) }
+  }
+  if (typeof ctx.on === 'function') {
+    ctx.on('session/created', stampSession)
+    ctx.on('session/disposed', session => { disabledStore.forget(session?.id) })
+    ctx.on('agent-preset/selected', (id, preset) => {
+      try {
+        // 恢复旧会话和创建子代理也可能追加预设事件，保留旧状态和继承的选择。
+        const session = service('sessions')?.get?.(id)
+        if (session && !canReapplyDefault(session)) return
+        if (disabledStore.statusOf(id).source !== 'default') return
+        applyPreset(id, preset)
+      } catch (e) { log(e) }
+    })
+  }
+  ctx.effect(() => {
+    studio.isEnabled = disabledStore.isEnabled
+    studio.setEnabled = disabledStore.setEnabled
+    studio.restampBlank = restampBlank
+    try {
+      for (const session of service('sessions')?.list?.() ?? []) stampSession(session, true)
+    } catch (e) { log(e) }
+    return () => {
+      if (studio.isEnabled === disabledStore.isEnabled) studio.isEnabled = () => true
+      if (studio.setEnabled === disabledStore.setEnabled) studio.setEnabled = null
+      if (studio.restampBlank === restampBlank) studio.restampBlank = null
+    }
+  }, 'dsh-design-studio: session toggle')
   const previewPorts = new Set()
   let tracker = null
+  let revokeMovedShares = () => {}
   const library = createLibrary({ log, beforeMove: (work, to) => history.validateMove({ root: work.dir, designId: work.designId }, to, work.scope) })
   const history = createHistory({ base: HISTORY_DIR, log, findDesign: root => library.get(root)?.designId })
   // 设计市场：目录和批次包从 npm 镜像来，验过签名、逐个文件核对过才用；市场上的页面原样预览时也加硬规矩
@@ -278,9 +626,13 @@ export function apply(ctx) {
     onUnwatch: (key) => { if (key.startsWith('file:')) thumbDirs.unwatched(key.slice(5)) },
   })
   const open = async (target, opts) => {
-    const r = await hub.open(target, opts)
-    previewPorts.add(Number(new URL(r.origin).port))
-    return r
+    try {
+      const r = await hub.open(target, opts)
+      previewPorts.add(Number(new URL(r.origin).port))
+      return r
+    } finally {
+      for (const port of previewPorts) if (!hub.alive('http://127.0.0.1:' + port)) previewPorts.delete(port)
+    }
   }
   const proxyRoot = (cwd, port) => path.join(path.dirname(STORE_FILE), 'dev-pages', crypto.createHash('sha256').update(JSON.stringify([cwd, port])).digest('hex'))
   tracker = createTracker({
@@ -293,9 +645,14 @@ export function apply(ctx) {
     transactionBase: path.join(path.dirname(library.file), 'transactions'),
     resolveDesign: library.resolveTarget,
     // 记会话的同时，在做的设计目录补进「我的作品」
-    store: { load: fileStore.load, save: (data) => { fileStore.save(data); try { library.sync(data) } catch (e) { log(e) } } },
+    store: { load: fileStore.load, update: merge => {
+      revokeMovedShares()
+      const data = fileStore.update(merge)
+      try { library.sync(data) } catch (e) { log(e) }
+      return data
+    } },
     alive: (origin) => hub.alive(origin),
-    autoOpen: () => studio.autoOpen > 0,
+    autoOpen: (sid) => studio.autoOpen > 0 && disabledStore.isEnabled(sid),
     // 装好的别人的设计系统退回旧版：退回来的页面先记成别人做的（预览照样加规矩）
     beforeRestore: library.stagePast,
     onWrite: (target) => promoteDesign(target),
@@ -307,7 +664,7 @@ export function apply(ctx) {
       return s
     },
   })
-  ctx.effect(() => () => { drafts.clear(); hub.closeAll() }, 'dsh-design-studio: preview servers')
+  ctx.effect(() => () => { drafts.clear(); hub.closeAll(); previewPorts.clear() }, 'dsh-design-studio: preview servers')
   const pendingRenders = new Map()
   function queueRender(id, root, args, prompt) {
     // Pending prompts belong to this plugin instance and to the design that created them.
@@ -351,16 +708,20 @@ export function apply(ctx) {
       if (studio.sessionCwd === sessionCwd) { studio.queueRender = null; pendingRenders.clear(); studio.workspaceOf = null; studio.sessionCwd = null }
     }
   }, 'dsh-design-studio: tracker')
-  // check_design / look_design 用的无头浏览器：用到时才开，闲置自己关，这一行停用时关掉
+  // check_design / look_design 用的无头浏览器：用到时才开，闲置自己关，这一行停用时关掉；支持自定义路径免重启切换（#40）
   ctx.effect(() => {
-    const browser = createBrowser({ log })
+    const browser = createBrowser({ custom: loadStudioSettings().browserPath, log })
     studio.browser = browser
     return () => {
       browser.destroy()
       if (studio.browser === browser) studio.browser = null
     }
   }, 'dsh-design-studio: headless browser')
-  const phone = createPhone({ upstream: (session) => tracker.snapshot(session).origin || '', log })
+  const phone = createPhone({
+    upstream: (session) => tracker.snapshot(session).origin || '',
+    targetKey: (session) => tracker.stateOf(session).target?.targetKey || '',
+    log,
+  })
   ctx.effect(() => () => phone.stopAll(), 'dsh-design-studio: phone links')
   // 公网链接（#27）：只放整套 HTML 演示，每次有人打开按现在的文件打包（文件没改就用上次的）
   const pub = createPublicShare({
@@ -371,15 +732,17 @@ export function apply(ctx) {
     // 这个会话换了设计（或关了）：关掉，别把不在眼前的设计一直开在公网上（插件自己每 5 秒看一眼，不靠右侧栏开着）
     alive: (session, p) => {
       const t = tracker.stateOf(session).target
-      return !!(t && t.kind === 'file' && t.root === p.root)
+      return t?.kind === 'file' && t.targetKey === p.targetKey && t.root === p.root && (t.directory || t.file === p.file)
     },
     log,
   })
+  // 所有切换（界面、模型、自动预览）都由 tracker 提交后保存；在这里撤销旧分享。
+  revokeMovedShares = () => { phone.revokeMoved(); pub.revokeMoved() }
   ctx.effect(() => () => { pub.stopAll(); pub.cancelTool() }, 'dsh-design-studio: public links')
 
   // ── 接口 ──────────────────────────────────────────────────────────────────
 
-  function admit(req, res) {
+  function admit(req, res, ownerOnly = false) {
     const peer = req[ADMITTED]
     if (peer) {
       // DSH 的 WebServer 准入已经验过登录与来源（见 ADMITTED 的说明）；设计台只给「主人」用：别的身份（以后 DSH 加的访客之类）一律不让进
@@ -396,7 +759,7 @@ export function apply(ctx) {
       }
       return true
     }
-    if (!LOOPBACK.has(req.socket.remoteAddress) || !fenceOk(req, ownHost(ctx))) {
+    if (ownerOnly || !LOOPBACK.has(req.socket.remoteAddress) || !fenceOk(req, ownHost(ctx))) {
       json(res, 403, { error: 'forbidden' })
       return false
     }
@@ -416,7 +779,12 @@ export function apply(ctx) {
         if (checks.get(session) === c) checks.delete(session)
         resolve(r)
       }
-      c.timer = setTimeout(() => c.done(c.fallback || null), ms)
+      c.timer = setTimeout(() => {
+        if (c.fallback) return c.done(c.fallback)
+        // #44：按最近是否仍有真实展开的侧栏面板在线区分「侧栏没开 / 已关」和「侧栏仍开着但 30 秒超时」
+        const open = sidebarOnline(session)
+        c.done(open ? { timedOut: true, sidebarOpen: true, measured: 0, text: '', error: '' } : null)
+      }, ms)
     })
     checks.set(session, c)
     return c.promise
@@ -428,6 +796,72 @@ export function apply(ctx) {
       for (const c of [...checks.values()]) c.done(null)
     }
   }, 'dsh-design-studio: check')
+
+  // ── 无头浏览器不可用时 look_design 降级复用右侧栏已渲染预览抓图（#41）：轮询带 lookReq，右侧栏 POST /api/look 回传 JPEG ──
+  const looks = new Map()
+  const lastPollAt = new Map() // session → Map<clientId, timestamp>：按客户端独立记心跳，单个侧栏收起立即清掉它自己，不影响同会话别处开着的侧栏
+  let lookSeq = 0
+  let lookDead = false
+  function sidebarOnline(session) {
+    const m = lastPollAt.get(session)
+    if (!m) return false
+    const now = Date.now()
+    for (const [k, ts] of m) if (now - ts > LOOK_POLL_TTL) m.delete(k)
+    if (!m.size) { lastPollAt.delete(session); return false }
+    return true
+  }
+  function cancelLooks(session) {
+    const queue = looks.get(session)
+    looks.delete(session)
+    lastPollAt.delete(session)
+    for (const lk of [...(queue || [])]) lk.done(null)
+  }
+  function requestLook(session, opts = {}, ms = LOOK_WAIT) {
+    if (lookDead || !sidebarOnline(session)) return Promise.resolve(null)
+    const screens = Array.isArray(opts.screens) ? opts.screens.map(String).filter(Boolean).slice(0, 4) : []
+    const full = !!opts.full
+    const dark = !!opts.dark
+    const targetKey = String(opts.targetKey ?? tracker.snapshot(session).targetKey ?? '')
+    const sig = JSON.stringify([targetKey, full, dark, screens])
+    const queue = looks.get(session) || []
+    const had = queue.find((lk) => lk.sig === sig)
+    if (had) return had.promise
+    const lk = { id: `l${++lookSeq}-${Date.now().toString(36)}`, screens, full, dark, targetKey, sig }
+    lk.promise = new Promise((resolve) => {
+      lk.done = (r) => {
+        clearTimeout(lk.timer)
+        clearTimeout(lk.fallbackTimer)
+        const i = queue.indexOf(lk)
+        if (i >= 0) queue.splice(i, 1)
+        if (!queue.length && looks.get(session) === queue) looks.delete(session)
+        resolve(r)
+      }
+      lk.timer = setTimeout(() => {
+        const saved = lk.fallback
+        if (!saved?.shots.some((s) => s.jpg)) return lk.done(saved || null)
+        if (String(tracker.snapshot(session).targetKey || '') !== lk.targetKey) {
+          return lk.done({ shots: [], error: '预览的设计已切换，本次抓图已作废' })
+        }
+        const byKey = new Map(saved.shots.map((s) => [s.key, s]))
+        const shots = screens.length ? screens.map((key) => byKey.get(key.slice(0, 200)) || {
+          key, error: '截图超时，未在时限内完成',
+        }) : saved.shots
+        lk.done({ ...saved, shots })
+      }, ms)
+    })
+    queue.push(lk)
+    looks.set(session, queue)
+    return lk.promise
+  }
+  ctx.effect(() => {
+    studio.look = requestLook
+    return () => {
+      lookDead = true
+      if (studio.look === requestLook) studio.look = null
+      for (const session of looks.keys()) cancelLooks(session)
+      lastPollAt.clear()
+    }
+  }, 'dsh-design-studio: look fallback')
 
   /** 业务标注：开关开着才有这个键（null = 还没有文件）。an 是右侧栏手上那份的签名，没变就不再传一遍（一份可能上百 KB，轮询很勤） */
   function annotsField(session, an = '') {
@@ -455,19 +889,66 @@ export function apply(ctx) {
 
   function state(req, res) {
     if (!admit(req, res)) return
-    const session = new URL(req.url, 'http://x').searchParams.get('session') || ''
+    const query = new URL(req.url, 'http://x').searchParams
+    const session = query.get('session') || ''
+    const fromPanel = query.get('panel') !== '0'
+    const cid = String(query.get('cid') || '_default').slice(0, 32)
+    if (!lookDead && req.method === 'GET' && session && session.length <= SESSION_ID_MAX) {
+      if (fromPanel) {
+        let m = lastPollAt.get(session)
+        if (!m) { m = new Map(); lastPollAt.set(session, m) }
+        m.delete(cid)
+        m.set(cid, Date.now())
+        if (m.size > 32) m.delete(m.keys().next().value)
+        if (lastPollAt.size > 1000) lastPollAt.delete(lastPollAt.keys().next().value)
+      } else {
+        const m = lastPollAt.get(session)
+        if (m) m.delete(cid)
+        if (!sidebarOnline(session)) {
+          // 清理其他窗口过期心跳后若已无在线侧栏：立刻结算还在等着的 look_design（有中途图交中途图，没有返 null），不等 60 秒
+          const q = looks.get(session)
+          if (q && q.length) {
+            looks.delete(session)
+            for (const lk of [...q]) lk.done(lk.fallback || null)
+          }
+        }
+      }
+    }
     const ph = phone.status(session)
-    const c = checks.get(session)
+    const c = fromPanel ? checks.get(session) : null
+    const brInfo = studio.browser && typeof studio.browser.info === 'function' ? studio.browser.info() : { available: !!(studio.browser && studio.browser.available()), source: 'none' }
     // 调节滑块：tweaks.json 改了（模型写的 / 写回的）右侧栏跟着变
     const t = tracker.stateOf(session).target
     let tweaks = null
     if (t?.directory) { try { tweaks = readTweaks(t.root) } catch (e) { log(e) } }
     const snap = tracker.snapshot(session)
+    let lk = fromPanel ? looks.get(session)?.[0] : null
+    while (lk && (snap.targetKey || '') !== lk.targetKey) {
+      lk.done({ shots: [], error: '预览的设计已切换，本次抓图已作废' })
+      lk = looks.get(session)?.[0]
+    }
     const pending = renderFor(session, implRoot(snap))
     const location = workLocation(snap.target)
     let trial = false
     if (location) { try { trial = Boolean(library.get(location)?.trial) } catch (e) { log(e) } }
-    json(res, 200, { ...snap, ...stateSaveLocation(session), trial, ...(pending ? { renderRequest: { id: pending.id, dir: pending.prompt.dir, commands: pending.prompt.commands } } : {}), impl: implStore.list(implRoot(snap)), strict: strictScreens(snap), phone: { on: ph.on, seen: ph.seen || 0 }, pub: pub.status(session, { brief: true }), tweaks, ...annotsField(session, new URL(req.url, 'http://x').searchParams.get('an')), ...(c ? { checkReq: c.id } : {}) })
+    json(res, 200, { ...snap, ...stateSaveLocation(session), ...toggleFields(session), trial, ...(pending ? { renderRequest: { id: pending.id, dir: pending.prompt.dir, commands: pending.prompt.commands } } : {}), impl: implStore.list(implRoot(snap)), strict: strictScreens(snap), phone: { on: ph.on, seen: ph.seen || 0 }, pub: pub.status(session, { brief: true }), tweaks, browser: { available: !!brInfo.available, source: brInfo.source || 'none' }, ...annotsField(session, query.get('an')), ...(c ? { checkReq: c.id } : {}), ...(lk ? { lookReq: { id: lk.id, screens: lk.screens, full: lk.full, dark: lk.dark, targetKey: lk.targetKey } } : {}) })
+  }
+
+  async function toggleRoute(req, res) {
+    if (!admit(req, res)) return
+    if (req.method !== 'POST') return json(res, 405, { ok: false, error: 'method not allowed' })
+    let body
+    try { body = await readBody(req) } catch (e) { return json(res, 400, { ok: false, error: e.message }) }
+    const session = typeof body?.session === 'string' ? body.session.trim() : ''
+    if (!session || session.length > SESSION_ID_MAX) return json(res, 400, { ok: false, error: 'invalid session' })
+    if (typeof body.enabled !== 'boolean') return json(res, 400, { ok: false, error: 'enabled must be boolean' })
+    try {
+      const enabled = disabledStore.setEnabled(session, body.enabled)
+      json(res, 200, { ok: true, enabled, enabledBy: 'manual' })
+    } catch (e) {
+      log(e)
+      json(res, 500, { ok: false, error: 'persist failed' })
+    }
   }
 
   /** 正在看的几屏里，哪些是别人做的、没改过的（地址列表）：右侧栏给它们的 iframe 加沙盒、不给剪贴板 */
@@ -477,15 +958,25 @@ export function apply(ctx) {
     if (!t || t.kind !== 'file' || !Array.isArray(snap.screens)) return []
     const out = []
     const files = new Set([...snap.screens.map((s) => s.key), snap.focus].filter(Boolean))
+    let librarySig = ''
+    if (files.size) {
+      try { librarySig = library.trustRev() } catch {
+        // 作品索引读不出来，不能沿用旧的普通预览许可。
+        return [...files].map(key => `${snap.origin}/${encodeURIComponent(key)}`)
+      }
+    }
     for (const key of files) {
       const file = path.join(t.root, key)
       let st
       try { st = fs.statSync(file) } catch { continue }
-      const sig = `${st.mtimeMs}:${st.size}:${library.file && fs.existsSync(library.file) ? fs.statSync(library.file).mtimeMs : 0}`
+      const sig = `${st.mtimeMs}:${st.size}:${librarySig}`
       let hit = strictCache.get(file)
       if (!hit || hit.sig !== sig) {
         let strict = false
-        try { strict = st.size <= 8 * 1024 * 1024 && library.strictHtml(fs.readFileSync(file)) } catch { strict = false }
+        try { strict = st.size <= 8 * 1024 * 1024 && library.strictHtml(fs.readFileSync(file)) } catch {
+          out.push(`${snap.origin}/${encodeURIComponent(key)}`)
+          continue
+        }
         hit = { sig, strict }
         strictCache.set(file, hit)
         if (strictCache.size > 500) strictCache.delete(strictCache.keys().next().value)
@@ -1007,6 +1498,120 @@ export function apply(ctx) {
     json(res, 200, { ok: true })
   }
 
+  /** 无头浏览器探测与自定义路径配置（#40）：GET 看当前探测结果，POST 保存并热切换（免重启）或测试连接 */
+  async function browserRoute(req, res) {
+    if (!admit(req, res, req.method === 'POST')) return
+    const b = studio.browser
+    if (req.method === 'GET') {
+      if (!b) return json(res, 200, { ok: true, custom: loadStudioSettings().browserPath, bin: null, source: 'none', available: false, invalidCustom: false, version: '', envBin: String(process.env.DSH_DESIGN_BROWSER || process.env.CHROME_BIN || '') })
+      const info = typeof b.refresh === 'function' && !b.available() ? b.refresh() : (typeof b.info === 'function' ? b.info() : { custom: '', bin: b.bin?.() || null, source: b.available() ? 'known' : 'none', available: !!b.available(), invalidCustom: false, version: '', envBin: '' })
+      return json(res, 200, { ok: true, ...info })
+    }
+    if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' })
+    let body
+    try { body = await readBody(req) } catch (e) { return json(res, 400, { error: e.message }) }
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+        ('test' in body && typeof body.test !== 'boolean') ||
+        (typeof body.path !== 'string' && ('path' in body || body.test !== true))) {
+      return json(res, 400, { ok: false, error: 'path must be a string and test must be a boolean' })
+    }
+    const raw = (body.path || '').trim()
+    if (body.test === true) {
+      if (!b || typeof b.testBin !== 'function') return json(res, 503, { ok: false, error: '浏览器模块未就绪' })
+      const r = await b.testBin(raw)
+      return json(res, 200, r)
+    }
+    if (raw) {
+      const resolved = resolveBrowserPath(raw)
+      if (!resolved) return json(res, 400, { ok: false, error: '路径不存在或不可执行（macOS 可直接填 .app 路径）' })
+    }
+    try {
+      saveStudioSettings({ browserPath: raw })
+    } catch (e) {
+      log(e)
+      return json(res, 500, { ok: false, error: '配置保存失败' })
+    }
+    const info = b && typeof b.setBin === 'function' ? b.setBin(raw) : { custom: raw, bin: raw || null, source: raw ? 'custom' : 'none', available: !!raw, invalidCustom: false, version: '', envBin: '' }
+    json(res, 200, { ok: true, ...info })
+  }
+
+  /** look_design 降级抓图回传（#41）：右侧栏复用 picker.capture() 截好的 JPEG 回传给挂起的 look_design 调用 */
+  async function lookRoute(req, res) {
+    if (!admit(req, res)) return
+    if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' })
+    let body
+    try { body = await readBody(req, MAX_LOOK_BODY) } catch (e) { return json(res, 400, { error: e.message }) }
+    const session = String(body?.session || '')
+    const lk = looks.get(session)?.[0]
+    if (!lk || lk.id !== body?.id) return json(res, 200, { ok: false })
+    const sentKey = typeof body?.targetKey === 'string' ? body.targetKey : ''
+    const nowKey = String(tracker.snapshot(session).targetKey || '')
+    if (nowKey !== lk.targetKey) {
+      lk.done({ shots: [], error: '预览的设计已切换，本次抓图已作废' })
+      return json(res, 200, { ok: false, reason: 'moved' })
+    }
+    if (sentKey && sentKey !== lk.targetKey) return json(res, 200, { ok: false, reason: 'moved' })
+    const err = String(body?.error || '').slice(0, 500)
+    const rawShots = Array.isArray(body?.shots) ? body.shots.slice(0, 4) : []
+    const shots = []
+    const height = (v, fallback) => {
+      const n = Math.round(Number(v))
+      return Number.isFinite(n) && n > 0 ? Math.min(10_000_000, n) : fallback
+    }
+    for (const s of rawShots) {
+      if (!s || typeof s !== 'object') continue
+      const key = String(s.key || '').slice(0, 200)
+      const label = String(s.label || key).slice(0, 200)
+      const w = Math.max(0, Math.min(8192, Math.round(Number(s.w) || 0)))
+      const h = Math.max(0, Math.min(16384, Math.round(Number(s.h) || 0)))
+      if (s.error) {
+        shots.push({ key, label, w, h, error: String(s.error).slice(0, 300) })
+        continue
+      }
+      const b64 = typeof s.data === 'string' ? s.data.replace(/^data:image\/jpeg;base64,/i, '') : ''
+      if (!b64 || b64.length > MAX_LOOK_BASE64 || b64.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(b64)) continue
+      const buf = Buffer.from(b64, 'base64')
+      if (buf.length < 64 || buf.length > MAX_LOOK_SHOT || buf[0] !== 0xff || buf[1] !== 0xd8 || buf[2] !== 0xff ||
+          buf.at(-2) !== 0xff || buf.at(-1) !== 0xd9 || buf.toString('base64') !== b64) continue
+      const capturedH = height(s.capturedH, h)
+      const actualH = Math.max(capturedH, height(s.actualH, height(s.scrollH, h)))
+      shots.push({ key, label, w, h, scrollH: actualH, actualH, capturedH, truncated: s.truncated === true || (lk.full && actualH > capturedH), jpg: buf })
+    }
+    const hasImage = shots.some((s) => s.jpg)
+    const saved = lk.fallback?.shots.some((s) => s.jpg) ? lk.fallback.shots : []
+    const merge = () => {
+      const byKey = new Map(shots.map((s) => [s.key, s]))
+      for (const s of saved) {
+        const next = byKey.get(s.key)
+        if (!next || (s.jpg && !next.jpg)) byKey.set(s.key, s)
+      }
+      return [...byKey.values()].slice(0, 4)
+    }
+    if (body.partial === true) {
+      if (hasImage || saved.length) {
+        // 逐屏保留有效图，取消历史窗口报错触发的短计时，继续等最终结果或总时限。
+        clearTimeout(lk.fallbackTimer)
+        lk.fallback = { shots: merge(), error: '' }
+      }
+      return json(res, 200, { ok: true })
+    }
+    if (hasImage || (saved.length && Array.isArray(body.shots))) {
+      lk.done({ shots: saved.length ? merge() : shots, error: err })
+      return json(res, 200, { ok: true })
+    }
+    if (saved.length) return json(res, 200, { ok: true, held: true })
+    // 历史窗口可能先报错，短等当前的预览窗口回图。
+    if (err || shots.some((x) => x.error)) {
+      if (!lk.fallback) {
+        lk.fallback = { shots, error: err }
+        lk.fallbackTimer = setTimeout(() => lk.done(lk.fallback), LOOK_ERROR_GRACE)
+      }
+      return json(res, 200, { ok: true, held: true })
+    }
+    lk.done({ shots: [], error: '右侧栏没有回传有效的 JPEG 截图' })
+    json(res, 200, { ok: false, reason: 'invalid-images' })
+  }
+
   function dropReaderRoute(req, res) {
     if (!admit(req, res)) return
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' })
@@ -1072,9 +1677,10 @@ export function apply(ctx) {
       if (target.kind === 'file' && path.basename(path.dirname(target.file)) === 'components' && /\.html?$/i.test(target.file)) throw new Error(`${path.basename(target.file)} 是组件文件，不单独打开：打开用到它的那一屏`)
       await tracker.setTarget(session, target, { source: 'user', popup: false })
       designSelection.delete(session)
-      // 换了设计，公网链接马上关（右侧栏要马上知道，不等下一次刷新）
-      json(res, 200, { ...tracker.snapshot(session), ...annotsField(session), pub: pub.status(session, { brief: true }) })
+      const ph = phone.status(session)
+      json(res, 200, { ...tracker.snapshot(session), ...toggleFields(session), ...annotsField(session), phone: { on: ph.on, seen: ph.seen || 0 }, pub: pub.status(session, { brief: true }) })
     } catch (e) {
+      if (e.code === 'worksUnavailable') throw e
       json(res, 400, { error: e.message })
     }
   }
@@ -1126,7 +1732,8 @@ export function apply(ctx) {
         body.selection?.targetKey || body.selection?.target || body.targetKey || patch.settings?.target,
         body.selection?.screen ?? patch.settings?.page)
       if (result?.change) promoteDesign(after.target)
-      json(res, 200, { ...after, ok: true, ...(result?.change ? { change: result.change, state: after } : {}), ...annotsField(session), pub: pub.status(session, { brief: true }) })
+      const afterWithToggle = { ...after, ...toggleFields(session) }
+      json(res, 200, { ...afterWithToggle, ok: true, ...(result?.change ? { change: result.change, state: afterWithToggle } : {}), ...annotsField(session), pub: pub.status(session, { brief: true }) })
     } catch (e) {
       json(res, 400, { ok: false, reason: e.code || 'changed', error: e.message })
     }
@@ -1137,11 +1744,13 @@ export function apply(ctx) {
     if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' })
     let body
     try { body = await readBody(req) } catch (e) { return json(res, 400, { error: e.message }) }
-    tracker.clear(String(body.session || ''))
-    designSelection.delete(String(body.session || ''))
-    phone.stop(String(body.session || ''))
-    pub.stop(String(body.session || ''))
-    json(res, 200, tracker.snapshot(String(body.session || '')))
+    const session = String(body.session || '')
+    cancelLooks(session)
+    tracker.clear(session)
+    designSelection.delete(session)
+    phone.stop(session)
+    pub.stop(session)
+    json(res, 200, { ...tracker.snapshot(session), ...toggleFields(session) })
   }
 
   /**
@@ -1187,18 +1796,39 @@ export function apply(ctx) {
 
   /** GET ?session= → 设计目录里写死的颜色有多少（试穿风格「就用这个」之后提示：这些不跟着变）、有没有深色版 */
   // 组件页地址带上内容指纹：响应缓存一小时，升级插件后不能还拿旧的那份（不能用文件时间：npm 打包把时间全固定成 1985 年）
-  const motionRev = (id) => { try { return crypto.createHash('sha1').update(fs.readFileSync(path.join(MOTION_DIR, id + '.html'))).digest('hex').slice(0, 10) } catch { return '0' } }
+  let motionListCache
+  const motionBuffers = new Map()
+  function motionItem(file) {
+    if (!motionBuffers.has(file)) {
+      let item = null
+      try {
+        const light = fs.readFileSync(path.join(MOTION_DIR, file))
+        const rev = crypto.createHash('sha1').update(light).digest('hex').slice(0, 10)
+        item = { light, rev }
+      } catch { /* 组件文件缺失 */ }
+      motionBuffers.set(file, item)
+    }
+    return motionBuffers.get(file)
+  }
   // GET motion → 组件库清单（带源码在哪，「放进对话」时告诉模型）；GET motion?f=like-jelly.html → 那个组件（只认清单里的 id）。
   // 组件是我们自己写的，但会跑脚本：响应头 CSP sandbox 让它是不透明来源，直接在标签页打开也碰不到 DSH 的登录和接口
   function motionRoute(req, res) {
     if (!admit(req, res)) return
-    const f = new URL(req.url, 'http://x').searchParams.get('f')
-    if (f == null) return json(res, 200, { list: listMotion().map((c) => ({ ...c, file: path.join(MOTION_DIR, c.id + '.html'), rev: motionRev(c.id) })) })
-    const code = /^[a-z][a-z0-9-]{1,40}\.html$/.test(f) ? motionFile(f.slice(0, -5)) : null
-    if (code == null) return json(res, 404, { error: 'no such component' })
+    const query = new URL(req.url, 'http://x').searchParams
+    const f = query.get('f')
+    if (f == null) {
+      motionListCache ||= { list: listMotion().map((c) => {
+        const file = c.id + '.html'
+        return { ...c, file: path.join(MOTION_DIR, file), rev: motionItem(file)?.rev || '0' }
+      }) }
+      return json(res, 200, motionListCache)
+    }
+    const item = motionBuffers.has(f) || listMotion().some((c) => f === c.id + '.html') ? motionItem(f) : null
+    if (!item) return json(res, 404, { error: 'no such component' })
     // 深色时一开始就带上主题：舞台脚本在页尾才设，晚一步会先闪一下浅底
-    const dark = new URL(req.url, 'http://x').searchParams.get('theme') === 'dark'
-    const buf = Buffer.from(dark ? code.replace('<html ', '<html data-theme="dark" ') : code, 'utf8')
+    const buf = query.get('theme') === 'dark'
+      ? (item.dark ||= Buffer.from(item.light.toString('utf8').replace('<html ', '<html data-theme="dark" '), 'utf8'))
+      : item.light
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Length': buf.length,
@@ -1539,30 +2169,174 @@ export function apply(ctx) {
     res.end(entry.body)
   }
 
+  /** 独立页先去掉原设计的脚本，再加设状态和模拟数据的脚本。执行权限由 CSP 控制。 */
+  function stripDesignScripts(text) {
+    let out = ''
+    let from = 0
+    let inScript = false
+    for (const token of tokenize(text)) {
+      if (token.tag?.name === 'script') {
+        if (!inScript) out += text.slice(from, token.start)
+        inScript = token.type === 'tag' && !token.tag.selfClosing
+        from = token.end
+      } else if (token.raw === 'script') {
+        from = token.end
+      }
+    }
+    return inScript ? out : out + text.slice(from)
+  }
+
+  /** 独立页也能打开设计目录的子页，画布和单文件目标仍然用原来的屏清单。 */
+  function nestedBundleScreen(root, key) {
+    const parts = key.split('/')
+    if (parts.length < 2 || parts.some(part => /^[._]/.test(part)) || parts[0] === 'components') return false
+    try {
+      let dir = root
+      for (const [i, part] of parts.entries()) {
+        const child = fs.readdirSync(dir, { withFileTypes: true }).find(entry => entry.name === part)
+        if (i === parts.length - 1) return !!child?.isFile()
+        if (!child?.isDirectory()) return false
+        dir = path.join(dir, part)
+      }
+    } catch { /* 文件夹已改动或不可读 */ }
+    return false
+  }
+
+  /** 独立页用查询参数换屏，保留浏览器当前用的主机和接口路径。 */
+  function rawNavigation(html, { key, isScreen, scope, strict }) {
+    const screenUrl = new URL('https://design.invalid/' + key.split('/').map(encodeURIComponent).join('/'))
+    const screenLink = (href) => {
+      if (!href || /^(?:[a-z][\w+.-]*:|[/\\]{2})/i.test(href)) return ''
+      try {
+        const url = new URL(href, screenUrl)
+        const pathname = url.pathname
+        const next = decodeURIComponent((pathname.endsWith('/') ? pathname + 'index.html' : pathname).slice(1))
+        if (url.origin !== screenUrl.origin || !validBundleKey(next) || !isScreen(next)) return ''
+        const q = new URLSearchParams({ ...scope, key: next, raw: '1' })
+        const state = url.searchParams.get('state')
+        if (STATE_RE.test(state || '')) q.set('state', state)
+        return `?${q}${url.hash || (href.includes('#') ? '#' : '')}`
+      } catch { return '' }
+    }
+
+    const mock = strict ? mockExpr() : null
+    // 模拟数据也不能在渲染后给严格页面的链接换地址或打开方式。
+    const changesLink = (value) => {
+      try { return mock.parsePairs(value).some(({ name }) => /^(href|xlink:href|target|ping)$/i.test(name)) }
+      catch { return false } // 无效的绑定也不会由模拟数据脚本执行
+    }
+    let out = ''
+    let from = 0
+    const replace = (start, end, value = '') => {
+      out += html.slice(from, start) + value
+      from = end
+    }
+    for (const token of tokenize(html)) {
+      if (token.type !== 'tag') continue
+      const { name, attrs } = token.tag
+      // 页面自己带的 <base> 也会改变查询参数和锚点的跳转地址。
+      if (name === 'base') {
+        replace(token.start, token.end)
+        continue
+      }
+      const link = name === 'a' || name === 'area'
+      const form = name === 'form'
+      let extLink = false
+      let targetAttr = null
+      let relAttr = null
+      if (link && !strict) {
+        const hasDownload = attrs.some((a) => a.name === 'download')
+        const hrefAttr = attrs.find((a) => a.name === 'href' || a.name === 'xlink:href')
+        if (!hasDownload && hrefAttr) {
+          const clean = hrefAttr.value.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\r\n]/g, '')
+          if (/^https?:\/\//i.test(clean) && !screenLink(clean)) {
+            targetAttr = attrs.find((a) => a.name === 'target') || null
+            const tv = targetAttr ? targetAttr.value.trim().toLowerCase() : ''
+            if (!tv || tv === '_self') {
+              extLink = true
+              relAttr = attrs.find((a) => a.name === 'rel') || null
+            }
+          }
+        }
+      }
+      for (const attr of attrs) {
+        const n = attr.name
+        if ((link && n === 'data-dsh-raw-nav') || (strict && (
+          (link && (n === 'target' || n === 'ping' || (n === 'data-mock-attr' && changesLink(attr.value))))
+          || (form && (n === 'action' || n === 'target')) || n === 'formaction' || n === 'formtarget'
+          || n === 'xml:base'
+          || ((name === 'animate' || name === 'set') && n === 'attributename' && /^(href|xlink:href|target)$/i.test(attr.value.trim()))
+        ))) {
+          replace(attr.start, attr.end)
+          continue
+        }
+        if (extLink && attr === targetAttr) {
+          replace(attr.start, attr.end, 'target="_blank"')
+          continue
+        }
+        if (extLink && attr === relAttr) {
+          const parts = new Set(attr.value.trim().split(/\s+/).filter(Boolean).map((x) => x.toLowerCase()))
+          parts.add('noopener')
+          parts.add('noreferrer')
+          replace(attr.start, attr.end, `rel="${[...parts].join(' ').replace(/"/g, '&quot;')}"`)
+          continue
+        }
+        if (!link || (n !== 'href' && n !== 'xlink:href')) continue
+        const href = attr.value.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\r\n]/g, '')
+        if (href.startsWith('#')) continue
+        const next = screenLink(href)
+        if (next) replace(attr.start, attr.end, `${n}="${next.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" data-dsh-raw-nav`)
+        else if (strict) replace(attr.start, attr.end, `${n}="#"`)
+      }
+      if (extLink && (!targetAttr || !relAttr)) {
+        const end = token.tag.selfClosing ? token.end - 2 : token.end - 1
+        const add = `${targetAttr ? '' : ' target="_blank"'}${relAttr ? '' : ' rel="noopener noreferrer"'}`
+        replace(end, end, add)
+      }
+    }
+    return out + html.slice(from)
+  }
+
   /**
    * 远程看（手机走外网 / 别的电脑打开 DSH 网页，连不上本机的预览端口）：这一屏连同样式、图片打成一份 HTML（见 bundle.js），
-   * 右侧栏放进沙盒 iframe。回 JSON（不直接给 HTML：在 DSH 的地址下直接打开时，页面脚本不能拿 DSH 的源跑）。
+   * 右侧栏拿带 picker 的 JSON；独立页用同源外壳读取 raw=doc，把设计放进不透明源的沙盒 iframe。
    * parent：右侧栏所在的源，picker 只和它说话。v：看旧版本。
    */
   function bundleRoute(req, res) {
     if (!admit(req, res)) return
     const q = new URL(req.url, 'http://x').searchParams
-    const st = tracker.stateOf(q.get('session') || '')
+    const session = q.get('session') || ''
+    const st = tracker.stateOf(session)
     const t = st && st.target
     if (!t || t.kind !== 'file') return json(res, 404, { error: 'not-file' })
     const key = q.get('key') || path.basename(t.file)
-    if (!/^[^\\]+\.html?$/i.test(key) || key.split('/').some((p) => !p || p === '.' || p === '..')) return json(res, 400, { error: 'bad key' })
+    if (!validBundleKey(key)) return json(res, 400, { error: 'bad key' })
     const v = Math.max(0, Math.floor(Number(q.get('v')) || 0))
     const at = q.get('at')
     if (q.get('targetKey') && !matchesTarget(t, q.get('targetKey'))) return json(res, 409, { error: 'moved' })
-    const row = v > 0 ? tracker.versions(q.get('session') || '').find(x => x.n === v && (!at || Number(at) === x.at)) : null
-    if (!(v > 0 ? row?.screens : tracker.scopeFor(t).pages)?.includes(key)) return json(res, 404, { error: 'no-screen' })
+    const row = v > 0 ? tracker.versions(session).find(x => x.n === v && (!at || Number(at) === x.at)) : null
+    const rawMode = q.get('raw')
+    const raw = rawMode === '1' || rawMode === 'doc' || rawMode === 'frame'
+    const pages = new Set(v > 0 ? row?.screens : tracker.scopeFor(t).pages)
+    const isScreen = (rel) => pages.has(rel) || (raw && !v && t.directory && nestedBundleScreen(t.root, rel))
+    if (!isScreen(key)) return json(res, 404, { error: 'no-screen' })
+    const scope = { session, targetKey: t.targetKey }
+    if (row) {
+      scope.v = row.n
+      if (row.at != null) scope.at = row.at
+    }
     let parent = ''
     try { const u = new URL(q.get('parent') || ''); if (u.protocol === 'http:' || u.protocol === 'https:') parent = u.origin } catch { parent = '' }
     // 一页多状态（#30）：?state=paid 打包时就把 <html data-state> 设好（沙盒里的 srcdoc 没有地址参数，设状态那段读不到）
-    const state = /^[A-Za-z0-9_-]{1,32}$/.test(q.get('state') || '') ? q.get('state') : ''
+    const state = STATE_RE.test(q.get('state') || '') ? q.get('state') : ''
     const href = st.origin ? `${st.origin}/${v ? `__dsh_design__/v/${v}/` : ''}${key.split('/').map(encodeURIComponent).join('/')}${state ? '?state=' + state : ''}` : ''
-    const name = `${q.get('session') || ''}|${t.root}|${v}|${key}|${state}`
+    if (rawMode === '1' || rawMode === 'frame') {
+      const file = bundleFile(t, v, key)
+      const stat = file ? fs.statSync(file, { throwIfNoEntry: false }) : null
+      if (!stat?.isFile() || stat.size > BUNDLE_MAX) return json(res, 404, { error: 'no-screen' })
+      return rawMode === '1' ? sendRawShell(res, scope, { key, state }) : sendRawFrame(res)
+    }
+    const name = `${session}|${t.root}|${v}|${key}|${state}`
     // fresh=1：右侧栏要求「真的重取」（刷新按钮、目录里刚改过、失败重试）。这种情况下服务端必须重新打包，
     // 不能拿印记去复用——mtime 精度粗的盘（HFS+ 1s、FAT32 2s、部分网络盘）上，同一刻度里改两次、
     // 大小又没变，印记一模一样，光靠标记永远换不出新内容
@@ -1581,7 +2355,7 @@ export function apply(ctx) {
     // 别人做的设计（设计库来的、没改过）：加硬规矩，右侧栏的沙盒也不放行表单
     // 市场来的原版也算（和本地预览、正式打包同一套判定）
     const strictOf = (page) => library.strictHtml(page) || market.strictHtml(page) || (v > 0 && library.strictVersions(t.root))
-    const had = fresh ? null : bundleCache.get(name)
+    const had = raw || fresh ? null : bundleCache.get(name)
     // 上次那份还能用：用到的文件一个都没动，地址没换（预览端口变了，里面的 <base> 就不一样了），
     // 内联的 picker 没换，而且现在仍然不用加硬规矩——文件没动、信任却变了（退回旧版时记下了别人做的页面）
     // 也不能再给那份没加规矩的。进缓存的都是不加规矩的，所以这里只要看现在是不是要加
@@ -1597,13 +2371,13 @@ export function apply(ctx) {
       keepBundle(name, had) // 挪到队尾，当 LRU 用
       return sendBundle(req, res, had)
     }
-    dropBundle(name)
+    if (!raw) dropBundle(name)
     const started = Date.now()
-    const picker = pickerStamp()
+    const picker = raw ? '' : pickerStamp()
     const deps = new Set() // 这一屏用到的文件（含没找到的）：右侧栏看到这些改了才重新打包
     const pre = new Map() // 读之前的印记：和读完后的对不上（打包这段时间里被改、被删）就不进缓存
     const read = (rel) => {
-      if (!deps.has(rel)) { deps.add(rel); pre.set(rel, stampOf(t, v, rel)) }
+      if (!raw && !deps.has(rel)) { deps.add(rel); pre.set(rel, stampOf(t, v, rel)) }
       return readRel(rel)
     }
     if (!(v > 0)) read.hasCompDir = () => hasCompDir(t.root) // 旧版本：快照里有用到的组件文件才算（见 adopts）
@@ -1622,11 +2396,30 @@ export function apply(ctx) {
       // 换不下的图（太大）：不悄悄留成坏图，报进这屏的页面错误（体检、屏上看得到）
       const mockErr = mk ? [mk.err, over.length ? `数据里的图太大，远程看时没带上：${over.slice(0, 3).join('、')}${over.length > 3 ? ' 等' : ''}` : ''].filter(Boolean).join('；') : ''
       const mockTag = mk ? mockScript({ ...mk, assets: mockAssets, err: mockErr }, { scope: t.designId }) : ''
-      const lead = strict ? strictMeta(nonce) + (ERR_CATCHER + setState + mockTag).replaceAll('<script>', `<script nonce="${nonce}">`) : ERR_CATCHER + setState + mockTag
+      const scripts = (raw ? '<script>(' + rawLinkBridge + ')(' + (strict ? 'true' : 'false') + ')</script>' : ERR_CATCHER) + setState + mockTag
+      const lead = strict ? (raw ? '' : strictMeta(nonce)) + scripts.replaceAll('<script>', `<script nonce="${nonce}">`) : scripts
       // 组件（#30）：先展开（读组件也走 read：记进用到的文件，组件一改就重新打包）；别人做的按原始字节认，展开后再去脚本
       let text = page.toString('utf8')
       try { text = expandPreview(text, read, key).html } catch (e) { log(e) }
-      let html = bundle(strict ? defang(text) : text, { key, read, base: href, lead, tail: inlinePicker(`window.__DSH_READ_FOLDER__=${readDropFolder};\n` + fs.readFileSync(PICKER_FILE, 'utf8'), parent, href, nonce, sigOf(page)) })
+      if (strict) text = defang(raw ? stripDesignScripts(text) : text)
+      const tail = raw ? '' : inlinePicker(`window.__DSH_READ_FOLDER__=${readDropFolder};\n` + fs.readFileSync(PICKER_FILE, 'utf8'), parent, href, nonce, sigOf(page))
+      let html = bundle(text, { key, read, base: href, injectBase: !raw, lead, tail })
+      if (raw) {
+        html = rawNavigation(html, { key, isScreen, scope, strict })
+        const tokens = tokenize(html)
+        if (strict) {
+          // 放到真实的 doctype 后、任何活动内容前，不能让页面里的假 <head> 藏掉规矩。
+          const preamble = tokens.find(token => token.type !== 'comment' && (token.type !== 'text' || token.text.trim()))
+          const at = preamble?.type === 'doctype' ? preamble.end : 0
+          html = html.slice(0, at) + strictMeta(nonce) + html.slice(at)
+        }
+        const title = decodeEntities(tokens.find(token => token.raw === 'title')?.text || '').text.trim() || key
+        res.writeHead(200, {
+          ...RAW_HEADERS,
+          'Content-Type': 'application/json; charset=utf-8',
+        })
+        return res.end(JSON.stringify({ html, strict, title, key, state }))
+      }
       // 打包后图片变成 data: 地址，文件名没了：把用到的 AI 示意图记在页面里，导出时照样提醒
       const aiNames = [...deps].filter((x) => isPhotoAsset(x)).map((x) => path.basename(x))
       if (aiNames.length) html = html.replace(lead, () => `${lead}<meta name="ddp-ai-photos" content="${aiNames.join(',').replace(/[^a-z0-9.,-]/gi, '')}">`)
@@ -1653,6 +2446,7 @@ export function apply(ctx) {
       keepBundle(name, entry)
       sendBundle(req, res, entry)
     } catch (e) {
+      if (e.code === 'worksUnavailable') throw e
       json(res, 500, { error: e.message })
     }
   }
@@ -2108,7 +2902,7 @@ export function apply(ctx) {
     const params = packParams(body)
     if (!params) return json(res, 400, { error: 'noScreens' })
     if (params.screens.some(screen => !tracker.scopeFor(t).pages.includes(screen.key))) return json(res, 409, { error: 'scope' })
-    const p = { root: t.root, target: t, pageSettings: tracker.snapshot(session).pageSettings, ...params }
+    const p = { root: t.root, file: t.directory ? '' : t.file, target: t, targetKey: t.targetKey, pageSettings: tracker.snapshot(session).pageSettings, ...params }
     // 右侧栏换了屏、画幅、深浅色：开着就跟着换，没开不新开（开要人点）
     if (body.update === true) return json(res, 200, { ok: pub.update(session, p) })
     const r = await pub.start(session, p, { name: params.title || path.basename(t.root) })
@@ -2208,21 +3002,24 @@ export function apply(ctx) {
     const location = workLocation(snap.target)
     let trial = false
     if (location) { try { trial = Boolean(library.get(location)?.trial) } catch (e) { log(e) } }
-    return { ...snap, ...stateSaveLocation(session), trial, strict: strictScreens(snap) }
+    return { ...snap, ...stateSaveLocation(session), ...toggleFields(session), trial, strict: strictScreens(snap) }
   }
   const mk = createMarketRoutes({ admit, readBody, json, tracker, library, market, open, systemsDir: SYSTEMS_DIR, renderMarketThumb: lib.renderMarketThumb, log, sessionCwd, snapshot: marketSnapshot })
 
-  const routes = { dropreader: dropReaderRoute, importhtml: importHtmlRoute, works: lib.works, workthumb: lib.workthumb, scrthumb: canvasThumbs.route, verthumb: canvasThumbs.verRoute, pack: lib.pack, usezip: lib.usezip, ghauth: lib.ghauth, submit: lib.submit, inspire: lib.inspire, inspimg: lib.inspimg, ...mk, state, open: openRoute, view: viewRoute, close: closeRoute, history: historyRoute, colors: colorsRoute, showcase: showcaseRoute, art: artRoute, motion: motionRoute, rules: rulesRoute, comps: compsRoute, restore: restoreRoute, replay: transactionRoute('replay'), layout: transactionRoute('layout'), screenop: transactionRoute('screenop'), hidden: hiddenRoute, edit: editRoute, style: styleRoute, sharecheck: shareCheckRoute, compcheck: compCheckRoute, drift: driftRoute, states: statesRoute, bundle: bundleRoute, ref: refRoute, ask: askRoute, export: exportRoute, doc: docRoute, htmlpack: htmlPackRoute, pubshare: pubShareRoute, reveal: revealRoute, phone: phoneRoute, check: checkRoute, locate: locateRoute, tweak: tweakRoute, fonts: fontsRoute, mocksave: mockSaveRoute, systems: systemsRoute, frames: framesRoute, systhumb: systhumbRoute, project: projectRoute, impl: implRoute, implcmp: implCmpRoute, renderreply: renderReplyRoute, implshot: implShotRoute }
+  const routes = { dropreader: dropReaderRoute, importhtml: importHtmlRoute, works: lib.works, workthumb: lib.workthumb, scrthumb: canvasThumbs.route, verthumb: canvasThumbs.verRoute, pack: lib.pack, usezip: lib.usezip, ghauth: lib.ghauth, submit: lib.submit, inspire: lib.inspire, inspimg: lib.inspimg, ...mk, state, toggle: toggleRoute, open: openRoute, view: viewRoute, close: closeRoute, history: historyRoute, colors: colorsRoute, showcase: showcaseRoute, art: artRoute, motion: motionRoute, rules: rulesRoute, comps: compsRoute, restore: restoreRoute, replay: transactionRoute('replay'), layout: transactionRoute('layout'), screenop: transactionRoute('screenop'), hidden: hiddenRoute, edit: editRoute, style: styleRoute, sharecheck: shareCheckRoute, compcheck: compCheckRoute, drift: driftRoute, states: statesRoute, bundle: bundleRoute, ref: refRoute, ask: askRoute, export: exportRoute, doc: docRoute, htmlpack: htmlPackRoute, pubshare: pubShareRoute, reveal: revealRoute, phone: phoneRoute, check: checkRoute, look: lookRoute, browser: browserRoute, locate: locateRoute, tweak: tweakRoute, fonts: fontsRoute, mocksave: mockSaveRoute, systems: systemsRoute, frames: framesRoute, systhumb: systhumbRoute, project: projectRoute, impl: implRoute, implcmp: implCmpRoute, renderreply: renderReplyRoute, implshot: implShotRoute }
   for (const [key, handler] of Object.entries(routes)) {
     ctx.effect(() => ctx.webServer.register({
       kind: 'exact',
       path: API + key,
-      handler: (req, res, peer) => {
+      handler: async (req, res, peer) => {
         if (peer) req[ADMITTED] = peer // 新版 DSH 准入给的 Peer：admit() 认它，见 ADMITTED 的说明
-        Promise.resolve(handler(req, res)).catch((e) => {
+        // 冷启动恢复会话时，state 在返回 Promise 之前就可能同步抛错。保留会话，下一次轮询再试。
+        try { await handler(req, res) } catch (e) {
           log(e)
-          if (!res.headersSent) json(res, 500, { error: 'internal' })
-        })
+          if (res.headersSent) return
+          if (e?.code === 'worksUnavailable') return json(res, 503, { error: e.code })
+          json(res, 500, { error: 'internal' })
+        }
       },
     }), `dsh-design-studio: ${key} route`)
   }
@@ -2254,7 +3051,7 @@ export function apply(ctx) {
     ctx.on('workspace/session-archived', (req) => {
       try {
         const id = req && req.sessionId
-        if (id) pub.stop(String(id))
+        if (id) pub.stop(String(id)) // 留下会话开关，取消归档后沿用
       } catch (e) {
         log(e)
       }
@@ -2276,12 +3073,15 @@ export function apply(ctx) {
     // 用户在右侧栏亲手改了设计：模型下一步开始前补一条说明（DSH 自带的时间、操作卡片提醒也是这么加的），
     // 免得它凭自己之前写的内容接着改、做进项目时用回旧样子（#28）。老版本 DSH 没有这个事件，就只是收不到
     ctx.on('agent/pre-step', async (payload, next) => {
+      // dsh-tool-skill 在 next() 内查缓存，先同步其他 DSH 实例改过的开关。
+      const id = payload?.agent?.session?.id
+      if (id) disabledStore.observe(id)
       const decision = typeof next === 'function' ? await next() : undefined
       try {
         if (!decision || decision.kind !== 'enter' || !Array.isArray(decision.messages) || (payload && payload.signal && payload.signal.aborted)) return decision
-        const id = payload && payload.agent && payload.agent.session && payload.agent.session.id
         if (!id) return decision
         const sid = String(id)
+        if (!disabledStore.isEnabled(sid)) return decision
         const user = latestUser(decision.messages)
         if (!user || startsNewDesign(user)) return decision
         const lang = langOf(decision.messages)

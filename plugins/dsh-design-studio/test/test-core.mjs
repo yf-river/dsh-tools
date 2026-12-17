@@ -8,7 +8,8 @@ import path from 'node:path'
 import { designWriteScope } from '../lib/history.js'
 import { pathToFileURL } from 'node:url'
 import { createHistory } from '../lib/history.js'
-import { sigOf, createTracker, parseTarget, fromBashPath, serverUrlIn, devServerIn, replaceText, setStyle, mergeStyle, cleanCss, urlFor, labelOf, sameTarget, parseKind, parseSize, listScreens, allScreens, findRule, setRuleProps, inlineOverrides, clearInline, exportOrder } from '../lib/core.js'
+import { sigOf, createSessionStore, createTracker, parseTarget, fromBashPath, serverUrlIn, devServerIn, replaceText, setStyle, mergeStyle, cleanCss, urlFor, labelOf, sameTarget, parseKind, parseSize, listScreens, allScreens, findRule, setRuleProps, inlineOverrides, clearInline, exportOrder } from '../lib/core.js'
+
 import { editsNotice, noticeMessage, langOf } from '../lib/edits.js'
 
 let pass = 0
@@ -558,6 +559,31 @@ check('重启后：恢复不弹右侧栏', s.openRev === 0)
 t6.clear('s5')
 check('清掉预览 → 盘上也删了', !mem.data.s5)
 
+{
+  const store = createSessionStore(path.join(tmp, 'shared-sessions.json'))
+  const origin = 'http://127.0.0.1:1234'
+  const owner = createTracker({ store, open: async () => ({ origin }) })
+  await owner.setTarget('closed', parseTarget('5101'), { source: 'user' })
+  let opens = 0
+  const observer = createTracker({ store, open: async () => { opens++; return { origin } } })
+  owner.clear('closed')
+  const after = await observer.readySnapshot('closed')
+  check('另一进程关闭预览后，首次取快照不会再开服务器或写回会话',
+    after.target === null && opens === 0 && !Object.hasOwn(store.load(), 'closed'))
+  await owner.setTarget('opening', parseTarget('5102'), { source: 'user' })
+  let finishOpen
+  const pending = createTracker({ store, open: () => new Promise(resolve => { finishOpen = resolve }) })
+  const restoring = pending.readySnapshot('opening')
+  owner.clear('opening')
+  finishOpen({ origin })
+  check('服务器启动中被另一进程关闭的会话也不会写回',
+    (await restoring).target === null && !Object.hasOwn(store.load(), 'opening'))
+  await owner.setTarget('shared', parseTarget('5103'), { source: 'user' })
+  const reopen = at => createTracker({ store, now: () => at, open: async () => ({ origin }) }).readySnapshot('shared')
+  const reopened = await Promise.all([reopen(100), reopen(200)])
+  check('两个进程同时恢复同一预览都能拿到已打开的页面', reopened.every(s => s.target?.port === 5103))
+}
+
 // 不是在做设计：别的任务写网页、起服务、查别的端口，都不弹
 {
   const t7 = createTracker({ open: async () => ({ origin: 'http://127.0.0.1:7' }) })
@@ -878,10 +904,65 @@ check('重启后：类型和视图也恢复', s.kind === 'app' && s.view === 'ca
 check('重启后：几屏的顺序照旧（中间改过文件也不乱）', s.screens.map((x) => x.key).join(',') === order9, s.screens.map((x) => x.key).join(',') + ' vs ' + order9)
 
 // ── 预览里直接改字 ──
+{
+  const dir = path.join(tmp, 'case-preserving')
+  fs.mkdirSync(dir)
+  fs.writeFileSync(path.join(dir, 'a.html'), '<p>Other</p>')
+  const file = path.join(dir, 'Index.html')
+  const source = '<h1>SAVE</h1><p>Saved</p><button>Save</button><button>Save</button>'
+  fs.writeFileSync(file, source)
+  const tk = createTracker({ open: async () => ({ origin: 'http://127.0.0.1:9' }) })
+  await tk.setTarget('mixed', parseTarget(dir), { source: 'user' })
+  const snap = tk.snapshot('mixed')
+  check('打开文件夹优先选中磁盘上的 Index.html，预览、焦点和可编辑屏名一致',
+    snap.entry === 'Index.html' && snap.focus === 'Index.html' && snap.url.endsWith('/Index.html') && snap.writableKeys.includes(snap.entry))
+  const oldSession = { mixed: { source: 'user', target: { ...parseTarget(dir), file: path.join(dir, 'index.html') } } }
+  const restored = createTracker({ open: async () => ({ origin: 'http://127.0.0.1:9' }),
+    store: { load: () => oldSession, save() {} } })
+  check('旧缓存中 index.html 的大小写也会按磁盘修正', (await restored.readySnapshot('mixed')).focus === 'Index.html')
+  const edited = tk.editText('mixed', { before: 'Save', after: 'Done', nth: 2 })
+  check('改最后一个 Save：跳过大写标题，按选取器精确计数（含 Saved 前缀）',
+    edited.ok && fs.readFileSync(file, 'utf8') === source.replace(/Save<\/button>$/, 'Done</button>'))
+  const inverse = replaceText('<h1>DONE</h1><b>Save</b><p>Done</p>', 'Save', 'Done')
+  check('撤销所用的序号也区分大小写', inverse.nth === 0 && replaceText(inverse.html, 'Done', 'Save', inverse.nth).html === '<h1>DONE</h1><b>Save</b><p>Done</p>')
+  check('没有完全同大小写的字时仍可编辑 text-transform 的文字',
+    replaceText('<b>save</b><i>Save</i>', 'SAVE', 'Done', 1).html === '<b>save</b><i>Done</i>')
+  check('已有精确匹配但序号越界时拒绝替换', replaceText('<b>SAVE</b><i>Save</i>', 'Save', 'Done', 1).reason === 'not-found')
+  for (const bytes of [
+    Buffer.concat([Buffer.from('<p>Save</p>'), Buffer.from([0xd6, 0xd0, 0xce, 0xc4])]),
+    Buffer.from('\ufeff<p>Save</p>', 'utf16le'),
+    Buffer.from('<p>Save</p>', 'utf16le'),
+  ]) {
+    fs.writeFileSync(file, bytes)
+    const refused = tk.editText('mixed', { before: 'Save', after: 'Done' })
+    check('非 UTF-8 页面拒绝内联改字并保留原始字节',
+      refused.reason === 'encoding' && /UTF-8/.test(refused.error) && fs.readFileSync(file).equals(bytes))
+  }
+}
+
 let rt = replaceText('<p>立即  登录</p><p>立即 登录</p>', '立即 登录', '马上登录', 1)
 check('改字：第二处（空白不同也认）', rt.ok && rt.html === '<p>立即  登录</p><p>马上登录</p>', JSON.stringify(rt))
 rt = replaceText('<style>.a:after{content:"Hi"}</style><script>var s="Hi"</script><!-- Hi --><b title="Hi">Hi</b>', 'Hi', 'Yo', 0)
 check('改字：样式 / 脚本 / 注释 / 属性里的不算', rt.ok && rt.html.endsWith('<b title="Hi">Yo</b>'), JSON.stringify(rt))
+{
+  const prefix = `<div title="订单 > 付款" data-alt='订单 > 支付'>订单</div><!-- 付款 -->
+    <script>const s = "付款"</script><STYLE>/* 付款 */</STYLE><textarea>付款</textarea>
+    <noscript>付款</noscript><title>付款</title><template><template>付款</template>付款</template>`
+  const page = prefix + '<button>付款</button>'
+  const edit = replaceText(page, '付款', '支付')
+  check('改字：引号里的 > 不结束标签，只改按钮，跳过嵌套模板和原始文本', edit.html === prefix + '<button>支付</button>' && edit.nth === 0)
+  check('改字：撤销也不碰单引号属性，隐藏内容不计入序号', edit.ok && replaceText(edit.html, '支付', '付款', edit.nth, edit.orig).html === page && replaceText(page, '付款', '确认', 1).reason === 'not-found')
+  const ltEdit = replaceText('<p>1 < 2</p>', '1 < 2', '对')
+  check('改字：小于号是正文时仍能匹配整个文字节点，且撤销原样写回', ltEdit.html === '<p>对</p>' && replaceText(ltEdit.html, '对', '1 < 2', ltEdit.nth, ltEdit.orig).html === '<p>1 < 2</p>')
+  check('改字：SVG CDATA 与 SVG 内嵌 style 的 CDATA 不被误改',
+    replaceText('<svg><![CDATA[付款 > 支付]]></svg><p>保留</p>', '支付', '改').reason === 'not-found' &&
+    replaceText('<svg><style><![CDATA[ .a{content:"</style><b>泄漏</b>"} ]]></style></svg><p>正文</p>', '泄漏', '改').reason === 'not-found' &&
+    replaceText('<svg><title>图标提示</title></svg><p>图标提示</p>', '图标提示', '已改').html === '<svg><title>图标提示</title></svg><p>已改</p>')
+  check('改字：xmp 与 plaintext 可见正文照常可改；<template/> 仍跳过模板内容',
+    replaceText('<xmp>hello</xmp>', 'hello', 'hi').html === '<xmp>hi</xmp>' &&
+    replaceText('<plaintext>hello', 'hello', 'hi').html === '<plaintext>hi' &&
+    replaceText('<template/>你好</template><p>你好世界</p>', '你好', '您好').html === '<template/>你好</template><p>您好世界</p>')
+}
 rt = replaceText('<p>A &amp; B&nbsp;C</p>', 'A & B C', 'X<Y & Z', 0)
 check('改字：源码里是实体也认，新字转义', rt.ok && rt.html === '<p>X&lt;Y &amp; Z</p>', JSON.stringify(rt))
 rt = replaceText('<p>研究与\n  开发</p>', '研究与', 'Research &', 0)
@@ -1361,6 +1442,30 @@ check('调样式：它干完又能写', tE.editStyle('sE', { key: 'c.html', loc:
     zhHtml.includes('本页用这条规则的元素一起变') && zhCss.includes('用这条规则的各屏一起变') &&
     enHtml.includes('matching elements on this screen change') && enCss.includes('every screen using that rule changes'),
     JSON.stringify({ zhHtml, zhCss, enHtml, enCss }))
+}
+
+// 会话级开关（issue #37）：autoOpen 收到 sessionId，关闭的会话不自动弹预览
+{
+  const seenIds = []
+  const dirA = fs.mkdtempSync(path.join(tmp, 'ao-a-'))
+  const fileA = path.join(dirA, 'home.html')
+  fs.writeFileSync(fileA, '<!doctype html><meta name="dsh-design" content="web"><title>A</title>')
+  const tk = createTracker({
+    open: async () => ({ origin: 'http://127.0.0.1:43111' }),
+    autoOpen: (sid) => { seenIds.push(sid); return sid !== 'sOff' },
+  })
+  const ev = (id, callId) => [
+    { type: 'tool/call', time: Date.now(), data: { id: callId, name: 'write', arguments: { file_path: fileA } } },
+    { type: 'tool/result', time: Date.now(), data: { toolCallId: callId, message: { content: 'ok', isError: false } } },
+  ]
+  for (const e of ev('sOff', 'c1')) tk.observe('sOff', e)
+  for (const e of ev('sOn', 'c2')) tk.observe('sOn', e)
+  await sleep(30)
+  check('会话级 autoOpen：传 sessionId，关闭的会话只记 hint 不自动弹，开启的会话正常自动打开',
+    seenIds.includes('sOff') && seenIds.includes('sOn') &&
+    !tk.snapshot('sOff').target && tk.snapshot('sOff').hint === fileA &&
+    tk.snapshot('sOn').target?.file === fileA,
+    JSON.stringify({ seenIds, off: tk.snapshot('sOff'), on: tk.snapshot('sOn') }))
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

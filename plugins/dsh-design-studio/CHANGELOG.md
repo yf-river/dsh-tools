@@ -1,12 +1,378 @@
 # 更新日志 / Changelog
 
-本文件汇总 `dsh-design-studio` 从 `v0.3.0`（2026-10-19）到 `v2.6.0`（2026-12-06）的全部 **60** 个正式版本更新记录，内容同步自 [GitHub Releases](https://github.com/OrderG-X/dsh-design-studio/releases)。
+本文件汇总 `dsh-design-studio` 从 `v0.3.0`（2026-10-19）到 `v2.10.0`（2026-12-17）的全部 **79** 个正式版本更新记录，内容同步自 [GitHub Releases](https://github.com/OrderG-X/dsh-design-studio/releases)。
 
-Full release history for `dsh-design-studio` (**60** releases from `v0.3.0` to `v2.6.0`), synced from [GitHub Releases](https://github.com/OrderG-X/dsh-design-studio/releases).
+Full release history for `dsh-design-studio` (**79** releases from `v0.3.0` to `v2.10.0`), synced from [GitHub Releases](https://github.com/OrderG-X/dsh-design-studio/releases).
 
-- **v2.x 系列**（10 版）：跳至 [v2.6.0](#v260)
+- **v2.x 系列**（29 版）：跳至 [v2.10.0](#v2100)
 - **v1.x 系列**（9 版）：跳至 [v1.5.0](#v150)
 - **v0.x 系列**（41 版）：跳至 [v0.29.0](#v0290)
+
+---
+
+<a id="v2100"></a>
+## [v2.10.0](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.10.0) (2026-12-17)
+
+**空首页重做 + 浅色外壳调冷 + 窄面板修复 / Redesigned Empty Home, Cooler Light Chrome & Narrow-Panel Fixes**
+
+- **空首页重做**：还没有作品时，首页改成一幅叠纸插画、一个「新建」主按钮，加上「从模板开始」「打开 HTML」两个次入口，浅色深色各一套配色。面板再窄再矮也放得下，有了第一个作品后照旧显示作品列表。
+- **浅色外壳调冷**：浅色模式的顶栏和标签底色从暖灰换成冷灰蓝，数字角标更清楚。
+- **新建设计**：加入对话后马上再点新建，「加入对话」不再一直是灰的，会打开一张全新的表单，焦点也在表单里。保存参考图途中取消，剩下的图不再写进项目。自定义尺寸收起后，键盘焦点回到「自定义」按钮。
+- **素材库筛选**：点「重置」后，被收进「更多」的标签会回到原来的位置。
+- **窄面板**：改字工具条再窄也能看到改动数和「退出」；设计规范详情的名字不再被按钮挤成一两个字；主题面板的标签不再压成空按钮，英文短标签写全，俄语界面同样适用。
+- **新手引导**：高亮框四角和按钮同心，作品列表晚到时框会跟着按钮走。
+
+- **Redesigned empty home**: With no designs yet, the home page shows a layered-paper illustration, one primary **New** button, and two secondary entries, **Start from a template** and **Open HTML**, with light and dark palettes. It fits narrow and short panels, and the usual design list returns with your first design.
+- **Cooler light chrome**: The light-mode top bar and tab background moves from warm grey to a cool blue-grey, with clearer tab counts.
+- **New design**: Opening the form again right after adding a design to the chat now gives a fresh form with focus inside it, instead of a permanently disabled **Add to chat** button. Cancelling while reference images are being saved stops the remaining ones from being written to the project. Closing the custom size editor returns keyboard focus to **Custom**.
+- **Library filters**: Tabs pushed into **More** return to the row after **Reset**.
+- **Narrow panels**: The text-edit bar keeps its change count and **Exit** visible at any width, guideline details keep a readable name next to their buttons, and theme panel tabs no longer collapse into empty buttons, with short English names shown in full. The same holds for the Russian interface.
+- **Onboarding**: The highlight corners follow the button shape, and the highlight moves with the button when the design list loads late.
+
+<a id="v291"></a>
+## [v2.9.1](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.9.1) (2026-12-16)
+
+**完整俄语界面支持 / Full Russian (`ru`) Interface Support ([#52](https://github.com/OrderG-X/dsh-design-studio/pull/52))**
+
+- **新增完整俄语界面（[#52](https://github.com/OrderG-X/dsh-design-studio/pull/52)，感谢 [@maxadrom](https://github.com/maxadrom)）**：补齐全部 1,951 条侧栏俄语字典与 8 份插件配置 `locale/**/ru.json`，同步支持俄语输入框标签折叠识别、俄语改字/参考图版本标题提取、三语键与占位符对齐单测及窄栏俄语排版适配；未翻译数据集与页面点选器在非中文语言下统一回退为英文（不再落回中文）。
+- **多语言与测试加固**：修复 `lib/rules.js`、`lib/edits.js` 的非中文回退判断，恢复俄语字典的死键/重复键及中点静态检查。
+
+- **Full Russian (`ru`) UI localization ([#52](https://github.com/OrderG-X/dsh-design-studio/pull/52), thanks [@maxadrom](https://github.com/maxadrom))**: Added the complete 1,951-key Russian UI dictionary and all 8 `locale/**/ru.json` plugin manifests, composer-chip recognition for Russian blocks, Russian inline text-edit and reference-image version title parsing, three-way key/placeholder parity tests, and narrow-sidebar layout polish; non-Chinese locales now fall back cleanly to English for untranslated datasets and the page picker.
+- **Locale & test hardening**: Fixed non-Chinese fallback checks in `lib/rules.js` and `lib/edits.js`, and restored unused/duplicate key and strict middot checks across all three locales.
+
+<a id="v290"></a>
+## [v2.9.0](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.9.0) (2026-12-15)
+
+**适配强模型的一发入魂审美升级 + `find_components` 168 组件检索工具 / Strong-Model One-Shot Craft Upgrade + `find_components` Tool**
+
+- **默认一发入魂 + 审美与技法体系升级**：重构 `ui-design` Skill（`SKILL.md` / `craft.md` / `workflow-extra.md` / `web.md` / `app.md` / `cordis.patch.yml`）——需求清晰时先给出 3 行设计主张直接开工（不再默认追问或强制出三版草稿，三方向改为可选探索模式）；新增 `references/techniques.md` 沉淀物理材质与现代 CSS 动效片段；`tokens.css` 去除暖米默认锚定改为中性占位骨架；静态检查 `lint-design.js` 不再误伤高定材质/插画颜色（4 套旗舰 0 误报），并新增 `tokens-starter` 与 `ai-slop-visual` 温和提醒。
+- **新增第 14 个工具 `find_components` + 组件设计复用指南**：模型现在可直接离线检索内置 168 个高质感交互/动效组件，按 `id` 提取已剥离演示舞台的干净 HTML/CSS/JS 源码（自动保留 `[hidden]` 规则与 MIT 出处注释）并融入当前 `tokens.css`；`references/components.md` 同步补全「借用内置组件 + 五条自设组件铁律 + `<c-名>` 跨屏复用」。
+- **解绑自动瞎配风格 + 门面排序与旗舰样张换新**：新建设计选「自动」时不再暗中塞入旧 20 张风格卡；修复关键词与标点哈希误配（瑜伽不再落入黑底荧光绿、古典弦乐/爵士不再触发赛博、否定词同步进入换风格推荐）；新建弹窗与市场统一按精选/`tier` 置顶排序，风格墙 `showcase.json` 与 `assets/showcase` 换上步单、密纹黑胶、纸片集、绒语集等原创旗舰样张。
+
+- **One-shot craft & strong-model Skill upgrade**: Refactored `ui-design` (`SKILL.md`, `craft.md`, `workflow-extra.md`, `web.md`, `app.md`, `cordis.patch.yml`) to deliver directly with a 3-line design thesis instead of forcing questions or three-way drafts (3-direction exploration is now opt-in); added `references/techniques.md` for composable physical/CSS craft patterns; replaced warm-beige defaults in `tokens.css` with a neutral placeholder; calibrated `lint-design.js` so rich material/SVG art incurs zero false `hard-colors` warnings while adding gentle `tokens-starter` and `ai-slop-visual` hints.
+- **New `find_components` tool (14 tools total) & upgraded component guide**: Models can now search all 168 built-in interactive components offline and extract clean stage-free HTML/CSS/JS snippets (preserving `[hidden]` rules and MIT attribution comments) to adapt into `tokens.css`; `references/components.md` adds built-in component borrowing, five component design rules, and `<c-name>` cross-screen reuse.
+- **De-sabotaged style auto-pick & flagship showcase refresh**: New designs set to Auto no longer inject legacy style cards; fixed keyword, negation, and punctuation-hash mismatches across server and sidebar (`recStyles` included); New Design picker and Market now rank curated/`tier` templates first, and the style showcase refreshes to original CC0 flagships (`PaceSlip`, `Miwen Vinyl`, `Cardfolio`, `MochiLang`, etc.).
+
+<a id="v2813"></a>
+## [v2.8.13](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.13) (2026-12-15)
+
+**秒级识别第三方宿主 CSP 拦截 +「在浏览器里打开」兜底 / Instant Host CSP Block Detection & Browser Fallback (#50)**
+
+- **宿主 CSP `frame-src` 拦截秒级提示（[#50](https://github.com/OrderG-X/dsh-design-studio/issues/50)）**：监听 `securitypolicyviolation`（仅匹配 `enforce` 策略下的 `frame-src` / `child-src` 与当前已挂载帧的同源 `http(s)` 地址，忽略 `report-only` 与无关 `IFRAME`）；当第三方客户端（如 DS Bot）拦住本机 `127.0.0.1` 预览 iframe 时，不再白等 20 秒超时，立刻弹出明确提示并提供「在浏览器里打开」主按钮与「重试」入口，同时阻止 `onFrameLoad` 1.6s 兜底把空白错误页换上来。
+- **已有画面重载保护与超时卡外链兜底**：已有正常画面后台重载遇 CSP 拦截时保留原画面并撤掉失败新帧；20 秒首帧超时卡同步补充「在浏览器里打开」次按钮（仅放行安全 `http/https` 链接）。
+
+<a id="v2812"></a>
+## [v2.8.12](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.12) (2026-12-15)
+
+**修复预览首帧长时间卡骨架屏 / Recover from a stalled first preview frame**
+
+本机 HTML 预览首帧 20 秒未响应时，画布显示超时提示和「重试」，不再一直显示骨架屏。迟到但成功的首帧仍可显示；手动重试不会修改源文件。
+
+A local HTML preview that stalls for 20 seconds shows a timeout and Retry instead of an endless skeleton. A late successful frame can still render, and retrying does not modify source files.
+
+<a id="v2811"></a>
+## [v2.8.11](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.11) (2026-12-14)
+
+**支持 DSH 0.3.x / Support DSH 0.3.x**
+
+保留原有 0.1、0.2 支持，版本范围从 0.3.0-rc.1 扩展至 0.3.x，不包含 0.4 预发布版。macOS 和 Windows 持续验证 rc.1、rc.2 的安装、启动与设计模式切换，并跟踪 latest 和 next。
+
+Retains previous 0.1 and 0.2 support and accepts 0.3.x from 0.3.0-rc.1, excluding 0.4 prereleases. macOS and Windows checks pin rc.1 and rc.2 for installation, startup and Studio mode switching while tracking latest and next.
+
+<a id="v2810"></a>
+## [v2.8.10](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.10) (2026-12-14)
+
+**修复桌面版组件预览 403 空白 + 沙盒防回归加固 / Fix Desktop Component Preview 403 Blank (#48)**
+
+- **修复桌面版组件缩略图与详情大图空白（[#48](https://github.com/OrderG-X/dsh-design-studio/pull/48)，感谢 [@moao96](https://github.com/moao96)）**：为 `MotionStage` iframe 补齐 `allow-same-origin`，避免在 DSH 桌面版（`dsh-app://app`）转发层因不透明 `Origin: null` 被拦截为 403 空白页；实际运行隔离继续由 `motionRoute` 响应头 `Content-Security-Policy: sandbox allow-scripts`（严禁含 `allow-same-origin`）严格兜底。
+- **补齐双端安全回归校验**：同步更新 E2E 断言并校验运行时子帧 `contentDocument === null`（保持不透明源），在单元测试中锁死明暗两套组件响应头 `CSP sandbox` 仅允许 `allow-scripts`。
+
+<a id="v289"></a>
+## [v2.8.9](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.9) (2026-12-14)
+
+**素材库悬停与预览全面提速 / Faster Gallery Hover & Live Preview**
+
+- **异步解包 + 同包去重 + 纳秒级防篡改缓存**：批次 `.tgz` 解压移出主线程避免阻塞；同批次多套并发共用一次下载和解包；已核对的暂存模板、封面与截图在文件指纹未变时直接命中热缓存（任何字节改写立刻失效重验），同时缓存严格沙盒 HTML 净化结果并保持每次响应刷新独立 CSP `nonce`。
+- **悬停实时展开轻量握手**：动态精品卡悬停三屏 iframe 启用 `lite` 握手（跳过全量样式表扫描与布局测量），配合更利落的意图延迟、展开节奏与淡入时长，显著缩短鼠标移入到实时动效就绪的等待时间。
+
+Offloads gallery `.tgz` gunzip off the main thread, deduplicates concurrent batch-pack downloads, adds stat-verified tamper-safe caching for staged templates/thumbs/shots and defanged HTML (with fresh per-request CSP nonces), and introduces lightweight `lite` picker handshake plus snappier hover timings for live split cards.
+
+---
+
+<a id="v288"></a>
+## [v2.8.8](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.8) (2026-12-12)
+
+**保护作品记录，兼容 DSH 0.3.0-rc.1 / Preserve Works Records and Support DSH 0.3.0-rc.1**
+
+- 作品索引读不出来时，不覆盖原文件。提示用户重试，索引恢复后可以继续打开原有会话和作品。
+- 市场模板、设计系统和 ZIP 导入先检查作品索引；登记失败撤销本次写入，遇到外部同时修改则保留冲突文件。
+- 适配 DSH 0.3.0-rc.1 的工具接口，普通新会话仍默认不开启设计台；手动开启和设计模式照常加载工具。保留原有 DSH 版本支持。
+
+Design Studio preserves unreadable Works indexes, retries recovery without losing the saved session, and rolls back imports that cannot be registered. DSH 0.3.0-rc.1 keeps Studio tools off in new normal chats until enabled, and on in Design mode.
+
+---
+
+<a id="v287"></a>
+## [v2.8.7](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.7) (2026-12-12)
+
+**普通新会话默认关闭设计台 + 插件页一键切回默认开启 / Default-Off for New Normal Chats + Opt-In Default-On Switch in Plugins (#46)**
+
+- **普通新会话默认关闭，需要做设计再开（#46）**：
+  - 标准、创造等普通模式新建的空白会话默认关闭设计台（不加载 13 个设计工具和 `ui-design` 技能），避免日常问答与开发任务触发设计稿；需要画图时点输入框左下角「设计台」或在工作台里点「加入对话」即自动开启。
+  - **设计模式照常默认开启**：选择「设计模式」新建会话或在空白会话切换到设计模式时自动启用，从设计模式切回普通模式也会自动关闭；一旦手动点过开关，永远保留你的手动选择。
+  - **插件页新增「新会话默认启用设计台」开关**：位于 DSH 插件页（默认关闭），打开后无需重启即可让所有新会话（含当前已打开或重启复用的空白会话）恢复默认启用，左下角开关同步即时刷新并显示来源提示。
+  - **老会话、归档与子代理完整保护**：已有对话、归档恢复的会话与独立分叉均保留原开关状态；子代理自动继承父会话开关；跨实例切换开关自动刷新技能目录缓存；单文件原子锁写入并在标记目录不可访问或文件损坏时安全降级。
+
+- **Default-Off for New Normal Chats (#46)**:
+  - Newly created blank chats in normal presets (Standard, Creative, custom) now start with Design Studio off (13 tools and `ui-design` skill paused) so everyday coding and Q&A stay uncluttered; click the bottom-left **Studio** toggle or **Add to chat** in Design Studio whenever you want to design.
+  - **Design Mode Stays Default-On**: New sessions in Design mode (and blank chats switched to Design mode before the first turn) start enabled, while switching back to a normal preset follows the default; manual toggle clicks always win.
+  - **Opt-In Plugins Toggle (`Enable Design Studio in new chats`)**: Added a live Cordis row (`dsh-design-studio/default-on`, off by default) in DSH Plugins so users who prefer every new chat enabled can opt back in with zero restart, immediately updating open or reused blank chats and composer tooltips.
+  - **Existing Chats, Archive & Subagents Protected**: Existing chats with turns, restored/unarchived chats, and independent forks retain their states; subagents inherit their parent session's toggle; cross-instance toggles invalidate skill caches before the next agent step with atomic single-file persistence.
+
+---
+
+<a id="v286"></a>
+## [v2.8.6](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.6) (2026-12-12)
+
+**全仓深度体检 10 项核心修复：防丢历史版本、精确改字、ZIP 导出完整校验、远程预览与 CSS 分层加固 / 10-Point Stability & Quality Hardening: History Preservation, Exact Inline Editing, ZIP Integrity, Remote Preview & CSS Cascade Layers**
+
+- **数据与交付完整性加固**：
+  - **历史版本防静默清空（P0）**：保存快照与迁移仅在索引文件确实不存在（`ENOENT`）时视为空历史，遇到磁盘或解析异常立即中止保存与对象清理，绝不覆写或清空旧版本；只读列表与回看入口安全降级为空，不触发路由 500。
+  - **双击改字精确定位正文**：改用真正的 HTML 词法分词定位可见文本节点，跳过带引号属性值（含 `>`）、注释、`<svg>` CDATA、嵌套 `<template>` 及脚本/样式块，同时保留 `<xmp>`/`<plaintext>` 与含字面 `<` 正文的改字及撤销。
+  - **历史版本 ZIP 导出不漏屏**：统一兼容 `.htm`/`.html` 及大小写同名文件顺延去重，同步改写 `href`/`xlink:href`/`data-href`/`data-to`/`src` 相对跳转与画幅配置，导出结束严格校验屏数，缺屏直接报错。
+- **远程、素材库与浏览器稳态**：
+  - **远程素材库不再盖白屏**：手机或远程查看素材库模板时直接保留高清截图、不空起本机预览端口；本机实时预览等待真实 `hello → init → ready` 握手成功后再切入；悬停预览仅合并在途请求，连续浏览 9 套以上模板不再命中已回收旧端口。
+  - **远程跨屏锚点真正滚动**：远程单屏跳页与带 `#` 锚点状态切换时通过初始化消息传锚点，页面首帧布局完成后自动滚到目标元素（同页刷新保持原滚动位置不抢滚）。
+  - **CDP 异常断开秒释名额**：浏览器页面意外断开时同步唤醒事件等待并释放并发名额，不再卡满 15 秒或误跑后续回调。
+  - **CSS `@import` 分层与条件规范展开**：远程打包与独立 HTML 导出完整支持 `layer()` / `supports()` / 媒体条件组合展开，自动将子表及规则后未内联的外网 `@import` 提升到外层规则与 `@layer` 块之前并继承外层条件。
+- **交互与风格推荐打磨**：
+  - **新建设计弹层草稿隔离**：收藏与模板弹层内粘贴或拖入的参考图先入草稿，按 Esc 或取消彻底丢弃，点确定统一校验 6 张上限。
+  - **风格推荐稳定无漂移**：`pick_style` 去掉原话哈希随机轮转，标点与空格变化不再乱换推荐方向，正确识别空格隔开的中文否定分句并过滤用户明确否定的方向。
+  - **精简「我的 → 作品」**：移除底部冗余的「已移出的作品」折叠区（移出瞬间撤销条与防回流隐藏继续保留）。
+
+- **Data & Export Integrity Hardening**:
+  - **Prevent Silent History Wipe (P0)**: Snapshot writes and migrations treat only `ENOENT` as an empty index and abort on any I/O or parse failure so existing versions and object snapshots are never overwritten or pruned; read-only list/lookup routes degrade safely to empty instead of throwing synchronously.
+  - **Exact Text-Node Inline Editing**: Switched backend `replaceText` to a real HTML tokenizer that skips quoted attributes containing `>`, comments, `<svg>` CDATA, nested `<template>`, and rawtext blocks while keeping `<xmp>`/`<plaintext>` and literal `<` undo working.
+  - **Lossless Historical ZIP Export**: Supports `.htm`/`.html` and case-variant same-stem deduplication (`-2`, `-3`), rewrites `href`/`xlink:href`/`data-href`/`data-to`/`src` and viewport metadata, and fails explicitly if any requested screen is missing.
+- **Remote Preview, Gallery & Browser Resilience**:
+  - **No Blank Remote Gallery Previews**: Remote sessions skip spinning up unreachable local `mlive` ports and keep crisp screenshots; local live previews wait for a real `hello → init → ready` handshake before revealing; hover requests deduplicate in-flight only so browsing 9+ templates never hits evicted ports.
+  - **Real Remote Anchor Scrolling**: Passes `#hash` through frame `init` so remote cross-screen links scroll cleanly to the target element after layout while preserving scroll position on in-place reloads.
+  - **Instant CDP Detach Recovery**: `Target.detachedFromTarget` now aborts waiting events immediately, skipping stale page callbacks and releasing concurrency slots without waiting 15s.
+  - **Spec-Compliant CSS `@import` Expansion**: Expands `layer()` / `supports()` / media combinations cleanly in remote bundles and standalone HTML exports, hoisting uninlined external `@import` rules ahead of rules and `@layer` blocks with merged outer conditions.
+- **Workflow & Style Recommendation Polish**:
+  - **Draft-Isolated NewDesign Modals**: Images pasted or dropped inside Saved/Template modals stay in draft, discard cleanly on cancel/Esc, and enforce the 6-item cap on commit.
+  - **Deterministic Style Picks**: Removed raw-prompt hash rotation in `pickStyles`, fixed space-separated Chinese negation clauses, and filtered explicitly negated styles from alternative directions.
+  - **Cleaner Works Tab**: Removed the redundant "Removed designs" disclosure at the bottom of My Designs (undo toast on removal and sync-hide remain intact).
+
+---
+
+<a id="v285"></a>
+## [v2.8.5](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.5) (2026-12-11)
+
+**彻底修复 iPhone Safari 远程打开侧栏闪退与移动端内存暴涨（#43）/ Fix iOS Safari Remote WebContent Crash & Mobile Memory Spike (#43)**
+
+- **根治 WebKit 合成层内存暴涨（实测 WebKit 27 @3× 峰值从 1,928 MB 降至 577 MB，降幅 70%，电脑端合成层同步降 39% 且视觉不变）**：
+  - 修复骨架屏退场后仍残留隐形无限动画、每屏画布卡片在反缩放光晕上挂载大半径 `filter: blur()` 合成层，以及引导高亮超大阴影层的问题，避免高倍屏（@3×）一次性吃爆 iOS Safari 内存预算触发 Jetsam 杀进程。
+  - 仅在真触控手机视口（`(pointer: coarse) and (hover: none) and (max-width: 1023px)`，不影响电脑端窄侧栏与触屏笔记本）自动关闭高耗电多层毛玻璃模糊，多屏设计默认进入单屏预览（不改动电脑端视图偏好），可按需切换画布。
+- **远程打包排队、手机串行挂帧与可靠导出检查**：
+  - 远程 `/bundle` 拉取改为带并发上限（手机 1、电脑 3）、卸载/换页即时取消、切当前屏插队优先与防旧回包串写缓存的串行队列；手机端首屏及缓存/拉回的 `srcdoc` 帧逐个排队挂载，画布在线上限收紧至 2 屏。
+  - 「全部状态」「多尺寸」画布同步接入休眠与上限控制；手机端「查全部」与多尺寸导出/预检自动逐批后台挂帧，不再漏屏或报未加载。
+- **远程「在浏览器里打开」改为同源沙盒独立页**：
+  - 新增 `bundle?raw=1` 同源外壳 + `raw=doc` + 沙盒接收帧（`raw=frame`）架构，iPhone 经 Tailscale / 局域网点击「在浏览器里打开」可直接打开当前屏（同步框内跳屏、状态与 `#` 锚点，支持前进/后退、目录首页与非严格外链新标签打开；严格模式保持零跨源、零外链隔离），同时对远程开发服务器代理隐藏打不开的 `127.0.0.1` 入口。
+
+- **Eliminated WebKit Compositing Memory Spike (WebKit 27 @3× Peak 1,928 MB → 577 MB, -70%; Desktop Layers -39% with Zero Visual Change)**:
+  - Fixed hidden `<Skeleton>` shimmer animations staying mounted at `opacity: 0`, inverse-zoom `filter: blur()` aura layers inflating every canvas cell, and oversized tour spotlight shadow layers that exhausted iOS Safari's Jetsam memory budget on @3× screens.
+  - Scoped mobile optimizations strictly to touch phones (`(pointer: coarse) and (hover: none) and (max-width: 1023px)`, leaving desktop sidebars and touch laptops untouched): replaces heavy stacked `backdrop-filter` surfaces with clean solid fills and defaults multi-screen designs to single-screen view on phones without altering desktop `view` preferences.
+- **Queued Remote Bundling, Serialized Mobile Frame Mounting & Complete Mobile Check/Export**:
+  - Added concurrency-limited, abortable, priority-promoted remote `/bundle` fetching (1 concurrent on phones, 3 on desktop) with composite cache-epoch deduplication and serialized mobile iframe/`srcdoc` mounting (mobile live canvas cap lowered to 2).
+  - Applied live-frame caps to All States and Multi-Device canvases, and routed mobile `checkAll` and multi-device export/precheck through batched background mounting so sleeping screens never fail with `not loaded`.
+- **Working Remote "Open in Browser" via Sandboxed Same-Origin Standalone Preview**:
+  - Added a same-origin outer shell (`bundle?raw=1`) + `raw=doc` + sandboxed HTTP receiver (`raw=frame`) so iPhone users over Tailscale/LAN can open the exact active screen (tracking in-frame navigation, `?state=`, `#hash` anchors across reloads, Back/Forward history, directory index links, and `noopener` external tabs in non-strict mode while keeping strict mode fully isolated), and hides unreachable `127.0.0.1` links for remote dev-server proxies.
+
+---
+
+<a id="v284"></a>
+## [v2.8.4](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.4) (2026-12-11)
+
+**移动端实时预览与演示模式鼠标拖拽触控滚动 / Mouse-Drag Touch Scrolling with Inertia & Snap for Mobile Live Preview & Demo Mode**
+
+- **像真机一样拖拽滑动手机预览**：
+  - 素材库实时预览与画布演示模式里的 App、小程序、平板设备壳全面支持鼠标按住 1:1 跟手拖拽滚动，不再只能用滚轮滑动；松手后自然惯性滑行，带 `scroll-snap` 的列表/卡片流自动吸附并缓出落位。
+  - 区分轻点与拖拽（5px 门槛），拖拽松手或点停惯性时防误触卡片，且只拦截当前滑行容器，不影响点击旁边其他按钮；滚轮或滚动键介入时立刻平滑交还控制。
+- **全边界打磨与回归守护**：
+  - 完整覆盖单帧快甩、方向性 `touch-action`（不抢页内横向手势轮播）、RTL 与反向 Flex 负坐标滚动、同轴嵌套滚动链及 `overscroll-behavior: contain / none` 边界拦截（不误滚 `overflow: hidden` 裁切区）、`prefers-reduced-motion` 降级、Shadow DOM、输入框/可拖拽元素放行以及失焦/取消/切后台同步还原样式。
+  - 新增 `test/test-picker-touch.mjs` 32 条触控拖拽自动化回归用例。
+
+- **Native-Style Mouse-Drag Touch Scrolling in Mobile Previews**:
+  - Live templates in the Library and Canvas Present mode for App, Mini Program, and Tablet device frames now support 1:1 mouse-drag scrolling with momentum inertia and `scroll-snap` ease-out settling, instead of relying only on mouse wheel scrolling.
+  - Preserves normal `< 5px` taps while suppressing accidental clicks after drags or tap-to-stop gestures (scoped strictly to the gliding container), and hands control back immediately when wheel or keyboard scrolling takes over.
+- **Full Edge-Case Hardening & Regression Suite**:
+  - Handles fast single-frame flicks, directional `touch-action` (yielding cleanly to in-page horizontal carousels), signed RTL / reverse-flex negative scroll ranges, nested same-axis scroll chaining with `overscroll-behavior: contain / none` boundaries (never scrolling `overflow: hidden` clipped areas), `prefers-reduced-motion`, Shadow DOM, inputs/`[draggable="true"]` preservation, and synchronous cleanup on `pointercancel` / `blur` / `visibilitychange`.
+  - Added 32 automated touch-drag regression tests in `test/test-picker-touch.mjs`.
+
+---
+
+<a id="v283"></a>
+## [v2.8.3](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.3) (2026-12-10)
+
+**全仓 6 模型盲审稳定性大加固：分享隔离、跨进程事务安全、防句柄/轮询卡死、性能与跨平台精修 / Full-Repo 6-Model Blind Stability Hardening: Share Isolation, Cross-Process Transaction Safety, FD/Poller Resilience & Performance**
+
+- **安全与分享隔离**：
+  - 手机预览与公网隧道链接严格绑定具体设计身份（含同目录单文件作品），同会话切换设计或切换同目录另一单文件时旧链接立即吊销，杜绝串页泄露；手机跟随脚本自动继承上游 CSP `nonce`。
+  - 本地静态预览服务器拦截隐藏点文件（`.env`、`.git`、`.ssh` 等）及指向隐藏文件的软链接；开发服务器代理使用独立白名单规则放行 Vite `/node_modules/.vite/deps`、`.well-known`、`.bin`，同时阻断 `..` / `%2e%2e` 路径穿越与敏感仓库/密钥路径。
+  - 对比模式拦截 `target="_top"` / `"_parent"` 链接与表单提交（含 `<base target>` 与 `<base href>` 解析），防止预览页劫持 DSH 主窗口；关闭会话同步清理 `strictBy` 避免跨会话残留沙盒。
+- **防崩溃、防泄漏与防卡死**：
+  - 手机预览服务器补齐常驻 `error` 监听防止异常拉崩宿主进程，SSE 心跳与广播补全断链容错清理；大文件静态传输中断时立即销毁文件读取流防 FD 泄漏；开发服务器非 HTML 代理流补充上游断流错误处理；关闭预览时精准清理目录监听防缩略图假在线。
+  - 侧栏状态轮询新增 12 秒 `AbortController` 超时、读完 body 才清零失败计数以及「重新连」打断挂死请求，彻底解决睡眠唤醒或切网后轮询永久锁死。
+- **数据完整性与多进程并发**：
+  - 事务层补齐跨进程目录级文件锁（单文件与目录打开同文件共享同一锁，Windows 进程存活探测超时升至 5 秒）、损坏 `state.json` 自动隔离与恢复、200 条热记录裁剪 + `mtime` 缓存防长期编辑越用越卡，以及多次改名后归档撤销按各自改名路径精准定位。
+  - 多进程会话恢复存档改为唯一临时文件 + 按键原子合并，关闭的会话在切视图或新进程恢复时不再复活；自动清理已关闭的 `previewPorts`。
+  - 行内改字改为精确大小写优先匹配（修复 `SAVE` / `Save` 改错元素）；滑块、变量、字体同步与 `tweaks.json` 写回前均校验严格 UTF-8 往返防止写坏 GBK/UTF-16 文件，并发滑块冲突后支持直接重按保存。
+- **跨平台与交接体验**：
+  - macOS / Windows 大小写不敏感磁盘打开 `Index.html` 时保留真实文件名；单文件改名重定位刷新预览缓存不再报 404；混合画幅设计交接按每屏自身设置或 HTML 声明画幅截图；`PySide6` 缺失探测改为 5 秒短负缓存，安装后免重启生效。
+
+- **Security & Share Isolation**:
+  - Bound phone preview and public tunnel links to exact design identity (including same-folder single-file designs) so switching designs immediately revokes previous links; phone follow script now inherits upstream CSP script `nonce`.
+  - Blocked hidden dotfiles (`.env`, `.git`, `.ssh`) and hidden-target symlinks on static file previews while keeping dev-server proxy paths like Vite's `/node_modules/.vite/deps`, `/.well-known`, and `/node_modules/.bin` working (and blocking `..`/`%2e%2e`/secret paths on proxy & WS upgrade).
+  - Blocked `_top` / `_parent` link and form escapes in compare mode (honoring `<base target>` and `document.baseURI`) and cleaned up `strictBy` on session close.
+- **Anti-Crash, Leak & Deadlock Hardening**:
+  - Added permanent `server.on('error')` handling on the phone server, safe SSE writes/cleanup, immediate read-stream destruction on aborted large-file transfers (preventing FD leaks), upstream error handling on non-HTML dev-server proxy streams, and accurate multi-design `watchKey` unwatch cleanup.
+  - Added a 12s `AbortController` timeout and abort-on-reconnect to the sidebar state poller, resetting failure counts only after body completion.
+- **Data Integrity & Multi-Process Concurrency**:
+  - Added canonical directory-level cross-process transaction locking (5s Windows PID probe timeout), corrupt `state.json` quarantine + bounded GC, 200-entry hot pruning with `mtime` caching, and accurate per-file rename tracking for archived undos.
+  - Made session-restore saves process-safe with unique temp files and key-level merging, preventing view updates or other processes from resurrecting closed sessions; cleaned up closed `previewPorts`.
+  - Made inline text replacement match exact case first (`SAVE` vs `Save`), added strict UTF-8 round-trip guards across HTML/CSS/`tweaks.json` writes, and cleared stale `look-revision` on `changed` conflicts so concurrent slider retries succeed cleanly.
+- **Cross-Platform & Handoff Polish**:
+  - Preserved real on-disk `Index.html` casing on case-insensitive macOS/Windows volumes, refreshed single-file rename preview cache, captured mixed-size handoff screens at each screen's own size/HTML meta, and shortened missing `PySide6` negative caching to 5s.
+
+---
+
+<a id="v282"></a>
+## [v2.8.2](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.2) (2026-12-10)
+
+**多模型终审加固：侧栏精确在线判定、Esc 菜单礼让与新建重置竞态修复 / Hardened Sidebar Presence (#44/#41), Esc Menu Priority (#45) & New Design Reset Race**
+
+- **精确区分侧栏真展开与折叠（#44 / #41）**：
+  - 轮询按窗口独立带 `cid` 与真实展开态 `panel=1/0`（通过 `paneSeen` 实时判断侧栏是否被折叠滑出视口，不再被顶栏按钮或底部开关的轮询误判为「侧栏开着」）；侧栏折叠时立刻清除该窗口心跳，最后一个在线侧栏关闭后立即结算挂起的 `look_design` 请求（有中途图优先交中途图），不再空等 60 秒；`LOOK_POLL_TTL` 调整至 12 秒以稳定覆盖 5 秒后台心跳。
+  - `check_design` 侧栏回传补齐切设计守卫、POST 瞬断最多 3 次重试、仅正式接收（`!r.held`）才标记完成，并支持 `held` 轮询与侧栏收起后重展（含减少动效与在途重展）自动重测。
+- **完善选择/改字/演示 `Esc` 礼让与拖拽清理（#45）**：
+  - 统一 `escBlocked` 规则：捕获态 `Esc` 与 450ms 连按防穿透均礼让已展开的抽屉、下拉菜单（`[role=menu]`）、弹窗、输入框及分栏另一侧；点击提示胶囊「退出」同样武装 450ms 防连按保护；取消 `.dd-edbar.mode` 写死的 560px 上限并补全 `title` 悬停提示。
+  - `picker.js` 按 `Esc` 取消选择时清理进行中的框选拖拽状态与 `selectedEl / selNode` 引用，且不再拦截预览页内部其他 `Esc` 监听。
+- **新建设计纸页加固**：点击「重置」立即递增 `cancelSeq` 中断在途模板/参考图下载提交；`sysFresh` 同步比对规范配色变化。
+
+- **Exact Expanded-Sidebar Presence & Immediate Offline Settlement (#44 / #41)**:
+  - Polling now reports per-window `cid` and real visibility (`panel=1/0` via `paneSeen`), preventing header/composer polls or collapsed docked tabs from falsely reporting the sidebar as open; collapsing the last active sidebar immediately clears its heartbeat and settles queued `look_design` requests (preserving partial shots) instead of waiting 60s. Raised `LOOK_POLL_TTL` to 12s to cover the 5s hidden heartbeat cleanly.
+  - Added design-switch guards, 3× transient POST retries, `!r.held` completion checks, and automatic re-measurement on `held` or sidebar reopen (including reduced-motion and in-flight reopens) for `check_design`.
+- **Esc Menu/Input Priority & Picker Drag Cleanup (#45)**:
+  - Capture-phase `Esc` and the 450ms double-tap guard now yield cleanly to open sheets, menus (`[role=menu]`), dialogs, text inputs, and sibling split panes; clicking the Exit button also arms the 450ms guard; widened `.dd-edbar.mode` and added full `title` tooltips.
+  - `picker.js` now resets active region drag state and releases `selectedEl / selNode` on cancelled exit without calling `stopImmediatePropagation()` inside the preview document.
+- **New Design Sheet Hardening**: Reset now aborts any in-flight template/reference submission via `cancelSeq`, and `sysFresh` also detects guideline color edits.
+
+---
+
+<a id="v281"></a>
+## [v2.8.1](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.1) (2026-12-10)
+
+**修复 `check_design` 降级超时误报（#44）与选择元素一键退出防误停对话（#45）/ Fix `check_design` Fallback Timeout Messaging (#44) & One-Click Select Exit Without Aborting Chat (#45)**
+
+- **修复 `check_design` 无浏览器降级误报「没开着」（#44）**：
+  - 服务端 `requestCheck` 结合 `lastPollAt` 与 `polled` 状态区分「侧栏确实未打开」和「侧栏开着但 30 秒超时未收到回传」，不再把后台/加载超时误报为「没开着」。
+  - 修复客户端收到 `checkReq` 后提前标已做导致的竞态漏报（改为真正开测再记录，并补异常兜底回传），窗口隐藏时保留 5 秒低频心跳轮询避免错过模型检查请求。
+- **优化「选择元素」退出交互，彻底防止连按 Esc 误停对话（#45）**：
+  - 选元素、改字、调样式底部的悬浮提示胶囊右侧新增可点击的 **「退出」** 按钮（不依赖 Esc 也能一键退出）。
+  - `Esc` 改为捕获阶段拦截并调用 `stopImmediatePropagation()`，按一次直接退出选择态（连同悬浮操作条一并收起），并在退出后 450ms 内吞掉习惯性连按的第 2 下 `Esc`，杜绝穿透触发 DSH 停止对话。
+- **Windows CI 兼容**：修复 `test-client.mjs` 中两处 `\n` 源码正则在 Windows CRLF 下的换行符匹配。
+
+- **Fix `check_design` Fallback Reporting "Not Open" on Timeout (#44)**:
+  - Distinguished truly closed sidebars from open sidebars that timed out after 30s (`polled` / `lastPollAt` + `{ timedOut: true }`), returning an accurate timeout message instead of claiming the sidebar is closed.
+  - Fixed the `checkReq` premature `doneReq` race (now marked only when measurement starts, with error reporting) and kept a lightweight 5s hidden-tab poll heartbeat so background windows still receive check requests.
+- **One-Click Exit & Safe Single-Esc for Element Selection (#45)**:
+  - Added a clickable **Exit** button right inside the floating selection / text / style hint pill so users never have to press `Esc`.
+  - Moved `Esc` handling to capture phase with `stopImmediatePropagation()`, made a single `Esc` exit selection cleanly, and added a 450ms follow-up `Esc` guard so rapid double-taps never leak into DSH's global stop-conversation shortcut.
+- **Windows CI**: Made CRLF-tolerant regexes in `test-client.mjs`.
+
+---
+
+<a id="v280"></a>
+## [v2.8.0](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.8.0) (2026-12-10)
+
+**新建设计纸页重构、浏览器配置（#40）、无浏览器预览抓图降级（#41）、300Hz 高刷屏 60fps 限帧（#42）与全工作台视觉精修 / Redesigned New Design Sheet, Browser Settings (#40), Sidebar Capture Fallback (#41), 300Hz 60fps Cap (#42) & Studio-Wide Polish**
+
+- **新建设计纸页重铸与统一收口**：
+  - 铺满侧栏的纸页布局，对齐正式术语（`类型 / 外观 / 参考 / 尺寸与位置`），`更多 9` 严格三列对齐，整块参考区支持图片拖放与跨平台粘贴（macOS `⌘V` / Windows `Ctrl+V`）。
+  - `外观`、`尺寸与位置`、`收藏`、`模板` 四个选择器统一为居中草稿弹层（`取消 / 确定`），跨页签切换单选外观时于弹窗正中央弹出高对比自动淡出 Toast；素材库「用这个开始」、设计规范「用它新建」统一带预填回流至新建纸页并打包为对话标签。
+- **浏览器探测与配置（#40）+ 无浏览器截图降级（#41）**：
+  - 浏览器探测新增系统 `PATH` 自动识别，并在「更多 → 无头浏览器」提供自定义路径设置与免重启热生效 + 真实 CDP 连通测试。
+  - 本机无无头浏览器或启动失败时，`look_design` 自动降级复用右侧栏已渲染预览抓图回传，支持多屏逐屏增量保底回传与缺失屏提示。
+- **300Hz 高刷屏 60fps 限帧（#42）**：
+  - 给 `SelBar`、`draft-page.js`、`picker.js` 及画布平移缩放 / 标注画笔 / 输入框监听全部补齐 60fps 上限（15ms 阈值兼顾 60Hz 屏不掉帧），并增加 `SelBar` 静止降频、`document.hidden` 后台暂停与卸载清理。
+- **静态红线检查与技能再瘦身 + 全工作台 15 面板排雷**：
+  - 新增 `lint-design` 机器化规则校验（外链/占位/PII/嵌入式行内与 CSS 单位/外框 CSS PII），将 `skills/ui-design` 冗余散文再精简 65% 并加装文档同步门禁。
+  - 统一 4 格顶栏同级 320ms 方向过场与窗框底色、单行 52px 详情页头、全仓等宽分段条（修复中文长短词歪斜裁字）、`整套主题` 变量识别（修 `--background/--foreground` 误判圆角、`--color-primary-ink` / `--color-line-subtle` 命名、隐藏 `diagram.css` 内部别名与字体行对齐）以及标注、规矩、数据、历史、引导与浏览器面板的布局修复。
+
+- **Redesigned New Design Paper Sheet & Unified Entry Funnel**:
+  - Full-pane paper sheet with crisp terminology (`Type / Appearance / References / Size and location`), aligned 3-column `9 more` grid, drag-and-drop & platform-aware paste (`⌘V` / `Ctrl+V`) reference zone, and four unified centered draft modals (`Cancel / OK`) with a dead-center single-choice swap toast.
+  - Template "Start with this" and Design Guideline "New design" now funnel cleanly through the New Design sheet with prefilled choices into a single chat chip.
+- **Browser Settings (#40) & Sidebar Preview Capture Fallback (#41)**:
+  - Added `PATH` browser auto-detection plus a live hot-reloadable Headless Browser settings dialog with real CDP connectivity testing.
+  - When headless Chrome/Edge is unavailable, `look_design` falls back to capturing the live rendered sidebar preview with incremental partial-shot preservation before timeout and explicit missing-screen reporting.
+- **High Refresh Rate (300Hz) 60fps Frame Cap (#42)**:
+  - Capped continuous/high-frequency `requestAnimationFrame` paths across `SelBar`, `draft-page.js`, `picker.js`, and canvas pan/zoom/markup to 60fps (15ms threshold so 60Hz displays never drop frames), adding idle backoff, `document.hidden` pausing, and unmount cleanup.
+- **Static Lint Enforcement, Leaner Skill Prose & Studio-Wide Panel Polish**:
+  - Added automated `lint-design` checks (external assets, placeholders, PII incl. frame CSS, embedded inline/CSS units) and pruned 65% redundant skill prose alongside CI doc-sync tests.
+  - Unified 4-tab top-bar transitions and chrome color, single-row 52px detail header, equal-width segmented controls across the app, `Design theme` token classification/alignment (`--background`/`--foreground`, `--color-primary-ink`, `--color-line-subtle`, `diagram.css` alias filtering, flush font/size rows), and layout fixes across Annot, Rules, Data, History, Guide, and Browser panels.
+
+---
+
+<a id="v270"></a>
+## [v2.7.0](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.7.0) (2026-12-09)
+
+**设计台外壳去 AI 味、原生 iOS 屏内切屏动效、自适应全屏真机框与组件库增至 168 / De-AI Studio Chrome, Native iOS In-Frame Transitions, True-Size Fullscreen Device Frame & 168 Components**
+
+- **设计台外壳重铸（去 AI 味 + 吸顶返回）**：
+  - 移除顶栏紫蓝渐变、四角星 Logo、彩虹分段标签与青色霓虹发光，全站换装单色取景框 Logo 与精工浮起中性滑块，并补齐亮暗主题对比度与焦点环无障碍细节。
+  - 快速预览与全页详情头部增加吸顶 `< 返回` / `×` 控制条且避开底部「输入消息」条遮挡；进入模板试用态时顶栏常驻 `← 返回原设计` 与 `✓ 保留`（连续试用不再覆盖原设计）。
+- **真尺寸零滚轮舞台 + 真机外框 + 一键全屏**：
+  - 桌面端预览按作品真实 `size` 自动缩放适配舞台，App 预览自动套上钛金属灵动岛与 Home Indicator 仿真机框，画幅预设补齐 iPhone 16 / 16 Pro / 16 Pro Max；支持右上角一键全屏（同步随侧栏宽度伸缩，隔离全屏键盘焦点并收口浮层层级）。
+- **原生 iOS 屏内演示动效**：
+  - 演示模式只保留一台静止手机壳，屏内原生支持 iOS 推屏视差（380ms + 旧屏左移压暗）、退屏反滑、底栏 Tab 淡入切换与按钮独立按压回弹；收紧 `picker.js` 的 Tab 识别，避免误将普通顶部导航/页脚判为 Tab 切页，并补齐慢网/快切竞态与减少动效（`prefers-reduced-motion`）兜底。
+- **组件库增至 168 个 + 设计规范升级**：
+  - 新增 11 个离线可交互组件（157 → 168）：10 个 MIT `ui-moments` 触感微交互（Bloom Toggle / Breath Orb / Elastic String / Jelly Cube / Magnet Grid / Merge Drops / Notch Slider / Pull Cord Lamp / Ripple Pad / Scrub Wave）与 1 个原生 iOS 液态悬浮胶囊底栏（`ios-pill-tabbar`）。
+  - 升级内置 `ui-design` 技能规范：`app.md` 确立默认原生 iOS 旗舰质感与 ≥ 4.5:1 对比度基准，`craft.md` 将去 AI 味细化为硬禁项与直接替换手法（同时为特种风格卡和专项形态保留边界）。
+
+- **De-AI Studio Chrome & Sticky Back Navigation**:
+  - Replaced purple-blue gradients, four-point star icons, rainbow tabs, and cyan neon glows with a monochrome viewfinder logo and neutral floating segmented controls, with light/dark focus-ring and contrast fixes.
+  - Added sticky `< Back` / `×` controls on quick-preview and detail headers clear of the bottom chat input bar, plus persistent `← Back to design` / `✓ Keep` trial-mode actions that preserve the original design across chained trials.
+- **True-Size Zero-Scroll Stage, Realistic Device Frame & Fullscreen Mode**:
+  - Scales previews by real `size` into the viewport with realistic titanium Dynamic Island iPhone frames for apps and iPhone 16 / 16 Pro / 16 Pro Max presets; one-click fullscreen stays synced to sidebar resizing with proper z-index layering and keyboard focus trapping.
+- **Native iOS In-Frame Presentation Transitions**:
+  - Keeps a single stationary phone shell during Present mode with parallax push/pop slides, bottom-bar tab crossfades, and per-button press bounce; tightened `picker.js` tab detection, fetch/rapid-switch race handling, and `prefers-reduced-motion` behavior.
+- **168 Interactive Components & Skill Reference Upgrades**:
+  - Added 11 offline live components (157 → 168): 10 MIT `ui-moments` micro-interactions plus `ios-pill-tabbar`.
+  - Updated `skills/ui-design/references/app.md` (native iOS craft defaults & WCAG ≥ 4.5:1 muted gray) and `craft.md` (explicit anti-AI-slop rules with carve-outs for themed style cards and specialized formats).
+
+---
+
+<a id="v261"></a>
+## [v2.6.1](https://github.com/OrderG-X/dsh-design-studio/releases/tag/v2.6.1) (2026-12-08)
+
+**会话级设计台开关与触发词收紧（#37）/ Per-Session Design Studio Toggle & Stricter Trigger Rules (#37)**
+
+- **会话输入框左下角新增「设计台」开关（会话级隔离）**：
+  - 在 DSH 输入框左下角工具栏新增 `● 设计台` 开关按钮，默认开启，仅作用于当前会话，不影响其他并行对话。
+  - 关闭当前会话后四层能力同步停用：模型不再看到 13 个设计台工具（彻底省掉工具定义 Token 消耗）、`ui-design` Skill 从当前会话可用列表移除、不再拦截消息自动弹侧栏、不再自动打开预览；重新点开或在侧栏主动发起标注 / 选元素 / 新建 / 发送设计修改时自动恢复，并等待服务端确认后再入框或发送。
+  - 关闭状态按会话独立落盘持久化（`~/.dsh/cache/dsh-design-studio-disabled/`），跨实例与重启保持一致、会话归档时自动清理；首帧状态未确认前禁用按钮并显示中性灰点防误触。
+- **收紧 `ui-design` Skill 与设计模式触发条件**：
+  - 明确日常直接修改已有前端工程代码或样式时，除非用户明确要求先做设计稿 / 原型 / 视觉方案，否则直接改代码，不再默认套用 `ui-design` 流程。
+  - 同步优化设计模式提示词，当本会话已关闭设计台时尊重关闭状态，不再要求模型调用已停用工具。
+
+- **Per-session Design Studio toggle in the composer bar**:
+  - Added a `● Design Studio` (`● 设计台`) toggle button in DSH's bottom-left composer toolbar (`conversation.input.left`), enabled by default and strictly scoped to the active session.
+  - Turning it off disables all 4 layers for that session only: hides all 13 Design Studio tools from the model (zero tool-schema token overhead), removes the `ui-design` skill from the session's skill list, skips `agent/pre-step` auto-open interception, and suppresses preview auto-open; turning it back on—or triggering explicit sidebar design actions (markup, pick, new design, text edits)—restores the session through a serialized queue and waits for server confirmation before inserting or submitting.
+  - Persists per-session disabled markers atomically under `~/.dsh/cache/dsh-design-studio-disabled/`, cleans them up on session archive, and keeps the button disabled with a neutral dot until initial state confirmation.
+- **Tightened `ui-design` skill & Design preset triggers**:
+  - Clarified `ui-design` trigger rules so routine edits to existing frontend codebases edit code directly instead of loading the mockup workflow unless explicitly requested.
+  - Updated `preset-design` instructions to respect the disabled session toggle instead of telling the model to call disabled tools.
 
 ---
 

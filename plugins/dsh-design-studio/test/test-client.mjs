@@ -249,7 +249,8 @@ const homeView = body.comp({ ...body.opts.inject('sEmpty') })
 const bar = findEl(homeView, (el) => el.type === 'header' && /\bdd-top\b/.test(el.props?.className || ''))
 const barTabs = []
 findEl(bar, (el) => { if (el.type === 'button' && el.props && el.props.role === 'tab') barTabs.push(el); return false })
-check('首页：顶上三个页签「首页 / 素材库 / 我的」，首页选中', barTabs.length === 3 && barTabs[0].props['aria-selected'] === true && barTabs.map(text).join(',') === '首页,素材库,我的', barTabs.map(text).join(','))
+check('首页：顶上四个页签「首页 / 画布 / 素材库 / 我的」，首页选中；没开设计时「画布」占位但变淡点不动', barTabs.length === 4 && barTabs[0].props['aria-selected'] === true && barTabs.map(text).join(',') === '首页,画布,素材库,我的' &&
+  barTabs[1].props['aria-disabled'] === true && barTabs[1].props['aria-selected'] === false && barTabs[1].props.tabIndex === -1, barTabs.map(text).join(','))
 const startBox = findEl(homeView, (el) => el.props && el.props.className === 'ddp-start')
 const kids = startBox ? [].concat(startBox.children || startBox.props.children || []).flat() : []
 const at = (cls) => kids.findIndex((k) => k && typeof k === 'object' && ((k.props && k.props.className === cls) || (typeof k.type === 'function' && k.type.name === cls)))
@@ -279,7 +280,7 @@ check('社区风格按自身气质或已知标签归类，其余进入社区', [
     const view = mod._test.LibraryView({ t, tab })
     const toolbar = findEl(view, el => el.props?.className === 'ddp-mkbar')
     const browser = findEl(view, el => el.props?.className === 'ddp-assetbrowser')
-    const filters = el => el.props?.className === 'asset-inline-filters' || el.props?.className === 'asset-menu-filters'
+    const filters = el => el.type === mod._test.AssetIndex || el.props?.className === 'asset-index'
     return toolbar && !findEl(toolbar, filters) && !browser.children.flat().some(el => el && filters(el))
   }))
   check('样板尚未加载时，模板仍按载体归类，搜索支持类型 ID、中英文类型名',
@@ -347,8 +348,8 @@ check('社区风格按自身气质或已知标签归类，其余进入社区', [
       const view = LibraryView({ t: makeT({}), tab: 'templates', nav: navOf() })
       const kids = findEl(view, el => el.props?.className === 'ddp-assetbrowser').children.flat().filter(Boolean)
       const at = kids.findIndex(el => el.props?.className === 'ddp-mkbar')
-      check('宽栏的筛选芯片在吸顶栏外面，紧跟在它下面一起滚', at >= 0 && kids[at + 1]?.props?.className === 'asset-inline-filters' &&
-        !kids[at].children.flat().some(el => el?.props?.className === 'asset-inline-filters'))
+      check('宽栏的第二行文字索引在吸顶栏外面，紧跟在它下面一起滚', at >= 0 && kids[at + 1]?.type === mod._test.AssetIndex &&
+        !kids[at].children.flat().some(el => el?.type === mod._test.AssetIndex))
     } finally { mod._test.marketStore.v = null }
   }
   {
@@ -436,7 +437,7 @@ check('社区风格按自身气质或已知标签归类，其余进入社区', [
     } finally { mod._test.marketStore.v = null }
   }
   {
-    // 首次市场请求失败（d=null, err 非空）时，风格页选项菜单仍保留刷新重试入口（tip 为「排序和刷新」而非仅「排序」）
+    // 首次市场请求失败（d=null, err 非空）时，风格页右上仍有独立刷新圆钮可重试（排序按钮只管排序）；没有目录（本地组件）时不出刷新钮
     mod._test.marketStore.v = null
     const view = LibraryView({ t: makeT({}), tab: 'styles', nav: navOf() })
     const browser = findEl(view, el => el.props?.className === 'ddp-assetbrowser')
@@ -446,15 +447,19 @@ check('社区风格按自身气质或已知标签归类，其余进入社区', [
     const noCat = opts.type({ ...opts.props, catalog: null })
     const errTip = withErr.children[0]?.props?.['data-tip'] || ''
     const plainTip = noCat.children[0]?.props?.['data-tip'] || ''
-    check('首次市场请求失败时，风格页选项菜单仍保留刷新重试入口', errTip.includes('排序和刷新') && plainTip.includes('排序') && !plainTip.includes('刷新'), JSON.stringify({ errTip, plainTip }))
+    const rfOf = (tree) => tree.children.flat().find((el) => /\basset-refresh\b/.test(el?.props?.className || ''))
+    const rf = rfOf(withErr)
+    check('首次市场请求失败时，风格页右上仍有独立刷新圆钮可重试；排序圆钮提示「排序：默认」；没有目录时不出刷新钮', errTip === '排序：默认' && plainTip === '排序：默认' &&
+      !!rf && rf.props['data-tip'] === '刷新目录' && !rfOf(noCat), JSON.stringify({ errTip, plainTip, rf: rf?.props?.['data-tip'] }))
   }
-  check('二级栏吸顶停在原位，滚动后才铺毛玻璃底线且不左右撑出横向溢出；筛选菜单受滚动区高度约束可滚；回到顶部藏起时不可聚焦',
-    /\.ddp-lib>\.bd>:is\(\.ddp-assetbrowser,\.ddp-mine-content\)>\.ddp-mkbar\{position:sticky;top:0;/.test(STYLE) &&
-    /\.ddp-lib>\.bd>:is\(\.ddp-assetbrowser,\.ddp-mine-content\)>\.ddp-mkbar::after\{[^}]*inset:calc\(-1px - var\(--bd-pt,0px\)\) 0 -8px;/.test(STYLE) &&
-    /\.ddp-lib>\.bd\[data-scrolled\][^{]*\.ddp-mkbar::after\{opacity:1;pointer-events:auto\}/.test(STYLE) &&
+  check('二级栏吸顶停在原位，是顶栏往下延伸的一截实色窗框（从滚动区上沿铺到页签条底边、一直不透明、点不穿），左右用阴影铺满不撑出横向溢出；纸的上沿一道铺满的发丝线；筛选菜单受滚动区高度约束可滚；回到顶部藏起时不可聚焦',
+    /\.ddp-lib>\.bd>:is\(\.ddp-assetbrowser,\.ddp-mine-content\)>\.ddp-mkbar\{position:sticky;top:0;z-index:3;box-sizing:border-box;min-height:40px;margin:0 0 16px\}/.test(STYLE) &&
+    /\.ddp-lib>\.bd>:is\(\.ddp-assetbrowser,\.ddp-mine-content\)>\.ddp-mkbar::after\{[^}]*inset:calc\(-1px - var\(--bd-pt,0px\)\) 0 0;pointer-events:auto;\s*background:var\(--dd-chrome\);box-shadow:0 0 0 100vmax var\(--dd-chrome\);clip-path:inset\(0 -100vmax\)/.test(STYLE) &&
+    /\.ddp-lib>\.bd>:is\(\.ddp-assetbrowser,\.ddp-mine-content\)>\.ddp-mkbar::before\{[^}]*bottom:0;height:1px;[^}]*background:var\(--dd-line\);box-shadow:0 0 0 100vmax var\(--dd-line\);clip-path:inset\(0 -100vmax\)/.test(STYLE) &&
+    !/\.ddp-mkbar::after\{[^}]*(opacity:0|backdrop-filter|-8px)/.test(STYLE) && !/\.ddp-lib>\.bd\[data-scrolled\][^{]*\.ddp-mkbar::after/.test(STYLE) &&
     /\.ddp-mkbar \.asset-options \.ddp-menu\{[^}]*max-height:[^}]*--bd-h[^}]*overflow-y:auto[^}]*overscroll-behavior:contain/.test(STYLE) &&
     /\.ddp-totop\{[^}]*visibility:hidden[^}]*transition:[^}]*var\(--dd-d2\)/.test(STYLE) && /\.ddp-totop\.on\{[^}]*visibility:visible/.test(STYLE) &&
-    !/asset-inline-filters\{[^}]*sticky/.test(STYLE))
+    !/asset-index\{[^}]*sticky/.test(STYLE))
 }
 // 新建入口把配置合成一个 DSH 标签。
 function findComp(el, name) {
@@ -468,23 +473,60 @@ const emptyEd = { querySelector: () => null, children: [{ textContent: '' }] }
 globalThis.document = { querySelectorAll: () => [emptyEd] }
 const sent = []
 const iaNew = { captureInsertion: () => ({ start: 0, end: 0 }), insertText: (x) => { sent.push(x); return true }, submit: () => sent.push('<submit>') }
+mod._test.toggleStore('sEmpty').sync(true)
 const barFor = (ia, t = body.opts.inject('sEmpty').t) => findComp(body.comp({ sid: 'sEmpty', t, inputActions: ia }), 'NewDesignDialog')
 const newBar = barFor(iaNew)
 const formProps = { ...newBar.props, open: true }
 const form = newBar.type(formProps)
 const openedForm = form.children[0]
 const initial = openedForm.type(openedForm.props)
-const types = []
-findEl(initial, el => { if (el.props?.['data-kind']) types.push(el.props['data-kind']); return false })
-check('新建先列常用类型并提供更多类型', types.join() === mod._test.ASK_KINDS.slice(0,6).join() && !!findEl(initial, el => el.props?.className?.includes('new-more-types')))
-check('初始选中网页、默认尺寸 1280×800（收成一行）和让 AI 挑，可加入对话', !!findEl(initial, el => el.props?.['data-kind'] === 'web' && el.props['aria-pressed']) &&
-  text(findEl(initial, el => el.props?.className?.startsWith?.('new-sizeline'))) === '默认尺寸 1280×800改尺寸' && text(initial).includes('让 AI 挑') &&
-  !!findEl(initial, el => el.type === 'button' && !el.props.disabled && text(el) === '加入对话'))
+{
+  const T = mod._test
+  const findAll = (el, ok, out = []) => { findEl(el, (x) => { if (ok(x)) out.push(x); return false }); return out }
+  const types = [], secs = []
+  findEl(initial, el => { if (el.props?.className === 'np-kd') types.push(el.props['data-kind']); if (el.props?.className === 'np-sec' || el.props?.className === 'np-sec np-base') secs.push(text(findEl(el, x => x.type === 'h3'))); return false })
+  const more = findEl(initial, el => el.props?.className === 'np-kd more')
+  const foot = findEl(initial, el => el.props?.className === 'np-ft')
+  const secSubs = findAll(initial, el => el.props?.className === 'np-sh').map(el => findAll(el, x => x.type === 'span').length)
+  check('新建：铺满侧栏的一张纸页（顶栏「← 新建设计」，四段 类型 / 外观 / 参考 / 尺寸与位置，段标题下没有解释小字，底栏摘要 + 取消 + 加入对话），没有输入框和「更多选项」',
+    initial.props.className === 'ddp-newsheet ddp-newpaper' && initial.props.role === 'dialog' && initial.props['aria-modal'] === true &&
+    text(findEl(initial, el => el.props?.className === 'np-hd')) === '新建设计' && secs.join() === '类型,外观,参考,尺寸与位置' && secSubs.join() === '0,0,0,0' &&
+    !['做什么', '长什么样', '视觉基底', '参考素材', '规格与位置', '决定配色与字体', '不抢上面的配色'].some(w => text(initial).includes(w)) &&
+    T.EN.newSecKind === 'Type' && T.EN.newSecLook === 'Appearance' && T.EN.newSecRefs === 'References' && T.EN.newSecSpec === 'Size and location' &&
+    !['newSecLookD', 'newSecRefsD', 'newChange', 'newEdit', 'newBaseTitle', 'newBaseIntro'].some(k => k in T.ZH || k in T.EN) &&
+    !findEl(initial, el => el.type === 'textarea') && !findEl(initial, el => /\bnew-more\b/.test(el.props?.className || '')) && !('newMore' in T.ZH) && !('newMoreHint' in T.EN) &&
+    text(findEl(foot, el => el.props?.className === 'sum')).startsWith('网页，1280×800') && findAll(foot, el => el.type === 'button').map(text).join() === '取消,加入对话' &&
+    !findEl(foot, el => el.type === 'button' && el.props.disabled), secs.join())
+  check('类型：常用 6 种 +「更多 9」一行 7 格；另外 9 种按 屏幕 / 文档 / 演示 / 插件与外壳 分组，组名列 78px + 右侧严格 3 列（≤460px 2 列），15 种一个不少',
+    types.join() === 'web,app,miniprogram,embedded,slides,poster' && T.NEW_KINDS.join() === types.join() && text(more).startsWith('更多 9') && more.props['aria-expanded'] === false &&
+    T.NEW_GROUPS.map(([k]) => T.ZH[k]).join() === '屏幕,文档,演示,插件与外壳' && [...types, ...T.NEW_GROUPS.flatMap(([, ks]) => ks)].sort().join() === [...T.ASK_KINDS].sort().join() &&
+    /\.ddp \.ddp-newpaper \.np-kinds\{display:grid;grid-template-columns:repeat\(7,minmax\(0,1fr\)\)/.test(T.STYLE) && /\.ddp \.ddp-newpaper \.np-mk \.row>em\{[^}]*width:78px/.test(T.STYLE) &&
+    /\.ddp \.ddp-newpaper \.np-mk \.row>div\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/.test(T.STYLE) &&
+    /@container \(max-width:460px\)\{\.ddp \.ddp-newpaper \.np-mk \.row>div\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}\}/.test(T.STYLE))
+  check('纸页样式：50px 窗框顶栏、纸色正文、底栏吸底；不再有整页推进的二级页（.np-pg.sub / .main.away / 来源大卡片都清掉）；四个小弹层同一套外壳，「风格」是 .np-sheet.lg（500×480）；rgba(0,0,0,.45) 蒙层；旧弹窗表单样式清掉了（跑命令那张小单子还在）',
+    /\.ddp \.ddp-newpaper\{position:absolute;inset:0;z-index:20;[^}]*background:var\(--dd-paper\)/.test(T.STYLE) && /\.ddp \.ddp-newpaper \.np-hd\{flex:none;height:50px;[^}]*background:var\(--dd-chrome\)/.test(T.STYLE) &&
+    /\.ddp \.ddp-newpaper \.np-ft\{height:60px;[^}]*background:var\(--dd-chrome\)/.test(T.STYLE) && /\.ddp \.ddp-newpaper \.np-bd\{flex:1 1 auto;min-height:0;overflow:auto/.test(T.STYLE) &&
+    /\.ddp \.ddp-newpaper \.np-pg\{position:absolute;inset:0;display:flex;flex-direction:column;background:var\(--dd-paper\)\}/.test(T.STYLE) &&
+    !/np-pg\.sub|np-pg\.main\.away|\.np-srcs?\b|\.np-intro\b|\.np-box\b/.test(T.STYLE) && !/np-pg sub|np-srcs|np-intro|np-box|setPage|goBase|basePg/.test(src) &&
+    /\.ddp \.ddp-newpaper \.np-sheet\{position:relative;width:min\(452px,100%\)/.test(T.STYLE) && /\.ddp \.ddp-newpaper \.np-sheet\.lg\{width:min\(500px,100%\);height:min\(480px,100%\)\}/.test(T.STYLE) &&
+    /\.ddp \.ddp-newpaper \.np-scrim\{[^}]*background:rgba\(0,0,0,\.45\)/.test(T.STYLE) && !/\.(new-kinds|new-chip|new-sizes|new-tpl|new-sizeline|new-more|new-reference|device-toggle)(?![\w-])/.test(T.STYLE) &&
+    /\.ddp \.ddp-newveil>\.ddp-run-sheet\{/.test(T.STYLE) && /\.ddp \.ddp-run-sheet \.new-body\{/.test(T.STYLE))
+  const chg = findAll(initial, el => el.props?.className === 'chg')
+  const rows = ['np-brow', 'np-srow'].map(c => findEl(initial, el => el.props?.className === c))
+  check('「风格」「尺寸与位置」两行右端只有一个 14px 的 ›（--dd-t3，悬停 / 聚焦亮到 --dd-t2），没有「换」「改」字',
+    chg.length === 2 && chg.every(el => el.props['aria-hidden'] === true && text(el) === '' && el.children.length === 1) && rows.every(r => !!r && r.children.at(-1)?.props?.className === 'chg' && !/[换改]$|Change$|Edit$/.test(text(r))) &&
+    /\.ddp \.ddp-newpaper \.chg\{[^}]*color:var\(--dd-t3\)/.test(T.STYLE) && /\.ddp \.ddp-newpaper \.chg svg\{width:14px;height:14px\}/.test(T.STYLE) &&
+    /\.ddp \.ddp-newpaper :is\(\.np-brow,\.np-srow\):is\(:hover,:focus-visible\) \.chg\{color:var\(--dd-t2\)\}/.test(T.STYLE), chg.map(text).join('|'))
+  check('「风格」弹层页签：下划线式 .np-mtabs / .np-mtab，选中只有一道 2px 下划线，没有蓝点',
+    /\.ddp \.ddp-newpaper \.np-mtabs\{[^}]*height:38px;[^}]*border-bottom:1px solid var\(--dd-line\)/.test(T.STYLE) &&
+    /\.ddp \.ddp-newpaper \.np-mtab::after\{[^}]*height:2px;[^}]*transform:scaleX\(0\)/.test(T.STYLE) && /\.ddp \.ddp-newpaper \.np-mtab\[aria-selected=true\]::after\{transform:none\}/.test(T.STYLE) &&
+    !/\.np-mtab[^{]*(?:>i|::before|\.on)[^{]*\{/.test(T.STYLE) && !/\.np-src>i\.on/.test(T.STYLE))
+}
 const plusGroups = findComp(bar, 'HomeMore').props.groups
 const plusNames = plusGroups.flatMap(([, items]) => items.map(x => x[1]))
 check('首页顶栏「＋」去掉重复的新建，分「打开」「其他」两组', plusGroups.map(([name, items]) => name + '：' + items.map(x => x[1]).join(' / ')).join(' ｜ ') ===
-  '打开：打开 HTML… / 打开设计文件夹 / 打开现有项目 / 导入设计包（zip） ｜ 其他：参考图… / 设计规范… / 怎么用' && !plusNames.includes('新建设计'), plusNames.join(' '))
-// 新建瘦身：首屏只露类型 → 同类型模板 → 风格 → 一行尺寸 → 更多选项；尺寸、存放位置、参考图点开才出，填过的自动展开
+  '打开：打开 HTML… / 打开设计文件夹 / 打开现有项目 / 导入设计包（zip） ｜ 其他：参考图… / 设计规范… / 无头浏览器 / 怎么用' && !plusNames.includes('新建设计'), plusNames.join(' '))
+// 新建设计纸页：类型 / 风格 / 参考 / 尺寸与位置；视觉基底只选一种，参考另加；四个小弹层同一套外壳，Esc 一层层退
 {
   const liveOf = (Comp, props) => {
     const box = { states: [], at: 0 }, refs = []
@@ -495,22 +537,79 @@ check('首页顶栏「＋」去掉重复的新建，分「打开」「其他」�
     }
   }
   const NewDesignForm = openedForm.type
-  const order = []
-  const body = findEl(initial, el => el.props?.className === 'new-body')
-  for (const k of [body.children].flat(Infinity)) if (k && typeof k === 'object') order.push(k.props?.className || (k.type === 'section' ? text(k.children?.[0]).slice(0, 4) : k.type))
-  check('新建首屏顺序：类型、风格、一行尺寸、一行「存到」、更多选项（目录没模板时不出模板行），没有文件夹输入和参考图', order.join() === '类型,风格,new-size,new-where,dd-bt ghost new-more' &&
-    text(findEl(initial, el => el.props?.className === 'new-where')).startsWith('存到：默认（DSH 设计）') &&
-    !findEl(initial, el => el.props?.className?.includes?.('new-sizes')) && !findEl(initial, el => el.type === 'input' && el.props['aria-label'] === '存放位置') &&
-    !text(initial).includes(plusNames[4]) && findEl(initial, el => el.props?.className?.split?.(' ').includes('new-more'))?.props['aria-expanded'] === false, order.join())
-  const render = liveOf(NewDesignForm, { ...openedForm.props, draft: { current: { kind: 'web' } } })
-  let ui = render()
-  findEl(ui, el => el.type === 'button' && text(el) === '改尺寸').props.onClick()
-  findEl(ui, el => el.props?.className?.split?.(' ').includes('new-more')).props.onClick()
-  ui = render()
-  check('点「改尺寸」展开预设和自定义，点「更多选项」只露出参考图（存放位置不在这里了）',
-    !!findEl(ui, el => el.type === 'button' && el.props['aria-pressed'] && el.props['aria-label'] === '默认 1280×800') &&
-    !findEl(ui, el => el.type === 'input' && el.props['aria-label'] === '存放位置') && text(ui).includes(plusNames[4]) &&
-    findEl(ui, el => el.type === 'button' && text(el) === '收起')?.props['aria-expanded'] === true)
+  const T = mod._test, tz = formProps.t
+  const cls = (el, c) => typeof el?.props?.className === 'string' && el.props.className.split(' ').includes(c)
+  const findAll = (el, ok, out = []) => { findEl(el, (x) => { if (ok(x)) out.push(x); return false }); return out }
+  // 类型：「更多 9」展开成分组网格；DSH 插件 / 套外框 / 申报书那种图没有「风格」
+  {
+    const render = liveOf(NewDesignForm, { ...openedForm.props, draft: { current: { kind: 'web' } } })
+    let ui = render()
+    findEl(ui, el => cls(el, 'np-kd') && cls(el, 'more')).props.onClick()
+    ui = render()
+    const fold = findEl(ui, el => cls(el, 'np-fold'))
+    const rows = findAll(fold, el => el.props?.className === 'row')
+    check('「更多 9」展开：屏幕 3 / 文档 3 / 演示 1 / 插件与外壳 2，组名在左、类型在右，按钮变「收起」',
+      cls(fold, 'open') && fold.props.inert === undefined && rows.map(r => text(findEl(r, x => x.type === 'em')) + findAll(r, x => cls(x, 'np-kc')).length).join() === '屏幕3,文档3,演示1,插件与外壳2' &&
+      text(findEl(ui, el => cls(el, 'np-kd') && cls(el, 'more'))).startsWith('收起'), rows.map(text).join('|'))
+    const autoSum = text(findEl(ui, el => cls(el, 'np-ft'))).includes('外观自动')
+    findEl(fold, el => el.props?.['data-kind'] === 'dshplugin').props.onClick()
+    ui = render()
+    const noLook = autoSum && !findEl(ui, el => cls(el, 'np-base')) && !text(findEl(ui, el => cls(el, 'np-ft'))).includes('外观自动')
+    findEl(ui, el => cls(el, 'np-kc') && el.props['data-kind'] === 'diagram').props.onClick()
+    ui = render()
+    const dgChips = findAll(ui, el => cls(el, 'np-chip'))
+    const lookDiagram = !!findEl(ui, el => cls(el, 'np-base'))
+    dgChips.find(c => text(c) === tz(T.DG_SUBS.find(x => x.id === 'proposal').k)).props.onClick()
+    ui = render()
+    check('DSH 插件、套外框、申报书技术路线图没有「外观」（别的图种、其他类型都有，底栏摘要写「外观自动」）；路线图下面出图种小标签',
+      noLook && lookDiagram && dgChips.length === T.DG_SUBS.length && !findEl(ui, el => cls(el, 'np-base')) &&
+      T.newLookOff('framed') && T.newLookOff('dshplugin') && T.newLookOff('diagram', 'proposal') && !T.newLookOff('diagram', 'arch') && !T.newLookOff('web'))
+  }
+  // 参考：整块虚线就是拖放区（进出计数 + 0.9 秒保险），三颗加入按钮 + 提示；拖进来亮「松手加入参考」，满 6 项亮警告色
+  {
+    let refs = []
+    const setRefs = (v) => { refs = typeof v === 'function' ? v(refs) : v }
+    const img = (name, type = 'image/png') => ({ name, type, size: 10 })
+    const dz = liveOf(NewDesignForm, { ...openedForm.props, draft: { current: { kind: 'web' } }, setRefs })
+    const ev = (files = []) => ({ dataTransfer: { types: ['Files'], files, items: [], dropEffect: '' }, preventDefault() { this.pd = true }, stopPropagation() { this.sp = true } })
+    let v = dz({ refs })
+    const drop0 = findEl(v, el => cls(el, 'np-drop'))
+    const enter = ev()
+    drop0.props.onDragEnter(enter)
+    v = dz({ refs })
+    const lit = cls(findEl(v, el => cls(el, 'np-drop')), 'over') && text(findEl(v, el => cls(el, 'np-dover'))) === '松手加入参考'
+    findEl(v, el => cls(el, 'np-drop')).props.onDragLeave(ev())
+    v = dz({ refs })
+    const off = !cls(findEl(v, el => cls(el, 'np-drop')), 'over')
+    const dropped = ev([img('a.png'), img('notes.txt', 'text/plain'), img('b.jpg', 'image/jpeg')])
+    findEl(v, el => cls(el, 'np-drop')).props.onDrop(dropped)
+    v = dz({ refs })
+    const thumbs = findAll(v, el => cls(el, 'np-rf'))
+    const sheetDrop = ev([img('c.png')])
+    v.props.onDrop(sheetDrop)
+    const paste = { clipboardData: { files: [img('shot.png')] }, target: { closest: () => null }, preventDefault() { this.pd = true }, stopPropagation() { this.sp = true } }
+    v.props.onPaste(paste)
+    v = dz({ refs })
+    const acts = findAll(findEl(v, el => cls(el, 'np-dact')), el => el.type === 'button').map(text)
+    check('参考拖放：拖进来整块亮「松手加入参考」、离开熄灭；松手只收图片（文本文件不收）；纸页别处不收也不交给整个设计台；⌘V 粘贴截图直接加入；按钮「+ 图片 / + 收藏 / + 模板」',
+      enter.pd && enter.sp && lit && off && dropped.pd && dropped.sp && thumbs.length === 2 && sheetDrop.pd && sheetDrop.sp && paste.pd &&
+      refs.map(f => f.name).join() === 'a.png,b.jpg,shot.png' && text(findEl(v, el => cls(el, 'np-count'))) === '3/6' &&
+      acts.join() === '图片,收藏,模板' && text(findEl(v, el => cls(el, 'np-dhint'))) === `拖入图片或 ${T.MOD}V 粘贴` &&
+      text(findEl(v, el => cls(el, 'np-sh') && text(el).startsWith('参考'))) === '参考' && findEl(v, el => cls(el, 'np-drop')).props['aria-label'] === `参考（拖入图片或 ${T.MOD}V 粘贴）` &&
+      T.EN.newAddLocal === 'Image' && T.EN.newAddFav === 'Saved' && T.EN.newAddTpl === 'Template' && T.EN.newDropHint === 'Drop images or paste with {k}' && T.EN.newDropOn === 'Drop to add reference', refs.map(f => f.name).join())
+    findAll(v, el => cls(el, 'np-rf'))[0].children.flat().find(x => x && cls(x, 'x')).props.onClick()
+    refs = [...refs, img('d.png'), img('e.png'), img('f.png'), img('g.png')]
+    v = dz({ refs })
+    findEl(v, el => cls(el, 'np-drop')).props.onDragEnter(ev())
+    v = dz({ refs })
+    const fullDrop = ev([img('h.png')])
+    findEl(v, el => cls(el, 'np-drop')).props.onDrop(fullDrop)
+    v = dz({ refs })
+    check('参考最多 6 项：× 移除一张；满了拖放区亮警告「已满 6 项」，再拖进来不收并提示，「+ 图片」变灰',
+      refs.length === 6 && !refs.some(f => f.name === 'a.png') && !refs.some(f => f.name === 'h.png') && text(findEl(v, el => cls(el, 'np-alert'))) === '已满 6 项' &&
+      text(findEl(v, el => cls(el, 'np-dover'))) === '已满 6 项' && T.EN.newDropFull === 'Max {n} items' &&
+      findEl(v, el => cls(el, 'np-ac') && text(el) === '图片').props.disabled === true && /\.np-drop\.over\.full \.np-dover\{border-color:var\(--dd-warn\)/.test(T.STYLE))
+  }
   {
     // 「存到」一行：默认写明存哪（当前项目 / DSH 设计），悬停看完整路径；「更改」展开输入框，改过才高亮、带「恢复默认」
     const T = mod._test, tz = T.makeT('zh'), picked = []
@@ -529,45 +628,805 @@ check('首页顶栏「＋」去掉重复的新建，分「打开」「其他」�
       custom.props.className.includes(' on') && text(findEl(custom, el => el.props?.className === 'dd-swtx')) === '存到：Brand' && findEl(custom, el => el.props?.className === 'dd-swtx').props.title === '/Work/Brand' &&
       picked.length === 1 && picked[0] === '' && text(en).startsWith('Save to: default (DSH 设计)'), text(tx) + ' | ' + text(en))
   }
-  const kept = liveOf(NewDesignForm, { ...openedForm.props, draft: { current: { kind: 'app', customSize: '414x896', folder: '/Designs/Brand' } } })()
-  const line = findEl(kept, el => el.props?.className?.startsWith?.('new-sizeline'))
-  const keptWhere = findEl(kept, el => el.props?.className?.startsWith?.('dd-savewhere'))
-  check('改过尺寸、填过存放位置的草稿：尺寸行高亮并展开，「存到」一行高亮写出文件夹名', line.props.className.includes(' on') && text(line).startsWith('尺寸 414×896') &&
-    !!findEl(kept, el => el.props?.className?.includes?.('new-sizes')) && keptWhere.props.className.includes(' on') && text(keptWhere).startsWith('存到：Brand') &&
-    findEl(kept, el => el.props?.className?.split?.(' ').includes('new-more'))?.props['aria-expanded'] === false)
-  // 同类型模板：纯按上架时间新的在前（精选不再置顶），最多 4 张、不贴「精选」角标；点一张直接「用这个开始」并收起新建
-  const T = mod._test
-  const tpl = (id, kind, featured, added) => ({ id, type: 'template', kind, featured, added, title: { zh: '模板' + id, en: 'Tpl ' + id }, screens: ['a.html', 'b.html'], rev: '1' })
-  T.marketStore.v = { keys: true, designs: [tpl('w1', 'web', false, '2026-11-01'), tpl('w2', 'web', true, '2026-10-01'), tpl('w3', 'web', false, '2026-11-20'),
-    tpl('w4', 'web', true, '2026-11-02'), tpl('w5', 'web', false, '2026-09-01'), tpl('a1', 'app', true, '2026-11-03'), { id: 's1', type: 'system', kind: 'web', featured: true }], systems: [], styles: [] }
-  try {
-    check('同类型模板排序：只按上架时间新的在前（精选不置顶），最多 4 套，不混别的类型', T.kindTemplates(T.marketStore.v.designs, 'web').map(e => e.id).join() === 'w3,w4,w1,w2' &&
-      T.kindTemplates(T.marketStore.v.designs, 'diagram').length === 0)
-    const used = [], closed = []
-    const tplForm = liveOf(NewDesignForm, { ...openedForm.props, draft: { current: { kind: 'web' } }, onUseTpl: (e, dest) => used.push(e.id + (dest ? '@' + dest : '')), onClose: v => closed.push(v) })
-    const withTpl = tplForm()
-    const cards = []
-    findEl(withTpl, el => { if (el.props?.className === 'new-tpl') cards.push(el); return false })
-    check('新建里选网页出 4 张同类型模板（按最新），排在类型和风格之间', cards.map(c => c.props['data-id']).join() === 'w3,w4,w1,w2' &&
-      text(findEl(withTpl, el => el.props?.className === 'new-tpls')).startsWith('从模板开始') && cards[0].props['aria-label'].includes('预览「模板w3」'))
-    check('新建模板小卡不贴「精选」角标', cards.every(c => !findEl(c, el => el.props?.className === 'pick')) && !('tplPickBadge' in T.ZH) && !('tplPickBadge' in T.EN))
-    cards[1].props.onClick()
-    const peeked = tplForm()
-    const peek = [peeked.children].flat(Infinity).find(k => k && k.type === T.QuickPeek)
-    check('点模板卡先开快速预览、不直接落地，新建面板还开着', used.join() === '' && closed.join() === '' && peek?.props.id === 'w4' && peek.props.list.map(e => e.id).join() === 'w3,w4,w1,w2' && peek.props.where.dest === '')
-    await peek.props.onUseTpl(T.marketStore.v.designs[3], '/Work/Brand')
-    check('预览里「用这个开始」才落地：带上「存到」改过的位置，新建面板收起（不还焦点）', used.join() === 'w4@/Work/Brand' && closed.join() === 'false')
-    const failClosed = []
-    let failRefsCleared = false
-    const failForm = liveOf(NewDesignForm, { ...openedForm.props, onClose: (r) => failClosed.push(String(r)), setRefs: () => { failRefsCleared = true }, onUseTpl: async () => false })
-    const failCard = findEl(failForm(), el => el.props?.className === 'new-tpl')
-    failCard.props.onClick()
-    const failPeek = [failForm().children].flat(Infinity).find(k => k && k.type === T.QuickPeek)
-    await failPeek.props.onUseTpl(T.marketStore.v.designs[0], '/bad')
-    check('预览里「用这个开始」失败时：不清空参考图、不关新建面板', !failRefsCleared && failClosed.length === 0)
-    const diagram = liveOf(NewDesignForm, { ...openedForm.props, draft: { current: { kind: 'diagram' } }, onUseTpl: () => {} })()
-    check('这类没有模板（路线图）时整块不出、不占位', !findEl(diagram, el => el.props?.className === 'new-tpls'))
-  } finally { T.marketStore.v = null }
+  // 风格：6 种来源只选一种；加入对话时先把模板下载好、参考图存好，再拼成〔新设计〕里唯一一行「视觉基底」（发给模型的协议不变）
+  {
+    const prevSys = T.sysCache.v, prevFetch = globalThis.fetch
+    const def = { id: 'brand', name: 'Brand', dir: '/S/brand', default: true, colors: { primary: '#123456', accent: '#abcdef', bg: '#ffffff', text: '#111111' } }
+    const alt = { id: 'alt', name: 'Alt', dir: '/S/alt', colors: {} }
+    const staged = []
+    const tpl = (id, kind = 'web') => ({ id, rev: '1', type: 'template', kind, title: { zh: '模板' + id, en: 'Tpl ' + id }, screens: ['a.html'] })
+    const style = T.STYLES.find(x => x.id === 'warm')
+    const shot = { name: 'shot.png', type: 'image/png', size: 10 }
+    const saveRef = async (f) => ({ path: '/refs/' + f.name, w: 30, h: 40, palette: { colors: [], light: true } })
+    // 跑一次「加入对话」：真的走 addNewDesign 插进输入框，回头看插了什么
+    const run = async (current, extra = {}, draft = { current }) => {
+      sent.length = 0
+      const got = [], cleared = []
+      const f = liveOf(NewDesignForm, { ...openedForm.props, draft, refs: [], setRefs: (v) => cleared.push(v), saveRef, onClose: () => cleared.push('close'), onAdd: (o) => { got.push(o); return newBar.props.onAdd(o) }, ...extra })
+      const v = f()
+      v.props.ref.current = { isConnected: true }
+      await findEl(v, el => cls(el, 'start')).props.onClick()
+      const brow = findEl(v, el => cls(el, 'np-brow'))
+      return { v, after: f(), got: got[0], msg: sent[0] || '', card: text(brow), small: text(findEl(brow, el => el.type === 'small')), sum: text(findEl(v, el => cls(el, 'sum'))), cleared }
+    }
+    const oneChip = (msg, t = tz) => !!T.chipOf(msg, t) && T.chipRanges(msg + '\n\n补充说明').length === 1 && T.chipRanges(msg + '\n\n补充说明')[0].end === msg.length
+    const toggles = []
+    globalThis.fetch = async (u, o) => {
+      const b = JSON.parse(o.body)
+      if (u.endsWith('/toggle')) {
+        toggles.push(b)
+        return Response.json({ enabled: b.enabled, enabledBy: 'manual' })
+      }
+      staged.push(b.id)
+      return b.id === 'bad' ? new Response(JSON.stringify({ error: '下载失败' }), { status: 500 }) : new Response(JSON.stringify({ id: b.id, rev: '1', shots: [], dir: '/stage/' + b.id }))
+    }
+    try {
+      T.sysCache.v = { dir: '/S', systems: [def, alt] }
+      const toggle = T.toggleStore('sEmpty')
+      toggle.sync(false, 'default')
+      open('sEmpty', true)
+      cmds.find(c => c.name === 'design-library').ui.run({ sessionId: 'sEmpty' })
+      const cancel = liveOf(NewDesignForm, { ...openedForm.props, draft: { current: {} } })()
+      findEl(findEl(cancel, el => cls(el, 'np-ft')), el => cls(el, 'ghost')).props.onClick()
+      check('普通新会话：打开侧栏、浏览设计库、进入新建设计再取消，保持默认关闭', !toggles.length && !toggle.enabled && toggle.enabledBy === 'default')
+      const d = await run({ kind: 'web' }, { refs: [shot] })
+      check('普通新会话：点「加入对话」开启一次，插入设计标签，留给用户发送',
+        toggles.length === 1 && toggles[0].session === 'sEmpty' && toggles[0].enabled === true &&
+        toggle.enabled && toggle.enabledBy === 'manual' && sent.length === 1 && oneChip(sent[0]))
+      check('有默认设计规范：风格自动选上它（卡片两行「设计规范 / Brand」+ 小标签「默认」）；加入对话写成「设计规范」那一行，参考图只学版式',
+        d.card === '设计规范Brand默认' && d.small === '设计规范' && d.got.base.mode === 'system' && d.got.base.dir === '/S/brand' && d.got.noDefault === false &&
+        d.msg.split('\n')[0] === '〔新设计〕网页，1280×800，设计规范「Brand」' && d.msg.includes(tz('newSysLine', { name: 'Brand', dir: '/S/brand' })) &&
+        d.msg.includes(tz('refAskNewLay')) && !d.msg.includes(tz('refAskNew')) && d.msg.includes('/refs/shot.png') && oneChip(d.msg) && d.cleared.some(x => Array.isArray(x) && !x.length), d.msg)
+      const a = await run({ kind: 'web', base: { mode: 'auto' } })
+      check('装了默认规范却选「自动」：卡片只一行「自动」（没有小字分类），底栏写「外观自动」；对话里照旧明说这次不用默认规范（下次照旧）',
+        a.card === '自动' && a.small === '' && a.sum.includes('外观自动') && a.got.base === null && a.got.noDefault === true && a.msg.split('\n')[0] === '〔新设计〕网页，1280×800，让 AI 挑' &&
+        a.msg.includes(tz('newNoDefSys')) && oneChip(a.msg), a.msg)
+      const s = await run({ kind: 'app', base: { mode: 'system', sys: alt } })
+      const tp = await run({ kind: 'web', base: { mode: 'template', tpl: tpl('t1'), tplMode: 'edit' }, tplRefs: [tpl('t2', 'app')] })
+      const lay = await run({ kind: 'web', base: { mode: 'template', tpl: tpl('t3'), tplMode: 'layout' } })
+      const lock = await run({ kind: 'web', base: { mode: 'template', tpl: tpl('t4', 'app'), tplMode: 'edit' } })
+      const st = await run({ kind: 'web', base: { mode: 'style', sty: style } })
+      const pj = await run({ kind: 'web', base: { mode: 'project', dir: '/code/site', name: 'site' } })
+      const wk = await run({ kind: 'web', base: { mode: 'work', dir: '/D/old\nshop', name: 'Old\r\nShop' } })
+      const ur = await run({ kind: 'web', base: { mode: 'url', url: 'https://stripe.com/pricing' } })
+      check('卡片两行（小字分类 + 名字）：设计规范 / 模板 / 风格 / 项目与设计（当前项目和已有设计都算）/ 网址',
+        [[s, '设计规范', 'Alt'], [tp, '模板', '模板t1'], [st, '风格', style.zh], [pj, '项目与设计', 'site'], [wk, '项目与设计', 'Old\r\nShop'], [ur, '网址', 'stripe.com/pricing']].every(([x, a, b]) => x.small === a && x.card.startsWith(a + b)) &&
+        lay.sum.includes('模板t3（仅参考版式）') && text(findEl(lock.v, el => cls(el, 'np-bft') && !!findEl(el, x => x.type === 'button' && x.props['aria-label'] === '移除模板'))).endsWith('仅App可基于模板修改'),
+        [s, tp, st, pj, wk, ur].map(x => x.card).join(' | '))
+      check('6 种视觉基底各写一行：设计规范 / 基于模板（在这套上改、仅参考版式、换了类型锁成参考）/ 风格卡 / 参照项目 / 沿用设计 / 照网址；名字里的换行压成空格',
+        s.msg.includes(tz('newSysLine', { name: 'Alt', dir: '/S/alt' })) && s.msg.startsWith('〔新设计〕App，') &&
+        tp.msg.includes(tz('newTplBaseEdit', { name: '模板t1', dir: '/stage/t1' })) && tp.msg.split('\n')[0].endsWith('模板「模板t1」') && tp.msg.includes(tz('newRefTpl', { name: '模板t2', dir: '/stage/t2' })) &&
+        lay.msg.includes(tz('newTplBaseRef', { name: '模板t3', dir: '/stage/t3' })) && lock.msg.includes(tz('newTplBaseRef', { name: '模板t4', dir: '/stage/t4' })) &&
+        st.got.style === style && st.msg.includes(style.c.primary) && st.msg.split('\n')[0].endsWith(style.zh) && !st.msg.includes('视觉基底：') &&
+        pj.msg.includes(tz('newLikeProj', { dir: '/code/site' })) && pj.msg.split('\n')[0].endsWith('参照当前项目') &&
+        wk.msg.includes(tz('newLikeWork', { name: 'Old Shop', dir: '/D/old shop' })) && !/Old\r?\nShop|old\nshop/.test(wk.msg) &&
+        ur.msg.includes(tz('newLikeUrl', { url: 'https://stripe.com/pricing' })) && ur.msg.split('\n')[0].endsWith('照「stripe.com」') &&
+        [s, tp, lay, lock, st, pj, wk, ur].every(x => oneChip(x.msg) && x.msg.split('\n').filter(l => l.startsWith('视觉基底：')).length <= 1), [s, tp, lay, lock, st, pj, wk, ur].map(x => x.msg.split('\n').slice(-1)[0]).join(' | '))
+      check('模板先下载到本地（基底和参考模板都下）：加入对话前按 id 要 mstage，拿目录写进对话',
+        ['t1', 't2', 't3', 't4'].every(id => staged.includes(id)) && tp.got.base.dir === '/stage/t1' && tp.got.tplRefs[0].dir === '/stage/t2' && tp.cleared.includes('close'))
+      const keep = { current: { kind: 'web', base: { mode: 'template', tpl: tpl('t5'), tplMode: 'edit' } } }
+      staged.length = 0
+      await run(keep.current, {}, keep)
+      await run(keep.current, {}, keep)
+      const once = staged.join()
+      const bad = await run({ kind: 'web', base: { mode: 'template', tpl: tpl('bad'), tplMode: 'edit' }, tplRefs: [tpl('t2')] }, { refs: [shot] })
+      check('同一套模板（id@rev）下载过就记着不再下；下载失败：红字提示、不插对话、参考和选择都留着',
+        once === 't5' && !bad.got && bad.msg === '' && !bad.cleared.length && text(findEl(bad.after, el => cls(el, 'np-alert'))).includes('下载失败') &&
+        !findEl(bad.after, el => cls(el, 'start')).props.disabled, once)
+      T.sysCache.v = { dir: '/S', systems: [] }
+      const none = await run({ kind: 'web' }, { refs: [shot] })
+      check('没有默认规范、也没挑：卡片只一行「自动」，对话里没有视觉基底行，参考图照它的风格来', none.card === '自动' && none.small === '' && none.got.base === null &&
+        none.got.noDefault === false && !none.msg.includes('视觉基底：') && none.msg.includes(tz('refAskNew')) && oneChip(none.msg), none.msg)
+      const failed = await run({ kind: 'web' }, { refs: [shot], onAdd: async () => false })
+      check('插不进对话框：红字提示，参考不清空、新建不关', !failed.cleared.length && text(findEl(failed.after, el => cls(el, 'np-alert'))) === tz('newInsertFail'))
+    } finally {
+      T.sysCache.v = prevSys
+      globalThis.fetch = prevFetch
+      sent.length = 0
+    }
+  }
+  // 〔新设计〕标签的解析：英文、旧版消息（没有视觉基底行、参考图是旧的「照这张图的风格」）都还认成一整个标签
+  {
+    const te = T.makeT({ locale: { bind: () => key => T.EN[key] } })
+    const ref = (t, layout) => T.formatRef(t, { path: '/r/a.png', w: 30, h: 40, palette: { colors: [], light: true }, kind: 'web', hasDesign: false, layout }).trim()
+    const msgOf = (t, lines) => [t('newDesignHead', { choices: [t('kindWeb'), '1280×800', 'X'].join(t('csep')) }), t('askKindLine', { k: t('kindWeb') }), t('newDesignSize', { size: '1280×800' }), ...lines].join('\n')
+    const ok = (t, lines) => { const m = msgOf(t, lines); const r = T.chipRanges(m + '\n\n' + 'tail'); return !!T.chipOf(m, t) && r.length === 1 && r[0].end === m.length }
+    const bases = (t) => [t('newSysLine', { name: 'A', dir: '/a' }), t('newTplBaseEdit', { name: 'A', dir: '/a' }), t('newTplBaseRef', { name: 'A', dir: '/a' }), t('newLikeWork', { name: 'A', dir: '/a' }),
+      t('newLikeProj', { dir: '/a' }), t('newLikeUrl', { url: 'https://a.com' }), t('newNoDefSys')]
+    check('解析：每种视觉基底行 + 参考模板 + 只学版式的参考图，中英文都认成一个〔新设计〕标签',
+      [tz, te].every(t => bases(t).every(b => ok(t, [t('newDevices', { devices: '390x844, 820x1180' }), t('newInFolder', { dir: '/x' }), b, t('newRefTpl', { name: 'B', dir: '/b' }), t('newRefTpl', { name: 'C', dir: '/c' }), ref(t, true), ref(t, false)]))))
+    check('解析：旧版〔新设计〕（风格卡 + 照参考图风格，没有视觉基底行）照样认', [tz, te].every(t => ok(t, [T.formatStyle(t, T.STYLES[0], false, true), ref(t, false)]) && ok(t, [ref(t, false), ref(t, false)]) && ok(t, [])))
+    check('解析：视觉基底只认一行（写两行不算同一个标签）', [tz, te].every(t => { const m = msgOf(t, [t('newNoDefSys'), t('newNoDefSys')]); return T.chipRanges(m)[0]?.end !== m.length }))
+  }
+  // 四个小弹层（外观 / 尺寸与位置 / 收藏 / 模板）同一套居中外壳；里面改的是草稿，「确定」才写回纸页，取消 / × / 蒙层 / Esc 丢掉草稿；
+  // Esc：小弹层 → 关掉新建，一层一层退，焦点还给点开它的按钮
+  {
+    const prevLE = react.useLayoutEffect, W = globalThis.window, prevW = { add: W.addEventListener, rm: W.removeEventListener, iw: W.innerWidth, ih: W.innerHeight }, prevSys = T.sysCache.v
+    const prevInsp = T.inspireStore.items, prevFetch = globalThis.fetch
+    const keys = [], closed = [], focused = [], tabFocus = []
+    react.useLayoutEffect = (fn) => { try { fn() } catch { /* 假 DOM：挂上键盘监听就够 */ } }
+    Object.assign(W, { addEventListener: (type, fn) => { if (type === 'keydown') keys.push(fn) }, removeEventListener: () => {}, innerWidth: 1200, innerHeight: 800 })
+    T.marketStore.v = { keys: true, designs: [{ id: 'w1', rev: '1', type: 'template', kind: 'web', title: { zh: '模板w1', en: 'w1' }, screens: ['a.html'] }, { id: 'a1', rev: '1', type: 'template', kind: 'app', title: { zh: '模板a1', en: 'a1' }, screens: ['a.html'] }], systems: [], styles: [] }
+    T.sysCache.v = { dir: '/S', systems: [{ id: 'brand', name: 'Brand', dir: '/S/brand', default: true, colors: { primary: '#123456', accent: '#abcdef', bg: '#ffffff', text: '#111111' } }] }
+    try {
+      const pane = { isConnected: true, closest: () => null, getBoundingClientRect: () => ({ width: 580, height: 700, left: 0, top: 0, right: 580, bottom: 700 }) }
+      const sheet = { isConnected: true, closest: (q) => (q === '.ddp' ? pane : null), contains: () => true, focus: () => {}, querySelector: () => null }
+      const draft = { current: { kind: 'web' } }
+      const f = liveOf(NewDesignForm, { ...openedForm.props, draft, ownsKey: () => true, onClose: (v) => closed.push(String(v)), where: { base: '/code/site', inProject: true }, current: { dir: '/D/cur', name: 'Cur' } })
+      let v = f()
+      v.props.ref.current = sheet
+      v = f()
+      const esc = () => { const e = { key: 'Escape', target: { closest: () => null }, preventDefault() {}, stopImmediatePropagation() {} }; keys.at(-1)(e) }
+      const tick = () => new Promise(r => setTimeout(r, 0))
+      const later = () => new Promise(r => setTimeout(r, 260)) // 以前点一下就选定的项 200ms 后自己收起：现在等过了也不收
+      const btnEl = (name) => ({ isConnected: true, focus: () => focused.push(name) })
+      const raw = (el, ok) => { // 不展开子组件，直接在树里找（StyleCards、SizeRow、SaveWhere 本身）
+        if (el == null || typeof el !== 'object') return null
+        if (Array.isArray(el)) { for (const x of el) { const r = raw(x, ok); if (r) return r } return null }
+        return ok(el) ? el : raw(el.props && el.props.children, ok) || raw(el.children || [], ok)
+      }
+      const mdlOf = (v) => findEl(v, el => cls(el, 'np-mdl'))
+      const sheetOf = (v) => findEl(v, el => cls(el, 'np-sheet'))
+      const isOpen = (v) => cls(mdlOf(v), 'on') && !mdlOf(v).props.hidden && !!sheetOf(v)
+      const tabsOf = (v) => findAll(v, el => el.props?.role === 'tab')
+      const selTab = (v) => tabsOf(v).find(el => el.props['aria-selected'] === true)?.props['data-tab']
+      const tabTo = (k) => { findEl(v, el => el.props?.role === 'tab' && el.props['data-tab'] === k).props.onClick(); v = f() }
+      const arrow = (key) => { const e = { key, preventDefault() { this.pd = true } }; findEl(v, el => el.props?.role === 'tablist').props.onKeyDown(e); v = f(); return e }
+      const openBase = () => { findEl(v, el => cls(el, 'np-brow')).props.onClick({ currentTarget: btnEl('card') }); v = f() }
+      const openSpec = () => { findEl(v, el => cls(el, 'np-srow')).props.onClick({ currentTarget: btnEl('spec') }); v = f() }
+      const openTpl = () => { findEl(v, el => cls(el, 'np-ac') && text(el) === '模板').props.onClick({ currentTarget: btnEl('tpl') }); v = f() }
+      const card = () => text(findEl(v, el => cls(el, 'np-brow')))
+      const mfText = () => text(findEl(sheetOf(v), el => cls(el, 'np-mf')))
+      const mBtn = (name) => findAll(sheetOf(v), el => el.type === 'button' && text(el) === name).at(-1)
+      const ok = async () => { mBtn('确定').props.onClick(); await tick(); v = f() }
+      const cancel = async () => { mBtn('取消').props.onClick(); await tick(); v = f() }
+      const xOut = async () => { findEl(sheetOf(v), el => cls(el, 'np-x')).props.onClick(); await tick(); v = f() }
+      const scrim = async () => { findEl(v, el => cls(el, 'np-scrim')).props.onPointerDown(); await tick(); v = f() }
+      const escOut = async () => { esc(); await tick(); v = f() }
+      const swapOf = () => { const el = findEl(sheetOf(v), x => cls(x, 'np-swap')); return el && el.props.role === 'status' ? text(el) : null }
+      const rowsOf = () => findAll(sheetOf(v), el => cls(el, 'np-ri'))
+      const main = () => JSON.stringify(draft.current)
+      // ── 尺寸与位置 ──
+      openSpec()
+      const box = sheetOf(v)
+      const specOk = isOpen(v) && box.props.className === 'np-sheet sm' && box.props.role === 'dialog' && box.props['aria-modal'] === true && box.props['aria-labelledby'] === 'np-mdl-t' &&
+        text(findEl(box, el => el.props?.id === 'np-mdl-t')) === '尺寸与位置' && findAll(box, el => el.type === 'h4').map(text).join() === '尺寸,位置' &&
+        findAll(box, el => cls(el, 'np-zc')).length >= 2 && !!findEl(box, el => cls(el, 'np-tgl')) &&
+        !!findEl(box, el => el.props?.className?.startsWith?.('dd-savewhere')) && findEl(v, el => cls(el, 'main')).props.inert === true &&
+        findAll(findEl(box, el => cls(el, 'np-mf')), el => el.type === 'button').map(el => text(el) + ':' + el.props.className).join() === '取消:dd-bt ghost,确定:dd-bt pri' && !mBtn('完成')
+      findEl(box, el => cls(el, 'np-zc') && text(el).startsWith('自定义')).props.onClick()
+      v = f()
+      const custom = !!findEl(v, el => el.props?.className?.startsWith?.('ddp-szrow'))
+      await escOut()
+      const specClosed = !cls(mdlOf(v), 'on') && mdlOf(v).props.hidden === true && focused.join() === 'spec' && !closed.length
+      // 草稿：挑别的预设、开多设备、改存放位置都只动弹层；取消 / 蒙层 / Esc 丢掉，纸页一点不变
+      const main0 = main(), row0 = text(findEl(v, el => cls(el, 'np-srow')))
+      const altZc = () => findAll(sheetOf(v), el => cls(el, 'np-zc')).find(el => el.props['aria-pressed'] === false && !text(el).startsWith('自定义'))
+      const discards = []
+      for (const out of [cancel, scrim, escOut, xOut]) {
+        openSpec()
+        altZc().props.onClick(); v = f()
+        findEl(sheetOf(v), el => cls(el, 'np-tgl')).props.onClick(); v = f()
+        raw(sheetOf(v), el => el.type === T.SaveWhere).props.onChange('/Work/Tmp'); v = f()
+        const edited = isOpen(v) && !!findEl(sheetOf(v), el => cls(el, 'device-grid')) && mfText().includes('Tmp') && main() === main0
+        await out()
+        discards.push(edited && !isOpen(v) && main() === main0 && text(findEl(v, el => cls(el, 'np-srow'))) === row0 && focused.at(-1) === 'spec')
+      }
+      // 确定：预设写回纸页；自定义尺寸正填着（没填好「确定」是灰的），填好了确定就用它；多设备、存放位置一起写回
+      openSpec()
+      const altWh = text(findEl(altZc(), el => el.type === 'small')).replace('×', 'x')
+      altZc().props.onClick(); v = f()
+      await ok()
+      const presetOk = !isOpen(v) && draft.current.customSize === altWh && text(findEl(v, el => cls(el, 'np-srow'))).startsWith(altWh.replace('x', '×')) && focused.at(-1) === 'spec'
+      openSpec()
+      findEl(sheetOf(v), el => cls(el, 'np-zc') && text(el).startsWith('自定义')).props.onClick()
+      v = f()
+      const okOff = mBtn('确定').props.disabled === true // 刚点开自定义、还没拿到合法的宽高
+      const sr = raw(sheetOf(v), el => el.type?.name === 'SizeRow')
+      sr.props.onSize('1000x700'); sr.props.done(); v = f()
+      const sized = isOpen(v) && text(findEl(sheetOf(v), el => cls(el, 'np-zc') && text(el).startsWith('自定义'))).endsWith('1000×700') && mfText().startsWith('1000×700') && draft.current.customSize === altWh
+      findEl(sheetOf(v), el => cls(el, 'np-zc') && text(el).startsWith('自定义')).props.onClick()
+      v = f()
+      raw(sheetOf(v), el => el.type?.name === 'SizeRow').props.onDraft('1100x700'); v = f()
+      const typing = mBtn('确定').props.disabled === undefined && mfText().startsWith('1100×700')
+      await ok()
+      const customOk = okOff && sized && typing && !isOpen(v) && draft.current.customSize === '1100x700' && focused.at(-1) === 'spec'
+      openSpec()
+      findEl(sheetOf(v), el => cls(el, 'np-tgl')).props.onClick(); v = f()
+      raw(sheetOf(v), el => el.type === T.SaveWhere).props.onChange('/Work/Brand'); v = f()
+      await ok()
+      const devOk = Array.isArray(draft.current.devicePick) && draft.current.devicePick.join() === '1100x700' && draft.current.folder === '/Work/Brand'
+      openSpec()
+      findEl(sheetOf(v), el => cls(el, 'np-tgl')).props.onClick(); v = f()
+      await ok()
+      const devOff = draft.current.devicePick === null && draft.current.folder === '/Work/Brand' && draft.current.customSize === '1100x700'
+      check('「尺寸与位置」小弹层：尺寸预设 + 自定义 + 多设备 + 位置，打开时纸页 inert；底栏「取消」「确定」（没有「完成」）；Esc 收起、焦点回到那一行',
+        specOk && custom && specClosed, focused.join())
+      check('「尺寸与位置」改的是草稿：挑预设、开多设备、改位置后按 取消 / 蒙层 / Esc / × 都丢掉，纸页的尺寸、设备、位置一点不变，焦点回到那一行', discards.length === 4 && discards.every(Boolean), discards.join())
+      check('「尺寸与位置」确定才写回：预设、自定义尺寸（没填好时「确定」变灰；正填着就确定也用它）、多设备、存放位置', presetOk && customOk && devOk && devOff,
+        JSON.stringify({ presetOk, okOff, sized, typing, customOk, devOk, devOff, d: draft.current }))
+      // ── 外观：同一套外壳（.np-sheet.lg），顶上 6 个下划线页签，没有整页推进的二级页、没有说明段落 ──
+      box.props.ref.current = { querySelector: (q) => ({ isConnected: true, focus: () => tabFocus.push(q) }) }
+      openBase()
+      await tick()
+      const bs = sheetOf(v), tabs = tabsOf(v)
+      const baseOk = isOpen(v) && bs.props.className === 'np-sheet lg' && bs.props.role === 'dialog' && bs.props['aria-modal'] === true && bs.props['aria-labelledby'] === 'np-mdl-t' &&
+        text(findEl(bs, el => el.props?.id === 'np-mdl-t')) === '外观' && !findEl(bs, el => el.type === 'p' && !cls(el, 'np-empty') && !cls(el, 'np-note')) &&
+        findEl(v, el => cls(el, 'main')).props.inert === true && !findEl(v, el => cls(el, 'np-pg') && (cls(el, 'sub') || cls(el, 'away'))) &&
+        findEl(bs, el => el.props?.role === 'tablist').props.className === 'np-mtabs' &&
+        tabs.map(text).join() === '自动,设计规范,模板,风格,项目与设计,网址' && tabs.map(el => el.props['data-tab']).join() === 'auto,system,template,style,project,url' &&
+        tabs.every(el => el.props.className === 'np-mtab' && el.children.length === 1 && typeof el.children[0] === 'string') &&
+        selTab(v) === 'system' && tabs.filter(el => el.props.tabIndex === 0).map(el => el.props['data-tab']).join() === 'system' &&
+        findEl(bs, el => el.props?.role === 'tabpanel').props['aria-labelledby'] === 'np-tab-system' &&
+        findAll(bs, el => cls(el, 'np-ri')).map(text).join() === 'Brand' + T.sysMeta(tz, T.sysCache.v.systems[0]).join(tz('csep')) + '默认' &&
+        text(findEl(bs, el => cls(el, 'np-mf'))) === '设计规范：Brand取消确定' && swapOf() === '' && tabFocus.at(-1) === '[role=tab][aria-selected=true], [aria-pressed=true]:not(:disabled)'
+      const right = arrow('ArrowRight')
+      const afterRight = selTab(v)
+      arrow('ArrowLeft'); arrow('ArrowLeft'); arrow('ArrowLeft')
+      await tick()
+      const keyOk = right.pd && afterRight === 'template' && selTab(v) === 'url' && tabFocus.at(-1) === '[role=tab][data-tab="url"]' &&
+        findEl(v, el => el.type === 'input' && el.props['aria-label'] === '网址').props.placeholder === 'https://' && text(findEl(v, el => el.type === 'form')) === '使用'
+      await escOut()
+      const escOk = !isOpen(v) && focused.at(-1) === 'card' && !closed.length && card() === '设计规范Brand默认'
+      check('「外观」点开是居中的页内弹层（和尺寸与位置、收藏、模板同一套外壳，.np-sheet.lg）：标题「外观」+ ×，没有说明段落；6 个下划线页签 自动 / 设计规范 / 模板 / 风格 / 项目与设计 / 网址，没有蓝点；纸页 inert；焦点给选中的页签；底栏「取消」「确定」',
+        baseOk, tabs.map(text).join() + ' | ' + text(findEl(bs, el => cls(el, 'np-mf'))) + ' | ' + tabFocus.join(' ; '))
+      check('「外观」页签左右键在能点的页签之间转圈（到头接回来），只有选中的页签进 Tab 顺序；Esc 收起、焦点回到「外观」那一行', keyOk && escOk, selTab(v) + ' ' + focused.join())
+      check('页签改名「项目与设计」：中文「项目与设计」、英文「Project & designs」', T.ZH.newSrcProj === '项目与设计' && T.EN.newSrcProj === 'Project & designs' && !('newDone' in T.ZH) && !('newDone' in T.EN) &&
+        T.ZH.newOk === '确定' && T.EN.newOk === 'OK' && T.ZH.newSwap === '外观为单选，已取消「{prev}」' && T.EN.newSwap === 'Single choice: replaced "{prev}"')
+      // 模板：点一套只进草稿、弹层不收（等过 260ms 也不收）；顶上切「基于模板修改 / 仅参考版式」；「确定」才成了基底
+      openBase()
+      tabTo('template')
+      const tplHead = text(findEl(sheetOf(v), el => cls(el, 'np-dh')))
+      findEl(v, el => cls(el, 'np-tc') && text(el) === '模板w1').props.onClick()
+      v = f()
+      await later()
+      v = f()
+      const seg = () => findAll(findEl(sheetOf(v), el => cls(el, 'np-seg')), el => el.type === 'button')
+      const tplKept = isOpen(v) && selTab(v) === 'template' && tplHead === '网页模板' && draft.current.base === null && card() === '设计规范Brand默认' &&
+        seg().map(text).join() === '基于模板修改,仅参考版式' && seg()[0].props['aria-pressed'] === true && swapOf() === '外观为单选，已取消「Brand」'
+      seg()[1].props.onClick()
+      v = f()
+      const laid = isOpen(v) && draft.current.base === null && mfText() === '模板：模板w1取消确定' && seg()[1].props['aria-pressed'] === true
+      await ok()
+      const brow = findEl(v, el => cls(el, 'np-brow'))
+      const bft = findEl(v, el => cls(el, 'np-bft'))
+      const tplDone = !isOpen(v) && focused.at(-1) === 'card' && draft.current.base?.tpl?.id === 'w1' && draft.current.base.tplMode === 'layout' && text(findEl(brow, el => el.type === 'small')) === '模板' && text(brow).startsWith('模板模板w1') &&
+        text(findEl(v, el => cls(el, 'sum'))).includes('模板w1（仅参考版式）') && findAll(bft, el => el.type === 'button').map(el => text(el) || el.props['aria-label']).join() === '基于模板修改,仅参考版式,移除模板'
+      findEl(bft, el => el.props?.['aria-label'] === '移除模板').props.onClick()
+      v = f()
+      const cleared = draft.current.base === null && card() === '设计规范Brand默认' && !findEl(v, el => cls(el, 'np-bft'))
+      check('「模板」页签：点一套只进草稿、弹层不收（等 260ms 也不收），提示「外观为单选，已取消「Brand」」，可在顶上切「基于模板修改 / 仅参考版式」，点「确定」才成了基底、收起、焦点回来；纸页上的模板卡片带同一个切换和「移除模板」',
+        tplKept && laid && tplDone && cleared, JSON.stringify({ tplKept, laid, tplDone, cleared, tplHead, card: text(brow), swap: swapOf() }))
+      // 自动：一行「自动」，有默认规范时提示「跳过默认规范」；点了不收、提示换掉了 Brand；取消就当没点过
+      openBase()
+      tabTo('auto')
+      const autoNote = text(findEl(sheetOf(v), el => cls(el, 'np-note')))
+      rowsOf()[0].props.onClick()
+      v = f()
+      await later()
+      v = f()
+      const autoOpen = isOpen(v) && draft.current.base === null && rowsOf()[0].props['aria-pressed'] === true && mfText() === '自动取消确定' && swapOf() === '外观为单选，已取消「Brand」'
+      await cancel()
+      const autoCancel = !isOpen(v) && draft.current.base === null && card() === '设计规范Brand默认' && focused.at(-1) === 'card'
+      openBase()
+      const noStaleSwap = selTab(v) === 'system' && swapOf() === ''
+      tabTo('auto')
+      rowsOf()[0].props.onClick()
+      v = f()
+      await ok()
+      const autoOk = !isOpen(v) && draft.current.base?.mode === 'auto' && card() === '自动' && !findEl(findEl(v, el => cls(el, 'np-brow')), el => el.type === 'small') && focused.at(-1) === 'card'
+      check('「自动」页签：一行「自动」（提示跳过默认规范）；点了不自己收起、底栏写「自动」并提示已取消「Brand」；「取消」就当没点过（提示也跟着清掉），「确定」才换成自动',
+        autoNote === '跳过默认规范「Brand」' && autoOpen && autoCancel && noStaleSwap && autoOk, JSON.stringify({ autoNote, autoOpen, autoCancel, noStaleSwap, autoOk }))
+      // 自动 → 设计规范：提示已取消「自动」；Esc、× 都丢掉草稿
+      const swapBack = []
+      for (const out of [escOut, xOut, scrim]) {
+        openBase()
+        const from = selTab(v)
+        tabTo('system')
+        rowsOf()[0].props.onClick()
+        v = f()
+        swapBack.push(from === 'auto' && swapOf() === '外观为单选，已取消「自动」' && rowsOf()[0].props['aria-pressed'] === true && draft.current.base?.mode === 'auto')
+        await out()
+        swapBack.push(!isOpen(v) && draft.current.base?.mode === 'auto' && card() === '自动' && focused.at(-1) === 'card')
+      }
+      check('从「自动」换到别的页签里的一项：提示「外观为单选，已取消「自动」」；Esc / × / 蒙层 丢掉草稿，纸页还是自动', swapBack.every(Boolean), swapBack.join())
+      // 风格：真的风格卡（StyleCards），「用这个风格」交回来只进草稿；同一类里换一张不说「已取消」；确定才选定，再打开时选中那张标上
+      openBase()
+      tabTo('style')
+      raw(v, el => typeof el.type === 'function' && el.type.name === 'StyleCards').props.onPick(T.STYLES[1])
+      v = f()
+      const styFirst = isOpen(v) && swapOf() === '外观为单选，已取消「自动」' && raw(v, el => typeof el.type === 'function' && el.type.name === 'StyleCards').props.cur === T.STYLES[1].id
+      raw(v, el => typeof el.type === 'function' && el.type.name === 'StyleCards').props.onPick(T.STYLES[2])
+      v = f()
+      const sameSrc = swapOf() === '' && mfText() === '风格：' + T.STYLES[2].zh + '取消确定'
+      await later()
+      v = f()
+      const styOpen = isOpen(v) && draft.current.base?.mode === 'auto'
+      await ok()
+      const styOk = !isOpen(v) && card() === '风格' + T.STYLES[2].zh && draft.current.base?.sty?.id === T.STYLES[2].id
+      openBase()
+      const sc = raw(v, el => typeof el.type === 'function' && el.type.name === 'StyleCards')
+      const styCur = selTab(v) === 'style' && sc.props.cur === T.STYLES[2].id && findAll(sc, el => cls(el, 'ddp-sc') && el.props['aria-pressed'] === true).length === 1
+      await escOut()
+      check('「风格」页签：用风格卡挑，只进草稿、等 260ms 也不收；换来源提示已取消「自动」，同一类里再换一张不误报；确定才选定，再打开时选中那张标上',
+        styFirst && sameSrc && styOpen && styOk && styCur, JSON.stringify({ styFirst, sameSrc, styOpen, styOk, styCur, swap: swapOf() }))
+      // 项目与设计：当前项目 + 最近设计（正在看的那个排第一）；当前项目 ↔ 已有设计同属一类，不提示
+      openBase()
+      tabTo('project')
+      const projHeads = findAll(sheetOf(v), el => el.type === 'h4').map(text).join()
+      rowsOf()[0].props.onClick()
+      v = f()
+      const projSwap = swapOf() === `外观为单选，已取消「${T.STYLES[2].zh}」` && draft.current.base?.mode === 'style'
+      await ok()
+      const projOk = !isOpen(v) && draft.current.base?.mode === 'project' && draft.current.base.dir === '/code/site' && card() === '项目与设计site'
+      openBase()
+      const curRow = rowsOf()[1]
+      const workTab = selTab(v) === 'project' && text(curRow) === 'Cur/D/cur正在看'
+      curRow.props.onClick()
+      v = f()
+      const workSame = swapOf() === '' && draft.current.base?.mode === 'project'
+      await ok()
+      const workOk = workTab && workSame && !isOpen(v) && draft.current.base?.mode === 'work' && draft.current.base.dir === '/D/cur' && card() === '项目与设计Cur'
+      check('「项目与设计」页签：当前项目 + 最近设计；换来源提示已取消上一个风格，当前项目 ↔ 已有设计同属一类不提示；确定才选定',
+        projHeads === '当前项目,最近设计' && projSwap && projOk && workOk, JSON.stringify({ projHeads, projSwap, projOk, workOk }))
+      // 网址：填了点「取消」丢掉；回车 / 「使用」只进草稿不收；「确定」才选定；填好不点「使用」直接确定也照它；蒙层丢掉
+      const urlIn = () => findEl(v, el => el.type === 'input' && el.props['aria-label'] === '网址')
+      openBase()
+      tabTo('url')
+      urlIn().props.onChange({ target: { value: 'stripe.com/pricing' } })
+      v = f()
+      await cancel()
+      const urlCancel = !isOpen(v) && draft.current.base?.mode === 'work' && card() === '项目与设计Cur'
+      openBase()
+      tabTo('url')
+      const urlEmpty = urlIn().props.value === ''
+      urlIn().props.onChange({ target: { value: 'stripe.com/pricing' } })
+      v = f()
+      findEl(v, el => el.type === 'form').props.onSubmit({ preventDefault() {} })
+      v = f()
+      await later()
+      v = f()
+      const urlOpen = isOpen(v) && draft.current.base?.mode === 'work' && mfText() === '网址：stripe.com/pricing取消确定' && swapOf() === '外观为单选，已取消「Cur」' &&
+        findEl(sheetOf(v), el => cls(el, 'np-url')) && urlIn().props.value === 'https://stripe.com/pricing'
+      await ok()
+      const urlOk = !isOpen(v) && draft.current.base?.mode === 'url' && draft.current.base.url === 'https://stripe.com/pricing' && card() === '网址stripe.com/pricing' && focused.at(-1) === 'card'
+      openBase()
+      const urlKept = selTab(v) === 'url' && urlIn().props.value === 'https://stripe.com/pricing'
+      urlIn().props.onChange({ target: { value: 'linear.app' } })
+      v = f()
+      const typedOnly = draft.current.base.url === 'https://stripe.com/pricing' && mfText() === '网址：stripe.com/pricing取消确定'
+      await ok()
+      const typedOk = !isOpen(v) && draft.current.base?.mode === 'url' && draft.current.base.url === 'https://linear.app' && card() === '网址linear.app'
+      openBase()
+      urlIn().props.onChange({ target: { value: 'figma.com' } })
+      v = f()
+      await scrim()
+      const typedGone = draft.current.base.url === 'https://linear.app' && card() === '网址linear.app'
+      check('「网址」页签：填了点「取消」丢掉；回车 / 「使用」只进草稿、等 260ms 也不收；确定才选定；填好网址不点「使用」直接「确定」也照它，点蒙层丢掉',
+        urlCancel && urlEmpty && urlOpen && urlOk && urlKept && typedOnly && typedOk && typedGone, JSON.stringify({ urlCancel, urlEmpty, urlOpen, urlOk, urlKept, typedOnly, typedOk, typedGone }))
+      // 挑别的类型的模板：草稿里先按它的类型算（「基于模板修改」能选），取消不换类型；确定才换类型、尺寸跟模板
+      findEl(v, el => cls(el, 'np-kd') && el.props['data-kind'] === 'miniprogram').props.onClick()
+      v = f()
+      const kindSwap = []
+      for (const out of [cancel, ok]) {
+        openBase()
+        tabTo('template')
+        findEl(sheetOf(v), el => cls(el, 'np-tc') && text(el) === '模板a1').props.onClick()
+        v = f()
+        kindSwap.push(isOpen(v) && seg()[0].props.disabled === undefined && seg()[0].props['aria-pressed'] === true && !findEl(sheetOf(v), el => el.type === 'small' && cls(el, 'warn')) &&
+          draft.current.kind === 'miniprogram' && draft.current.base?.mode === 'url' && swapOf() === '外观为单选，已取消「linear.app」')
+        await out()
+      }
+      const kindOk = draft.current.kind === 'app' && draft.current.base?.mode === 'template' && draft.current.base.tpl.id === 'a1' && draft.current.base.tplMode === 'edit' &&
+        draft.current.devicePick === null && draft.current.customSize === '' && findEl(v, el => cls(el, 'np-kd') && el.props['data-kind'] === 'app').props['aria-pressed'] === true &&
+        !findEl(findEl(v, el => cls(el, 'np-bft')), el => cls(el, 'warn'))
+      check('「外观」里挑了别的类型的模板：草稿里「基于模板修改」照样能选，取消不换类型、基底照旧；确定才换类型（App），尺寸跟模板、多设备清掉',
+        kindSwap.length === 2 && kindSwap.every(Boolean) && kindOk, JSON.stringify({ kindSwap, kindOk, d: draft.current }))
+      // 嵌入式不支持风格卡：「风格」页签变灰（悬停说明），左右键跳过它
+      findEl(v, el => cls(el, 'np-kd') && el.props['data-kind'] === 'embedded').props.onClick()
+      v = f()
+      openBase()
+      const sTab = tabsOf(v).find(el => el.props['data-tab'] === 'style')
+      tabTo('template')
+      arrow('ArrowRight')
+      check('嵌入式：「风格」页签不能点（悬停写「嵌入式不支持风格」），左右键跳过它',
+        sTab.props.disabled === true && sTab.props.title === tz('newStyOffD', { kind: tz(T.KIND_KEY.embedded) }) && selTab(v) === 'project', sTab.props.title + ' ' + selTab(v))
+      await escOut()
+      // ── 模板（参考）：勾选只进草稿；蒙层 / Esc / × / 取消 都丢掉；确定才成参考缩略图 ──
+      openTpl()
+      const tplMh = findEl(sheetOf(v), el => cls(el, 'np-mh'))
+      const pksOf = () => findAll(v, el => cls(el, 'np-pk'))
+      pksOf()[1].props.onClick()
+      v = f()
+      const tplRef = text(findEl(tplMh, el => el.props?.id === 'np-mdl-t')) === '模板' && !findEl(tplMh, el => el.type === 'small') &&
+        pksOf()[1].props['aria-pressed'] === true && mfText().startsWith('已选 1') && mfText().includes('1/6') && draft.current.tplRefs.length === 0
+      const tplDrop = []
+      for (const out of [scrim, escOut, xOut, cancel]) {
+        if (!isOpen(v)) { openTpl(); pksOf()[1].props.onClick(); v = f() }
+        await out()
+        tplDrop.push(!isOpen(v) && draft.current.tplRefs.length === 0 && !findAll(v, el => cls(el, 'np-rf') && cls(el, 'tpl')).length && focused.at(-1) === 'tpl')
+      }
+      openTpl()
+      const tplFresh = pksOf().every(el => el.props['aria-pressed'] === false)
+      pksOf()[1].props.onClick()
+      v = f()
+      await ok()
+      const refThumb = draft.current.tplRefs.map(e => e.id).join() === 'a1' && findAll(v, el => cls(el, 'np-rf') && cls(el, 'tpl')).length === 1 && text(findEl(v, el => cls(el, 'np-count'))) === '1/6' && focused.at(-1) === 'tpl'
+      check('「模板」小弹层：标题就是「模板」（没有小字说明），多选打勾、计数按草稿算；蒙层 / Esc / × / 取消 都丢掉勾选，确定才作为参考缩略图出现、焦点回到按钮',
+        tplRef && tplDrop.length === 4 && tplDrop.every(Boolean) && tplFresh && refThumb, JSON.stringify({ tplRef, tplDrop, tplFresh, refThumb }))
+      // ── 收藏（没有收藏图片）：空着也是同一套底栏，Esc 收起 ──
+      findEl(v, el => cls(el, 'np-ac') && text(el) === '收藏').props.onClick({ currentTarget: btnEl('fav') })
+      v = f()
+      const favEmpty = text(findEl(v, el => el.props?.id === 'np-mdl-t')) === '收藏' && text(sheetOf(v)).includes('暂无收藏图片') && sheetOf(v).props.className === 'np-sheet' && mfText().endsWith('取消确定')
+      await escOut()
+      const dirty = findEl(findEl(v, el => cls(el, 'np-hd')), el => cls(el, 'np-lk'))
+      esc()
+      check('「收藏」小弹层没有图：写「暂无收藏图片」，底栏照样「取消」「确定」，Esc 收起；改过东西顶栏出「重置」；主页再按 Esc 关掉新建',
+        favEmpty && text(dirty) === '重置' && closed.join() === 'undefined' && focused.at(-1) === 'fav')
+      dirty.props.onClick()
+      v = f()
+      check('重置：类型、视觉基底、参考模板都回默认，「重置」消失', draft.current.kind === 'web' && draft.current.base === null && !draft.current.tplRefs.length && !findEl(findEl(v, el => cls(el, 'np-hd')), el => cls(el, 'np-lk')))
+      // ── 收藏（有图）：勾选只记进草稿，取消 / 蒙层 / Esc 一张图也不取；确定才取新勾的、去掉取消勾的，已经取好的不重取 ──
+      const fetched = []
+      globalThis.fetch = async (u) => { fetched.push(String(u).split('id=')[1]); return new Response(new Blob(['x'], { type: 'image/png' })) }
+      T.inspireStore.items = [{ id: 'i1', type: 'image', name: 'a.png' }, { id: 'i2', type: 'image', name: 'b.png' }, { id: 'i3', type: 'image', name: 'c.png' }, { id: 'u1', type: 'url', url: 'https://x.com' }]
+      let refs = []
+      const setRefs = (x) => { refs = typeof x === 'function' ? x(refs) : x }
+      const gDraft = { current: { kind: 'web' } }
+      const g = liveOf(NewDesignForm, { ...openedForm.props, draft: gDraft, setRefs, ownsKey: () => true, onClose: () => {} })
+      v = g({ refs })
+      v.props.ref.current = sheet
+      const gr = () => { v = g({ refs }) }
+      gr()
+      const openFav = () => { findEl(v, el => cls(el, 'np-ac') && text(el) === '收藏').props.onClick({ currentTarget: btnEl('fav') }); gr() }
+      const favPk = (i) => findAll(sheetOf(v), el => cls(el, 'np-pk'))[i]
+      const tap = (i) => { favPk(i).props.onClick(); gr() }
+      const done = async (btn) => { mBtn(btn).props.onClick(); await new Promise(r => setTimeout(r, 20)); gr() }
+      const away = async (how) => { how === 'scrim' ? findEl(v, el => cls(el, 'np-scrim')).props.onPointerDown() : esc(); await new Promise(r => setTimeout(r, 20)); gr() }
+      const names = () => refs.map(x => x.name).join()
+      openFav()
+      tap(0); tap(1)
+      const favDraft = isOpen(v) && favPk(0).props['aria-pressed'] === true && favPk(1).props['aria-pressed'] === true && mfText().startsWith('已选 2') && mfText().includes('2/6') && !refs.length && !fetched.length
+      await done('取消')
+      const favCancel = !isOpen(v) && !refs.length && !fetched.length && focused.at(-1) === 'fav'
+      openFav()
+      const fresh = [0, 1, 2].every(i => favPk(i).props['aria-pressed'] === false)
+      mBtn('全选').props.onClick(); gr()
+      const allOn = [0, 1, 2].every(i => favPk(i).props['aria-pressed'] === true) && !!mBtn('全部取消') && !fetched.length
+      mBtn('全部取消').props.onClick(); gr()
+      tap(0); tap(2)
+      await done('确定')
+      const favOk = !isOpen(v) && names() === 'a.png,c.png' && fetched.join() === 'i1,i3' && focused.at(-1) === 'fav'
+      const cFile = refs[1]
+      openFav()
+      const favInit = favPk(0).props['aria-pressed'] === true && favPk(1).props['aria-pressed'] === false && favPk(2).props['aria-pressed'] === true
+      tap(0); tap(1)
+      await away('scrim')
+      const favScrim = names() === 'a.png,c.png' && fetched.length === 2
+      openFav()
+      tap(0); tap(1)
+      await away('esc')
+      const favEsc = !isOpen(v) && names() === 'a.png,c.png' && fetched.length === 2
+      openFav()
+      tap(0); tap(1)
+      await done('确定')
+      const favSwap = names() === 'c.png,b.png' && refs[0] === cFile && fetched.join() === 'i1,i3,i2'
+      // 剩几格：本地图 + 参考模板 + 草稿里勾着的收藏
+      refs = [...refs, { name: 'l1.png', type: 'image/png', size: 1 }, { name: 'l2.png', type: 'image/png', size: 1 }, { name: 'l3.png', type: 'image/png', size: 1 }]
+      gr()
+      openFav()
+      const five = mfText().includes('5/6') && favPk(0).props.disabled === undefined && !findEl(sheetOf(v), el => cls(el, 'np-note'))
+      tap(0)
+      const sixFull = mfText().includes('6/6') && text(findEl(sheetOf(v), el => cls(el, 'np-note'))) === '已满 6 项' && mBtn('全部取消') && refs.length === 5
+      await done('取消')
+      check('「收藏」小弹层：勾选只记进草稿（取消 / 蒙层 / Esc 一张图也不取、纸页参考不变）；全选 / 全部取消也只改草稿；确定才取新勾的、去掉取消勾的，已取好的图不重取；剩几格按本地图 + 模板 + 草稿算',
+        favDraft && favCancel && fresh && allOn && favOk && favInit && favScrim && favEsc && favSwap && five && sixFull && refs.length === 5,
+        JSON.stringify({ favDraft, favCancel, fresh, allOn, favOk, favInit, favScrim, favEsc, favSwap, five, sixFull, names: names(), fetched }))
+      const local = Array.from({ length: 5 }, (_, i) => new File(['x'], 'local' + i + '.png', { type: 'image/png' }))
+      const pasted = new File(['x'], 'pasted.png', { type: 'image/png' })
+      const paste = (...files) => {
+        v.props.onPaste({ clipboardData: { files }, target: {}, preventDefault() {}, stopPropagation() {} })
+        gr()
+      }
+      const original = [...local, cFile]
+      refs = original
+      gr(); openFav(); tap(2); paste(pasted)
+      const staged = refs === original && mfText().includes('6/6') && favPk(2).props.disabled && findEl(sheetOf(v), el => cls(el, 'np-rf'))?.props.title === pasted.name
+      await away('esc')
+      check('5 张本地图和 1 张收藏图已满，取消勾选后粘贴只进弹窗，Esc 后原 6 张原样保留',
+        staged && !isOpen(v) && refs === original && refs.length === 6 && refs[5] === cFile && !refs.includes(pasted))
+      openFav(); tap(2)
+      const drop = { dataTransfer: { types: ['Files'], items: [], files: [pasted] }, preventDefault() { this.pd = true }, stopPropagation() { this.sp = true } }
+      sheetOf(v).props.onDrop(drop); gr()
+      const draftDrop = drop.pd && drop.sp && refs === original && mfText().includes('6/6')
+      await done('取消')
+      check('收藏弹窗拖入的图也只进草稿，取消后不改变已确认的图片', draftDrop && refs === original && !isOpen(v))
+      openFav(); tap(2); paste(pasted)
+      paste(local[0])
+      await done('确定')
+      check('确定后只替换取消勾选的收藏图，再粘贴也不超过 6 项', !isOpen(v) && refs.length === 6 &&
+        local.every((file, i) => refs[i] === file) && refs[5] === pasted && fetched.length === 3)
+      // 打开时有两格，提交前外层多收到一张图。即使直接触发确定，也不能部分提交草稿。
+      refs = [...local.slice(0, 4), cFile]
+      gr(); openFav(); tap(2); paste(pasted, local[0])
+      refs = original
+      gr()
+      const blocked = mBtn('确定').props.disabled === true
+      await done('确定')
+      check('提交前重新核对上限，超额时禁止确定且不撤销外层收藏', blocked && isOpen(v) && refs === original && refs.length === 6 && fetched.length === 3)
+      await away('esc')
+      refs = [...local]
+      gr()
+      findEl(v, el => cls(el, 'np-ac') && text(el) === '模板').props.onClick({ currentTarget: btnEl('tpl') })
+      gr(); paste(pasted)
+      const tplStaged = refs.length === 5 && mfText().includes('6/6')
+      await away('esc')
+      check('模板弹窗复用粘贴逻辑，Esc 同样丢弃草稿图片', tplStaged && refs.length === 5 && !refs.includes(pasted))
+      check('「外观」单选提示：弹窗正中央悬浮高对比胶囊 Toast（弹出 → 停留 → 淡出消失，不撑开布局不挡点击），role=status；全仓分段条 .np-seg / .dd-seg 用等宽 inline-grid 防长短词歪斜裁字（.dd-tabs 保留 flex）',
+        /\.ddp \.ddp-newpaper \.np-swap\{position:absolute;inset:0;[^}]*display:grid;place-items:center;[^}]*pointer-events:none\}/.test(T.STYLE) &&
+        /\.ddp \.ddp-newpaper \.np-swap>p\{[^}]*border-radius:999px;background:color-mix\(in srgb,var\(--dd-t1\) 94%,transparent\);color:var\(--dd-on-au\);[^}]*white-space:nowrap;[^}]*animation:np-swap /.test(T.STYLE) &&
+        /\.ddp \.ddp-newpaper \.np-swap>p>span\{min-width:0;overflow:hidden;text-overflow:ellipsis\}/.test(T.STYLE) && /@keyframes np-swap\{0%\{opacity:0;[^}]*\}10%,84%\{opacity:1;transform:none\}100%\{opacity:0;/.test(T.STYLE) &&
+        /\.ddp \.dd-seg\{position:relative;display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;/.test(T.STYLE) &&
+        /\.ddp \.dd-seg\.dd-tabs\{display:flex\}/.test(T.STYLE) &&
+        /\.ddp \.ddp-newpaper \.np-seg\{position:relative;flex:none;display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;/.test(T.STYLE) &&
+        !/closeSoon|pickT\b|newDone/.test(src))
+    } finally {
+      react.useLayoutEffect = prevLE
+      Object.assign(W, { addEventListener: prevW.add, removeEventListener: prevW.rm, innerWidth: prevW.iw, innerHeight: prevW.ih })
+      T.marketStore.v = null
+      T.sysCache.v = prevSys
+      T.inspireStore.items = prevInsp
+      globalThis.fetch = prevFetch
+    }
+  }
+  // ── v2.8.0 前端 QA 回归：收藏取图和「加入对话」抢跑、弹层开着时规范刷新、「自动」+ 参考图、自动风格卡不和参考图打架 ──
+  {
+    const prevLE = react.useLayoutEffect, W = globalThis.window, prevW = { add: W.addEventListener, rm: W.removeEventListener, iw: W.innerWidth, ih: W.innerHeight }
+    const prevSys = T.sysCache.v, prevInsp = T.inspireStore.items, prevFetch = globalThis.fetch, prevMk = T.marketStore.v, prevHw = T.hwStore.list
+    const subs0 = [T.hwStore.subs, T.marketStore.subs, T.inspireStore.subs].map(s => new Set(s))
+    const keys = []
+    react.useLayoutEffect = (fn) => { try { fn() } catch { /* 假 DOM：挂上键盘监听就够 */ } }
+    Object.assign(W, { addEventListener: (type, fn) => { if (type === 'keydown') keys.push(fn) }, removeEventListener: () => {}, innerWidth: 1200, innerHeight: 800 })
+    const tick = () => new Promise(r => setTimeout(r, 0))
+    const settle = async () => { for (let i = 0; i < 6; i++) await tick() }
+    const esc = () => keys.at(-1)({ key: 'Escape', target: { closest: () => null }, preventDefault() {}, stopImmediatePropagation() {} })
+    const pane = { isConnected: true, closest: () => null, getBoundingClientRect: () => ({ width: 580, height: 700, left: 0, top: 0, right: 580, bottom: 700 }) }
+    const sheet = { isConnected: true, closest: (q) => (q === '.ddp' ? pane : null), contains: () => true, focus: () => {}, querySelector: () => null }
+    const btnEl = { isConnected: true, focus: () => {} }
+    const sheetOf = (v) => findEl(v, el => cls(el, 'np-sheet'))
+    const mBtn = (v, name) => findAll(sheetOf(v), el => el.type === 'button' && text(el) === name).at(-1)
+    const mf = (v) => text(findEl(sheetOf(v), el => cls(el, 'np-mf')))
+    const def = { id: 'brand', name: 'Brand', dir: '/S/brand', default: true, colors: {} }
+    const alt = { id: 'alt', name: 'Alt', dir: '/S/alt', colors: {} }
+    // 取收藏图的请求挂着，测试里手动放行：gates.get(id)(状态码)
+    const gates = new Map()
+    let fetched = []
+    const favFetch = (u) => {
+      const id = decodeURIComponent(String(u).split('id=')[1] || '')
+      fetched.push(id)
+      return new Promise((res) => gates.set(id, (status = 200) => res(status === 200 ? new Response(new Blob(['x'], { type: 'image/png' })) : new Response('no', { status }))))
+    }
+    // 一张新建纸页：refs 真的跟着 setRefs 走，onAdd 默认记下来返回 true（real：走真的 addNewDesign）
+    const mkForm = (cur = { kind: 'web' }, opts = {}) => {
+      const st = { refs: opts.refs || [], got: [], saved: [], closed: [], draft: opts.draft || { current: cur } }
+      const setRefs = (x) => { st.refs = typeof x === 'function' ? x(st.refs) : x }
+      const saveRef = async (f) => { st.saved.push(f.name); return { path: '/refs/' + f.name, w: 30, h: 40, palette: { colors: [], light: true } } }
+      const onAdd = async (o) => { st.got.push(o); return opts.real ? newBar.props.onAdd(o) : true }
+      const f = liveOf(NewDesignForm, { ...openedForm.props, draft: st.draft, setRefs, saveRef, ownsKey: () => true, onClose: (x) => st.closed.push(String(x)), onAdd, where: { base: '/code/site', inProject: true } })
+      st.render = () => (st.v = f({ refs: st.refs }))
+      st.render(); st.v.props.ref.current = sheet; st.render()
+      st.open = (label) => { findEl(st.v, el => cls(el, 'np-ac') && text(el) === label).props.onClick({ currentTarget: btnEl }); st.render() }
+      st.openBase = () => { findEl(st.v, el => cls(el, 'np-brow')).props.onClick({ currentTarget: btnEl }); st.render() }
+      st.tap = (i) => { findAll(sheetOf(st.v), el => cls(el, 'np-pk'))[i].props.onClick(); st.render() }
+      st.ok = () => { mBtn(st.v, '确定').props.onClick(); st.render() }
+      st.start = () => findEl(st.v, el => cls(el, 'start')).props.onClick()
+      return st
+    }
+    try {
+      T.sysCache.v = { dir: '/S', systems: [] }
+      T.inspireStore.items = [{ id: 'i1', type: 'image', name: 'a.png' }, { id: 'i2', type: 'image', name: 'b.png' }]
+      globalThis.fetch = favFetch
+      // 1) 收藏里勾一张点「确定」，图还没取回来就点「加入对话」：先等图回来，参考里带上它；参考清空
+      const a = mkForm()
+      a.open('收藏'); a.tap(0); a.ok()
+      const job = a.start()
+      await settle()
+      const waited = !a.got.length && fetched.join() === 'i1' && !a.refs.length
+      gates.get('i1')()
+      await job
+      const raceOk = waited && a.got.length === 1 && a.got[0].references.length === 1 && a.got[0].references[0].includes('/refs/a.png') && a.saved.join() === 'a.png' &&
+        a.closed.join() === 'false' && Array.isArray(a.refs) && !a.refs.length
+      // 2) 取图途中关了新建（Esc）：回来的图不再塞进草稿的参考
+      fetched = []
+      const b = mkForm()
+      b.open('收藏'); b.tap(0); b.ok()
+      esc()
+      gates.get('i1')(); await settle()
+      const closeOk = b.closed.join() === 'undefined' && !b.refs.length && fetched.join() === 'i1'
+      // 3) 取图途中又打开「收藏」：正在取的那张照样勾着；取消勾、确定 → 取回来也不放，也不重取
+      fetched = []
+      const c = mkForm()
+      c.open('收藏'); c.tap(0); c.ok()
+      c.open('收藏')
+      const pendingShown = findAll(sheetOf(c.v), el => cls(el, 'np-pk'))[0].props['aria-pressed'] === true && mf(c.v).startsWith('已选 1')
+      c.tap(0); c.ok()
+      gates.get('i1')(); await settle()
+      const uncheckOk = pendingShown && !c.refs.length && fetched.join() === 'i1'
+      // 4) 取图途中点「重置」：回来的图不放
+      const d = mkForm()
+      findEl(d.v, el => cls(el, 'np-kd') && el.props['data-kind'] === 'app').props.onClick(); d.render()
+      d.open('收藏'); d.tap(1); d.ok()
+      findEl(findEl(d.v, el => cls(el, 'np-hd')), el => cls(el, 'np-lk')).props.onClick(); d.render()
+      gates.get('i2')(); await settle()
+      const resetOk = !d.refs.length && d.draft.current.kind === 'web'
+      // 5) 「加入对话」等的那张没取到：不插对话、不关，红字说哪张没取到（不是光秃秃的 HTTP 500），按钮还能点
+      const e = mkForm()
+      e.open('收藏'); e.tap(0); e.ok()
+      const ejob = e.start()
+      await settle()
+      gates.get('i1')(500)
+      await ejob; e.render()
+      const failOk = !e.got.length && !e.closed.length && text(findEl(e.v, el => cls(el, 'np-alert'))) === '收藏的图「a.png」没取到：HTTP 500' &&
+        !findEl(e.v, el => cls(el, 'start')).props.disabled && T.EN.newFavFail === 'Could not load saved image "{name}": {msg}'
+      // 6) 取图途中加了参考模板占满 6 格：回来的图按最新的模板数算，放不下就不放
+      T.marketStore.v = { designs: [{ id: 'w1', rev: '1', type: 'template', kind: 'web', title: { zh: '模板w1', en: 'w1' }, screens: ['a.html'] }], systems: [], styles: [], revoked: [] }
+      const g = mkForm({ kind: 'web' }, { refs: ['l1', 'l2', 'l3', 'l4', 'l5'].map(n => new File(['x'], n + '.png', { type: 'image/png' })) })
+      g.open('收藏'); g.tap(0); g.ok()
+      g.open('模板'); g.tap(0); g.ok()
+      gates.get('i1')(); await settle(); g.render()
+      const capOk = g.refs.length === 5 && !g.refs.some(f => f.name === 'a.png') && g.draft.current.tplRefs.length === 1
+      check('收藏取图：点「确定」马上「加入对话」先等图回来再拼（不漏图）；取图途中关掉新建 / 取消勾 / 重置，回来的图都不进参考；没取到就停下报哪张；回来时按最新的模板数封顶 6 项',
+        raceOk && closeOk && uncheckOk && resetOk && failOk && capOk, JSON.stringify({ waited, raceOk, closeOk, uncheckOk, pendingShown, resetOk, failOk, capOk, alert: text(findEl(e.v, el => cls(el, 'np-alert'))), refs: g.refs.map(f => f.name) }))
+
+      // 7) 新建弹窗的模板门面：tier / 精选先置顶，同档再按上架时间；archive 沉底
+      const wt = (id, x = {}) => ({ id, rev: '1', type: 'template', kind: 'web', title: { zh: id, en: id }, screens: ['a.html'], ...x })
+      T.marketStore.v = { designs: [wt('w-plain', { added: '2026-12-01' }), wt('w-arch', { tier: 'archive', added: '2026-12-31' }), wt('w-s', { tier: 'S', added: '2026-01-01' }), wt('w-a', { tier: 'A', added: '2026-12-02' }), wt('w-curated', { featured: true, added: '2026-03-01' })], systems: [], styles: [], revoked: [] }
+      const orderForm = mkForm({ kind: 'web' })
+      orderForm.open('模板')
+      const tplOrder = findAll(sheetOf(orderForm.v), el => cls(el, 'np-pk')).map((el) => el.props.key).join()
+      check('新建弹窗模板排序：精选和 S / A 先置顶，普通居中，archive 沉底', tplOrder === 'w-curated,w-s,w-a,w-plain,w-arch', tplOrder)
+
+      // 8) 「外观」弹层开着时设计规范列表刷新：草稿里挑的那个改了名 / 目录就跟上，被删了回到默认；「确定」不会写回过期的目录
+      const altOld = { ...alt, name: 'Alt old', dir: '/S/alt-old' }
+      T.sysCache.v = { dir: '/S', systems: [def, alt] }
+      const s1 = mkForm({ kind: 'web', base: { mode: 'system', sys: altOld } })
+      s1.openBase(); s1.ok()
+      const s2 = mkForm({ kind: 'web', base: { mode: 'system', sys: { id: 'gone', name: 'Gone', dir: '/S/gone' } } })
+      s2.openBase(); s2.ok()
+      const commitOk = s1.draft.current.base?.sys?.dir === '/S/alt' && s1.draft.current.base.sys.name === 'Alt' && s2.draft.current.base === null &&
+        T.sysFresh({ mode: 'system', sys: alt }, [def, alt]).sys === alt && T.sysFresh({ mode: 'url', url: 'x' }, []).mode === 'url' && T.sysFresh({ mode: 'system', sys: alt }, null).sys === alt
+      // 真跑 effect：弹层开着时 /systems 才回来（改名 / 删除），草稿跟着变
+      const liveFxOf = (Comp, props) => {
+        const box = { states: [], at: 0 }, refs = [], fx = { deps: [], at: 0, queue: [] }
+        return () => {
+          const prev = [keptRefs, keptAt]
+          box.at = 0; hookRun = box; keptRefs = refs; keptAt = 0; fx.at = 0; fxRun = fx
+          let out
+          try { out = Comp(props) } finally { hookRun = null; fxRun = null; [keptRefs, keptAt] = prev }
+          for (const fn of fx.queue.splice(0)) fn()
+          return out
+        }
+      }
+      let sysGate = null
+      T.hwStore.list = []
+      globalThis.fetch = (u) => String(u).includes('systems') ? new Promise(r => { sysGate = (list) => r(new Response(JSON.stringify({ dir: '/S', systems: list }))) }) : Promise.resolve(new Response('{}'))
+      const fxRun1 = async (list) => {
+        T.sysCache.v = { dir: '/S', systems: [def, alt] }
+        const dr = { current: { kind: 'web', base: { mode: 'system', sys: alt } } }
+        const fr = liveFxOf(NewDesignForm, { ...openedForm.props, draft: dr, refs: [], setRefs: () => {}, ownsKey: () => true, onClose: () => {} })
+        let v = fr(); v.props.ref.current = sheet; v = fr()
+        findEl(v, el => cls(el, 'np-brow')).props.onClick({ currentTarget: btnEl }); v = fr()
+        const before = mf(v)
+        sysGate(list); await settle()
+        v = fr(); v = fr()
+        const mid = mf(v)
+        mBtn(v, '确定').props.onClick(); v = fr()
+        return { before, mid, base: dr.current.base }
+      }
+      const ren = await fxRun1([def, { ...alt, name: 'Alt 2', dir: '/S/alt2' }])
+      const del = await fxRun1([def])
+      const liveOk = ren.before === '设计规范：Alt取消确定' && ren.mid === '设计规范：Alt 2取消确定' && ren.base?.sys?.dir === '/S/alt2' &&
+        del.before === '设计规范：Alt取消确定' && del.mid === '设计规范：Brand取消确定' && del.base === null
+      check('「外观」弹层开着时规范刷新：草稿里挑的规范改了名 / 目录就跟上、被删了回到默认；「确定」时再对一遍最新列表，不写回过期 / 已删的目录',
+        commitOk && liveOk, JSON.stringify({ commitOk, ren, del, s1: s1.draft.current.base }))
+
+      // 9) 装了默认规范却选「自动」+ 参考图：消息里没有视觉基底，参考图照它的风格来（不是「只学版式」）
+      globalThis.fetch = favFetch
+      T.sysCache.v = { dir: '/S', systems: [def] }
+      sent.length = 0
+      const shot = new File(['x'], 'shot.png', { type: 'image/png' })
+      const au = mkForm({ kind: 'web', base: { mode: 'auto' } }, { refs: [shot], real: true })
+      await au.start()
+      const autoMsg = sent[0] || ''
+      sent.length = 0
+      const ds = mkForm({ kind: 'web' }, { refs: [shot], real: true })
+      await ds.start()
+      const defMsg = sent[0] || ''
+      sent.length = 0
+      check('选「自动」（装着默认规范，noDefault）+ 参考图：参考图照它的风格来，不再说「照上面的视觉基底、只学版式」；跟默认规范时照旧只学版式',
+        au.got[0]?.noDefault === true && autoMsg.includes(tz('newNoDefSys')) && autoMsg.includes(tz('refAskNew')) && !autoMsg.includes(tz('refAskNewLay')) &&
+        defMsg.includes(tz('refAskNewLay')) && !defMsg.includes(tz('refAskNew')) && /const baseOn = !lookOff && eff\.mode !== 'auto'/.test(src), autoMsg + ' ||| ' + defMsg)
+
+      // 10) 视觉基底留在「自动」：不再偷偷按题材塞旧风格卡；只有用户显式选了风格卡才写入
+      const brief = '做一个城市民宿预订 App：首页推荐、房源详情、下单确认，三屏'
+      const fresh = T.STYLES.find(x => x.id === 'fresh')
+      emptyEd.children[0].textContent = brief
+      sent.length = 0
+      await newBar.props.onAdd({ kind: 'app', size: [390, 844], references: [] })
+      const autoPlain = sent[0] || ''
+      sent.length = 0
+      await newBar.props.onAdd({ kind: 'app', size: [390, 844], references: [T.formatRef(tz, { path: '/r/a.png', w: 30, h: 40, palette: { colors: [], light: true }, kind: 'app', hasDesign: false, layout: false }).trim()] })
+      const autoRef = sent[0] || ''
+      sent.length = 0
+      await newBar.props.onAdd({ kind: 'app', size: [390, 844], references: [], style: fresh })
+      const picked = sent[0] || ''
+      emptyEd.children[0].textContent = ''
+      sent.length = 0
+      check('新建设计：自动模式不擅自塞旧风格卡；显式选风格卡仍照常注入',
+        autoPlain.split('\n')[0].endsWith(tz('newAuto')) && !autoPlain.includes(fresh.c.primary) &&
+        autoRef.split('\n')[0].endsWith(tz('newAuto')) && !autoRef.includes(fresh.c.primary) && autoRef.includes(tz('refAskNew')) &&
+        picked.split('\n')[0].endsWith(fresh.zh) && picked.includes(fresh.c.primary),
+        autoPlain.split('\n')[0] + ' | ' + picked.split('\n')[0])
+
+      // 11) 模板下载记录：还在架上的照旧不重下；下架了 / 目录里没有它了就丢掉记录重新要（服务端说了算）；目录还没读到不算
+      const stagedIds = []
+      globalThis.fetch = async (u, o) => { const bd = JSON.parse(o.body); stagedIds.push(bd.id); return new Response(JSON.stringify({ id: bd.id, rev: '1', shots: [], dir: '/stage/' + bd.id + '-' + stagedIds.length })) }
+      const tplT = (id) => ({ id, rev: '1', type: 'template', kind: 'web', title: { zh: '模板' + id, en: id }, screens: ['a.html'] })
+      const kd = { current: { kind: 'web', base: { mode: 'template', tpl: tplT('k1'), tplMode: 'edit' } } }
+      const stageRun = async () => { const x = mkForm(kd.current, { draft: kd }); await x.start(); return x.got[0]?.base?.dir }
+      T.marketStore.v = { designs: [tplT('k1'), tplT('k2')], revoked: [] }
+      const d1 = await stageRun(), d2 = await stageRun()
+      T.marketStore.v = { designs: [tplT('k1'), tplT('k2')], revoked: [{ id: 'k1' }] }
+      const d3 = await stageRun()
+      T.marketStore.v = { designs: [tplT('k2')], revoked: [] }
+      const d4 = await stageRun()
+      T.marketStore.v = null
+      const d5 = await stageRun()
+      check('模板下载记录：还在架上的（id@rev）不重下；下架了、或者目录读到了却没有它，丢掉记录重新要 mstage；目录还没读到照旧用记着的',
+        stagedIds.join() === 'k1,k1,k1' && d1 === '/stage/k1-1' && d2 === d1 && d3 === '/stage/k1-2' && d4 === '/stage/k1-3' && d5 === d4 &&
+        T.tplGone({ designs: [tplT('k2')], revoked: [] }, tplT('k1')) && !T.tplGone({ designs: [], revoked: [] }, tplT('k1')) && !T.tplGone(null, tplT('k1')) &&
+        T.tplGone({ designs: [tplT('k1')], revoked: [{ id: 'k1', rev: '1' }] }, tplT('k1')) && !T.tplGone({ designs: [tplT('k1')], revoked: [{ id: 'k1', rev: '0' }] }, tplT('k1')),
+        JSON.stringify({ stagedIds, d1, d2, d3, d4, d5 }))
+    } finally {
+      react.useLayoutEffect = prevLE
+      Object.assign(W, { addEventListener: prevW.add, removeEventListener: prevW.rm, innerWidth: prevW.iw, innerHeight: prevW.ih })
+      T.sysCache.v = prevSys; T.inspireStore.items = prevInsp; globalThis.fetch = prevFetch; T.marketStore.v = prevMk; T.hwStore.list = prevHw
+      ;[T.hwStore.subs, T.marketStore.subs, T.inspireStore.subs].forEach((s, i) => { for (const f of [...s]) if (!subs0[i].has(f)) s.delete(f) })
+      emptyEd.children[0].textContent = ''
+      sent.length = 0
+    }
+  }
+  // 统一入口：详情 / 快速预览「用这个开始」、规范「用它新建」、外壳「用这个」都先打开新建页并按预设填好（模板 = 视觉基底，类型和尺寸跟模板，改过的位置带进来）
+  {
+    const at = src.indexOf('const openNewWith = ')
+    const fn = src.slice(at, src.indexOf('const [locating, setLocating]', at))
+    check('统一入口 openNewWith / useTplNew：合进草稿、换类型清掉图种和多设备、清掉半截自定义尺寸再打开；模板带视觉基底 + 类型 + 尺寸 + 存放位置',
+      at > 0 && fn.includes("homeDraft.current = { ...cur, ...(kind !== cur.kind ? { dg: undefined, devicePick: undefined } : null), ...(lookGone ? { frame: null, customSize: '' } : null), ...preset, kind }") && fn.includes('homeDraft.sizeInput = null') && fn.includes('openNew(e)') &&
+      fn.includes("base: { mode: 'template', tpl: e, tplMode: 'edit' }, ...(dest ? { folder: dest } : null)") && fn.includes("wh !== KIND_SIZE[e.kind].join('x') ? wh : ''") &&
+      src.includes('onUseTpl: useTplNew,') && src.includes("onUseFrame: (f) => openNewWith({ kind: 'framed', customSize: '', frame: f }),") &&
+      src.includes("onNew: (x) => openNewWith({ base: { mode: 'system', sys: x } }),") && !/\buseMarket\b|post\('muse'/.test(src) &&
+      src.includes("current: fileTarget && st.target.directory ? { dir: st.target.root, name: projName() } : null,") && src.includes("onLib: (k) => { closeNew(false); toLib(k) },"))
+    // 真跑一遍 openNewWith：规范「用它新建」带了视觉基底没说类型，草稿停在没有「外观」的类型（DSH 插件 / 套外框 / 申报书图）就回到网页
+    const body = fn.slice(0, fn.indexOf('const useTplNew'))
+    const run = (cur, preset) => {
+      const homeDraft = { current: cur, sizeInput: 'x' }
+      let opened = 0
+      new Function('homeDraft', 'KIND_KEY', 'newLookOff', 'openNew', body + '\nreturn openNewWith')(homeDraft, T.KIND_KEY, T.newLookOff, () => { opened++ })(preset)
+      return { ...homeDraft.current, opened, sizeInput: homeDraft.sizeInput }
+    }
+    const sys = { mode: 'system', sys: { id: 'brand', name: 'Brand', dir: '/S/brand' } }
+    const plug = run({ kind: 'dshplugin', customSize: '1200x800' }, { base: sys })
+    const framed = run({ kind: 'framed', frame: { id: 'f1', name: 'F', size: [800, 600] }, customSize: '800x600' }, { base: sys })
+    const prop = run({ kind: 'diagram', dg: 'proposal' }, { base: sys })
+    const arch = run({ kind: 'diagram', dg: 'arch' }, { base: sys })
+    const app = run({ kind: 'app', customSize: '400x900' }, { base: sys })
+    const shell = run({ kind: 'dshplugin' }, { kind: 'framed', customSize: '', frame: { id: 'f2' } })
+    check('openNewWith：规范「用它新建」时草稿停在 DSH 插件 / 套外框 / 申报书技术路线图（没有「外观」）→ 回到网页、清掉图种 / 外框 / 尺寸，挑的规范看得见；有外观的类型（App、架构图）原样；外壳「用这个」照旧去套外框',
+      plug.kind === 'web' && plug.base === sys && plug.customSize === '' && plug.opened === 1 && plug.sizeInput === null &&
+      framed.kind === 'web' && framed.frame === null && framed.customSize === '' && prop.kind === 'web' && prop.dg === undefined &&
+      arch.kind === 'diagram' && arch.dg === 'arch' && arch.base === sys && app.kind === 'app' && app.customSize === '400x900' &&
+      shell.kind === 'framed' && shell.frame.id === 'f2', JSON.stringify({ plug, framed, prop, arch, app, shell }))
+  }
   // ＋菜单：分组、组名、只第一项自动聚焦，方向键照旧
   hookRun = { states: [true], at: 0 } // 菜单开着（HomeMore 第一个 useState）
   let menuUi
@@ -583,7 +1442,7 @@ check('首页顶栏「＋」去掉重复的新建，分「打开」「其他」�
   const grps = [], items = []
   findEl(menu, el => { if (el.props?.role === 'group') grps.push(el); if (el.props?.role === 'menuitem') items.push(el); return false })
   check('＋菜单打开：两组带组名和分隔、↑↓ 键照旧、只第一项自动聚焦', grps.map(g => g.props['aria-label']).join() === '打开,其他' &&
-    grps.every(g => findEl(g, el => el.props?.className === 'mgh')) && typeof menu.props.onKeyDown === 'function' && items.length === 7 &&
+    grps.every(g => findEl(g, el => el.props?.className === 'mgh')) && typeof menu.props.onKeyDown === 'function' && items.length === 8 &&
     items.filter(x => x.props.autoFocus).length === 1 && items[0].props.autoFocus && text(items[0]) === '打开 HTML…' && /\.home-menu \.mgrp\+\.mgrp\{[^}]*border-top/.test(mod._test.STYLE))
 }
 for (const lang of ['zh', 'en']) {
@@ -893,7 +1752,7 @@ check('摆好后整块在舞台里', cam.x >= 0 && cam.y >= 0 && cam.x + L.bw * 
     }
     // 只有改倍率的地方关跟随：平移（滚轮、拖、空格拖）、体检里点一条定位都不关
     check('画布跟随：只有 zoomAt（捏合、⌘ 滚轮、放大缩小、实际大小）才关跟随', (src.match(/zoomed\.current = true/g) || []).length === 1 &&
-      /const z = clampZ\(c\.z \* factor\)\r?\n\s*auto\.current = false\r?\n\s*zoomed\.current = true/.test(src) && /if \(type === 'pan'\) \{ auto\.current = false; setCam/.test(src))
+      /const z = clampZ\(c\.z \* factor\)\r?\n\s*auto\.current = false\r?\n\s*zoomed\.current = true/.test(src) && /if \(type === 'pan'\) \{ auto\.current = false; liveTo\(/.test(src))
     check('画布跟随：中英文「跟随宽度」都有', mod._test.ZH.zoomAuto === '跟随宽度' && mod._test.EN.zoomAuto === 'Follows width')
   }
 }
@@ -909,6 +1768,77 @@ out = formatToken({ name: '--primary', value: '#c2410c', href: 'http://127.0.0.1
 check('点变量 → 输入框文字带名字、值、文件', out === '〔设计变量〕--primary: #c2410c（文件：/Users/me/我的 站/tokens.css）\n', out)
 out = formatToken({ name: '--shadow', value: '0 1px 2px #0001,\n    0 4px 8px #0002', href: 'http://127.0.0.1:9/tokens.css' }, fileSt)
 check('点变量：分几行写的值合成一行', out === '〔设计变量〕--shadow: 0 1px 2px #0001, 0 4px 8px #0002（文件：/Users/me/我的 站/tokens.css）\n', out)
+
+{
+  // 面板审计修复（12-10）：变量分组按整段认、人话名字、撞名区分、系统字体名
+  const T = mod._test, tz = T.makeT('zh'), te = T.makeT({ locale: { bind: () => (key) => T.EN[key] } })
+  const L = (name, value, t = tz) => T.tokenLabel(t, { name, value })
+  check('变量分组：background / foreground 不算圆角（shadcn 的 --*-foreground 是颜色）',
+    ['--background', '--foreground', '--primary-foreground', '--color-background', '--card-foreground'].every((n) => kindOf(n, 'oklch(0.98 0 0)') === 'color') &&
+    kindOf('--background', '#fff') === 'color' && kindOf('--rounded-lg', '12px') === 'radius' && kindOf('--card-corner', '8px') === 'radius' && kindOf('--radii-sm', '4px') === 'radius')
+  check('变量分组：--r-2 / --r-md 简写（值是长度）算圆角；--letter-spacing、--leading、--lh-body 不算间距',
+    kindOf('--r-2', '8px') === 'radius' && kindOf('--r-md', '0.5rem') === 'radius' && kindOf('--r', '#f00') === 'color' &&
+    kindOf('--letter-spacing', '0.02em') === 'other' && kindOf('--tracking-tight', '-0.01em') === 'other' && kindOf('--lh-body', '1.6') === 'other' && kindOf('--line-height-body', '24px') === 'other' &&
+    kindOf('--font-rounded', '"SF Pro Rounded", sans-serif') === 'font')
+  check('变量名字：X 上的字先认（--color-primary-ink / --primary-foreground / --on-primary → 主色上的字，--accent-ink → 强调色上的字）',
+    ['--color-primary-ink', '--primary-foreground', '--on-primary', '--text-on-primary', '--brand-ink'].every((n) => L(n, '#fff') === '主色上的字') &&
+    L('--accent-ink', '#fff') === '强调色上的字' && L('--accent-foreground', '#fff') === '强调色上的字' && L('--on-accent', '#fff') === '强调色上的字' &&
+    L('--destructive-foreground', '#fff') === '警示色上的字' && L('--accent-ink', '#fff', te) === 'Text on accent' && L('--primary-foreground', '#fff', te) === 'Text on primary',
+    ['--color-primary-ink', '--accent-ink', '--destructive-foreground'].map((n) => L(n, '#fff')).join())
+  check('变量名字：--text-secondary / --text-tertiary / --text-muted / --muted-foreground → 次要字；--text-primary、--card-foreground → 正文字',
+    ['--text-secondary', '--text-tertiary', '--text-muted', '--muted-foreground', '--color-text-secondary', '--fg-subtle'].every((n) => L(n, '#666') === '次要字') &&
+    L('--text-primary', '#111') === '正文字' && L('--card-foreground', '#111') === '正文字' && L('--on-surface', '#111') === '正文字',
+    ['--text-secondary', '--text-primary', '--card-foreground'].map((n) => L(n, '#666')).join())
+  check('变量名字：带 bg 的是底色（--bg-subtle → 背景（浅），--success-bg → 成功色（浅），不是次要字 / 背景（success））',
+    L('--bg-subtle', '#f5f5f5') === '背景（浅）' && L('--success-bg', '#e6f6ee') === '成功色（浅）' && L('--background', '#fff') === '背景',
+    [L('--bg-subtle', '#f5f5f5'), L('--success-bg', '#e6f6ee')].join())
+  check('变量名字：常见英文词换中文（灰阶 / 焦点环 / 遮罩 / 图表 / 行高 / 字重 / 字距 / 中文字体），英文界面照常',
+    L('--gray-100', '#f4f4f5') === '灰阶 100' && L('--ring', 'oklch(0.7 0 0)') === '焦点环' && L('--focus-ring', '#39f') === '焦点环' && L('--overlay', 'rgba(0,0,0,.5)') === '遮罩' &&
+    L('--chart-1', '#f60') === '图表 1' && L('--lh-body', '1.6') === '行高（正文）' && L('--fw-bold', '700') === '字重（粗）' && L('--letter-spacing', '0.02em') === '字距' &&
+    L('--font-cn', '"PingFang SC", sans-serif') === '中文字体' && L('--font', 'system-ui, sans-serif') === '字体' && L('--r-2', '8px') === '圆角 2' &&
+    L('--gray-100', '#f4f4f5', te) === 'gray 100' && L('--lh-body', '1.6', te) === 'Line height (body)',
+    ['--gray-100', '--lh-body', '--fw-bold', '--letter-spacing', '--font-cn', '--r-2'].map((n) => L(n, n === '--r-2' ? '8px' : n === '--font-cn' ? 'x, sans-serif' : '1')).join('|'))
+  const names = T.tokenLabels(tz, [{ name: '--text', value: '#111' }, { name: '--color-text', value: '#222' }, { name: '--surface', value: '#fff' }, { name: '--paper', value: '#fafafa' }])
+  check('撞名：去掉前缀还一样（--text / --color-text）就带整个名字，别的照旧带尾巴',
+    names.get('--text') === '正文字（text）' && names.get('--color-text') === '正文字（color-text）' && names.get('--surface') === '卡片底（surface）' && names.get('--paper') === '卡片底（paper）',
+    JSON.stringify([...names]))
+  check('字体名：系统通用名说人话（-apple-system → 系统无衬线、ui-monospace → 系统等宽、serif → 系统衬线），电脑自带认得出的照旧（Georgia）',
+    T.fontShort(tz, '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif') === '系统无衬线' && T.fontShort(tz, 'system-ui, sans-serif') === '系统无衬线' &&
+    T.fontShort(tz, 'ui-monospace, SFMono-Regular, Menlo, monospace') === '系统等宽' && T.fontShort(tz, 'ui-serif, serif') === '系统衬线' &&
+    T.fontShort(te, '-apple-system, sans-serif') === 'System Sans' && T.fontShort(tz, 'Georgia, "Songti SC", serif') === 'Georgia' && T.fontShort(tz, '"Inter", sans-serif') === 'Inter')
+  check('外观面板：diagram.css 里转手的变量（alias）不列出来，取色、换算还用整套',
+    /const shown = tokens\.filter\(\(tok\) => !\(tok\.alias && \/\(\^\|\\\/\)diagram\\\.css/.test(src) && src.includes('const names = tokenLabels(t, shown)') && src.includes("if (!shown.length) {") &&
+    src.includes('colorHex(v, tokens)'))
+  check('外观面板：空着（没变量 / 没滑块）不出那排灰掉的底栏按钮', src.includes("h(I.chat), t('tokensAsk')))), n ? foot : null)") && src.includes("t(errs.length ? 'twFix' : 'twMake')))), n ? foot : null)"))
+  // 标注面板：「加入对话」排进头一行（不再浮在「待确认」上），没事可做时不出空底栏
+  const an = (list, extra = {}) => T.AnnotPanel({ t: tz, head: null, file: { list, errors: [] }, screens: ['a.html'], labelOfKey: (k) => k, states: {}, sel: '', onFocus() {}, onSend() {}, onMake() {}, onFix() {}, onClose() {}, ...extra })
+  const a1 = { id: 'an-1', n: 1, page: 'a.html', title: '按钮文案', status: 'open', selector: '.x', tags: [], related: [] }
+  const ok = an([a1])
+  const hd = findEl(ok, (el) => el.type === 'div' && el.props.className === 'hd')
+  const kids = (hd.children || []).filter(Boolean)
+  check('标注卡：「加入对话」在头一行最后（排在「待确认」后面，不压着它）', kids.at(-1).type === 'button' && kids.at(-1).props.className === 'send' && kids.at(-2).props.className === 'tag' &&
+    !/\.ddp-ancard \.send\{position:absolute/.test(src) && /\.ddp-ancard \.send\{flex:none;[^}]*max-width:0/.test(src))
+  check('标注面板：都对得上时不出空底栏；有对不上的才出（带「交给模型修」）', !findEl(ok, (el) => el.type === 'footer') &&
+    !!findEl(an([{ ...a1, page: 'gone.html' }]), (el) => el.type === 'footer') && !!findEl(an([]), (el) => el.type === 'footer'))
+  check('编号圆点不用非法的 font 简写（inherit 不能写在 font 里）', !/font:700 10\.5px\/18px inherit/.test(src))
+  // 别的面板
+  const gd = T.GuidePanel({ t: tz, onClose() {}, onTry() {}, onReplay() {}, onReset() {}, commands: [], unavailable: () => false })
+  const gb = (gd.props.footer.children || []).flat().filter(Boolean)
+  check('使用指南：右下角是「关闭」不是「取消」', text(gb.at(-1)) === '关闭')
+  check('调样式面板：底栏顺序 还原全部 ｜ 说明 ｜ 取消、让模型改、保存；空着时提示不挤在网格第一列',
+    /restoreAll\(t, n, \(\) => \{ borderAuto\.by = \{\}; onReset\(null, null, n\) \}\),\r?\n\s*h\('span', \{ className: 'note'[^\n]*\r?\n\s*h\('button', \{ className: 'dd-bt ghost', onClick: onClose \}, t\('mkCancel'\)\),/.test(src) &&
+    src.includes("if (!sty) return box(h('div', { className: 'bd dd-stemp' }, emptyBox('empty-tokens', t('styleNone'), t('styleOne')))"))
+  check('数据面板：删掉一项后找上一层用真的 \\u0001 拼路径；有列表时每行都留出「删掉」那一格',
+    !src.includes(".join('\\\\u0001')") && src.includes("keys.slice(0, -1).join('\\u0001')") && /\.dd-mk\.arr>\.dd-mkr:not\(\.more,\.add\):not\(:has\(>\.del\)\)::after\{content:"";flex:0 0 24px\}/.test(src))
+  check('CSS：外观 / 调样式里没改过的行不留空还原格；规矩输入框不横向溢出；阴影小样跟深浅色；字体名不被挤成一个字',
+    src.includes('.ddp :is(.dd-look,.dd-stp) .dd-restore-slot:empty{display:none}') && /\.dd-rulesf textarea\{box-sizing:border-box;width:100%/.test(src) &&
+    !/\.dd-tkr>\.shb\{[^}]*#ececef/.test(src) && /\.dd-tkr>\.shb>\.sh\{[^}]*background:var\(--dd-s1\)/.test(src) && /\.dd-tkr\.fnt>\.dd-setting-value\{[^}]*max-width:55%/.test(src))
+  check('CSS：≤600 第三列按 nth-of-type 数、换行隔开；底部留够渐隐那 14px；版本卡一样高；跳过保存的提示有样式；窄栏底栏 480 就换行',
+    src.includes('.ddp .dd-cols>.dd-col:nth-of-type(3){grid-column:1/-1}') && !src.includes('.dd-col:nth-child(3){grid-column:1/-1}') &&
+    /\.ddp \.dd-cols\{flex:1;[^}]*padding:14px 16px 20px/.test(src) && /\.ddp \.dd-grps\{[^}]*padding:2px 10px 20px/.test(src) &&
+    /\.bd\.dd-vrow\{display:flex;align-items:stretch/.test(src) && /\.dd-in>\*>\.fine\.warn\{[^}]*background:var\(--dd-warn-bg\)/.test(src) &&
+    /@container \(max-width:480px\)\{\r?\n\s*\.ddp \.dd-sheet \.dd-sf:is\(:has\(>\.dd-steps\),:has\(>\.dd-bt~\.dd-bt~\.dd-bt\)\),\.ddp \.dd-stp>footer/.test(src))
+}
 
 // ── 导出、版本 ──
 const { splitTitles, pickColors, hhmm } = mod._test
@@ -1162,12 +2092,15 @@ const { STYLES, formatStyle, accentUse } = mod._test
     && ['智能家居中控屏：空调、灯光、窗帘', '病房监护仪 心电 血氧', '咖啡机触控屏', '万用表 160x80', 'PLC 产线看板', ''].every((s) => server.embedStyles(s).map((x) => x.id).join() === mod._test.embedStyles(s).map((x) => x.id).join()))
   check('嵌入式 HMI 风格：不进 20 张（风格墙、全部风格、市场词表照旧），id 带 hmi- 前缀不和 20 张撞', server.STYLES.length === 20 && server.EMBEDDED_STYLES.length === 5 && server.EMBEDDED_STYLES.every((x) => /^hmi-[a-z]+$/.test(x.id) && !server.STYLES.some((s) => s.id === x.id)))
   check('自动风格：服务端的兜底和右侧栏一样', clientSrc.includes(`const AUTO_SPREAD = ${JSON.stringify(server.AUTO_SPREAD).replace(/"/g, "'").replace(/,/g, ', ')}`) && Object.entries(server.AUTO_BY_KIND).every(([k, v]) => new RegExp(`const AUTO_BY_KIND = \\{[^}]*\\b${k}: '${v}'`).test(clientSrc)))
+  check('风格墙：嵌入式样张按真实画幅放进横屏框', clientSrc.includes("bigscreen: 's', embedded: 's'") && clientSrc.includes("case 'slides': case 'bigscreen': case 'embedded'") && clientSrc.includes('aspect-ratio:var(--ar,16/9)'))
 }
 {
   const { autoStyle, makeT, ZH } = mod._test
   const id = (text, kind) => (autoStyle(text, kind) || { id: null }).id
   check('自动风格：按题材挑卡', id('做一个城市民宿预订 App：首页推荐、房源详情、下单确认，三屏', 'app') === 'fresh' && id('奶茶店点单小程序：菜单、购物车、取餐码', 'miniprogram') === 'playful' && id('A landing page for an AI meeting-notes SaaS called Murmur', 'web') === 'tech' && id('A habit tracker app for runners: today, weekly stats, profile', 'app') === 'sport' && id('社区咖啡馆小程序', 'miniprogram') === 'retro',
     [id('做一个城市民宿预订 App', 'app'), id('奶茶店点单小程序', 'miniprogram'), id('SaaS', 'web'), id('runners', 'app'), id('社区咖啡馆小程序', 'miniprogram')].join())
+  check('自动风格：瑜伽不配荧光绿，弦乐音乐节不配赛博，否定荧光后不再出运动 / 赛博', id('瑜伽老师预约课表小程序', 'miniprogram') === 'fresh' && id('安静的弦乐四重奏音乐节官网', 'web') === 'editorial' && !['sport', 'cyber'].includes(id('做个跑步应用，不要荧光色', 'app')) && !['sport', 'cyber'].includes(id('A running app, no neon colors', 'app')))
+  check('自动风格：标点与空白归一化后兜底稳定，名片夹加句号不跳风格', id('做一款名片夹', 'app') === id('做一款名片夹。', 'app') && id('做一款名片夹', 'app') === id(' 做一款 名片夹 ！', 'app') && id('做一款名片夹', 'app') !== 'glass')
   check('自动风格：用户说了风格就不挑', id('周末城市音乐节海报，霓虹夜色风', 'poster') === null && id('健身 App，配色用蓝白', 'app') === null && id('跑步 App，赛博朋克', 'app') === null && id('A fitness app in a dark luxury style', 'app') === null)
   check('自动风格：像申报书那种图（图表或没选类型）首页不附卡，别的类型照挑', id('帮我画课题申报书的技术路线图，课题是《三环联动社区阅读推广模式研究》', 'diagram') === null && id('帮我画课题申报书的技术路线图，课题是《三环联动社区阅读推广模式研究》', '') === null && id('结题报告里的研究框架图', undefined) === null && id('A research proposal framework diagram', 'diagram') === null && id('做一张零基础学 Python 的思维导图', 'diagram') === 'tech' && id('社区读书会的海报', 'poster') === 'editorial' && id('课题申报管理系统后台', 'web') === 'tech' && id('课题组周会幻灯片', 'slides') !== null && id('课题组招新海报', 'poster') !== null,
     [id('帮我画课题申报书的技术路线图，课题是《三环联动社区阅读推广模式研究》', 'diagram'), id('帮我画课题申报书的技术路线图，课题是《三环联动社区阅读推广模式研究》', ''), id('结题报告里的研究框架图', undefined), id('A research proposal framework diagram', 'diagram'), id('做一张零基础学 Python 的思维导图', 'diagram'), id('社区读书会的海报', 'poster'), id('课题申报管理系统后台', 'web'), id('课题组周会幻灯片', 'slides'), id('课题组招新海报', 'poster')].join())
@@ -1186,6 +2119,9 @@ const { STYLES, formatStyle, accentUse } = mod._test
     check('外观换风格的推荐：五张不重样；吃的先给暖调、复古，跑步先给运动，没认出按类型再按常用补满',
       [food, run, none].every((x) => x.length === 5 && new Set(x).size === 5) && food[0] === 'warm' && food.includes('retro') && run[0] === 'sport' && none[0] === 'swiss',
       [food, run, none].map((x) => x.join(' ')).join(' | '))
+    const noNeon = ids('不要霓虹的跑步 App', 'app')
+    check('外观换风格的推荐：尊重否定词（不要霓虹的跑步设计不再推荐 sport / cyber）',
+      noNeon.length === 5 && !noNeon.includes('sport') && !noNeon.includes('cyber'), noNeon.join(' '))
     const emb = ids('病房监护仪 实时监护 报警限值', 'embedded')
     const embNone = ids('', 'embedded')
     check('外观换风格的推荐：嵌入式屏幕给五张 HMI 风格（对上题材的在前），不推白底网页卡',
@@ -1268,7 +2204,7 @@ const pill = slots.find((s) => s.opts.name === 'conversation.user.text.node').co
 check('点选标签：消息里显示成标签（固定写「1 个元素」）', pill.props.className === 'ddp-pickpill' && /^(1 个元素|1 element)$/.test(text(pill)) && pill.props['data-i'] === 'pick', text(pill))
 
 // ── 别的整段（标注、调样式、风格、体检…）也做成标签：中英文模板都认，消息里整段收成一个标签 ──
-const { chipOf, makeT, ZH: LZ, EN: LE, formatCheck, formatTweaks, formatTpl, formatPrep } = mod._test
+const { chipOf, makeT, ZH: LZ, EN: LE, RU: LR, formatCheck, formatTweaks, formatTpl, formatPrep } = mod._test
 {
   // 设计类型：右侧栏那份和服务端（lib/kinds.js）一样，每个类型在各张表里都有（加类型漏一处直接红）
   const T = mod._test
@@ -1424,29 +2360,42 @@ const { chipOf, makeT, ZH: LZ, EN: LE, formatCheck, formatTweaks, formatTpl, for
 }
 const tZ = makeT({})
 const tE = makeT({ locale: { bind: () => (k) => LE[k] } })
+const tR = makeT({ locale: { bind: () => (k) => LR[k] } })
 check('翻译：填进去的内容里有「{notes}」也原样保留', tZ('mkAsk', { path: '/d/project-{notes}/refs/m.png', where: 'home', notes: '' }).startsWith('〔标注〕/d/project-{notes}/refs/m.png\n这是'))
 check('中文 / 英文翻译都拿得到', tZ('chipMark') === '标注图' && tE('chipMark') === 'Annotation' && LZ.chipOne === '1 个元素')
 {
   // 两套文案一个不少，占位符也对得上（漏一边或写错 {名字} 时界面上会露出键名 / 花括号）
-  const holes = (v) => [...String(v).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',')
+  const holes = (v) => {
+    const names = new Set()
+    for (const m of String(v).matchAll(/\{(\w+)(?:\|[^{}]*\|[^{}]*)?\}/g)) names.add(m[1])
+    return [...names].sort().join(',')
+  }
   const zk = Object.keys(LZ).filter((k) => typeof LZ[k] === 'string')
   const ek = Object.keys(LE).filter((k) => typeof LE[k] === 'string')
-  const miss = [...zk.filter((k) => !(k in LE)).map((k) => 'EN 缺 ' + k), ...ek.filter((k) => !(k in LZ)).map((k) => 'ZH 缺 ' + k)]
+  const rk = Object.keys(LR).filter((k) => typeof LR[k] === 'string')
+  const miss = [
+    ...zk.filter((k) => !(k in LE)).map((k) => 'EN 缺 ' + k),
+    ...ek.filter((k) => !(k in LZ)).map((k) => 'ZH 缺 ' + k),
+    ...ek.filter((k) => !(k in LR)).map((k) => 'RU 缺 ' + k),
+    ...rk.filter((k) => !(k in LE)).map((k) => 'EN 缺 RU ' + k),
+  ]
   const diff = new Set(['vMore']) // 故意不同：中文「等 {n} 个」、英文「and {rest} more」，调用时两个都给
   const bad = zk.filter((k) => k in LE && !diff.has(k) && holes(LZ[k]) !== holes(LE[k])).map((k) => `${k}: ${holes(LZ[k])} ≠ ${holes(LE[k])}`)
-  check('中文 / 英文文案：键一个不少、占位符一致', !miss.length && !bad.length, [...miss, ...bad].slice(0, 10).join('\n'))
+  const badRu = rk.filter((k) => k in LE && !diff.has(k) && holes(LR[k]) !== holes(LE[k])).map((k) => `RU ${k}: ${holes(LR[k])} ≠ ${holes(LE[k])}`)
+  check('中文 / 英文 / 俄文文案：键一个不少、占位符一致', !miss.length && !bad.length && !badRu.length, [...miss, ...bad, ...badRu].slice(0, 10).join('\n'))
 }
 {
   // 每条文案都有人用（删功能时顺手删文案，别攒一堆没人用的）；拼出来的键按前缀放过
   const libSrc = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? libSrc(new URL(f.name + '/', d)) : /\.m?js$/.test(f.name) ? [fs.readFileSync(new URL(f.name, d), 'utf8')] : []))
   const lf = src.replace(/\r\n/g, '\n') // Windows 拉下来是 CRLF
   const zs = lf.indexOf('const ZH = {'), es = lf.indexOf('const EN = {'), ee = lf.indexOf('\n    }\n', es)
-  const rest = [lf.slice(0, zs), lf.slice(ee), ...libSrc(new URL('../lib/', import.meta.url)).filter((x) => x !== src)].join('\n')
+  const rs = lf.indexOf('const RU = {'), re = lf.indexOf('\n    }\n', rs)
+  const rest = [lf.slice(0, zs), lf.slice(ee, rs), lf.slice(re), ...libSrc(new URL('../lib/', import.meta.url)).filter((x) => x !== src)].join('\n')
   const DYN = /^(ck|cd|ckOs|ckZone|ckEdge|ckWhen|ckWhat|ckFx|mkHow|anT|el|tkn|mkErr|zipWhy|pkNote|shGhErr|shSubErr)_|^styleW\d+$/
   const unused = Object.keys(LZ).filter((k) => typeof LZ[k] === 'string' && !DYN.test(k) && !new RegExp(`\\b${k}\\b`).test(rest))
   check('文案：每个键都有人用', !unused.length, unused.join(' '))
   // 同一套文案里一个键写了两次：后面那条悄悄盖掉前面的（#30 的「并排看全部状态」被风格卡的「全部」盖过）
-  const dup = [[zs, es], [es, ee]].flatMap(([a, b]) => {
+  const dup = [[zs, es], [es, ee], [rs, re]].flatMap(([a, b]) => {
     const seen = new Set()
     return [...lf.slice(a, b).matchAll(/^ {6}([A-Za-z0-9_]+):/gm)].map((m) => m[1]).filter((k) => (seen.has(k) ? true : (seen.add(k), false)))
   })
@@ -1455,7 +2404,7 @@ check('中文 / 英文翻译都拿得到', tZ('chipMark') === '标注图' && tE(
 const W = '文件：/d/home.html'
 check('微调选项被模型移除后，仍可把草稿值加入对话', formatTweaks(tZ, [], { oldGap: 24 }).includes('oldGap → 24'))
 const issue = { type: 'contrast', sel: 'p.tip', text: '小字', fg: '#cccccc', bg: '#ffffff', ratio: 1.6, size: 12 }
-for (const [tt, lang] of [[tZ, '中文'], [tE, '英文']]) {
+for (const [tt, lang] of [[tZ, '中文'], [tE, '英文'], [tR, 'Русский']]) {
   const cases = [
     ['mark', 'chipMark', tt('mkAsk', { path: '/d/refs/markup-home.png', where: 'home · menu', notes: tt('mkNotes', { notes: '「这里改大」' }) })],
     ['mark', 'chipMark', tt('mkAsk', { path: '/d/refs/markup-home.png', where: 'home', notes: '' })],
@@ -1465,8 +2414,8 @@ for (const [tt, lang] of [[tZ, '中文'], [tE, '英文']]) {
     ['layers', 'chipDir', tt('pickText', { name: '首页 B', where: W, others: 'home.html、home-c.html', base: 'home' })],
     ['layers', 'chipDir', tt('pickKeep', { name: '首页', where: W, others: 'home-b.html' })],
     ['check', 'chipCheck', formatCheck(tt, [{ label: '首页', url: 'http://127.0.0.1:9/home.html', issues: [issue, { ...issue, sel: 'h1' }] }, { label: '菜单', url: 'http://127.0.0.1:9/menu.html', issues: [issue] }], fileSt)],
-    ['code', 'chipCode', tt('hoText', { fw: 'React + Vite', dest: '/d/app', scope: tt('lang') === 'en' ? 'All screens' : '全部屏', key: 'react', only: '', check: tt('hoCheck') })],
-    ['code', 'chipCode', tt('hoText', { fw: tt('hoFlutter'), dest: '/d/fl', scope: tt('lang') === 'en' ? 'All screens' : '全部屏', key: 'flutter', only: '', check: tt('hoCheckFlutter') })],
+    ['code', 'chipCode', tt('hoText', { fw: 'React + Vite', dest: '/d/app', scope: tt('lang') === 'zh' ? '全部屏' : tt('lang') === 'ru' ? 'Все экраны' : 'All screens', key: 'react', only: '', check: tt('hoCheck') })],
+    ['code', 'chipCode', tt('hoText', { fw: tt('hoFlutter'), dest: '/d/fl', scope: tt('lang') === 'zh' ? '全部屏' : tt('lang') === 'ru' ? 'Все экраны' : 'All screens', key: 'flutter', only: '', check: tt('hoCheckFlutter') })],
     ['folder', 'chipEditProj', tt('projEditText', { dir: '/d/my-react-app', fw: 'React + Vite' })],
     ['folder', 'chipEditProj', tt('projWeappText', { dir: '/d/my-weapp', fw: tt('hoWeapp') })],
     ['folder', 'chipEditProj', tt('projEmbedText', { dir: '/d/my-lvgl', fw: tt('hoLvgl') })],
@@ -1501,7 +2450,7 @@ for (const [tt, lang] of [[tZ, '中文'], [tE, '英文']]) {
   for (const [i, key, raw] of cases) {
     const body = raw.trim()
     const c = chipOf(body, tt)
-    const want = key.startsWith('--') ? key : tt(key, { n: 3, name: tt('lang') === 'en' ? 'Warm craft' : '温暖手作' })
+    const want = key.startsWith('--') ? key : tt(key, { n: 3, name: tt('lang') === 'zh' ? '温暖手作' : 'Warm craft' })
     if (!c || c.i !== i || (key !== 'chipLook' && c.label !== want) || !c.items().filter(Boolean).length) { bad.push(`${key}: ${c ? c.i + ' ' + c.label : '认不出'}`); continue }
     // 消息里：前后是用户的话（中间空一行），标签正好是这一整段
     const msg = '先说一句\n\n' + body + '\n\n再补一句'
@@ -1519,7 +2468,7 @@ for (const [tt, lang] of [[tZ, '中文'], [tE, '英文']]) {
   check(`标签（${lang}）：标注、改字、调样式、再出两版、选定方向、体检、转成代码、参考图、滑块、设计系统、风格、设计变量都认成标签，消息里整段收起`, !bad.length, bad.join(' | '))
 }
 // 组件库「放进对话」：纯 CSS / 要脚本（多一句）、Windows 路径，都认成一个「动效」标签，前后用户的话不被吞
-for (const tt of [tZ, tE]) {
+for (const tt of [tZ, tE, tR]) {
   const bad = []
   for (const c of [
     { id: 'like-jelly', zh: '果冻点赞', en: 'Jelly Like', cat: 'button', desc: '按下压扁，松手弹回，爱心炸开一圈', needs: 'css', prompt: '一颗 56px 的心形按钮：按下 scale(.86)，松手用弹簧曲线回到 1。', file: '/Users/me/.dsh/plugins/node_modules/@orderg-x/dsh-design-studio/assets/motion/like-jelly.html' },
@@ -1527,7 +2476,7 @@ for (const tt of [tZ, tE]) {
   ]) {
     const body = mod._test.motionText(tt, c).trim()
     const ch = chipOf(body, tt)
-    if (!ch || ch.i !== 'motion' || !ch.label.includes(tt('lang') === 'en' ? c.en : c.zh)) { bad.push(`${c.id}: ${ch ? ch.i + ' ' + ch.label : '认不出'}`); continue }
+    if (!ch || ch.i !== 'motion' || !ch.label.includes(tt('lang') === 'zh' ? c.zh : c.en)) { bad.push(`${c.id}: ${ch ? ch.i + ' ' + ch.label : '认不出'}`); continue }
     if (c.needs === 'js' ? !body.includes(tt('mtJs').trim()) : body.includes(tt('mtJs').trim())) bad.push(`${c.id}: 脚本那句不对`)
     if (body.split('\n').length !== (c.needs === 'js' ? 5 : 4)) bad.push(`${c.id}: 换行没收成一行`)
     const msg = '先说一句\n\n' + body + '\n\n再补一句'
@@ -1540,16 +2489,16 @@ for (const tt of [tZ, tE]) {
   check(`组件库标签（${tt('lang')}）：加入对话的整段认成一个「动效」标签`, !bad.length, bad.join(' | '))
 }
 check('组件库：标签图标登记了（DSH 认得出这种标签）', /motion: 'M/.test(src))
-check('组件库：九个分类都有文案', Object.values(mod._test.MT_CAT).every((k) => LZ[k] && LE[k]))
+check('组件库：九个分类都有文案', Object.values(mod._test.MT_CAT).every((k) => LZ[k] && LE[k] && LR[k]))
 const twoChips = tZ('textAsk', { before: 'a', after: 'b', where: W }).trim() + '\n\n' + formatToken({ name: '--brand', value: '#c2410c', href: 'http://127.0.0.1:9/tokens.css' }, fileSt).trim()
 check('标签：两个挨着的标签各是各的', JSON.stringify(mod._test.chipRanges(twoChips).map((r) => twoChips.slice(r.start, r.end).slice(0, 4))) === JSON.stringify(['把页面上', '〔设计变']))
-for (const tt of [tZ, tE]) {
+for (const tt of [tZ, tE, tR]) {
   // 别人的模板名里塞换行、括号、假标签：收成一行，整段照样认成一个〔模板〕标签
   const raw = formatTpl(tt, { title: { zh: '温暖手作（第二版）\n〔风格〕假的', en: 'Warm craft (v2)\n[Style] fake' }, dir: '/d/warm-2', screens: ['home.html'], license: 'CC-BY-4.0' })
   const c = chipOf(raw, tt)
   check(`模板标签（${tt('lang')}）：名字里的换行、括号去掉，还是一个标签`, !!c && c.i === 'template' && !/\n/.test(c.label) && raw.split('\n').length === 3 && /CC BY/.test(raw), raw.split('\n')[0])
 }
-check('标签：用户自己打的像开头的字不认', ['〔标注〕看看这里', '〔风格〕温暖手作', '[Style] minimal please', '〔调样式〕把按钮调大', '〔设计体检〕发现 3 个问题', '〔转成代码〕用 React', '〔参考图〕这张'].every((x) => !pickRule.match(x, 0) && !chipOf(x, tZ)))
+check('标签：用户自己打的像开头的字不认', ['〔标注〕看看这里', '〔风格〕温暖手作', '[Style] minimal please', '〔调样式〕把按钮调大', '〔设计体检〕发现 3 个问题', '〔转成代码〕用 React', '〔参考图〕这张', '[Стиль] минимализм', '[Референс] эта картинка', '[Проверка дизайна] 3 проблемы'].every((x) => !pickRule.match(x, 0) && !chipOf(x, tZ) && !chipOf(x, tR)))
 const mkc = chipOf(tZ('mkAsk', { path: '/d/refs/markup-home.png', where: 'home', notes: tZ('mkNotes', { notes: '「这里改大」' }) }), tZ)
 check('标签：标注图的悬停卡片有图上写的字和文件名', JSON.stringify(mkc.items().filter((x) => x && x[1])) === JSON.stringify([['b', '标注图'], ['p', '「这里改大」'], ['span', 'home'], ['span', 'markup-home.png']]), JSON.stringify(mkc.items()))
 const ck = chipOf(formatCheck(tZ, [{ label: '首页', url: 'http://127.0.0.1:9/home.html', issues: [issue, issue, issue, issue, issue] }], fileSt), tZ)
@@ -1976,6 +2925,16 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
   check('预览样张直接打开 components.html；应用这套规范交给宿主加入对话', got.join() === 'spec:/s/acme/components.html,apply:acme', got.join())
   check('删除不用浏览器自带的确认框', !/\bconfirm\s*\(/.test(String(T.SystemsPanel)) && !/\bconfirm\s*\(/.test(String(T.SystemEditor)))
   check('没打开设计时不显示应用按钮', !text(T.SystemsPanel({ ...props, hasDesign: false })).includes('应用这套规范'))
+  {
+    const made = []
+    const withNew = findAll(T.SystemsPanel({ ...props, onNew: (x) => made.push(x.id) }), (el) => typeof el.props?.className === 'string' && el.props.className.split(' ')[0] === 'dd-sysc')
+    const bare = findAll(T.SystemsPanel({ ...props, hasDesign: false, onNew: () => {} }), (el) => typeof el.props?.className === 'string' && el.props.className.split(' ')[0] === 'dd-sysc')
+    findAll(withNew[0], (x) => x.type === 'button' && text(x) === '用它新建')[0].props.onClick()
+    const goBtn = findAll(bare[1], (x) => x.type === 'button' && text(x) === '用它新建')[0]
+    check('设计规范卡片「用它新建」：打开新建页、视觉基底预选这套；开着设计时是次按钮（主按钮仍是应用），没开设计时它就是主按钮',
+      btns(withNew[0]).filter(Boolean).join() === '编辑,设为默认,用它新建,应用这套规范' && made.join() === 'noodle' && goBtn.props.className === 'dd-bt go pri' &&
+      findAll(withNew[0], (x) => x.type === 'button' && text(x) === '用它新建')[0].props.className === 'dd-bt ghost' && T.EN.newWithSys === 'New design')
+  }
   const panelEn = T.SystemsPanel({ ...props, t: tE })
   check('英文：New guidelines、Edit、Apply guidelines', ['New guidelines', 'Edit', 'Apply guidelines', '7 colors', '12px corners'].every((s) => text(panelEn).includes(s)), text(panelEn).slice(0, 300))
   T.sysCache.v = { dir: '/s', systems: [] }
@@ -2373,7 +3332,7 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
   check('文案：主按钮「用这个开始 / Use this」、次按钮「当参考 / Reference」、搜索框带例子、排序没有「最近更新」',
     T.ZH.copyTpl === '用这个开始' && T.EN.copyTpl === 'Use this' && T.ZH.refTpl === '当参考' && T.EN.refTpl === 'Reference' &&
     T.ZH.tplSearchHint.startsWith('试试：') && T.EN.tplSearchHint.startsWith('Try:') && !('mkSortUpdated' in T.ZH) && !('mkSortUpdated' in T.EN) &&
-    T.ZH.mkSortRelevance === '最相关' && tE('tplFound', { n: 1 }) === '1 template found' && tE('tplFound', { n: 3 }) === '3 templates found' && t('tplFound', { n: 3 }) === '找到 3 套模板')
+    T.ZH.mkSortRelevance === '最相关' && !('tplFound' in T.ZH) && !('tplFound' in T.EN))
 
   // 渲染素材库：拿到 AssetBrowser 里的各块
   // box：给 hooks 的状态盒（hookRun），能预置状态、能看 setter 写了什么
@@ -2386,11 +3345,11 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
       const kids = browser.children.flat().filter(Boolean)
       const bar = kids.find((el) => el.props?.className?.startsWith?.('ddp-mkbar'))
       const opts = bar.children.flat().find((el) => typeof el?.type === 'function' && el.type.name === 'AssetOptions')
-      const inline = kids.find((el) => el.props?.className === 'asset-inline-filters')
+      const index = kids.find((el) => el.type === T.AssetIndex) || null
       const pt = kids.find((el) => typeof el?.type === 'function' && el.type.name === 'PageTransition')
       const market = tab === 'templates' || tab === 'systems' ? findComp(pt.props.content, 'MarketTab') : null
       const input = findEl(bar, (el) => el.type === 'input')
-      return { browser, kids, bar, opts, inline, pt, market, input, peek: kids.find((el) => el.type === T.QuickPeek) }
+      return { browser, kids, bar, opts, index, pt, market, input, peek: kids.find((el) => el.type === T.QuickPeek) }
     } finally { hookRun = null; T.marketStore.v = null }
   }
   // 不展开子组件地找（假 React 的 children 不在 props 里，展开会丢）
@@ -2407,37 +3366,155 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
     allRaw(el.props?.children, ok, out); allRaw(el.children || [], ok, out)
     return out
   }
-  // 打开「筛选」菜单停在某一页（AssetOptions 的状态：开着、没点刷新、view），拿到菜单和 TplFacets 画出来的那一页
-  const menuOf = (v, page = '') => {
-    const box = { states: [true, false, page], at: 0 }
+  // 第二行文字索引：展开 AssetIndex 一层（IdxPop 不展开：触发按钮看 props.trigger，弹层里的项用 props.render 现画）
+  const idx = (v) => {
+    const tree = v.index.type(v.index.props)
+    const [left, right] = tree.children.flat()
+    const lk = left.children.flat().filter(Boolean), rk = right ? right.children.flat().filter(Boolean) : []
+    const pop = (k) => rk.find((el) => el.type === T.IdxPop && el.props.cls === k) || null
+    return { tree, left, right, rk, tabs: lk.filter((el) => el.type === 'button'), more: lk.find((el) => el.type === T.IdxPop) || null,
+      tone: rk.find((el) => el.props?.className === 'idx-tone') || null, cat: pop('cat'), style: pop('style'), reset: rk.find((el) => el.props?.className === 'idx-reset') || null }
+  }
+  const itemsOf = (p, close = () => {}) => p.props.render(close)
+  const trig = (p) => text(p.props.trigger.kids)
+  const dk = (b) => b.props['data-k']
+  // 打开右上角排序菜单（AssetOptions 的状态：开着、没点刷新）
+  const sortMenu = (v, patch = {}) => {
+    const box = { states: [true, false], at: 0 }
     let tree
     hookRun = box
-    try { tree = v.opts.type(v.opts.props) } finally { hookRun = null }
+    try { tree = v.opts.type({ ...v.opts.props, ...patch }) } finally { hookRun = null }
     const pres = tree.children.flat().find((el) => el && typeof el.type === 'function')
     const menu = pres.children[0]
-    const kids = menu.children.flat().filter(Boolean)
-    const fe = kids.find((el) => el.type === T.TplFacets)
-    return { box, tree, btn: tree.children[0], menu, kids, facets: fe ? fe.type(fe.props) : null }
+    const rf = tree.children.flat().find((el) => /\basset-refresh\b/.test(el?.props?.className || '')) || null
+    return { box, tree, btn: tree.children[0], menu, rf, kids: menu.children.flat().filter(Boolean) }
   }
+  const sortsOf = (m) => m.kids.filter((el) => el.type === 'button' && el.props['aria-pressed'] !== undefined)
+  const footOf = (m) => m.kids.find((el) => el.props?.className === 'ft')
   const navWith = (x) => { const n = navOf(); n.filters.templates = { q: '', sort: 'new', filter: '', cats: [], style: '', dark: '', ...x }; return n }
   {
-    // 窄栏（compact）：筛选芯片照样常驻在吸顶栏下面，不塞进菜单；菜单里是两级筛选（深浅 / 行业 / 风格）
-    // 所有初值 false 的状态都当成 true：窄栏 compact、菜单开着
+    // 窄栏宽栏一样：吸顶栏只有页签 + 搜索 + 排序；第二行纯文字索引紧跟在吸顶栏下面（不吸顶、不进菜单）
+    // 所有初值 false 的状态都当成 true：窄栏 compact
     const narrow = view(navOf(), { states: new Proxy([], { set: (a, k, v) => { a[k] = v === false ? true : v; return true } }) })
     const at = narrow.kids.indexOf(narrow.bar)
-    check('窄栏也常驻类型筛选条：紧跟吸顶栏、不进图标菜单，菜单只放筛选', narrow.bar.props.className.includes('compact') && narrow.kids[at + 1] === narrow.inline &&
-      !!findEl(narrow.inline, (el) => el.props?.className === 'ddp-swf1') && !('chips' in narrow.opts.props) && !!narrow.opts.props.facets && narrow.opts.props.compact === true)
+    check('窄栏也常驻文字索引：紧跟吸顶栏，不进排序菜单；排序按钮只管排序和刷新', narrow.bar.props.className.includes('compact') && narrow.kids[at + 1] === narrow.index &&
+      !findRaw(narrow.bar, (el) => el.type === T.AssetIndex) && ['facets', 'compact', 'badge', 'changed', 'chips'].every((k) => !(k in narrow.opts.props)))
     const wide = view(navOf())
-    check('宽栏同样：吸顶栏下面一条筛选芯片，吸顶栏里没有', !wide.bar.props.className.includes('compact') && !!wide.inline && !findEl(wide.bar, (el) => el.props?.className === 'asset-inline-filters'))
+    check('宽栏同样：吸顶栏下面一条文字索引；旧的胶囊墙、已选条件芯片、两级筛选菜单都没了', !wide.bar.props.className.includes('compact') && wide.kids[wide.kids.indexOf(wide.bar) + 1] === wide.index &&
+      !findRaw([wide.kids, wide.index.type(wide.index.props)], (el) => /ddp-swf|asset-inline-filters|asset-active|asset-facets|asset-chip/.test(el.props?.className || '')))
     check('模板搜索框占位带例子，读屏名称仍是「搜索模板」', wide.input.props.placeholder === T.ZH.tplSearchHint && wide.input.props['aria-label'] === '搜索模板')
-    const chips = findEl(wide.inline, (el) => el.props?.className === 'ddp-swf1').children.flat()
-    check('筛选芯片是中性胶囊：不再一类一个颜色（没有 --c）', chips.length > 3 && chips.every((b) => !b.props.style))
+    const x = idx(wide)
+    const web = x.tabs.find((b) => dk(b) === 'web')
+    check('索引左边：一组纯文字页签「全部 + 目录里有的类型」（按整个目录的套数排、同数按词表顺序；读屏名「类型」），只有选中的那个后面跟数量；不按类着色',
+      x.tree.props.role === 'group' && x.tree.props['aria-label'] === '筛选' && x.left.props['aria-label'] === '类型' &&
+      x.tabs.map(dk).join() === ',web,miniprogram,slides,desktop,embedded' && !x.more &&
+      text(x.tabs[0]) === '全部6' && x.tabs[0].props.className === 'idx-tab on' && x.tabs[0].props['aria-pressed'] === true &&
+      x.tabs.slice(1).every((b) => b.props.className === 'idx-tab' && b.props['aria-pressed'] === false && text(b) === t(T.KIND_KEY[dk(b)])) &&
+      web.props['aria-label'] === '网页（2）' && x.tabs.every((b) => !b.props.style && b.props.type === 'button'), x.tabs.map((b) => dk(b) + ':' + text(b)).join())
+    check('索引右边：只有「行业 ▾」+「风格 ▾」（☀ / ☾ 深浅开关删了，不再被当成设计台的主题开关），没有重复的「全部」，没条件时没有「重置」',
+      x.rk.map((el) => el.props.className || el.props.cls).join() === 'cat,style' && !x.tone && !x.reset && trig(x.cat) === '行业' && trig(x.style) === '风格' &&
+      !text(x.right).includes('全部'))
+    const nav = navOf()
+    idx(view(nav)).tabs.find((b) => dk(b) === 'web').props.onClick()
+    const y = idx(view(nav))
+    const on = y.tabs.find((b) => dk(b) === 'web')
+    on.props.onClick()
+    check('点一个类型：它加粗带数量，「全部」不再带数；再点当前那个不变；有条件了右边出「重置」', nav.filters.templates.filter === 'web' &&
+      on.props.className === 'idx-tab on' && text(on) === '网页2' && text(y.tabs[0]) === '全部' && y.tabs[0].props['aria-pressed'] === false && !!y.reset && text(y.reset) === '重置')
   }
   {
-    // 无搜索无条件：没有精选区，网格直接接在筛选芯片下面，按最新排；排序只剩「最新」一种，菜单里不列排序、按钮只叫「筛选」
+    // 默认 580 侧栏：搜索收成 🔍，顶栏一行「页签 …… 🔍 ☰ ↻」；点 🔍 原位展开浮层（盖住第一行，页签和三颗圆钮 inert），Esc / × 收起并清空，失焦没词收回，有词一直开着
+    const narrowBox = () => ({ states: new Proxy([], { set: (a, k, v) => { a[k] = v === false ? true : v; return true } }), at: 0 })
+    const box = narrowBox(), nav = navOf()
+    let v = view(nav, box)
+    const kidsOf = (bar) => bar.children.flat().filter(Boolean)
+    const qbtnOf = (bar) => kidsOf(bar).find((el) => el.type === 'button' && /\basset-qbtn\b/.test(el.props.className || '')) || null
+    const labelOf = (bar) => kidsOf(bar).find((el) => el.type === 'label')
+    let k = kidsOf(v.bar), qb = qbtnOf(v.bar), lb = labelOf(v.bar)
+    check('窄栏（compact）：顶栏仍是一行，顺序「页签 / 搜索浮层 / 🔍 / 排序刷新」；🔍 是 34px 圆钮，提示「搜索模板」+ 快捷键 /，读屏名「搜索模板」',
+      v.bar.props.className === 'ddp-mkbar compact' && k.length === 4 && k[1] === lb && k[2] === qb && k[3] === v.opts &&
+      qb.props.className === 'ddp-btn dd-bt ghost asset-qbtn' && qb.props['data-tip'] === '搜索模板' && qb.props['data-tip-k'] === '/' && qb.props['aria-keyshortcuts'] === '/' &&
+      qb.props['aria-label'] === '搜索模板' && qb.children[0].type === T.KIND_ICON.search, v.bar.props.className)
+    const lk = lb.children.flat().filter(Boolean)
+    const x = lk.find((el) => el.type === 'button'), kbd = lk.find((el) => el.type === 'kbd')
+    check('浮层里：放大镜 + 输入框 + Esc 键帽（读屏不念）+ ×（读屏名「收起搜索」）；Esc 拦在浮层上（输入框和 × 上按都只收搜索）；宽栏行内搜索没有这些', !!x && x.props.className === 'mkq-x' && x.props['aria-label'] === '收起搜索' &&
+      !!kbd && text(kbd) === 'Esc' && kbd.props['aria-hidden'] === true && lk[1] === v.input && typeof lb.props.onKeyDown === 'function' &&
+      (() => { const w = view(navOf()); const wk = labelOf(w.bar).children.flat().filter(Boolean); return !qbtnOf(w.bar) && wk.length === 2 && !labelOf(w.bar).props.onKeyDown && !labelOf(w.bar).props.onBlur })())
+    qb.props.onClick()
+    v = view(nav, box)
+    k = kidsOf(v.bar)
+    check('点 🔍：同一行原位展开（.searching，不多出一行）；开着时页签、🔍、排序刷新都 inert（直接写 DOM，React 18 也生效）', v.bar.props.className === 'ddp-mkbar compact searching' && k.length === 4 &&
+      src.includes("if (bar) for (const el of bar.children) if (!el.classList.contains('mkq')) el.inert = qOpen") && src.includes('}, [qOpen, compact, tab])'), v.bar.props.className)
+    let stopped = 0, prevented = 0
+    const esc = { key: 'Escape', defaultPrevented: false, nativeEvent: {}, preventDefault() { prevented++ }, stopPropagation() { stopped++ } }
+    v.input.props.onChange({ target: { value: '咖啡' } })
+    v = view(nav, box)
+    const xq = labelOf(v.bar).children.flat().filter(Boolean).find((el) => el.type === 'button')
+    labelOf(v.bar).props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null })
+    v = view(nav, box)
+    const keep = v.bar.props.className.includes('searching') && nav.filters.templates.q === '咖啡' && xq.props['aria-label'] === '清空并收起搜索'
+    labelOf(v.bar).props.onKeyDown(esc)
+    v = view(nav, box)
+    check('有搜索词时失焦也一直开着（× 读「清空并收起搜索」）；输入框里按 Esc：拦住不冒泡（不关整页）、清空搜索词、收起回 🔍', keep && stopped === 1 && prevented === 1 && nav.filters.templates.q === '' &&
+      v.bar.props.className === 'ddp-mkbar compact', JSON.stringify({ keep, stopped, q: nav.filters.templates.q }))
+    qbtnOf(v.bar).props.onClick()
+    v = view(nav, box)
+    const opened = v.bar.props.className.includes('searching')
+    labelOf(v.bar).props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null })
+    v = view(nav, box)
+    const blurred = v.bar.props.className === 'ddp-mkbar compact'
+    qbtnOf(v.bar).props.onClick()
+    v = view(nav, box)
+    labelOf(v.bar).props.onBlur({ currentTarget: { contains: () => true }, relatedTarget: {} })
+    v = view(nav, box)
+    const inside = v.bar.props.className.includes('searching')
+    v.input.props.onChange({ target: { value: '书' } })
+    v = view(nav, box)
+    labelOf(v.bar).children.flat().filter(Boolean).find((el) => el.type === 'button').props.onClick()
+    v = view(nav, box)
+    check('没词时失焦收回 🔍；焦点挪到浮层里的 × 不算失焦；点 × 清空并收起', opened && blurred && inside && nav.filters.templates.q === '' && v.bar.props.className === 'ddp-mkbar compact',
+      JSON.stringify({ opened, blurred, inside, q: nav.filters.templates.q }))
+    let downPrevented = 0
+    labelOf(v.bar).props.onMouseDown({ target: { tagName: 'BUTTON' }, preventDefault() { downPrevented++ } })
+    labelOf(v.bar).props.onMouseDown({ target: { tagName: 'INPUT' }, preventDefault() { downPrevented++ } })
+    labelOf(v.bar).props.onFocus()
+    v = view(nav, box)
+    const focusOpens = v.bar.props.className.includes('searching')
+    v = view(nav, box, catalog, 'styles')
+    check('浮层里按住图标 / 空白 / × 不先失焦（输入框本身照常）；焦点进来记成展开；没搜索词时换页签浮层干净收起', downPrevented === 1 && focusOpens && v.bar.props.className === 'ddp-mkbar compact' &&
+      qbtnOf(v.bar).props['data-tip'] === '搜索风格', JSON.stringify({ downPrevented, focusOpens, cls: v.bar.props.className }))
+    v = view(navWith({ q: '咖啡' }), narrowBox())
+    check('窄栏带着搜索词进来（比如从别的页签带过来）：浮层直接开着，搜索词一直看得见', v.bar.props.className === 'ddp-mkbar compact searching' && v.input.props.value === '咖啡')
+    const ab = src.slice(src.indexOf('function AssetBrowser'), src.indexOf('function libraryNavigation'))
+    check('按 / 打开搜索：焦点在素材库里（或刚点过素材库、焦点落在 body），不在输入框 / 可编辑区，没开详情、菜单、对话框；宽栏直接聚焦行内搜索框',
+      ab.includes("if (e.key !== '/' || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return") &&
+      ab.includes("ae.closest('input,textarea,select,iframe,[contenteditable]:not([contenteditable=false])')") && ab.includes(".querySelector('.ddp-qview,dialog[open],[aria-modal=true],.dd-sheet:not([inert] *),.ddp-menu:not(.dd-pres.out *),.dd-pal,.ddp-newsheet')") &&
+      ab.includes("document.addEventListener('pointerdown', down, true)") && ab.includes("if (!compact || qOpen) { input?.focus({ preventScroll: true }); return }") &&
+      ab.includes("barEl('.asset-qbtn')?.focus({ preventScroll: true })") && ab.includes("barEl('.mkq input')?.focus({ preventScroll: true })"))
+    check('收紧 / 换行跟着量的结果走：.tight 去掉页签图标，.tighter 再收没选中的数字，.wrap 🔍 ☰ ↻ 一起挪到上一行靠右、文件夹页签独占贴着纸的最下一行、浮层只盖上面那行',
+      ab.includes("(compact && tight ? ' tight' : '') + (compact && tight > 1 ? ' tighter' : '') + (compact && tight > 2 ? ' wrap' : '')") &&
+      ab.includes("const lvl = next ? assetBarTight({ w, segW, tightW, tighterW, optsW, gap, was: tightWas.current }) : 0") && ab.includes("cl.remove('tight', 'tighter')") &&
+      /\.ddp \.ddp-assetbrowser>\.ddp-mkbar\.tight>\.ddp-assetseg\.ddp-assetseg>button svg\{display:none\}/.test(T.STYLE) &&
+      /\.ddp \.ddp-assetbrowser>\.ddp-mkbar\.tighter>\.ddp-assetseg\.ddp-assetseg>button:not\(\.on\) small\{display:none\}/.test(T.STYLE) &&
+      /\.ddp \.ddp-assetbrowser>\.ddp-mkbar\.wrap\{display:grid;grid-template-columns:minmax\(0,1fr\) auto auto;gap:8px 6px\}/.test(T.STYLE) &&
+      /\.wrap>\.ddp-assetseg\{grid-column:1\/-1;grid-row:2;/.test(T.STYLE) && /\.wrap>\.asset-qbtn\{grid-column:2;grid-row:1\}/.test(T.STYLE) && /\.wrap>\.asset-options\{grid-column:3;grid-row:1\}/.test(T.STYLE) &&
+      /\.ddp \.ddp-assetbrowser>\.ddp-mkbar\.wrap>\.mkq\{top:0;bottom:auto;height:32px\}/.test(T.STYLE))
+    check('浮层样式：原位盖住整行（上下各让出一点、和页签字中线对齐）、从右往左 scaleX 展开（220ms cubic-bezier(.22,1,.36,1)）、收起时 visibility 延后（Tab 进不去）；开着时底下淡出；三颗 30px 纯图标钮一个样（不装底、悬停才铺浅底）；排序换了默认带 5px 强调色小点；减少动效不缩放',
+      /\.ddp \.ddp-assetbrowser>\.ddp-mkbar\.compact>\.mkq\{position:absolute;inset:6px 0 2px;[^}]*background:var\(--dd-paper\);[^}]*transform:scaleX\(\.92\);transform-origin:right center;[^}]*transform \.22s cubic-bezier\(\.22,1,\.36,1\)[^}]*visibility 0s linear \.22s\}/.test(T.STYLE) &&
+      /\.compact\.searching>\.mkq\{opacity:1;visibility:visible;pointer-events:auto;transform:none;transition-delay:0s\}/.test(T.STYLE) &&
+      /\.compact\.searching>:not\(\.mkq\)\{opacity:0;pointer-events:none;/.test(T.STYLE) && /\.ddp \.ddp-assetbrowser>\.ddp-mkbar\.compact>\.asset-options\{flex:none;margin-left:0\}/.test(T.STYLE) &&
+      /\.ddp-btn:is\(\.asset-qbtn,\.asset-sortbtn,\.asset-refresh\)\{position:relative;flex:none;justify-content:center;width:30px;height:30px;padding:0;gap:0;border-radius:8px;background:transparent;box-shadow:none;color:var\(--dd-chrome-fg\);/.test(T.STYLE) &&
+      /\.ddp \.ddp-mkbar \.asset-options\{display:flex;align-items:center;gap:2px\}/.test(T.STYLE) && /\.ddp \.ddp-assetbrowser>\.ddp-mkbar>:is\(\.asset-qbtn,\.asset-options\)\{align-self:end;margin-bottom:2px\}/.test(T.STYLE) &&
+      /\.asset-sortbtn\.dot::after\{[^}]*width:5px;height:5px;border-radius:50%;background:var\(--dd-acc\)\}/.test(T.STYLE) &&
+      /@media \(prefers-reduced-motion:reduce\)\{\.ddp \.ddp-assetbrowser>\.ddp-mkbar\.compact>\.mkq,[^}]*\{transform:none\}\}/.test(T.STYLE) &&
+      /\.ddp-lib>\.bd:has\(>\.ddp-assetbrowser>\.ddp-mkbar\.wrap\)\{scroll-padding-top:96px\}/.test(T.STYLE) && !/ddp-mkbar\.compact\)\{scroll-padding-top/.test(T.STYLE) &&
+      T.ZH.qClose === '收起搜索' && T.EN.qClose === 'Close search' && T.ZH.qClear === '清空并收起搜索' && T.EN.qClear === 'Clear and close search')
+  }
+  {
+    // 无搜索无条件：没有精选区，网格直接接在文字索引下面，按最新排（精品模板先浮到最前）；排序只剩「最新」一种
     const v = view(navOf())
-    check('无搜索无筛选：网格按上架时间新的在前（精选不置顶），排序只有「最新」', v.market.props.list.map((e) => e.id).join() === 'books,cafe,admin,pitch,ha,happy' &&
-      !('featured' in v.market.props) && !v.market.props.found && v.opts.props.sorts.map(([k]) => k).join() === 'new' && v.opts.props.sort === 'new' && v.opts.props.badge === 0 && !v.opts.props.changed,
+    check('无搜索无筛选：精品模板（新目录 featured ≤ 15 套）浮到最前，其余按上架时间新的在前，排序只有「最新」', v.market.props.list.map((e) => e.id).join() === 'cafe,admin,books,pitch,ha,happy' &&
+      !('featured' in v.market.props) && !v.market.props.found && v.opts.props.sorts.map(([k]) => k).join() === 'new' && v.opts.props.sort === 'new',
       JSON.stringify({ list: v.market.props.list.map((e) => e.id), sorts: v.opts.props.sorts }))
     const tree = v.market.type(v.market.props)
     const secs = allRaw(tree, (el) => el.type === 'section')
@@ -2446,34 +3523,55 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
       !text(tree).includes('精选') && !text(tree).includes('全部模板'), text(tree).slice(0, 40))
     const cards = allRaw(tree, (el) => el.type?.name === 'AssetCard')
     const cafe = cards.find((c) => c.props.id === 'cafe'), books = cards.find((c) => c.props.id === 'books')
-    const dots = (c) => { const d = findRaw(c.props.extra, (el) => el.props?.className === 'asset-dots'); return d ? d.children.flat().map((i) => i.props.style.background) : [] }
-    check('卡片副行「类型、行业、屏数」，不写许可和作者；要署名的另挂「署」小标', cafe.props.meta === '小程序，餐饮，3 屏' && !cafe.props.tag &&
-      books.props.meta === '网页，零售电商，1 页' && books.props.tag?.type === 'abbr' && text(books.props.tag) === '署' && books.props.tag.props.title === '可商用，要署名', `${cafe.props.meta} / ${books.props.meta}`)
-    check('卡片配色点最多 4 个、只认合法色值；精选卡也不贴「精选」角标', dots(cafe).join() === '#fff8f0,#2b1d14,#c2410c' &&
-      cards.every((c) => !findRaw(c.props.extra, (el) => el.props?.className === 'asset-pick')) && !('hidePick' in cafe.props), dots(cafe).join())
+    check('模板卡第二行是一句「行业 类型」，卡上不写屏数；要署名的在第一行右边挂「署」（读屏念全称，没有系统 title）', cafe.props.meta === '餐饮 小程序' && !('count' in cafe.props) && !cafe.props.tag &&
+      books.props.meta === '零售电商 网页' && !('count' in books.props) && books.props.tag?.length === 1 && books.props.tag[0].type === 'abbr' && text(books.props.tag[0]) === '署' &&
+      books.props.tag[0].props['aria-label'] === '可商用，要署名' && !('title' in books.props.tag[0].props) && !/[0-9] 屏|[0-9] 页/.test(text(cafe.type(cafe.props))), `${cafe.props.meta} / ${books.props.meta}`)
+    check('精品卡标题旁一枚金色「精品」小方标，普通卡没有；封面里不压任何角标（没有 asset-mark / 配色点 / 旧精选角标）', cafe.props.mark?.props.className === 'tpl-cur' && text(cafe.props.mark) === '精品' && !books.props.mark &&
+      cards.filter((c) => c.props.mark).map((c) => c.props.id).join() === 'cafe,admin' && cards.every((c) => !c.props.extra && !(c.props.tag || []).some((el) => el.props?.className === 'tpl-live')) &&
+      !/asset-mark|asset-dots|asset-pick/.test(src) && !('hidePick' in cafe.props))
+    check('画廊卡：列表里统一中性灰展台（不按模板颜色染、不传 tint），不渲染多余首字头像', cafe.props.gallery === true && !('tint' in cafe.props) &&
+      books.props.gallery === true && !('tint' in books.props) && !('mono' in cafe.props) && cafe.type(cafe.props).props.className === 'ddp-assetcard gallery' && !cafe.type(cafe.props).props.style, JSON.stringify([cafe.props.gallery, cafe.props.tint]))
     const sTree = view(navWith({ q: '咖啡' })).market
     const sCards = allRaw(sTree.type(sTree.props), (el) => el.type?.name === 'AssetCard')
     check('搜索结果里的精选卡同样没有「精选」角标', sCards.length === 2 && sCards.every((c) => !findRaw(c.props.extra, (el) => el.props?.className === 'asset-pick')))
     check('模板卡片不再直接渲染「用这个开始」按钮（点卡片先预览再开始）', !findEl(cafe, (el) => el.type === 'button' && el.props.className === 'put'))
     check('精选相关文案和排序名都删干净了', ['tplPickBadge', 'tplFeatured', 'tplAll', 'tplTotal', 'mkSortFeatured'].every((k) => !(k in T.ZH) && !(k in T.EN)) &&
       T.ZH.mkSortDefault === '默认' && T.EN.mkSortDefault === 'Default' && !/featured/i.test(src.slice(src.indexOf('function marketCard'), src.indexOf('function libraryNavigation'))))
-    const m = menuOf(v)
-    check('没得换排序：菜单里不列排序区，按钮显示「筛选」（不是「筛选与排序」）', text(m.btn).includes('筛选') && !text(m.btn).includes('排序') && m.btn.props['aria-label'].startsWith('筛选') &&
-      !m.kids.some((el) => el.props?.className === 'asset-fh') && !m.kids.some((el) => el.props?.['aria-pressed'] !== undefined && el.type === 'button'), text(m.btn))
+    const m = sortMenu(v)
+    const ft = footOf(m)
+    check('排序按钮：34px 纯图标圆钮（只有排序图标，不写排序名、没有 ▾，不叫「筛选」「目录」），悬停提示和读屏名都是「排序：最新」；默认排序没有小点；菜单只列「最新」，底行一句目录时间、不再藏刷新',
+      m.btn.children.flat().length === 1 && m.btn.children[0].type === T.KIND_ICON.sortBy && text(m.btn) === '' && m.btn.props['aria-label'] === '排序：最新' && m.btn.props['data-tip'] === '排序：最新' &&
+      m.btn.props.className === 'ddp-btn dd-bt ghost asset-sortbtn sel' && v.opts.props.def === 'new' && m.btn.props['aria-haspopup'] === 'dialog' &&
+      !/筛选|目录/.test(text(m.btn)) && m.menu.props.className === 'ddp-menu asset-sortmenu' && m.menu.props['aria-label'] === '排序' && sortsOf(m).map(text).join() === '最新' && sortsOf(m)[0].props['aria-pressed'] === true &&
+      !ft && !m.kids.some((el) => el?.type === 'button' && !sortsOf(m).includes(el)) && !('mkSortRefresh' in T.ZH) && !('mkSortRefresh' in T.EN), text(m.btn))
+    const mAt = sortMenu(v, { catalog: { d: { keys: true, at: Date.now() - 3 * 60000, designs: [], systems: [] }, busy: false, load: () => {} } })
+    check('排序菜单底行：只有一句安静的目录更新时间（role=status），没有按钮', /^目录更新于 3 分钟/.test(text(footOf(mAt))) && footOf(mAt).children.flat().every((el) => el.type === 'span' && el.props.role === 'status'), text(footOf(mAt)))
+    // 右上独立刷新圆钮：紧挨排序按钮、只有图标 ↻；悬停提示「刷新目录」；点了 catalog.load(true)，刷新中转圈、aria-busy，再点不重发
+    const loads = []
+    const rfIdle = sortMenu(v, { catalog: { d: { keys: true, at: Date.now() - 3 * 60000, designs: [], systems: [] }, busy: false, load: (x) => loads.push(x) } }).rf
+    const rfBusy = sortMenu(v, { catalog: { d: { keys: true, designs: [], systems: [] }, busy: true, load: (x) => loads.push(x) } }).rf
+    rfIdle.props.onClick(); rfBusy.props.onClick()
+    check('右上独立刷新圆钮（不藏在排序菜单里）：只有 ↻ 图标，提示「刷新目录」+ 目录更新时间；点了刷新；刷新中转圈、aria-busy、再点不重发',
+      !!rfIdle && rfIdle.type === 'button' && rfIdle.props.className === 'ddp-btn dd-bt ghost asset-refresh' && rfIdle.children.flat().length === 1 && rfIdle.children[0].type === T.KIND_ICON.refresh &&
+      rfIdle.props['data-tip'] === '刷新目录' && /^目录更新于 3 分钟/.test(rfIdle.props['data-tip-d'] || '') && rfIdle.props['aria-disabled'] === false &&
+      rfBusy.props.className === 'ddp-btn dd-bt ghost asset-refresh busy' && rfBusy.props['aria-busy'] === true && rfBusy.props['aria-disabled'] === true && rfBusy.props['data-tip'] === '正在更新…' &&
+      loads.join() === 'true' && T.ZH.mkRefreshCat === '刷新目录' && T.EN.mkRefreshCat === 'Refresh catalog',
+      JSON.stringify({ idle: rfIdle?.props, loads }))
   }
   {
     // 有搜索词：默认最相关、显示「找到 N 套」；手动改过排序就按手动的，清空搜索后下次再搜还是最相关
     const nav = navWith({ q: '咖啡' })
     let v = view(nav)
-    check('有搜索词：多出「最相关」并默认选它，按相关度排，顶上「找到 N 套模板」', v.opts.props.sorts.map(([k]) => k).join() === 'relevance,new' && v.opts.props.sort === 'relevance' &&
-      v.market.props.list.map((e) => e.id).join() === 'cafe,books' && v.market.props.found === '找到 2 套模板' && !v.opts.props.changed)
-    const m = menuOf(v)
-    const sortBtns = m.kids.filter((el) => el.type === 'button' && el.props['aria-pressed'] !== undefined)
-    check('有搜索词时菜单显示排序区「最相关 / 最新」，按钮叫「筛选与排序」', text(m.btn).includes('筛选与排序') && m.kids.some((el) => el.props?.className === 'asset-fh' && text(el) === '排序') &&
-      sortBtns.map(text).join() === '最相关,最新' && sortBtns[0].props['aria-pressed'] === true, sortBtns.map(text).join())
-    v.opts.props.setSort('new')
+    check('有搜索词：多出「最相关」并默认选它，按相关度排，不再多占一行「找到 N 套模板」', v.opts.props.sorts.map(([k]) => k).join() === 'relevance,new' && v.opts.props.sort === 'relevance' &&
+      v.market.props.list.map((e) => e.id).join() === 'cafe,books' && !v.market.props.found)
+    const m = sortMenu(v)
+    check('有搜索词时排序菜单「最相关 / 最新」，圆钮提示和读屏名「排序：最相关」（默认，没有小点）', text(m.btn) === '' && m.btn.props['aria-label'] === '排序：最相关' && m.btn.props['data-tip'] === '排序：最相关' &&
+      v.opts.props.def === 'relevance' && !/\bdot\b/.test(m.btn.props.className) &&
+      sortsOf(m).map(text).join() === '最相关,最新' && sortsOf(m)[0].props['aria-pressed'] === true, sortsOf(m).map(text).join())
+    sortsOf(m)[1].props.onClick()
+    check('排序菜单点一项：换排序并收起', nav.filters.templates.sort === 'new' && nav.filters.templates.sorted === true && m.box.states[0] === false)
     v = view(nav)
-    const manual = v.opts.props.sort === 'new' && v.market.props.list.map((e) => e.id).join() === 'books,cafe' && v.opts.props.changed
+    const manual = v.opts.props.sort === 'new' && v.market.props.list.map((e) => e.id).join() === 'cafe,books'
     v.input.props.onChange({ target: { value: '' } })
     v = view(nav)
     const cleared = v.opts.props.sort === 'new' && !v.opts.props.sorts.some(([k]) => k === 'relevance')
@@ -2482,7 +3580,7 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
     check('搜索时手动改了排序就照手动的；清空搜索不留「最相关」，下次再搜又默认最相关', manual && cleared && v.opts.props.sort === 'relevance', JSON.stringify({ manual, cleared, sort: v.opts.props.sort }))
     nav.filters.templates = { q: '', sort: 'updated', filter: '' } // 旧版留下的「最近更新」、没有新字段
     v = view(nav)
-    check('旧导航状态（sort=updated、没有 cats 等字段）回落到最新，不报错', v.opts.props.sort === 'new' && v.opts.props.badge === 0 && !!v.market)
+    check('旧导航状态（sort=updated、没有 cats 等字段）回落到最新，不报错', v.opts.props.sort === 'new' && !!v.index && !idx(v).reset && !!v.market)
     nav.filters.templates = { q: '', sort: 'featured', filter: '' } // 旧版留下的「推荐」
     v = view(nav)
     check('旧导航状态 sort=featured 也回落到最新', v.opts.props.sort === 'new' && v.opts.props.sorts.some(([k]) => k === v.opts.props.sort))
@@ -2491,19 +3589,33 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
       [...rs].sort(T.marketSort('relevance')).map((r) => r.item.id).join() === 'b,a,c' && [...rs].sort(T.marketSort('featured')).map((r) => r.item.id).join() === 'c,b,a')
   }
   {
-    // 风格页签：原来的「推荐」其实是 showcase.json 的手工顺序，改叫「默认」，行为不变；各页签默认排序不同，切页签不落空
+    // 四个页签右上都是同一个排序按钮：风格 / 组件「默认 / 名称」，模板 / 设计规范「最新」（搜了加「最相关」）；各页签默认排序不同，切页签不落空
     const nav = navOf()
     let v = view(nav, null, catalog, 'styles')
     check('风格页签排序「默认 / 名称」，默认选「默认」，导航状态记 default', v.opts.props.sorts.map(([k]) => k).join() === 'default,name' && v.opts.props.sort === 'default' &&
-      nav.filters.styles.sort === 'default' && v.opts.props.sorts[0][1] === 'mkSortDefault' && !v.opts.props.changed)
+      nav.filters.styles.sort === 'default' && v.opts.props.sorts[0][1] === 'mkSortDefault' && v.opts.props.sorts[1][1] === 'sortName')
     nav.filters.styles.sort = 'featured' // 旧版留下的
     v = view(nav, null, catalog, 'styles')
     check('风格页签旧状态 sort=featured 回落到「默认」', v.opts.props.sort === 'default')
+    const comp = view(navOf(), null, catalog, 'components')
+    const cm = sortMenu(comp, { local: T.makeT({})('mtBuiltin', { n: 12 }) })
+    check('组件页签也有排序按钮（不再藏起来）：「默认 / 名称」，圆钮提示「排序：默认」；底行只写「本地内置 12 个组件」；本地内置没有刷新圆钮',
+      comp.opts.props.sorts.map(([k]) => k).join() === 'default,name' && comp.opts.props.sort === 'default' && comp.opts.props.catalog === null &&
+      text(cm.btn) === '' && sortsOf(cm).map(text).join() === '默认,名称' && text(footOf(cm)) === '本地内置 12 个组件' &&
+      !cm.rf && cm.btn.props['data-tip'] === '排序：默认', text(footOf(cm)))
+    const byName = sortMenu(comp, { sort: 'name' })
+    check('换成非默认排序（组件按名称）：圆钮带 .dot 小点，提示和读屏名跟着变成「排序：名称」；默认那项不带点',
+      comp.opts.props.def === 'default' && byName.btn.props.className === 'ddp-btn dd-bt ghost asset-sortbtn dot sel' && byName.btn.props['aria-label'] === '排序：名称' &&
+      byName.btn.props['data-tip'] === '排序：名称' && !/\bdot\b/.test(cm.btn.props.className), byName.btn.props.className)
+    check('组件页签底行文案接本地组件数；英文单复数', src.includes("local: tab === 'components' && motion.list ? t('mtBuiltin', { n: motion.list.length }) : ''") &&
+      tE('mtBuiltin', { n: 1 }) === '1 built-in component' && tE('mtBuiltin', { n: 3 }) === '3 built-in components')
     const sys = view(navOf(), null, catalog, 'systems')
-    const sm = menuOf(sys)
-    check('设计规范没搜索：排序只有「最新」，不列排序，按钮读「目录」并只放刷新', sys.opts.props.sorts.map(([k]) => k).join() === 'new' && sys.opts.props.sort === 'new' &&
-      text(sm.btn).includes('目录') && !sm.kids.some((el) => el.type === 'button' && el.props['aria-pressed'] !== undefined) && sm.kids.some((el) => el.type === 'button' && text(el) === '刷新'), text(sm.btn))
-    check('各页签默认排序：风格 default，模板 / 设计规范 new', T.defaultSort('styles') === 'default' && T.defaultSort('templates') === 'new' && T.defaultSort('systems') === 'new')
+    const sm = sortMenu(sys)
+    check('设计规范没搜索：排序只有「最新」，圆钮读「排序：最新」（不再读「目录」），右边有独立刷新圆钮', sys.opts.props.sorts.map(([k]) => k).join() === 'new' && sys.opts.props.sort === 'new' &&
+      text(sm.btn) === '' && sm.btn.props['aria-label'] === '排序：最新' && !sm.btn.props['aria-label'].includes('目录') && sortsOf(sm).map(text).join() === '最新' && !!sm.rf && sm.rf.props['data-tip'] === '刷新目录', sm.btn.props['aria-label'])
+    check('各页签默认排序：风格 / 组件 default，模板 / 设计规范 new', T.defaultSort('styles') === 'default' && T.defaultSort('components') === 'default' && T.defaultSort('templates') === 'new' && T.defaultSort('systems') === 'new')
+    check('名称排序：风格按风格名、组件按组件名（中英文按当前语言）', /if \(sort === 'name' && \(tab === 'styles' \|\| tab === 'components'\)\) \{/.test(src) &&
+      src.includes("const nm = (r) => String((tab === 'styles' ? r.style : r.item)[lang === 'zh' ? 'zh' : 'en'] || '')"))
     // 搜不到：底下「到别的页签搜」把搜索词带过去，各自用自己的默认排序
     const miss = navWith({ q: 'zzz不存在' })
     v = view(miss)
@@ -2514,26 +3626,54 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
       view(miss, null, catalog, 'styles').opts.props.sort === 'default' && view(miss, null, catalog, 'systems').opts.props.sorts.some(([k]) => k === miss.filters.systems.sort), JSON.stringify(miss.filters))
   }
   {
-    // 叠加筛选：行业多选 + 深浅；0 个的芯片灰掉（正选着的不灰）；已选条件变成可删芯片；按钮带条件数
-    const nav = navWith({ cats: ['saas', 'home'], dark: 'dark' })
-    const v = view(nav)
-    const chips = findEl(v.inline, (el) => el.props?.className === 'ddp-swf1').children.flat()
-    const chip = (k) => chips.find((b) => b.props['data-k'] === k)
-    check('叠加条件后命中 0 的类型芯片灰掉，「全部类型」和有命中的不灰', chip('desktop').props.disabled === false && chip('embedded').props.disabled === false &&
-      chip('web').props.disabled === true && chip('').props.disabled === false && text(chip('')) === '全部类型2')
-    check('条件生效时显示「找到 2 套」，筛选按钮带 3 个条件', v.market.props.list.map((e) => e.id).sort().join() === 'admin,ha' &&
-      v.market.props.found === '找到 2 套模板' && v.opts.props.badge === 3)
-    const active = findEl(v.inline, (el) => el.props?.className === 'asset-active')
-    const btns = active.children.flat()
-    check('已选条件成了可删芯片：工具软件 ×、家居生活 ×、深色 ×，外加清除筛选', btns.map((b) => b.props['aria-label'] || text(b)).join('|') === '去掉「工具软件」|去掉「家居生活」|去掉「深色」|清除筛选',
-      btns.map((b) => b.props['aria-label'] || text(b)).join('|'))
-    btns[0].props.onClick({ currentTarget: { closest: () => null } })
-    check('点掉一个行业：只去掉它', nav.filters.templates.cats.join() === 'home' && nav.filters.templates.dark === 'dark')
-    btns[btns.length - 1].props.onClick({ currentTarget: { closest: () => null } })
-    check('清除筛选：行业、风格、深浅、类型全清，搜索词不动', nav.filters.templates.cats.length === 0 && !nav.filters.templates.style && !nav.filters.templates.dark && !nav.filters.templates.filter && nav.filters.templates.q === '')
+    // 四个页签第二行同一个样子：模板按类型、风格按气质（深浅看底色亮度）、组件按分类、设计规范按第一个行业（新）
+    const sysCat = { ...catalog, systems: [
+      { id: 's1', type: 'system', title: { zh: '甲', en: 'A' }, categories: ['saas', 'food'], added: '2026-01-01' },
+      { id: 's2', type: 'system', title: { zh: '乙', en: 'B' }, categories: ['saas'], added: '2026-02-01' },
+      { id: 's3', type: 'system', title: { zh: '丙', en: 'C' }, categories: ['food'], added: '2026-03-01' },
+      { id: 's4', type: 'system', title: { zh: '丁', en: 'D' }, categories: ['retail'], added: '2026-04-01' },
+      { id: 's5', type: 'system', title: { zh: '戊', en: 'E' }, added: '2026-05-01' }] }
+    const nav = navOf()
+    let v = view(nav, null, sysCat, 'systems')
+    let x = idx(v)
+    check('设计规范的索引按第一个行业分：多的在前、同数按词表顺序；读屏名「行业」；右边没有深浅 / 行业 / 风格', x.left.props['aria-label'] === '行业' &&
+      x.tabs.map((b) => dk(b) + ':' + (b.props['aria-label'] || '')).join() === ':全部（5）,saas:工具软件（2）,food:餐饮（1）,retail:零售电商（1）' && !x.right,
+      x.tabs.map((b) => dk(b) + ':' + b.props['aria-label']).join())
+    x.tabs.find((b) => dk(b) === 'saas').props.onClick()
+    v = view(nav, null, sysCat, 'systems')
+    x = idx(v)
+    check('设计规范选一个行业：只剩这个行业打头的，右边只有「重置」', v.market.props.list.map((e) => e.id).join() === 's2,s1' && x.rk.length === 1 && !!x.reset && !x.tone)
+    nav.filters.systems.filter = 'gone'
+    x = idx(view(nav, null, sysCat, 'systems'))
+    check('设计规范：选着的行业已不在目录里也留在行里（数量 0，可点「全部」回去）', x.tabs.map(dk).join() === ',saas,food,retail,gone' && text(x.tabs[4]) === 'gone0')
+    check('☀ / ☾ 深浅开关整个删掉（容易被当成设计台的主题开关）：没有 tone 状态、styleDark、idx-tone 样式和 fTone 文案', !('styleDark' in T) &&
+      !/idx-tone|toneTab|toneCtl|darkOf|styleDark/.test(src) && !('fTone' in T.ZH) && !('fTone' in T.EN) && !/tone/.test(T.AssetIndex.toString()))
+    check('风格的维度叫「气质」、组件叫「分类」', T.ZH.fMood === '气质' && T.ZH.fCat === '分类' && T.EN.fMood === 'Mood' && T.EN.fCat === 'Category')
   }
   {
-    // 两级筛选菜单：根页 3 行（深浅三段 / 行业入口 / 风格入口），点入口换子页；行业两列勾选列表多选，风格三色卡单选选完回根页
+    // 叠加筛选：类型 + 行业多选 + 风格；0 个的页签灰掉（正选着的不灰）；「重置」一次清空
+    const nav = navWith({ cats: ['saas', 'home'] })
+    const v = view(nav)
+    const x = idx(v)
+    const tab = (k) => x.tabs.find((b) => dk(b) === k)
+    check('叠加条件后命中 0 的类型页签灰掉（顺序不跟着条件变），「全部」和有命中的不灰', x.tabs.map(dk).join() === ',web,miniprogram,slides,desktop,embedded' && tab('desktop').props.disabled === false && tab('embedded').props.disabled === false &&
+      tab('web').props.disabled === true && tab('').props.disabled === false && text(tab('')) === '全部2')
+    check('条件生效时筛选命中 2 套（命中数在页签旁已显示，不再重复一行）', v.market.props.list.map((e) => e.id).sort().join() === 'admin,ha' && !v.market.props.found)
+    check('右边没有深浅开关，只有行业 / 风格 / 重置', !x.tone && x.rk.map((el) => el.props.className || el.props.cls).join() === 'cat,style,idx-reset')
+    check('「行业 ▾」选了两个：写「工具软件 +1」并加重，读屏名「行业：已选 2 项」', trig(x.cat) === '工具软件 +1' && x.cat.props.trigger.cls === 'idx-trig active' &&
+      x.cat.props.trigger.attrs['aria-label'] === '行业：已选 2 项' && x.cat.props.trigger.attrs['data-facet'] === 'industry', trig(x.cat))
+    itemsOf(x.cat).find((b) => dk(b) === 'saas').props.onClick()
+    check('行业弹层里点掉一个：只去掉它', nav.filters.templates.cats.join() === 'home')
+    nav.filters.templates.filter = 'embedded'; nav.filters.templates.style = 'tech'
+    const r = idx(view(nav)).reset
+    r.props.onClick({ currentTarget: { closest: () => null } })
+    check('「重置」：类型、行业、风格全清，搜索词不动', r.type === 'button' && nav.filters.templates.cats.length === 0 && !nav.filters.templates.style &&
+      !nav.filters.templates.filter && nav.filters.templates.q === '' && !idx(view(nav)).reset)
+    const legacy = view(navWith({ dark: 'dark' }))
+    check('旧导航状态里留着深浅（dark: dark）：不再起作用，照样列全部、不出「重置」', legacy.market.props.list.length === designs.length && !idx(legacy).reset && !legacy.market.props.found)
+  }
+  {
+    // 右边细分：行业多选勾选列表（停在弹层里方便多选）、风格三色条单选（选完收起）；数量都是叠上其他条件后的命中数
     // 多加几套让各行业 / 风格数量拉开：家居 3、宠物 3，其余 1；可爱 4、科技 2，其余 1
     const more = [
       D('bistro', { title: { zh: '猫咖', en: 'Cat cafe' }, categories: ['pets'], style: 'cute', added: '2026-06-01' }),
@@ -2541,129 +3681,164 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
       D('lamp', { title: { zh: '灯光', en: 'Lights' }, categories: ['home'], style: 'cute', dark: true, added: '2026-04-01' }),
     ]
     const cat2 = { ...catalog, designs: [...designs, ...more] }
-    const root = (nav) => { const v = view(nav, null, cat2); return { v, ...menuOf(v) } }
-    let r = root(navWith({}))
-    const rows = r.facets.children.flat().filter(Boolean)
-    const entry = (k) => rows.find((el) => el.props?.['data-facet'] === k)
-    const seg = findRaw(rows[0], (el) => el.props?.role === 'radiogroup')
-    check('根页只有 3 行：深浅三段开关、行业入口、风格入口（没选时都写「全部」，带 › 箭头）', rows.length === 3 && rows[0].props.className === 'frow' && !!seg &&
-      seg.children.flat().map(text).join('|') === '全部|浅色6|深色3' && entry('industry')?.props['aria-label'] === '行业：全部' && entry('style')?.props['aria-label'] === '风格：全部' &&
-      [entry('industry'), entry('style')].every((b) => b.type === 'button' && findRaw(b, (el) => el.type === T.KIND_ICON.chev)), rows.map((el) => el.props?.className).join())
-    check('根页不再有 38 颗胶囊墙：没有行业 / 风格按钮列表', !findRaw(r.facets, (el) => el.props?.className === 'asset-flist' || el.props?.className === 'asset-fcards'))
-    entry('industry').props.onClick()
-    check('点「行业」切到行业子页', r.box.states[2] === 'industry')
-    // 行业子页：按命中数降序（同数保原词表序），0 套的不列
-    r = root(navWith({}))
-    let sub = menuOf(r.v, 'industry')
-    const list = () => findRaw(sub.facets, (el) => el.props?.className === 'asset-flist')
-    const names = () => list().children.flat().map((b) => b.props['data-k'] + ':' + text(findRaw(b, (el) => el.type === 'em')))
-    check('行业子页：两列勾选列表，按数量降序、同数保原顺序', names().join() === 'home:3,pets:3,food:1,retail:1,saas:1,business:1' &&
-      list().children.flat().every((b) => b.type === 'button' && findRaw(b, (el) => el.props?.className === 'ck') && b.props['aria-pressed'] === false), names().join())
-    const head = findRaw(sub.facets, (el) => el.props?.className === 'asset-fhead')
-    const back = findRaw(head, (el) => el.props?.className === 'asset-fback')
-    check('行业子页顶栏：‹ 行业 返回（Esc 先点它），没选时没有「清除」', text(back) === '行业' && back.props['data-esc-back'] === '' && !!findRaw(back, (el) => el.type === T.KIND_ICON.back) &&
-      !findRaw(head, (el) => el.props?.className === 'lk') && !sub.kids.some((el) => el.type === 'button' && text(el) === '刷新'), text(head))
-    const nav = navWith({ dark: 'dark' })
-    r = root(nav); sub = menuOf(r.v, 'industry')
-    check('叠上深色：0 套的行业直接隐藏', names().join() === 'home:2,saas:1', names().join())
-    list().children.flat()[1].props.onClick()
-    check('点一行即时勾选，停在子页方便多选', nav.filters.templates.cats.join() === 'saas' && sub.box.states[2] === 'industry')
-    nav.filters.templates.cats = ['saas', 'food']
-    r = root(nav); sub = menuOf(r.v, 'industry')
-    check('已选中但 0 套的行业保留在末尾（方便取消），勾选态打勾', names().join() === 'home:2,saas:1,food:0' &&
-      list().children.flat().filter((b) => b.props['aria-pressed']).map((b) => b.props['data-k']).join() === 'saas,food' &&
-      list().children.flat().filter((b) => b.props['aria-pressed']).every((b) => findRaw(b, (el) => el.type === T.KIND_ICON.check)), names().join())
-    check('根页行业摘要：多选写「已选 N 项」', menuOf(r.v).facets.children.flat().find((el) => el?.props?.['data-facet'] === 'industry').props['aria-label'] === '行业：已选 2 项')
-    const clear = findRaw(findRaw(sub.facets, (el) => el.props?.className === 'asset-fhead'), (el) => el.props?.className === 'lk')
-    clear.props.onClick({ currentTarget: { parentElement: null } })
-    check('行业子页「清除」：清掉全部行业，深浅不动，仍停在子页', text(clear) === '清除' && nav.filters.templates.cats.length === 0 && nav.filters.templates.dark === 'dark' && sub.box.states[2] === 'industry')
+    const at = (nav) => idx(view(nav, null, cat2))
+    let x = at(navWith({}))
+    const names = (p) => itemsOf(p).map((b) => dk(b) + ':' + text(findRaw(b, (el) => el.type === 'em')))
+    check('行业弹层：两列勾选列表按数量降序、同数保原顺序；每行勾选框 + 名字 + 右对齐数量', names(x.cat).join() === 'home:3,pets:3,food:1,retail:1,saas:1,business:1' &&
+      x.cat.props.menuCls === 'checks' && x.cat.props.label === '行业' &&
+      itemsOf(x.cat).every((b) => b.type === 'button' && findRaw(b, (el) => el.props?.className === 'ck') && b.props['aria-pressed'] === false), names(x.cat).join())
+    const nav = navWith({ style: 'tech' })
+    x = at(nav)
+    check('叠上风格：0 套的行业直接隐藏', names(x.cat).join() === 'saas:1,home:1', names(x.cat).join())
+    let closed = 0
+    itemsOf(x.cat, () => closed++)[1].props.onClick()
+    check('点一行即时勾选，弹层不收（方便多选）', nav.filters.templates.cats.join() === 'home' && closed === 0)
+    nav.filters.templates.cats = ['home', 'food']
+    x = at(nav)
+    check('已选中但 0 套的行业保留在末尾（方便取消），勾选态打勾', names(x.cat).join() === 'saas:1,home:1,food:0' &&
+      itemsOf(x.cat).filter((b) => b.props['aria-pressed']).map(dk).join() === 'home,food' &&
+      itemsOf(x.cat).filter((b) => b.props['aria-pressed']).every((b) => findRaw(b, (el) => el.type === T.KIND_ICON.check)), names(x.cat).join())
     nav.filters.templates.cats = ['retail']
-    r = root(nav)
-    check('根页行业摘要：单选写行业名', menuOf(r.v).facets.children.flat().find((el) => el?.props?.['data-facet'] === 'industry').props['aria-label'] === '行业：零售电商')
-    // 风格子页：三色卡网格，降序，0 套隐藏，单选并自动回根页
-    nav.filters.templates = { q: '', sort: 'new', filter: '', cats: [], style: '', dark: '' }
-    r = root(nav); sub = menuOf(r.v, 'style')
-    const cards = () => findRaw(sub.facets, (el) => el.props?.className === 'asset-fcards').children.flat()
-    const cardIds = () => cards().map((b) => b.props['data-k'] + ':' + text(findRaw(b, (el) => el.type === 'em')))
-    const warm = T.STYLES.find((x) => x.id === 'warm')
-    const strip = (b) => findRaw(b, (el) => el.props?.className === 'sw').children.flat().map((i) => i.props.style.background)
-    check('风格子页：三色卡按数量降序（同数保自带风格顺序）', cardIds().join() === 'cute:4,tech:2,warm:1,editorial:1,swiss:1', cardIds().join())
-    check('每张色卡：上方 bg / primary / accent 三色条 + 名称 + 数量', cards().every((b) => strip(b).length === 3 && strip(b).every((c) => /^#[0-9a-f]{6}$/.test(c)) && !!findRaw(b, (el) => el.type === 'b')) &&
-      strip(cards().find((b) => b.props['data-k'] === 'warm')).join() === [warm.c.bg, warm.c.primary, warm.c.accent].map((c) => c.toLowerCase()).join(), strip(cards()[0]).join())
-    nav.filters.templates.dark = 'dark'
-    r = root(nav); sub = menuOf(r.v, 'style')
-    check('叠上深色：0 套的风格直接隐藏', cardIds().join() === 'tech:2,cute:1', cardIds().join())
-    cards()[0].props.onClick()
-    check('点一张色卡：选中这个风格并自动回根页', nav.filters.templates.style === 'tech' && sub.box.states[2] === '')
-    r = root(nav)
-    const stEntry = r.facets.children.flat().find((el) => el?.props?.['data-facet'] === 'style')
-    check('根页风格摘要：小色点 + 风格名', stEntry.props['aria-label'] === '风格：专业科技' && /^#[0-9a-f]{6}$/i.test(findRaw(stEntry, (el) => el.props?.className === 'dot')?.props.style.background || ''))
-    sub = menuOf(r.v, 'style')
-    const on = cards().find((b) => b.props['aria-pressed'])
-    check('风格子页：已选的打亮，有「清除」', on?.props['data-k'] === 'tech' && on.props.className.includes('on') && text(findRaw(sub.facets, (el) => el.props?.className === 'lk')) === '清除')
-    on.props.onClick()
-    check('再点已选风格就取消，同样回根页', nav.filters.templates.style === '' && sub.box.states[2] === '')
-    // 叠到一个都不剩：风格入口灰掉；子页给一句说明
-    nav.filters.templates = { q: '', sort: 'new', filter: '', cats: ['food'], style: '', dark: 'dark' }
-    r = root(nav)
-    check('叠上其他条件后风格一个不剩：根页风格入口灰掉', r.facets.children.flat().find((el) => el?.props?.['data-facet'] === 'style').props.disabled === true)
-    check('子页没得选时给一句说明', text(findRaw(menuOf(r.v, 'style').facets, (el) => el.props?.className === 'asset-fnone')) === T.ZH.fNone)
-    // 深浅：0 套的灰掉，正选着的能点掉
-    nav.filters.templates = { q: '', sort: 'new', filter: '', cats: ['saas'], style: '', dark: 'dark' }
-    r = root(nav)
-    const tones = findRaw(r.facets, (el) => el.props?.role === 'radiogroup').children.flat()
-    check('深浅三段：当前深色选中，浅色 0 套灰掉', tones.map((b) => b.props['aria-checked']).join() === 'false,false,true' && tones[1].props.disabled === true && text(tones[2]) === '深色1')
-    tones[2].props.onClick()
-    check('正选着的深浅再点一下就取消', nav.filters.templates.dark === '')
+    x = at(nav)
+    check('「行业 ▾」单选写行业名', trig(x.cat) === '零售电商' && x.cat.props.trigger.attrs['aria-label'] === '行业：零售电商')
+    // 风格：三色条，降序，0 套隐藏，单选并收起
+    nav.filters.templates = { q: '', sort: 'new', filter: '', cats: [], style: '' }
+    x = at(nav)
+    const ids = (p) => itemsOf(p).map((b) => dk(b) + ':' + text(findRaw(b, (el) => el.type === 'em')))
+    const warm = T.STYLES.find((s) => s.id === 'warm')
+    const strip = (b) => findRaw(b, (el) => el.props?.className === 'sw3').children.flat().map((i) => i.props.style.background)
+    check('风格弹层：按数量降序（同数保自带风格顺序）', ids(x.style).join() === 'cute:4,tech:2,warm:1,editorial:1,swiss:1' && x.style.props.menuCls === 'swatches', ids(x.style).join())
+    check('每一项：bg / primary / accent 三色条 + 名称 + 数量', itemsOf(x.style).every((b) => strip(b).length === 3 && strip(b).every((c) => /^#[0-9a-f]{6}$/.test(c))) &&
+      strip(itemsOf(x.style).find((b) => dk(b) === 'warm')).join() === [warm.c.bg, warm.c.primary, warm.c.accent].map((c) => c.toLowerCase()).join())
+    nav.filters.templates.cats = ['saas']
+    x = at(nav)
+    check('叠上行业：0 套的风格直接隐藏', ids(x.style).join() === 'tech:1', ids(x.style).join())
+    closed = 0
+    itemsOf(x.style, () => closed++)[0].props.onClick()
+    check('点一个风格：选中并收起弹层', nav.filters.templates.style === 'tech' && closed === 1)
+    x = at(nav)
+    const sw = findRaw(x.style.props.trigger.kids, (el) => el.props?.className === 'sw')
+    check('「风格 ▾」选了：8px 小色块 + 风格名并加重', trig(x.style) === '专业科技' && x.style.props.trigger.attrs['aria-label'] === '风格：专业科技' &&
+      x.style.props.trigger.cls === 'idx-trig active' && /^#[0-9a-f]{6}$/i.test(sw?.props.style.background || ''))
+    const sel = itemsOf(x.style).find((b) => b.props['aria-pressed'])
+    check('风格弹层：已选的打亮', dk(sel) === 'tech' && sel.props.className === 'sel')
+    sel.props.onClick()
+    check('再点已选风格就取消', nav.filters.templates.style === '')
+    nav.filters.templates = { q: '', sort: 'new', filter: 'desktop', cats: ['food'], style: '' }
+    x = at(nav)
+    check('叠上其他条件后风格一个不剩：「风格 ▾」整个不出现（不留一个点不动的入口）', !x.style && !!x.cat && !!x.reset)
   }
   {
-    // Esc 两段：子页先回根页（焦点回入口那一行），根页再按才收起
-    const v = view(navWith({}))
-    const esc = () => ({ key: 'Escape', defaultPrevented: false, preventDefault() { this.dp = true }, stopPropagation() { this.sp = true } })
-    const sub = menuOf(v, 'industry')
-    const e1 = esc()
-    sub.tree.props.onKeyDown(e1)
-    check('子页按 Esc：回根页、不收起菜单，拦下事件', sub.box.states[2] === '' && sub.box.states[0] === true && e1.dp && e1.sp)
-    const top = menuOf(v, '')
-    const e2 = esc()
-    top.tree.props.onKeyDown(e2)
-    check('根页按 Esc：收起菜单', top.box.states[0] === false && e2.dp)
-    const dismiss = src.slice(src.indexOf('function useDismiss'), src.indexOf('function useDismiss') + 3000)
-    check('窗口级 Esc（useDismiss）也认子页：有 data-esc-back 先点返回，不直接收起', /querySelector\('\.ddp-menu \[data-esc-back\]'\)/.test(dismiss) && /if \(up\) \{ up\.click\(\); return \}/.test(dismiss))
-    const opts = src.slice(src.indexOf('function AssetOptions'), src.indexOf('function QuickPeek'))
-    check('收起时把子页重置回根页；限高 fit() 跟着 view 重算；换页焦点去返回 / 回入口行', /useEffect\(\(\) => \{ if \(!open\) setView\(''\) \}, \[open\]\)/.test(opts) &&
-      /\}, \[open, compact, view\]\)/.test(opts) && opts.includes("focus: next ? '.asset-fback' : '[data-facet=\"' + view + '\"]'") && opts.includes('reduced()'))
+    // 弹层本身（更多 / 行业 / 风格共用 IdxPop）：触发按钮 aria-haspopup=dialog + aria-expanded；开着是 role=dialog 的菜单、方向键可走；选完收起
+    const ce = react.createElement
+    const box = { states: [true], at: 0 }
+    const props = { cls: 'cat', label: '行业', menuCls: 'checks', trigger: { cls: 'idx-trig', attrs: { 'data-facet': 'industry' }, kids: ['行业'] },
+      render: (close) => [ce('button', { key: 'a', type: 'button', onClick: close }, 'A')] }
+    let tree
+    hookRun = box
+    try { tree = T.IdxPop(props) } finally { hookRun = null }
+    const btn = tree.children[0]
+    const menu = tree.children.flat().find((el) => el && typeof el.type === 'function').children[0]
+    check('弹层：触发按钮带 aria-haspopup=dialog / aria-expanded，开着时加 open；菜单 role=dialog、带读屏名、方向键走 menuKeys', tree.props.className === 'idx-pop cat' &&
+      btn.props['aria-haspopup'] === 'dialog' && btn.props['aria-expanded'] === true && btn.props.className === 'idx-trig open' && btn.props['data-facet'] === 'industry' &&
+      menu.props.role === 'dialog' && menu.props['aria-label'] === '行业' && menu.props.className === 'ddp-menu idx-menu checks' && typeof menu.props.onKeyDown === 'function')
+    menu.children.flat()[0].props.onClick()
+    check('弹层里的 close()：收起', box.states[0] === false)
+    btn.props.onClick()
+    const shut = { states: [false], at: 0 }
+    let closedTree
+    hookRun = shut
+    try { closedTree = T.IdxPop(props) } finally { hookRun = null }
+    closedTree.children[0].props.onClick()
+    check('点触发按钮：开着就关、关着就开；关着时不渲染菜单', box.states[0] === false && shut.states[0] === true && closedTree.children[0].props['aria-expanded'] === false &&
+      closedTree.children[0].props.className === 'idx-trig' && !closedTree.children.flat().find((el) => el && typeof el.type === 'function').props.on)
+    // 主维度超过 6 个：只露前 4 个，其余收进「更多 N ▾」（两列、右对齐数量）；从更多里选中的那个露在行里
+    const g = [['a', 'A', 5], ['b', 'B', 4], ['c', 'C', 3], ['d', 'D', 2], ['e', 'E', 1], ['f', 'F', 1], ['h', 'H', 0]]
+    const picked = []
+    const render = (value) => {
+      const tr = T.AssetIndex({ t, dim: '类型', groups: g, value, total: 16, onPick: (k) => picked.push(k), tone: null, facets: null, onReset: null })
+      const lk = tr.children.flat()[0].children.flat().filter(Boolean)
+      return { tr, tabs: lk.filter((el) => el.type === 'button'), more: lk.find((el) => el.type === T.IdxPop) }
+    }
+    let r = render('')
+    let closed = 0
+    const items = r.more.props.render(() => closed++)
+    check('超过 6 个：前 4 个 + 「更多 3 ▾」，读屏名「更多（还有 3 项）」；没有右边细分时第二块不渲染', T.IDX_TOP === 4 && T.IDX_ALL === 6 &&
+      r.tabs.map(dk).join() === ',a,b,c,d' && r.more.props.trigger.cls === 'idx-more' && text(r.more.props.trigger.kids) === '更多3' &&
+      r.more.props.trigger.attrs['aria-label'] === '更多（还有 3 项）' && r.more.props.menuCls === 'cols' && r.tr.children.flat()[1] === null)
+    check('「更多」弹层：两列、名字 + 右边数量，0 个的灰掉', items.map((b) => dk(b) + ':' + text(b.children[0]) + ':' + text(b.children[1])).join() === 'e:E:1,f:F:1,h:H:0' &&
+      items.map((b) => b.props.disabled).join() === 'false,false,true')
+    items[1].props.onClick()
+    check('从「更多」里点一个：选它并收起', picked.join() === 'f' && closed === 1)
+    r = render('f')
+    check('选中的那个露在行里（加粗带数），「更多」加 has 标记', r.tabs.map(dk).join() === ',a,b,c,d,f' && r.tabs[5].props.className === 'idx-tab on' && text(r.tabs[5]) === 'F1' &&
+      r.more.props.trigger.cls === 'idx-more has')
+    check('不超过 6 个就全露、没有「更多」', !T.AssetIndex({ t, dim: '类型', groups: g.slice(0, 6), value: '', total: 16, onPick: () => {} }).children.flat()[0].children.flat().some((el) => el && el.type === T.IdxPop))
+    {
+      // 永远一行：按真实宽度量能露几个页签（460 / 580 / 720 / 960 栏宽），选中页签、出「重置」不改变露几个；从「更多」里选中的挤出一个
+      const W = { allW: 56, widths: [44, 40, 54, 44, 40, 52, 48], moreW: 50, gap: 18 }
+      const R = { rightW: 170, gap: 16, rightGap: 10, resetW: 36 }
+      const fitAt = (barW, x = {}) => T.indexFitCount({ ...W, avail: T.indexAvail({ barW, ...R, ...x }), ...x })
+      const counts = [460, 580, 720, 960].map((w) => fitAt(w))
+      const rowW = (k) => W.allW + W.widths.slice(0, k).reduce((a, b) => a + b + W.gap, 0) + (k < W.widths.length ? W.gap + W.moreW : 0)
+      check('索引一行：460 露 1 个、580 露 3 个、720 露 5 个、960 全露（没有「更多」）；露出来的连「更多」都放得下', counts.join() === '1,3,5,7' &&
+        [460, 580, 720, 960].every((w, k) => rowW(counts[k]) <= T.indexAvail({ barW: w, ...R })), counts.join())
+      check('索引一行：「重置」和命中数先留位置；点了页签、出了「重置」（右边块变宽）露几个不变', T.RESET_RESERVE === 44 && T.BADGE_RESERVE === 26 &&
+        [460, 580, 720, 960].every((w) => T.indexAvail({ barW: w, ...R }) === T.indexAvail({ barW: w, ...R, rightW: R.rightW + R.rightGap + R.resetW, hasReset: true })) &&
+        T.indexAvail({ barW: 600, gap: 16, resetW: 36 }) === T.indexAvail({ barW: 600, gap: 16, rightW: 36, resetW: 36, hasReset: true }) &&
+        T.indexAvail({ barW: 600, gap: 16 }) === 600 - 44 - 16 - 26)
+      const pickedFar = T.indexFitCount({ ...W, avail: T.indexAvail({ barW: 720, ...R }), picked: 6 })
+      check('索引一行：从「更多」里选中第 7 个，它露在行里、再挤一个进「更多」（720 栏宽 5 → 4）', pickedFar === 4 && T.indexFitCount({ ...W, avail: T.indexAvail({ barW: 720, ...R }), picked: 2 }) === 5, String(pickedFar))
+      check('索引一行：变宽要多出 8px 才多露一个（不在临界点来回跳）；量不到（宽 0）照全露交给兜底', T.IDX_HYST === 8 &&
+        T.indexFitCount({ ...W, avail: rowW(5) + 3, was: 4 }) === 4 && T.indexFitCount({ ...W, avail: rowW(5) + 8, was: 4 }) === 5 && T.indexFitCount({ ...W, avail: rowW(5) + 3 }) === 5 &&
+        T.indexFitCount({ ...W, avail: 0 }) === 7 && T.indexFitCount({ ...W, avail: 10 }) === 0)
+      check('索引一行：样式 nowrap、ruler 藏起来、窄栏细分触发器限宽', /\.ddp \.asset-index>\.idx-measure\{[^}]*height:0;overflow:hidden;visibility:hidden/.test(T.STYLE) &&
+        /@container \(max-width:520px\)\{[^\n]*\.ddp \.asset-index \.idx-trig\{max-width:112px\}/.test(T.STYLE))
+      const ruler = T.AssetIndex({ t, dim: '类型', groups: g, value: '', total: 16, onPick: () => {}, onReset: null }).children.flat()[2]
+      const findAll = (el, ok, out = []) => { findEl(el, (x) => { if (ok(x)) out.push(x); return false }); return out }
+      check('索引一行：读屏不念的量尺里有全部页签（含「全部」）、「更多」和「重置」', ruler?.props.className === 'idx-measure' && ruler.props['aria-hidden'] === true &&
+        findAll(ruler, (el) => /idx-tab/.test(el.props?.className || '')).length === g.length + 1 && !!findAll(ruler, (el) => el.props?.className === 'idx-more').length &&
+        !!findAll(ruler, (el) => el.props?.className === 'idx-reset').length)
+    }
+    check('旧的两级筛选菜单代码删干净：没有 TplFacets / 子页返回 / Esc 回根页', !('TplFacets' in T) && !/data-esc-back|asset-fback|asset-fhead|function TplFacets|function AssetFilterChips/.test(src))
   }
   {
-    // 选项菜单：模板的按钮带图标 + 字 + 数量徽标
-    const v = view(navWith({ cats: ['food'] }))
-    const btn = v.opts.type(v.opts.props).children[0]
-    check('「筛选」按钮：图标 + 文字 + 条件数徽标，读屏名称带条件数', btn.props['aria-label'].startsWith('筛选') && btn.props['aria-label'].includes('1 个筛选条件') &&
-      text(btn).includes('筛选') && !!findEl(btn, (el) => el.type === 'b' && el.props.className === 'n' && text(el) === '1'), btn.props['aria-label'])
+    // 选项菜单：首次市场请求失败时风格页仍能重试刷新；三色调色板只认合法色值
     check('风格信息带三色调色板（只认合法色值）', JSON.stringify(T.tplStyleInfo(t, catalog, 'warm').c) === JSON.stringify({ bg: '#f6efe6', primary: '#a9542a', accent: '#5e7a4a' }) &&
       JSON.stringify(T.tplStyleInfo(t, { styles: [{ id: 'c1', title: { zh: '社区', en: 'Comm' }, style: { c: { bg: 'url(x)', primary: '#123', accent: 'red' } } }] }, 'c1').c) === JSON.stringify({ bg: '', primary: '#112233', accent: '' }))
   }
   {
     // 顶栏一行还是两行：按真实宽度算（页签自然宽 + 选项按钮 + 间距 + 搜索框 180px），16px 迟滞；量不到布局时按兜底阈值
     const C = T.assetBarCompact
-    const zh = { segW: 364, optsW: 72, gap: 8, lang: 'zh' } // 中文四个页签（带图标和数字）+「筛选」按钮
-    check('侧边栏 560 / 600px（栏宽减去两边 16px）中文必然换两行，保证搜索框宽度', C({ ...zh, w: 560 - 32 }) && C({ ...zh, w: 600 - 32 }) && C({ ...zh, w: 531 - 32 }))
+    const zh = { segW: 364, optsW: 72, gap: 8, lang: 'zh' } // 中文四个页签（带图标和数字）+ 排序按钮
+    check('侧边栏 560 / 600px（栏宽减去两边 16px）中文搜索框收成 🔍（顶栏仍一行），保证展开后的搜索够宽', C({ ...zh, w: 560 - 32 }) && C({ ...zh, w: 600 - 32 }) && C({ ...zh, w: 531 - 32 }))
     check('大屏单行：放得下时一行，且搜索框至少 180px', !C({ ...zh, w: 1000 }) && !C({ ...zh, w: 632 }) &&
       [632, 700, 800, 1200].every((w) => C({ ...zh, w }) || w - zh.segW - zh.optsW - 2 * zh.gap >= 180) && [...Array(900).keys()].map((i) => i + 300).every((w) => C({ ...zh, w }) || w - zh.segW - zh.optsW - 2 * zh.gap >= 180))
     check('16px 迟滞：进两行看 w < need，退回一行要 w ≥ need + 16', C({ ...zh, w: 631 }) && !C({ ...zh, w: 632 }) && C({ ...zh, w: 640, was: true }) && C({ ...zh, w: 647, was: true }) && !C({ ...zh, w: 648, was: true }))
-    check('组件页没有选项按钮：只算页签 + 搜索框', !C({ segW: 364, optsW: 0, gap: 8, lang: 'zh', w: 552 }) && C({ segW: 364, optsW: 0, gap: 8, lang: 'zh', w: 551 }))
+    check('排序按钮还没挂上（量到 0）：只算页签 + 搜索框', !C({ segW: 364, optsW: 0, gap: 8, lang: 'zh', w: 552 }) && C({ segW: 364, optsW: 0, gap: 8, lang: 'zh', w: 551 }))
     check('量不到布局（单测 segW=0）按兜底阈值：中文 680、英文 780', C({ w: 600, lang: 'zh' }) && !C({ w: 680, lang: 'zh' }) && C({ w: 700, lang: 'en' }) && !C({ w: 780, lang: 'en' }) && C({ w: 690, lang: 'zh', was: true }))
+    check('排序改成 30px 纯图标钮后（☰ ↻ 共 62px）：默认 580 侧栏（栏宽 548）搜索收成 🔍，860 宽栏（栏宽约 812）搜索框留在第一行', C({ ...zh, optsW: 62, w: 548 }) && !C({ ...zh, optsW: 62, w: 812 }) && !C({ ...zh, optsW: 62, w: 622 }) && C({ ...zh, optsW: 62, w: 621 }))
+    const TT = T.assetBarTight, one = { segW: 360, tightW: 290, tighterW: 220, optsW: 62, gap: 8 } // 🔍 ☰ ↻ 三颗 + 间距 = 8 + 30 + 2 + 62 = 102
+    check('收成 🔍 后第一行：页签 + 🔍 ☰ ↻ 排得下就原样（0）；去掉页签图标才排得下（1）；再收没选中的数字才排得下（2）；还不够右边三颗换行（3）',
+      TT({ ...one, w: 548 }) === 0 && TT({ ...one, w: 462 }) === 0 && TT({ ...one, w: 461 }) === 1 && TT({ ...one, w: 392 }) === 1 && TT({ ...one, w: 391 }) === 2 &&
+      TT({ ...one, w: 322 }) === 2 && TT({ ...one, w: 321 }) === 3)
+    check('收紧 / 换行也有 16px 迟滞：退回上一级要多空出 16px；量不到布局（segW=0）交给 CSS 兜底；没量到 tighterW 时按上一级；没有排序刷新时只算 🔍',
+      TT({ ...one, w: 477, was: 1 }) === 1 && TT({ ...one, w: 478, was: 1 }) === 0 && TT({ ...one, w: 407, was: 2 }) === 2 && TT({ ...one, w: 408, was: 2 }) === 1 &&
+      TT({ ...one, w: 337, was: 3 }) === 3 && TT({ ...one, w: 338, was: 3 }) === 2 && TT({ ...one, w: 600, was: 3 }) === 0 &&
+      TT({ w: 300, lang: 'zh' }) === 0 && TT({ segW: 360, tightW: 290, optsW: 62, gap: 8, w: 391 }) === 3 && TT({ segW: 360, tightW: 290, optsW: 0, gap: 8, w: 398 }) === 0 && TT({ segW: 360, tightW: 290, optsW: 0, gap: 8, w: 397 }) === 1)
     const ab = src.slice(src.indexOf('function AssetBrowser'), src.indexOf('function libraryNavigation'))
-    check('顶栏测量：不再写死 530 / 680，量页签每个按钮 + 选项按钮，MutationObserver + syncOpts 兜底按钮延迟挂载，依赖含 hasOpts 且切页重置迟滞',
+    check('顶栏测量：不再写死 530 / 680，量页签每个按钮 + 排序按钮，MutationObserver + syncOpts 兜底按钮延迟挂载，排序项数变了重量、切页重置迟滞',
       !/clientWidth <= \(lang === 'en' \? 680 : 530\)/.test(src) && ab.includes('[...seg.children]') && ab.includes("querySelector(':scope > .asset-options')") &&
-      ab.includes('MutationObserver') && ab.includes('syncOpts()') && ab.includes("}, [lang, cur, tab, counts.join(','), active.length, sorts.length, hasOpts])") && ab.includes('prevTab.current !== tab'))
-    check('无选项按钮（如组件页）时非 compact 顶栏切两列网格，不多扣第二个间距',
+      ab.includes('MutationObserver') && ab.includes('syncOpts()') && ab.includes("}, [lang, cur, tab, counts.join(','), sorts.length])") && ab.includes('prevTab.current !== tab'))
+    check('四个页签吸顶栏都挂同一个排序按钮（按页签换 key 重挂）；第二行索引不进吸顶栏', ab.includes('h(AssetOptions, { key: tab, t, sorts, sort, def: autoSort, setSort, catalog: hasMarket ? catalog : null,') &&
+      ab.includes('!cur && index,') && !/hasOpts|activeRow|asset-inline-filters/.test(ab))
+    check('无选项按钮时（兜底）非 compact 顶栏切两列网格，不多扣第二个间距',
       /\.ddp-assetbrowser>\.ddp-mkbar:not\(\.compact\):not\(:has\(>\.asset-options\)\)\{grid-template-columns:minmax\(0,max-content\) minmax\(0,1fr\)\}/.test(T.STYLE))
     let movedTo = ''
-    const zeroSub = menuOf(view(navWith({ q: '不存在的词', cats: ['food'] })), 'industry')
-    const foodBtn = findRaw(zeroSub.facets, (el) => el.props?.['data-k'] === 'food')
-    foodBtn.props.onClick({ currentTarget: { nextElementSibling: null, previousElementSibling: null, closest: () => ({ querySelector: () => ({ focus: () => { movedTo = 'back' } }) }) } })
-    check('行业子页取消 0 套已选项（节点消失）：先挪焦点到返回/相邻项，不掉到 body', movedTo === 'back')
+    const zx = idx(view(navWith({ q: '不存在的词', cats: ['food'] })))
+    const foodBtn = itemsOf(zx.cat).find((b) => dk(b) === 'food')
+    foodBtn.props.onClick({ currentTarget: { nextElementSibling: null, previousElementSibling: { focus: () => { movedTo = 'prev' } } } })
+    check('行业弹层取消 0 套已选项（节点会消失）：先挪焦点到相邻项，不掉到 body', movedTo === 'prev')
     // 多屏/单屏作品封面裂图兜底：市场模板回退现成封面 mthumb，再挂则显示类型插画、背面隐藏破图图标
     const wt = T.WorkThumbs({ w: { id: '7c2f7a05225c7418', exists: true, thumb: 'abc', updated: 1, screens: 2, kind: 'web', trust: 'market', from: { id: 'orderg-x__ha', rev: 'r1' } } })
     check('多屏市场作品传 mthumb 兜底给 PaperStack', wt.type === T.PaperStack && wt.props.fallback === '/dsh-design-studio/api/mthumb?id=orderg-x__ha&r=r1')
@@ -2701,9 +3876,36 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
     const calls = []
     const qp = T.QuickPeek({ t, list, id: 'books', onGo: (id) => calls.push('go:' + id), onClose: () => calls.push('close'), onUseTpl: (e) => calls.push('use:' + e.id), onPutMarket: () => {}, onSay: () => {} })
     const box = qp.children[0]
-    const nav2 = box.children[0], detail = box.children[1]
-    check('浮层：对话框、第 2 / 3 套、上一套 / 下一套都能点，详情复用 MarketDetail', box.props.role === 'dialog' && box.props['aria-modal'] === true && text(findEl(nav2, (el) => el.props?.className === 'of')) === '第 2 / 3 套' &&
-      nav2.children.flat().filter((el) => el.type === 'button').every((b) => !b.props.disabled) && detail.type === T.MarketDetail && detail.props.key === 'books' && !!detail.props.peek)
+    const detail = box.children[0]
+    const navBtns = (n) => { const out = []; findEl(n, (el) => { if (el.type === 'button') out.push(el); return false }); return out }
+    const byCls = (n, c) => navBtns(n).find((b) => String(b.props.className || '').split(' ').includes(c))
+    const fav0 = { saved: null, add: {}, onSay: () => {} }
+    const render = (props) => T.MarketDetail({ ...props, favorite: fav0 })
+    check('浮层：整块铺满的对话框，里面直接是 MarketDetail（第 2 / 3 套、能上下翻；不按 id 重挂，换套原地平滑切）', box.props.role === 'dialog' && box.props['aria-modal'] === true && box.children.length === 1 &&
+      detail.type === T.MarketDetail && detail.props.key == null && detail.props.e.id === 'books' && !!detail.props.peek && detail.props.seq.at === 1 && detail.props.seq.n === 3 && typeof detail.props.seq.go === 'function')
+    {
+      // 只有一条吸顶头：左「← 返回」（Esc，关浮层），右上一套 / 下一套在展台条上；不再有第二条导航和 ×
+      const closes = []
+      const qpC = T.QuickPeek({ t, list, id: 'books', onGo: (id) => closes.push('go:' + id), onClose: () => closes.push('close'), onUseTpl: () => {}, onPutMarket: () => {}, onSay: () => {} })
+      const tree = render(qpC.children[0].children[0].props)
+      const heads = []; findEl(tree, (el) => { if (el.type === 'header') heads.push(el); return false })
+      const back = byCls(tree, 'qback'), prev = byCls(tree, 'dr-prev'), next = byCls(tree, 'dr-next')
+      back.props.onClick(); prev.props.onClick(); next.props.onClick()
+      check('快速预览：一条吸顶头 .dr-hd，[<] 返回只有图标（悬停提示 / 读屏名「返回」+ 快捷键说明）、带 Esc 调 onClose；展台条上一套 / 下一套念第几套、调 onGo', heads.length === 1 && heads[0].props.className === 'dr-hd' &&
+        text(back) === '' && back.props['data-tip'] === '返回' && back.props['aria-label'] === '返回 — ' + t('peekKeys') && back.props['aria-keyshortcuts'] === 'Escape' && !byCls(tree, 'qx') && !byCls(tree, 'qprev') &&
+        !prev.props.disabled && !next.props.disabled && /第 2 \/ 3 套/.test(prev.props['aria-label'] || prev.props['data-tip'] || '') && prev.props['aria-keyshortcuts'] === 'ArrowUp' && next.props['aria-keyshortcuts'] === 'ArrowDown' &&
+        closes.join() === 'close,go:cafe,go:admin', closes.join() + ' ' + JSON.stringify(prev.props))
+      const S2 = T.STYLE
+      check('快速预览样式：铺满面板（不再是居中小框）、头吸顶 + 毛玻璃、详情自己滚', /\.ddp \.ddp-qview\{position:absolute;inset:0;[^}]*overflow:hidden/.test(S2) &&
+        /\.ddp \.dr-hd\{position:sticky;top:0;z-index:6;[^}]*backdrop-filter:blur\(16px\)/.test(S2) && /\.ddp \.ddp-qbox>\.ddp-mkd\{[^}]*overflow:auto/.test(S2) &&
+        /\.ddp \.dr-hd \.dd-bt\.qback\{[^}]*box-shadow:inset 0 0 0 1px var\(--dd-line2\)/.test(S2) && !/qnav/.test(S2))
+      // 相关模板点进来不在当前列表里：从整份目录里找，照样打开（不渲染空白）；这时不显示上一套 / 下一套
+      const far = { ...designs[0], id: 'far-away' }
+      const qpFar = T.QuickPeek({ t, list, id: 'far-away', allDesigns: [...designs, far], onGo: () => {}, onClose: () => {}, onUseTpl: () => {}, onPutMarket: () => {}, onSay: () => {} })
+      const dFar = qpFar && qpFar.children[0].children[0]
+      const tFar = dFar && render(dFar.props)
+      check('相关模板不在当前列表里：从整份目录找到照样打开，不给上一套 / 下一套', !!dFar && dFar.props.e === far && dFar.props.seq === null && !byCls(tFar, 'dr-prev') && !byCls(tFar, 'dr-next'))
+    }
     const ev = (key, target = { closest: () => null }, extra = {}) => ({ key, target, ...extra, defaultPrevented: false, preventDefault() { this.dp = true; this.defaultPrevented = true }, stopPropagation() { this.sp = true } })
     detail.props.peek.current = { n: 3, step: (d) => calls.push('step:' + d), use: () => calls.push('use') }
     const keys = ['j', 'k', 'ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Enter'].map((k) => { const e = ev(k); box.props.onKeyDown(e); return e })
@@ -2721,10 +3923,11 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
     check('浮层里点「用这个开始」：成功后再收起浮层', calls.join() === 'use:books,close', calls.join())
     const failCalls = []
     const qpFail = T.QuickPeek({ t, list, id: 'books', onGo: () => {}, onClose: () => failCalls.push('close'), onUseTpl: async () => { failCalls.push('use'); return false }, onPutMarket: () => {}, onSay: () => {} })
-    await qpFail.children[0].children[1].props.onUseTpl(list[1], '/bad')
+    await qpFail.children[0].children[0].props.onUseTpl(list[1], '/bad')
     check('浮层里点「用这个开始」失败（如路径非法）：留在浮层里不关', failCalls.join() === 'use', failCalls.join())
-    const first = T.QuickPeek({ t, list, id: 'cafe', onGo: () => {}, onClose: () => {} }).children[0].children[0].children.flat().filter((el) => el.type === 'button')
-    check('第一套：上一套灰掉，下一套能点', first[0].props.disabled === true && first[1].props.disabled === false)
+    const firstNav = render(T.QuickPeek({ t, list, id: 'cafe', onGo: () => {}, onClose: () => {} }).children[0].children[0].props)
+    check('第一套：上一套灰掉，下一套能点（返回一直能点）', byCls(firstNav, 'dr-prev').props.disabled === true && byCls(firstNav, 'dr-next').props.disabled === false &&
+      !byCls(firstNav, 'qback').props.disabled)
     check('不在列表里的那套：不渲染浮层', T.QuickPeek({ t, list, id: 'gone', onGo: () => {}, onClose: () => {} }) === null)
   }
   {
@@ -2747,9 +3950,10 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
       hookRun = box; fxRun = fx; keptRefs = refs; keptAt = 0
       try { tree = T.MarketDetail({ t, e: { ...e, kind: 'web' }, favorite: { saved: null, add: {}, onSay: () => {} }, onBack: () => {}, onUseTpl: () => {}, onPutMarket: () => {}, onSay: (m) => said.push(m), peek: { current: null } }) }
       finally { hookRun = null; fxRun = null; [keptRefs, keptAt] = prev }
+      // 网页模板能实时跑：打开详情（跑 effect）就自动开实时预览，不用点按钮
       for (const fn of fx.queue.splice(0)) { const c = fn(); if (typeof c === 'function') cleanups.push(c) }
-      const liveBtn = findRaw(tree, (el) => el.type === 'button' && (el.children || []).includes(t('mkLive')))
-      liveBtn.props.onClick()
+      const toggle = findRaw(tree, (el) => el.type === 'button' && !!el.props['data-k'] && el.props['aria-pressed'] === true && (el.children || []).includes(t('mkLiveView')))
+      check('能实时跑的模板：打开就要实时页（展台切换「实时交互」按下），自动发出 mlive', !!toggle && !!reply)
       await new Promise((r) => setTimeout(r, 0))
       cleanups.forEach((c) => c()) // 换下一套：旧详情卸掉
       const snap = JSON.stringify(box.states)
@@ -2762,20 +3966,26 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
     const { STYLE } = T
     check('素材网格自适应列数（最小 210px，窄栏落两列），快速预览盖在素材库这一页上', /\.ddp \.ddp-assetgrid\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(min\(210px,100%\),1fr\)\)/.test(STYLE) &&
       /@container \(max-width:520px\)\{\s*\.ddp \.ddp-assetgrid\{grid-template-columns:repeat\(auto-fill,minmax\(min\(150px,100%\),1fr\)\)\}/.test(STYLE) &&
-      /\.ddp \.ddp-qview\{position:absolute;inset:0;z-index:8;[^}]*overflow:auto/.test(STYLE))
-    check('筛选芯片去掉彩虹色：没有按类着色的规则，选中用主题主色实底，深色主题换深字，有键盘焦点和禁用样式',
-      !/ddp-swf1\.ddp-swf1\.ddp-swf1/.test(STYLE) && !/var\(--c\)/.test(STYLE.slice(STYLE.indexOf('.ddp :is(.ddp-swf1'), STYLE.indexOf('.ddp .ddp-swcomm{'))) &&
-      /\.ddp :is\(\.ddp-swf1,\.asset-facets \.fseg\)>button\.on\{background:var\(--dd-acc\);box-shadow:none;color:#fff/.test(STYLE) &&
-      /body\[data-ds-dark-theme\] \.ddp :is\(\.ddp-swf1,[^{]*\)>button\.on\{color:#111112\}/.test(STYLE) &&
-      /:is\(\.ddp-swf1,[^{]*\)>button:focus-visible\{outline:2px solid var\(--dd-acc\)/.test(STYLE) && /:is\(\.ddp-swf1,[^{]*\)>button:disabled\{opacity:\.4/.test(STYLE))
+      /\.ddp \.ddp-qview\{position:absolute;inset:0;z-index:8;[^}]*overflow:hidden/.test(STYLE))
+    check('第二行文字索引样式：底下一道 1px 细线、永远一行不折（nowrap、底对齐，量尺藏起来）；页签 13px、选中加粗 + 1.5px 下划线、数量等宽小字；不吸顶',
+      /\.ddp \.asset-index\{position:relative;z-index:2;display:flex;flex-wrap:nowrap;align-items:flex-end;[^}]*border-bottom:1px solid var\(--dd-line\)\}/.test(STYLE) &&
+      /\.ddp \.asset-index \.idx-l\{position:relative;display:flex;flex:0 1 auto;flex-wrap:nowrap;/.test(STYLE) && /\.ddp \.asset-index>\.idx-measure\{position:absolute;[^}]*visibility:hidden;pointer-events:none/.test(STYLE) && !/asset-index[^{}]*\{[^}]*wrap-reverse/.test(STYLE) &&
+      /\.ddp \.asset-index \.idx-l\.ink \.idx-tab\.on::after\{opacity:0\}/.test(STYLE) && /\.ddp \.asset-index \.idx-ink\{position:absolute;left:0;bottom:-1px;height:1\.5px;width:var\(--iw,0px\);[^}]*transform:translateX\(var\(--ix,0px\)\)/.test(STYLE) &&
+      /\.ddp \.asset-index :is\(\.idx-tab,\.idx-more\)\{[^}]*font-size:13px;/.test(STYLE) && /\.ddp \.asset-index \.idx-tab\.on\{color:var\(--dd-t1\);font-weight:600;/.test(STYLE) &&
+      /\.ddp \.asset-index \.idx-tab\.on::after\{[^}]*bottom:-1px;height:1\.5px;/.test(STYLE) && /\.ddp \.asset-index \.idx-tab \.cnt\{font:450 11px\/1 ui-monospace/.test(STYLE) &&
+      /\.ddp \.asset-index \.idx-trig\.active\{color:var\(--dd-t1\);font-weight:580\}/.test(STYLE) && /\.ddp \.asset-index \.idx-trig>i\.sw\{flex:none;width:8px;height:8px;/.test(STYLE) &&
+      /\.ddp \.asset-index \.idx-reset\{[^}]*text-decoration:underline;/.test(STYLE) && !/asset-index\{[^}]*sticky/.test(STYLE))
+    check('索引弹层样式：更多两列、右对齐数量；行业勾选框；风格三色条；有键盘焦点；窄栏收紧间距',
+      /\.ddp \.asset-index \.idx-menu\.cols\{display:grid;grid-template-columns:repeat\(2,minmax\(124px,1fr\)\)/.test(STYLE) &&
+      /\.ddp \.asset-index \.idx-menu>button>em\{[^}]*margin-left:auto;/.test(STYLE) && /\.ddp \.asset-index \.idx-menu\.checks>button>i\.ck\{[^}]*width:14px;height:14px;/.test(STYLE) && /\.ddp \.asset-index \.idx-menu\.swatches \.sw3\{[^}]*width:18px;height:8px;/.test(STYLE) &&
+      /:is\(\.idx-tab,\.idx-more,\.idx-trig,\.idx-reset\):focus-visible\{outline:2px solid var\(--dd-acc\)/.test(STYLE) && !/idx-tone/.test(STYLE) &&
+      /@container \(max-width:520px\)\{\.ddp \.asset-index \.idx-l\{column-gap:14px\}/.test(STYLE))
+    check('旧筛选样式删干净：没有胶囊墙 / 已选芯片 / 两级菜单 / 配色点', !/ddp-swf1|ddp-swf2|asset-inline-filters|asset-active|asset-facets|asset-flist|asset-fcards|asset-fhead|asset-fnone|asset-dots|asset-options \.ddp-menu\.changing/.test(STYLE))
     check('精选相关样式删干净：没有精选区 / 横滑行 / 卡片和新建小卡的精选角标，也没有旧的行业风格胶囊墙', !/\.asset-sec|asset-row|\.asset-pick|\.new-tpl \.pv>\.pick|\.fchips/.test(STYLE))
-    check('两级筛选样式：行业两列对齐列表（超长省略），风格三色卡网格自适应列数，筛选弹窗宽 min(360px, 100cqw - 32px)',
-      /\.ddp \.asset-flist\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/.test(STYLE) && /\.ddp-menu button>span\{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/.test(STYLE) &&
-      /\.ddp \.asset-fcards\{display:grid;grid-template-columns:repeat\(auto-fill,minmax\(64px,1fr\)\)/.test(STYLE) && /\.ddp \.asset-fcards>button>b\{min-width:0;overflow:hidden;text-overflow:ellipsis/.test(STYLE) &&
-      /\.ddp \.ddp-mkbar \.asset-options\.facets \.ddp-menu\{width:min\(360px,calc\(100cqw - 32px\)\)/.test(STYLE) && /\.ddp \.asset-options \.ddp-menu\.changing\{/.test(STYLE))
-    check('两行顶栏：组件页没有右侧按钮时搜索框占满第 2 行；「我的」搜索框至少 180px 不被挤扁', /\.ddp \.ddp-assetbrowser \.ddp-mkbar\.compact \.mkq:last-child\{grid-column:1\/-1\}/.test(STYLE) &&
-      /\.ddp \.ddp-mine-content>\.ddp-mkbar \.mkq\{min-width:180px\}/.test(STYLE))
-    check('窄栏类型筛选单行横滑，不吸顶', /@container \(max-width:560px\)\{\.ddp \.asset-inline-filters \.ddp-swf1\{flex-wrap:nowrap;overflow-x:auto/.test(STYLE) && !/asset-inline-filters\{[^}]*sticky/.test(STYLE))
+    check('顶栏不再排两行：旧的「搜索框占满第 2 行」规则删干净；「我的」搜索框至少 180px 不被挤扁（素材库顶栏的新规则都限定在 .ddp-assetbrowser>.ddp-mkbar 下，不碰「我的」）',
+      !/\.ddp-mkbar\.compact \.mkq:last-child|\.ddp-mkbar\.compact \.ddp-assetseg\{grid-column|\.ddp-mkbar\.compact\{grid-template-columns/.test(STYLE) &&
+      /\.ddp \.ddp-mine-content>\.ddp-mkbar \.mkq\{min-width:180px\}/.test(STYLE) &&
+      !/(^|[},\n])\.ddp \.ddp-mkbar(\.compact|\.tight|\.wrap|\.searching)/.test(STYLE) && !/\.ddp-mine-content[^{]*\.(asset-qbtn|mkq-x|tight|searching)/.test(STYLE))
   }
 }
 
@@ -2813,7 +4023,7 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
   check('不是本地文件（开发服务器）：不标 0 扣费，说明改好交给 AI 写回', !text(remote).includes('0 扣费') && btns(remote)[0].props['data-tip-d'].includes('交给 AI'))
   const esc = []
   T.SelBar({ t, sel, stage: { current: null }, dock: { current: null }, busy: false, free: true, styleOk: true, onAct: a => esc.push(a) }).props.onKeyDown({ key: 'Escape', keyCode: 27, preventDefault: () => {}, stopPropagation: () => {} })
-  check('焦点在操作条上按 Esc：收起操作条', esc.join() === 'clear')
+  check('焦点在操作条上按 Esc：直接退出选择模式（不需连按两次，防误停对话 #45）', esc.join() === 'exit')
   const eb = T.SelBar({ t: en, sel, stage: { current: null }, dock: { current: null }, busy: false, free: true, styleOk: true, onAct: () => {} })
   check('英文：Edit text、Style、Ask AI、Free', btns(eb).map(text).join('|') === 'Edit text|Style|Ask AI' && text(eb).includes('Free'))
   // 源码层：底栏只剩一个「选择」，命令面板和快捷键照旧；pick 消息带 select；调样式开关先于选取开关发
@@ -2830,7 +4040,7 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
   check('点中以后那页改过：同一帧重载或新帧顶上（ready）立即收起操作条；问 AI 前核对页面签名，过期的不带进对话（#34）',
     iReady > 0 && iReadySel > iReady && iReadySel < lf.indexOf("case 'picked'") &&
     lf.includes("if (fr && !fr.isConnected) onAct('gone')") && lf.includes("if (act === 'gone') return closeSelBar(false)") &&
-    lf.includes("if (pickStale(b.payload)) { sendSelAct('clear', b); return sayErr(t('stalePick')) }") &&
+    lf.includes("if (pickStale(b.payload)) { setSelBar(null); sendSelAct('clear', b); return sayErr(t('stalePick')) }") &&
     /const pickStale = \(payload\) => \{[\s\S]{0,200}return now === '' \|\| !!\(sig && now && sig !== now\)/.test(lf) &&
     lf.includes('onSelNone: (fr) => { const b = selBarR.current; if (b && b.ik === ik(sc) && (!fr || b.frame === fr)) setSelBar(null) }'))
   // 页面里（picker.js）：老协议原样，select 模式和 selAct 是加的
@@ -2839,10 +4049,37 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
     pk.includes("if (d.type === 'pick') start(d.hint !== false,d.context,d.select === true)") && pk.includes("else if (d.type === 'selAct') selAct(String(d.act || ''))") &&
     pk.includes("else if (d.type === 'cancel') { if (!styleOn) stop(true) }") && pk.includes("else if (d.type === 'edit') setTextEdit(!!d.on, d.hint !== false)") && pk.includes("else if (d.type === 'styleMode') setStyleMode(!!d.on)") &&
     /if \(act === 'text'\) \{\n\s*if \(!textEdit\) setTextEdit\(true, false\)[\s\S]{0,200}beginEdit\(n\)/.test(pk) && /\} else if \(act === 'style'\) \{\n\s*if \(!styleOn\) setStyleMode\(true\)\n\s*pickStyleEl\(el\)/.test(pk) &&
-    /if \(selectMode && selectedEl\) clearSel\(true\)\n\s*else stop\(true\)/.test(pk) && /post\(\{ type: 'picked', context:pickContext, \.\.\.\(sel \? \{ sel \} : \{\}\)/.test(pk))
-  check('复审补齐：组件屏不标 0 扣费、点模板清参考图、fill 视口与 DOM 变动跟随、首页浮层翻卡滚回视口',
+    /if \(e\.key === 'Escape' && picking && !e\.isComposing && e\.keyCode !== 229\) \{\n\s*e\.preventDefault\(\)[\s\S]{0,120}stop\(true\)/.test(pk) &&
+    pk.includes('down = null\n    dragging = false') && pk.includes("if (selectMode) { selectedEl = null; selNode = null; lastSelSig = '' }") &&
+    /post\(\{ type: 'picked', context:pickContext, \.\.\.\(sel \? \{ sel \} : \{\}\)/.test(pk))
+  check('#45 选择元素交互优化：提示胶囊带可点「退出」按钮（带 title、宽度不受 560px 写死截断）、Esc 捕获阶段礼让菜单/弹窗/输入框一次即退并防 450ms 连按穿透误停对话',
+    t('exitMode') === '退出' && en('exitMode') === 'Exit' && !t('pickOne').includes('Esc 退出') &&
+    lf.includes("const escBlocked = (e) => overlayUp() || !escHere(e) ||") &&
+    lf.includes("[role=menu]:not([inert] *), dialog[open]") &&
+    lf.includes("window.addEventListener('keydown', onKey, true)") && lf.includes('escGuard.current = Date.now() + 450') &&
+    lf.includes("className: 'ddp-hint dd-msg dd-tip2 dd-edbar mode'") && lf.includes("t('exitMode')") &&
+    /\.ddp \.dd-edbar\.mode\{max-width:min\(var\(--bar-w\),calc\(100% - 24px\)\)\}/.test(T.STYLE))
+  check('#44 checkReq 回传被正式接收（!r.held）才标已做（收起再展开含在途重展及 held 自动重测）& 切设计守卫 & POST 重试 & 按窗口 cid 上报 panelOpen（paneSeen）；新建重置中断在途下载 & sysFresh 比对配色',
+    lf.includes("if (r && r.ok !== false && !r.held) { running = false; doneReq.current = reqId; return }") &&
+    lf.includes("if (running) { reopenQueued = true; return }") &&
+    lf.includes("const alive = () => !dead && doneReq.current !== reqId && (!tk0 || designTarget(stRef.current) === tk0) && stRef.current?.checkReq === reqId") &&
+    lf.includes("if (attempt < 3 && alive())") &&
+    lf.includes("document.addEventListener('transitionend', onReopen, true)") &&
+    lf.includes("&panel=${panelOpen(p) ? '1' : '0'}&cid=${CLIENT_ID}") &&
+    lf.includes("poll.panes.add(seen)") &&
+    lf.includes("if (p.refs > 0 && (!pageHidden() || panelOpen(p))) p.timer = setTimeout(tick, pageHidden() ? 5000 : pollGap(p))") &&
+    /const reset = \(\) => \{\n\s*cancelSeq\.current\+\+\n\s*setSaving\(false\)/.test(lf) &&
+    lf.includes('JSON.stringify(x.colors || null) !== JSON.stringify(b.sys.colors || null)'))
+  check('复审补齐：组件屏不标 0 扣费、fill 视口与 DOM 变动跟随、首页浮层翻卡滚回视口',
     pk.includes('comp: usesComps()') && pk.includes('new ResizeObserver(onSelMove)') && pk.includes('new MutationObserver(') && pk.includes("post({ type: 'selBox', box, vp })") &&
-    lf.includes('free: fileTarget && !selBar.comp') && lf.includes('const useTpl = async (e, dest) =>') && lf.includes('if (ok !== false) { setRefs([]); onClose(false) }'))
+    lf.includes('free: fileTarget && !selBar.comp'))
+  check('改字写回失败时说明仍落在输入区，由 onFail 留成待加入提示',
+    /const addDraft = \(\) => \{\n\s*const current = textView\.current\n\s*if \(!matches\(current\)\) \{ hold\(\); return \}\n\s*current\.insert\(message, 'insertedSend', false, \{ onDone: dropHeld, onFail: hold \}\)/.test(src))
+  check('选择模式下滚轮能滚动页面（含内层 overflow 容器），HTML 更新只闪高亮不自动滚动',
+    pk.includes("ui.layer.addEventListener('wheel', onWheel, { passive: false })") && pk.includes('function onWheel(e)') &&
+    pk.includes('const before = el.scrollTop') && pk.includes('e.preventDefault(); onSelMove(); return') &&
+    pk.includes('const innerScrolls = () =>') && pk.includes('if (same && Array.isArray(seed.inner))') && pk.includes('el.scrollTop = s.y') &&
+    !/function play\(/.test(pk) && pk.includes('function flashQuiet(els)') && !/setTimeout\(\(\) => play\(/.test(pk) && !/\n\s*play\(c\.els\)/.test(pk))
   check('选择工具的提示和新手引导讲清三个动作', t('pickOne').includes('改字、样式或问 AI') && t('coachPick').includes('改字、样式或问 AI') && /\.ddp \.dd-selbar\{position:absolute;[^}]*backdrop-filter/.test(T.STYLE) && /\.ddp \.dd-selbar \.fee\{[^}]*var\(--dd-ok-bg\)/.test(T.STYLE))
 }
 
@@ -3021,41 +4258,41 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
   const raw = [top?.children].flat(Infinity).filter(k => k && typeof k === 'object')
   const tabs = []
   findEl(top, (el) => { if (el.props?.role === 'tab') tabs.push(el); return false })
-  check('顶栏：没开项目也是同一条（✦ + 三个一级页签 + 右侧＋），实底、贴顶 52 高、不再有首页自己的页签条和 ×',
-    !!top && top.props.className.includes(' solid') && !top.props.className.includes('has-proj') && raw[0]?.props?.className?.includes('dd-logo') &&
-    raw.some(k => k.type === T.NavTabs) && raw.some(k => k.type === T.HomeMore) && tabs.map(text).join() === '首页,素材库,我的' && tabs[0].props['aria-selected'] === true &&
+  check('顶栏：没开项目也是同一条（不再带冗余 Logo，四个一级页签居中 + 右侧＋），实底、贴顶 52 高、不再有首页自己的页签条和 ×',
+    !!top && top.props.className.includes(' solid') && !top.props.className.includes('has-proj') && !raw.some(k => k.props?.className?.includes('dd-logo')) &&
+    raw.some(k => k.props?.className?.includes('dd-sp-l')) && raw.some(k => k.type === T.NavTabs) && raw.some(k => k.props?.className?.includes('dd-sp-r')) &&
+    raw.some(k => k.type === T.HomeMore) && tabs.map(text).join() === '首页,画布,素材库,我的' && tabs[0].props['aria-selected'] === true &&
     tabs.every(b => b.props['aria-label'] || b.props.title || text(b)) &&
     /\.ddp \.ddp-top\.dd-bar\{left:0;right:0;top:0;z-index:12;height:52px/.test(S) && !/ddp-homebar|ddp-homeback|\.ddp-home\.over/.test(S + src))
-  check('顶栏：画布上毛玻璃浮在画布上，浏览页实底；窄栏一级页签只剩图标（带悬停提示），无项目 400 以上带字、360 不把图标一并藏掉',
-    /\.ddp \.dd-top\.glass\{[^}]*backdrop-filter:var\(--dd-blur\)/.test(S) && /\.ddp \.dd-top\.solid\{background:var\(--dd-bg\)/.test(S) &&
-    /@container \(max-width:819px\)\{\.ddp \.dd-top\.has-proj \.dd-navt \.lb\{display:none\}/.test(S) &&
-    /@container \(min-width:400px\) and \(max-width:480px\)\{\.ddp \.dd-top:not\(\.has-proj\) \.dd-navt svg\{display:none\}/.test(S) &&
-    /@container \(max-width:399px\)\{\.ddp \.dd-top \.dd-navt \.lb\{display:none\}/.test(S) &&
-    /\.\.\.tipA\(t\(/.test(src.slice(src.indexOf('function NavTabs'), src.indexOf('function NavTabs') + 2500)))
+  check('顶栏：画布上毛玻璃、浏览页实底；≤480 先只留字，再挤才只剩图标（带悬停提示），量不了时 ≤359 才一律只剩图标；不再按「开没开项目 / 在不在画布」分档',
+    /\.ddp \.dd-top\.glass\{[^}]*backdrop-filter:var\(--dd-blur\)/.test(S) && /\.ddp \.dd-top\.solid\{background:var\(--dd-chrome\)/.test(S) &&
+    /@container \(max-width:480px\)\{\.ddp \.dd-top \.dd-navt svg\{display:none\}\.ddp \.dd-top \.dd-navt\{padding:0 11px\}\}/.test(S) &&
+    /@container \(max-width:359px\)\{\.ddp \.dd-top \.dd-navt \.lb\{display:none\}/.test(S) && !/@container \(max-width:399px\)\{\.ddp \.dd-top/.test(S) &&
+    !/\.dd-top[^{}]*(has-proj|data-route)/.test(S) &&
+    /tipA\(t\(key\)\)/.test(src.slice(src.indexOf('function NavTabs'), src.indexOf('function NavTabs') + 2600)) && src.slice(src.indexOf('function NavTabs'), src.indexOf('function NavTabs') + 2600).includes("'data-tab': k || 'home', ...tip,"))
   check('平级路由 canvas / home / library / mine：去掉首页浮层、冻结画布、直达素材库、回原页的几套状态',
     src.includes("const route = !homeVisible ? 'canvas' : !lib ? 'home' : isAssetTab(lib) ? 'library' : 'mine'") &&
     !/\b(directLibrary|homeReturn|homeAt|setHomeAt)\b/.test(src) && /\.ddp\.browsing>\.ddp-stage\{visibility:hidden\}/.test(S) &&
-    /\.ddp-page\.enter,\.ddp-subpage\.enter\{animation:dd-page-in var\(--dd-d2\)/.test(S))
+    /\.ddp-page\.enter,\.ddp-subpage\.enter\{animation:dd-page-in var\(--dd-d4\)/.test(S))
   check('Esc：先关弹层 / 菜单 / 快速预览 / 详情，浏览页顶层开着项目才回画布',
     /if \(libFocusNow\.current \|\| rootRef\.current\.querySelector\('\[aria-expanded="true"\], \.ddp-qview, \.ddp-newsheet, dialog\[open\], \.dd-pal, \.dd-tour'\)\) return\s*e\.preventDefault\(\)\s*goCanvas\(\)/.test(src))
-  check('项目页签：不在画布时点它直接回画布（不变成 ×），在画布上才开项目菜单；试用的带「试用」标和一键保留',
-    /'aria-haspopup': away \? undefined : 'menu'/.test(src) && /tipA\(name, away \? t\('projBack'\)/.test(src) && src.includes("op: 'keep', dir: where") &&
-    T.ZH.trialKeep === '保留' && T.EN.trialKeep === 'Keep' && T.ZH.projBack && T.EN.projBack)
+  check('项目名 ▾：只在画布浮岛上、点它总是开项目菜单（回画布交给顶栏的「画布」页签，没有 away / 回到画布那套）；试用的带「试用」标和一键保留',
+    /h\('button', \{ className: 'dd-pj' \+ \(open \? ' sel' : ''\), \.\.\.tipA\(name, t\(trial \? 'trialTip' : 'dProjMenu'\)\), 'aria-haspopup': 'menu', 'aria-expanded': !!open, onClick: start \}/.test(src) &&
+    src.includes('const start = () => setOpen(!open)') && !/\baway\b[^\n]*onBack|onBack: \(\) => goCanvas\(\)|\.dd-ptab\.(away|on)\b/.test(src) && src.includes("op: 'keep', dir: where") &&
+    T.ZH.trialKeep === '保留' && T.EN.trialKeep === 'Keep' && !('projBack' in T.ZH) && !('projBack' in T.EN) && T.ZH.noDesignYet === '还没有打开的设计' && T.EN.noDesignYet === 'No design open yet')
   // 模板：卡片不再直接「用这个开始」，只在快速预览 / 详情里开始；带上改过的存放位置；试过的不进最近
   const tplCardEl = T.AssetCard({ t, id: 'a', name: 'A', type: 'template', meta: '小程序，餐饮，3 屏', onOpen: () => {}, favorite: {}, onAction: undefined })
   const sysCardEl = T.AssetCard({ t, id: 'b', name: 'B', type: 'system', onOpen: () => {}, favorite: {}, onAction: () => {} })
-  const tplChips = []
-  findEl(tplCardEl, (el) => { if (el.props?.className === 'dd-mchip') tplChips.push(text(el)); return false })
-  check('模板卡片去掉直接开始（不渲染 .put 按钮，避免点了报错；收藏、色点、授权标还在），副行拆成小圆角标签框，设计规范卡片的加入对话不变',
+  const tplMeta = findEl(tplCardEl, (el) => el.props?.className === 'dd-meta')
+  const tplChips = tplMeta ? tplMeta.children.flat().filter(Boolean).map(text) : []
+  check('模板卡片去掉直接开始（不渲染 .put 按钮，避免点了报错；收藏、授权标还在），副行是一行不装框的灰字（只靠间距分开），设计规范卡片的加入对话不变',
     !findEl(tplCardEl, (el) => el.type === 'button' && el.props?.className === 'put') && !!findEl(sysCardEl, (el) => el.type === 'button' && el.props?.className === 'put') &&
-    tplChips.join('|') === '小程序|餐饮|3 屏' &&
-    src.includes('onOpen, onAction: isTpl ? undefined : () => onPutMarket(e) })') && /const tag = isTpl && credit \?/.test(src) && /className: 'asset-dots'/.test(src))
-  check('详情 / 快速预览里「用这个开始」按模板隔离存放位置；只有改过才发 dest，位置不对停留不关并给出中英文提示',
+    tplChips.join('|') === '小程序|餐饮|3 屏' && src.includes("return h(AssetCard, { key: e.id, t, id: e.id, type: e.type, name, meta, preview, favorite, onOpen, onAction: () => onPutMarket(e) })") &&
+    src.includes("credit ? h('abbr', { key: 'lic', className: 'lic', 'aria-label': t('mkUseBY') }, t('mkCredit')) : null") && !/className: 'asset-dots'/.test(src))
+  check('详情 / 快速预览里「用这个开始」按模板隔离存放位置；改过才带进新建页（不再直接复制落盘，统一在新建页「加入对话」时才下载）',
     src.includes('const [localDest, setLocalDest] = useState(\'\')') && !src.includes('const [saveDest, setSaveDest]') &&
-    src.includes('isTpl && where ? h(SaveWhere, { t, where, value: destValue, onChange: setDestValue, onSay }) : null') &&
-    src.includes('...(dest ? { dest } : {})') && src.includes("if (er.message === 'badDest') { sayErr(t('saveBadDest')); return false }") &&
-    src.includes('if (poll && d.snap) { poll.set(d.snap); poll.kick() }') && src.includes('window.CSS && window.CSS.escape') &&
-    !/insert\(formatTpl\(/.test(src.slice(src.indexOf('async function useMarket'), src.indexOf('async function useMarket') + 1500)) && T.ZH.saveBadDest && T.EN.saveBadDest)
+    src.includes('h(SaveWhere, { t, where, value: destValue, onChange: setDestValue, onSay })') && src.includes('isTpl && where ? h(\'div\', { className: \'dr-where\' }') &&
+    src.includes("...(dest ? { folder: dest } : null)") && !/\buseMarket\b|post\('muse'/.test(src) && !('saveBadDest' in T.ZH) && !('saveBadDest' in T.EN) && !('tplTrying' in T.ZH))
   // SaveWhere：默认目录未就绪时显示确认中（并快轮询 250ms）；展开后按 Esc 收起并把焦点交回「更改」按钮
   const runHooks = (fn, states = [], refs = []) => {
     const prev = [hookRun, keptRefs, keptAt]
@@ -3086,6 +4323,2434 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
     src.includes("const keep = () => op(w, 'keep')") && T.ZH.triedTpls === '试过的模板' && T.EN.triedTpls === 'Tried templates' &&
     !('triedTip' in T.ZH) && !('triedTip' in T.EN) && !('newTplHint' in T.ZH) && !('newTplHint' in T.EN) &&
     /\.ddp \.ddp-library-page \.ddp-work\{border-radius:var\(--dd-r3\);background:var\(--dd-s1\);box-shadow:var\(--dd-ring\),var\(--dd-sh1\)\}/.test(S))
+  // 输入框左侧设计台开关（issue #37）：真实驱动未就绪态、切视图携带旧 enabled、串行相反请求、分栏等待确认、浮动草稿部分清空与纯文字不强开
+  const enT = T.makeT({ locale: { bind: () => (k) => T.EN[k] } })
+  const sidInit = 'sTogInit_' + Date.now()
+  const togWait = runHooks(() => T.ComposerToggle({ sid: sidInit, t })).out
+  const origFetch = globalThis.fetch
+  const sentBodies = []
+  let nextToggleReply = null
+  globalThis.fetch = async (url, init) => {
+    const body = init?.body ? JSON.parse(init.body) : null
+    if (String(url).endsWith('/toggle')) {
+      sentBodies.push(body)
+      if (typeof nextToggleReply === 'function') return await nextToggleReply(body)
+      return { ok: true, status: 200, json: async () => ({ ok: true, enabled: body.enabled }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ enabled: false }) }
+  }
+  try {
+    // 1. 首次未读完前禁用且中性灰点（不闪绿点、不报 aria-pressed=true），点击不发请求
+    togWait.props.onClick()
+    check('输入框开关：首次状态未回来前按钮禁用且中性灰点（不闪绿点），点击不发请求',
+      togWait.props.disabled === true && togWait.props.className === 'ddp-ctog pending' &&
+      togWait.props['aria-pressed'] === undefined && sentBodies.length === 0)
+    // 2. 开启 → 关闭成功（poll.state 仍留旧 enabled: true）→ 切视图拷贝旧快照 + 迟到 /view 带旧 enabled: true → 开关仍关闭 → 再点发出 enabled: true
+    const sidView = 'sTogView_' + Date.now()
+    const pView = T.poller(sidView)
+    T.toggleStore(sidView).sync(true)
+    pView.apply({ enabled: true, view: 'canvas', screens: [{ key: 'a.html' }], focus: 'a.html' })
+    await T.toggleStore(sidView).set(false)
+    pView.set({ ...pView.state, view: 'single' }) // 局部视图更新拷贝了旧 poll.state.enabled === true
+    pView.set({ enabled: true, view: 'single', screens: [{ key: 'a.html' }, { key: 'b.html' }], focus: 'b.html' }) // 迟到的旧 /view 回包
+    const togOffAfterView = runHooks(() => T.ComposerToggle({ sid: sidView, t })).out
+    togOffAfterView.props.onClick()
+    await new Promise(r => setTimeout(r, 15))
+    const gView = T.toggleStore(sidView)
+    check('输入框开关：关闭后切视图（携带旧 enabled: true）和迟到 /view 回包均不覆盖开关，再点真实发出 enabled: true',
+      togOffAfterView.props.className === 'ddp-ctog off' && togOffAfterView.props['aria-pressed'] === false &&
+      togOffAfterView.props.disabled === false && sentBodies.at(-1)?.session === sidView && sentBodies.at(-1)?.enabled === true &&
+      gView.enabled === true && gView.pending === null && gView.lastConfirmedBy === 'manual')
+    const sidSource = 'sTogSource_' + Date.now()
+    const gSource = T.toggleStore(sidSource)
+    nextToggleReply = async () => Response.json({ enabled: false, enabledBy: 'default' })
+    await gSource.set(false)
+    const confirmedSource = gSource.snap().enabledBy
+    nextToggleReply = async () => Response.json({ error: 'persist failed' }, { status: 500 })
+    const failed = await gSource.set(true).then(() => false, () => true)
+    const rolledBack = runHooks(() => T.ComposerToggle({ sid: sidSource, t: enT })).out
+    check('输入框开关：按服务端确认的来源显示，下一次失败后仍恢复默认关闭提示',
+      failed && confirmedSource === 'default' && gSource.lastConfirmedBy === 'default' &&
+      !gSource.enabled && gSource.enabledBy === 'default' && rolledBack.props.title.includes('or change the default in Plugins'))
+    // 3. 串行相反请求 + 分栏插入等待确认：关闭 POST 在途时点「加入对话」，绝不并发第二条，先等 false 完成再发 true，确认后才插入宿主输入框
+    const sidSer = 'sTogSer_' + Date.now()
+    T.toggleStore(sidSer).sync(true)
+    const queueRes = []
+    const beforeSer = sentBodies.length
+    nextToggleReply = () => new Promise((resolve) => { queueRes.push(resolve) })
+    const pOff = T.toggleStore(sidSer).set(false)
+    const inserted = []
+    const errs = []
+    T.insertDesignPrompt({
+      sid: sidSer, text: '〔选定方向〕改首页', done: 'insertedSend', copy: false,
+      hiddenComposer: false, hasInput: true,
+      insertInComposer: (txt) => { inserted.push(txt); return true },
+      copyDraft: async () => true, say: () => {}, sayErr: (m, act) => errs.push({ m, act }), again: (fn) => ({ run: fn }), t,
+    })
+    await new Promise(r => setTimeout(r, 10))
+    const duringOff = { sent: sentBodies.length - beforeSer, firstVal: sentBodies[beforeSer]?.enabled, insertedCount: inserted.length }
+    queueRes.shift()({ ok: true, status: 200, json: async () => ({ ok: true, enabled: false }) })
+    await new Promise(r => setTimeout(r, 10))
+    const duringOn = { sent: sentBodies.length - beforeSer, secondVal: sentBodies[beforeSer + 1]?.enabled, insertedCount: inserted.length }
+    queueRes.shift()({ ok: true, status: 200, json: async () => ({ ok: true, enabled: true }) })
+    await pOff
+    await new Promise(r => setTimeout(r, 15))
+    const enabledAfter3a = T.toggleStore(sidSer).enabled
+    // 3b. 分栏恢复失败时绝不插入宿主输入框，给出带重试动作的报错，开关回滚为 false
+    nextToggleReply = null
+    await T.toggleStore(sidSer).set(false)
+    nextToggleReply = async () => ({ ok: false, status: 500, json: async () => ({ ok: false, error: 'persist failed' }) })
+    T.insertDesignPrompt({
+      sid: sidSer, text: '〔新设计〕失败不入框', done: 'insertedSend', copy: false,
+      hiddenComposer: false, hasInput: true,
+      insertInComposer: (txt) => { inserted.push(txt); return true },
+      copyDraft: async () => true, say: () => {}, sayErr: (m, act) => errs.push({ m, act }), again: (fn) => ({ run: fn }), t,
+    })
+    await new Promise(r => setTimeout(r, 15))
+    check('分栏插入与串行队列：关闭在途时点加入对话不并发 POST，严格先 false 后 true，确认后才插进输入框；恢复失败不入框、回滚关闭且带重试报错',
+      duringOff.sent === 1 && duringOff.firstVal === false && duringOff.insertedCount === 0 &&
+      duringOn.sent === 2 && duringOn.secondVal === true && duringOn.insertedCount === 0 &&
+      inserted.length === 1 && inserted[0] === '〔选定方向〕改首页' && enabledAfter3a === true &&
+      T.toggleStore(sidSer).enabled === false && errs.length === 1 && errs[0].m === T.ZH.composerToggleFailed && typeof errs[0].act?.run === 'function',
+      JSON.stringify({ duringOff, duringOn, inserted, errs: errs.length, enabledAfter3a, endVal: T.toggleStore(sidSer).enabled }))
+    // 4. 浮动输入框：发送第一项等待开关确认期间加入第二项 → 只移除第一项、保留第二项；纯文字发送不打开开关
+    const sidFloat = 'sTogFloat_' + Date.now()
+    T.toggleStore(sidFloat).sync(false)
+    let releaseFloat
+    const beforeFloat = sentBodies.length
+    nextToggleReply = () => new Promise((resolve) => { releaseFloat = resolve })
+    const item1 = { text: '〔改字〕第一项', label: '第一项', icon: 'pick' }
+    const item2 = { text: '〔改字〕第二项', label: '第二项', icon: 'pick' }
+    let draft = { items: [item1], text: '附言', sending: false }
+    const updateDraft = (patch) => { draft = { ...draft, ...patch } }
+    const floatSubmitted = []
+    const sendPromise = T.submitLocalDraft({
+      sid: sidFloat, draft, busy: false, getDraft: () => draft, updateDraft,
+      ia: { insertText: () => true, submit: async () => { floatSubmitted.push('submitted'); return true } },
+      insertInComposer: (msg) => { floatSubmitted.push(msg); return true },
+      copyDraft: async () => true, say: () => {}, sayErr: () => {}, t,
+    })
+    await new Promise(r => setTimeout(r, 10))
+    const waitingBeforeAck = floatSubmitted.length === 0 && sentBodies.length === beforeFloat + 1
+    // 等待开关确认期间用户又加入了第二项
+    updateDraft({ items: [...draft.items, item2] })
+    releaseFloat({ ok: true, status: 200, json: async () => ({ ok: true, enabled: true }) })
+    await sendPromise
+    // 4b. 纯文字发送尊重关闭态，不发 toggle 请求
+    nextToggleReply = null
+    await T.toggleStore(sidFloat).set(false)
+    const beforePlain = sentBodies.length
+    let plainDraft = { items: [], text: '直接改项目代码', sending: false }
+    const plainSub = []
+    await T.submitLocalDraft({
+      sid: sidFloat, draft: plainDraft, busy: false, getDraft: () => plainDraft,
+      updateDraft: (patch) => { plainDraft = { ...plainDraft, ...patch } },
+      ia: { insertText: () => true, submit: async () => { plainSub.push('ok'); return true } },
+      insertInComposer: (msg) => { plainSub.push(msg); return true },
+      copyDraft: async () => true, say: () => {}, sayErr: () => {}, t,
+    })
+    const sidEn = 'sTogEn_' + Date.now()
+    T.toggleStore(sidEn).sync(true)
+    const togEn = runHooks(() => T.ComposerToggle({ sid: sidEn, t: enT })).out
+    check('浮动输入框：带设计标签等到确认再提交且保留等待期间新加的第二项；纯文字发送不打开开关；英文文案与槽位完整',
+      waitingBeforeAck && floatSubmitted.length === 2 && floatSubmitted[0].includes('第一项') && !floatSubmitted[0].includes('第二项') &&
+      draft.items.length === 1 && draft.items[0] === item2 && draft.text === '' &&
+      sentBodies.length === beforePlain && T.toggleStore(sidFloat).enabled === false && plainSub.length === 2 &&
+      src.includes("ctx.slots.inject('conversation.input.left'") && src.includes("id: 'dsh-design-studio-toggle'") &&
+      text(togEn) === 'Studio' && togEn.props.title === T.EN.composerToggleOnTip &&
+      T.ZH.composerToggleFailed && T.EN.composerToggleFailed && S.includes('.ddp-ctog.on .dot{background:#22c55e;opacity:1}'),
+      JSON.stringify({ waitingBeforeAck, floatSubmitted, remItems: draft.items.length, plainSent: sentBodies.length - beforePlain }))
+    // 5. 未就绪（!ready 且无轮询在途）也必须先等 /toggle 确认；HTTP 200 {} 缺布尔 enabled 视作失败；等待期间切会话不丢选区（onDone 不提前清）、切全屏改入浮动草稿
+    const sidUnready = 'sTogUnready_' + Date.now()
+    let releaseBad
+    const beforeUnready = sentBodies.length
+    nextToggleReply = () => new Promise((resolve) => { releaseBad = resolve })
+    const unreadyIns = []
+    let unreadyDone = 0, unreadyFail = 0
+    const retSync = T.insertDesignPrompt({
+      sid: sidUnready, text: '〔选定方向〕未就绪', done: 'insertedSend', copy: false,
+      hiddenComposer: false, hasInput: true,
+      insertInComposer: (txt) => { unreadyIns.push(txt); return true },
+      copyDraft: async () => true, say: () => {}, sayErr: () => {}, t,
+      onDone: () => { unreadyDone++ }, onFail: () => { unreadyFail++ },
+    })
+    await new Promise(r => setTimeout(r, 10))
+    const waitedWhenUnready = retSync === false && unreadyIns.length === 0 && unreadyDone === 0 && sentBodies.length === beforeUnready + 1
+    // HTTP 200 但回包 {} 缺少布尔 enabled → 视作失败，不入框、不清选区、回滚未就绪
+    releaseBad({ ok: true, status: 200, json: async () => ({}) })
+    await new Promise(r => setTimeout(r, 15))
+    const rejectedEmpty200 = unreadyIns.length === 0 && unreadyDone === 0 && unreadyFail === 1 && T.toggleStore(sidUnready).ready === false
+    // 等待开启期间切会话：isCurrent 变 false → 绝不入框、绝不触发 onDone（选区不丢）
+    const sidSwitch = 'sTogSwitch_' + Date.now()
+    T.toggleStore(sidSwitch).sync(false)
+    let releaseSwitch, stillCurrent = true, switchDone = 0, switchFail = 0
+    const switchIns = []
+    nextToggleReply = () => new Promise((resolve) => { releaseSwitch = resolve })
+    const swRet = T.insertDesignPrompt({
+      sid: sidSwitch, text: '〔元素〕选区', done: 'insertedSend', copy: false,
+      hiddenComposer: false, hasInput: true,
+      insertInComposer: (txt) => { switchIns.push(txt); return true },
+      copyDraft: async () => true, say: () => {}, sayErr: () => {}, t,
+      isCurrent: () => stillCurrent,
+      onDone: () => { switchDone++ }, onFail: () => { switchFail++ },
+    })
+    stillCurrent = false // 回包前切换会话
+    releaseSwitch({ ok: true, status: 200, json: async () => ({ ok: true, enabled: true }) })
+    await new Promise(r => setTimeout(r, 15))
+    // 等待开启期间从分栏切全屏：getHiddenComposer 变 true → 改入浮动草稿而不写入隐藏的宿主框
+    const sidLayout = 'sTogLayout_' + Date.now()
+    T.toggleStore(sidLayout).sync(false)
+    let releaseLayout, isHidden = false, layoutDone = 0
+    const layoutHost = [], layoutQueued = []
+    nextToggleReply = () => new Promise((resolve) => { releaseLayout = resolve })
+    T.insertDesignPrompt({
+      sid: sidLayout, text: '〔改字〕布局切换', done: 'insertedSend', copy: false,
+      hiddenComposer: false, getHiddenComposer: () => isHidden, hasInput: true,
+      queueDraft: (item) => layoutQueued.push(item),
+      insertInComposer: (txt) => { layoutHost.push(txt); return true },
+      copyDraft: async () => true, say: () => {}, sayErr: () => {}, t,
+      onDone: () => { layoutDone++ },
+    })
+    isHidden = true // 回包前切到全屏
+    releaseLayout({ ok: true, status: 200, json: async () => ({ ok: true, enabled: true }) })
+    await new Promise(r => setTimeout(r, 15))
+    check('未就绪与切换边界：!ready 必等确认、200 {} 缺布尔判失败、等待时切会话保留选区不入框、切全屏改入浮动草稿',
+      waitedWhenUnready && rejectedEmpty200 &&
+      swRet === false && switchIns.length === 0 && switchDone === 0 && switchFail === 1 &&
+      layoutHost.length === 0 && layoutQueued.length === 1 && layoutDone === 1,
+      JSON.stringify({ waitedWhenUnready, rejectedEmpty200, swRet, switchIns, switchDone, switchFail, layoutHost, layoutQueued: layoutQueued.length, layoutDone }))
+    // 6. 标注 makeMarkup 传 sidRef 不报 ReferenceError；isComposerHidden 实时认 fullscreen DOM；失败重试后 onDone 清掉待发区条目
+    const sidMk = 'sTogMk_' + Date.now()
+    T.toggleStore(sidMk).sync(false)
+    nextToggleReply = null
+    const mkSidRef = { current: sidMk }
+    const mkIns = []
+    let mkClosed = false, mkErr = ''
+    const { sendMark } = T.makeMarkup({
+      sid: sidMk, sidRef: mkSidRef, st: { label: '首页', target: null }, stRef: { current: { url: 'http://127.0.0.1:1/a.html', target: null } },
+      url: 'http://127.0.0.1:1/a.html', shown: [], ik: x => x.key, apis: { current: new Map() },
+      stageRef: { current: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }) } },
+      markRun: { current: 1 }, markBusy: false, setMarkBusy: () => {}, setMark: (v) => { if (v === false) mkClosed = true },
+      curScreen: null, insert: (txt) => { mkIns.push(txt); return true },
+      say: (m, _a, err) => { if (err) mkErr = m }, t,
+    })
+    const fsPane = { closest: (sel) => sel === '[data-sidebar-right-panel="fullscreen"]' ? {} : null }
+    const normPane = { closest: () => null }
+    // 模拟手改文字首次失败进入待发区 → 点错误条重试成功后 onDone 清空待发区
+    const sidRetry = 'sTogRetry_' + Date.now()
+    T.toggleStore(sidRetry).sync(false)
+    let heldList = [], retryAct = null, retryInserted = 0
+    let heldEntry = null
+    const holdFn = () => { if (!heldEntry) { heldEntry = { message: '改字' }; heldList.push(heldEntry) } }
+    const dropFn = () => { if (heldEntry) { const x = heldEntry; heldEntry = null; heldList = heldList.filter(i => i !== x) } }
+    nextToggleReply = async () => ({ ok: false, status: 500, json: async () => ({ ok: false, error: 'persist failed' }) })
+    T.insertDesignPrompt({
+      sid: sidRetry, text: '〔改字〕', done: 'insertedSend', copy: false,
+      hiddenComposer: false, hasInput: true,
+      insertInComposer: () => { retryInserted++; return true },
+      copyDraft: async () => true, say: () => {}, sayErr: (_m, a) => { retryAct = a }, again: (fn) => ({ run: fn }), t,
+      onDone: dropFn, onFail: holdFn,
+    })
+    await new Promise(r => setTimeout(r, 15))
+    const heldAfterFail = heldList.length === 1 && retryInserted === 0 && typeof retryAct?.run === 'function'
+    nextToggleReply = null
+    retryAct.run()
+    await new Promise(r => setTimeout(r, 15))
+    const clearedAfterRetry = heldList.length === 0 && retryInserted === 1
+    check('标注工厂、实时全屏检测与失败重试：makeMarkup 接收 sidRef、isComposerHidden 实时识别全屏、重试成功后清掉待发区',
+      typeof sendMark === 'function' && !mkErr && !mkClosed &&
+      T.isComposerHidden(fsPane, sidMk) === true && T.isComposerHidden(normPane, sidMk) === true &&
+      heldAfterFail && clearedAfterRetry &&
+      src.includes('makeMarkup({ sid, sidRef,') && src.includes('if (b.asking) return') && src.includes('added = await onAdd('),
+      JSON.stringify({ mkErr, heldAfterFail, clearedAfterRetry, heldLen: heldList.length, retryInserted }))
+  } finally {
+    globalThis.fetch = origFetch
+  }
+}
+
+// ── 旗舰升级：去 AI 味外壳、模板预览返回 / 全屏、真机舞台、演示屏内转场、iPhone 16 / 17 画幅 ──
+{
+  const T = mod._test, t = T.makeT({}), S = T.STYLE
+  const pick = (sel) => { const i = S.indexOf(sel); return i < 0 ? '' : S.slice(i, S.indexOf('}', i) + 1) }
+  const kids = (el) => { const out = []; const walk = (x) => { if (!x || typeof x !== 'object') return; if (Array.isArray(x)) return x.forEach(walk); out.push(x); walk(x.props?.children); (x.children || []).forEach(walk) }; walk(el); return out }
+  // 1. 去 AI 味：外壳不再有蓝紫硬编码渐变、霓虹外发光、四色彩虹分段、四角星
+  check('去 AI 味：外壳样式里没有蓝紫硬编码渐变和紫色光晕', !/#2f5fe8|#7c3aed|#4f46e5|#a21caf|#0f766e|#c2410c/i.test(S) && !/linear-gradient\(135deg,#2f5fe8/.test(S))
+  check('去 AI 味：主按钮、对比拖柄不再发青色霓虹光，顶栏彻底移除多余 Logo 占位', !/0 0 26px color-mix\(in srgb,var\(--dd-c2\)/.test(S) && !/0 0 24px color-mix\(in srgb,var\(--dd-c2\)/.test(S) &&
+    !/0 6px 22px color-mix\(in srgb,var\(--dd-c2\)/.test(S) && !/ddp-knob[^{]*\{[^}]*var\(--dd-c2\)/.test(S) && !/ddp-knob::before\{[^}]*linear-gradient/.test(S) &&
+    /\.ddp :is\(\.dd-bar,\.dd-cvbar\) \.ddp-btn\.pri\{[^}]*box-shadow:var\(--dd-sh1\)/.test(S) && !/\.dd-logo/.test(S))
+  check('去 AI 味：通用主按钮、拖动条圆头和按住光圈、底栏工具高亮都不再带青色外发光', /\.ddp \.dd-bt\.pri\{[^}]*box-shadow:var\(--dd-sh1\)\}/.test(S) &&
+    !/box-shadow:[^;}]*color-mix\(in srgb,var\(--dd-c[12]\) \d+%,transparent\)/.test(S) && !/dd-slw>i\{[^}]*var\(--dd-c2\)/.test(S))
+  check('去 AI 味：滑块进度、进度条、首页标题强调都是纯色，不再渐变裁切字', !/linear-gradient\(90deg,var\(--dd-c1\),var\(--dd-c2\)\)/.test(S) && /\.ddp \.dd-prog>i\{[^}]*background:var\(--dd-t1\)/.test(S) &&
+    /\.ddp \.ddp-hero h1 em\{font-style:normal;color:var\(--dd-t1\)/.test(S) && !/ddp-hero h1 em\{[^}]*background-clip:text/.test(S))
+  // 窗框与纸页：顶栏 + 二级页签条是更深一层的窗框，内容是一整张纸；一级选中是窗框上浮起的小纸片，二级选中是连着纸的文件夹页签，三级印在纸上
+  const tok = (k, dark) => { const m = (dark ? /body\[data-ds-dark-theme\] \.ddp\{[^}]*\}/ : /\n\.ddp\{\s*--dd-bg:[^}]*\}/).exec(S); const v = m && new RegExp('--' + k + ':([^;}]+)').exec(m[0]); return v ? v[1].trim() : '' }
+  const lum = (hex) => { const h = hex.length === 4 ? hex.slice(1).replace(/./g, '$&$&') : hex.slice(1); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].reduce((a, c) => a + c, 0) / 3 }
+  const [chL, paL, s2L, chD, paD, s2D] = [tok('dd-chrome'), tok('dd-paper'), tok('dd-s2'), tok('dd-chrome', true), tok('dd-paper', true), tok('dd-s2', true)]
+  check('窗框与纸页色值：浅色窗框比纸深、纸比中性灰卡台亮；深色窗框比纸深、纸比卡台深，两档都拉开至少 8 个色阶（卡台在纸上看得清）',
+    [chL, paL, chD, paD].every((x) => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(x)) && s2L === '#f2f1ec' && s2D === '#202024' &&
+    lum(paL) - lum(chL) >= 16 && lum(paL) - lum(s2L) >= 8 && lum(paD) - lum(chD) >= 8 && lum(s2D) - lum(paD) >= 8 &&
+    !!tok('dd-lift') && !!tok('dd-lift', true) && !!tok('dd-chrome-fg') && !!tok('dd-chrome-fg', true) && !!tok('dd-tabhi') && !!tok('dd-tabhi', true),
+    JSON.stringify({ chL, paL, chD, paD }))
+  check('窗框与纸页：浏览页铺纸（页面底色跟着换成纸色），实底顶栏是窗框色 + 底下纸的上沿细线；有二级页签条时细线挪到页签条底下，快速预览 / 风格详情盖住页签条时细线回到顶栏',
+    /\.ddp \.ddp-home\{--dd-bg:var\(--dd-paper\);--dsw-alias-bg-base:var\(--dd-paper\)\}/.test(S) &&
+    /\.ddp \.dd-top\.solid\{background:var\(--dd-chrome\);box-shadow:inset 0 -1px 0 var\(--dd-line\)\}/.test(S) &&
+    S.includes('.ddp:has(.ddp-page.current .ddp-lib>.bd>:is(.ddp-assetbrowser,.ddp-mine-content)>.ddp-mkbar) .dd-top.solid{box-shadow:none}') &&
+    S.includes('.ddp:has(.ddp-page.current .ddp-assetbrowser>.ddp-qview,.ddp-page.current .ddp-mine-content>.ddp-subpages>.current>.ddp-swd) .dd-top.solid{box-shadow:inset 0 -1px 0 var(--dd-line)}'))
+  check('顶栏一级页签：拆掉外圈胶囊轨道，四格直接落在窗框上；选中是 8px 圆角的浮起小纸片（纸色 + --dd-lift 高光 / 发丝描边，深浅同一套变量），没选中是窗框灰字、悬停亮一点，选中字用正文色',
+    /\.ddp \.dd-nav\{position:relative;display:flex;flex:none;gap:2px;padding:2px;border-radius:10px;background:transparent;box-shadow:none\}/.test(S) &&
+    /\.ddp \.dd-nav::before\{[^}]*border-radius:8px;background:var\(--dd-paper\);box-shadow:var\(--dd-lift\);/.test(S) &&
+    /\.ddp \.dd-nav:not\(\.on\) \.dd-navt\.on\{background:var\(--dd-paper\);box-shadow:var\(--dd-lift\)\}/.test(S) &&
+    /\.ddp \.dd-nav \.dd-navt\{[^}]*border-radius:8px;background:transparent;color:var\(--dd-chrome-fg\);/.test(S) && /\.ddp \.dd-nav \.dd-navt:hover\{color:var\(--dd-t2\)\}/.test(S) &&
+    !/body\[data-ds-dark-theme\] \.ddp \.dd-nav/.test(S) && !/\.ddp \.dd-nav\{[^}]*var\(--dd-f2\)/.test(S) &&
+    /\.ddp \.dd-nav \.dd-navt\.on\{color:var\(--dd-t1\)/.test(S) && /\.ddp \.dd-nav \.dd-navt\.on:focus-visible\{outline-color:var\(--dd-t1\)\}/.test(S) && !/\.dd-navt\.on\{color:#fff/.test(S) &&
+    !/\.dd-navdot/.test(S))
+  const FT = '.ddp .ddp-mkbar .dd-seg.mktabs:is(.ddp-assetseg,.ddp-mineseg)'
+  check('二级页签 = 文件夹页签（素材库、我的一个样）：拆掉分段轨道和滑块；选中那张纸色、上两角 10px 圆、发丝线描左上右、底边裁平不画线（盖住纸上沿、和纸连成一片），两边 10px 反向圆角；没选中是窗框灰字 + 安静的等宽小数字（不再是白底数字砖）',
+    pick(FT + '{').includes('background:transparent;box-shadow:none;overflow:visible') && pick(FT + '{').includes('align-self:end') && pick(FT + '::before{') === FT + '::before{display:none}' &&
+    pick(FT + '>button{').includes('height:34px;border-radius:10px 10px 0 0;background:transparent;color:var(--dd-chrome-fg)') && pick(FT + '>button{').includes('overflow:visible') &&
+    pick(FT + '>button.on{') === FT + '>button.on{z-index:1;background:var(--dd-paper);color:var(--dd-t1);font-weight:650;box-shadow:var(--dd-tabhi),0 0 0 1px var(--dd-line);clip-path:inset(-2px -12px 0 -12px)}' &&
+    S.includes(FT + '>button.on::before,' + FT + '>button.on::after{content:\'\';position:absolute;bottom:0;width:10px;height:10px;pointer-events:none}') &&
+    S.includes(FT + '>button.on::before{left:-10px;background:radial-gradient(circle at 0 0,transparent 8.5px,var(--dd-line) 9px,var(--dd-line) 10px,var(--dd-paper) 10.5px)}') &&
+    S.includes(FT + '>button.on::after{right:-10px;background:radial-gradient(circle at 100% 0,transparent 8.5px,var(--dd-line) 9px,var(--dd-line) 10px,var(--dd-paper) 10.5px)}') &&
+    pick(FT + '>button small{').includes('background:none;color:var(--dd-chrome-fg);font:450 11px/1 ui-monospace') && pick(FT + '>button small{').includes('opacity:1}') && !/\.ddp-(?:asset|mine)seg[^{}]*small\{[^}]*opacity:\./.test(S) && !/\.ddp-assetseg>button\.on small\{background:var\(--dd-t1\)/.test(S) &&
+    !/\.ddp-assetseg\.ddp-assetseg::before\{background/.test(S) && !/\.ddp-assetseg\.ddp-assetseg\{background:var\(--dd-f2\)/.test(S) && !/--seg-c|--tab-c/.test(S + src) &&
+    Object.values(T.ASSET_LOOK).every((x) => x.length === 1 && !/^#/.test(x[0])) && T.ASSET_LOOK.components[0] !== 'sparkle' && T.ASSET_LOOK.components[0] === 'states')
+  {
+    const mark = T.BrandMark()
+    const parts = kids(mark)
+    check('顶栏去重：删掉顶栏最左多余 Logo 按钮和旧 dHome 文案，BrandMark 保留单色精工 SVG', mark.type === 'svg' && mark.props.className === 'dd-mark' &&
+      parts.some((x) => x.type === 'rect' && x.props.className === 'bd') && parts.some((x) => x.type === 'path' && x.props.className === 'in') && !src.includes("art('brand-mark'") &&
+      !/className: 'dd-logo'/.test(src) && !('dHome' in T.ZH) && !('dHome' in T.EN))
+  }
+  // 2. 全页详情吸顶头 + 实体返回胶囊；试用态顶栏常驻「返回原设计」「保留」
+  {
+    const backs = []
+    const head = T.AssetHeader({ t, name: 'A', onBack: () => backs.push(1), favorite: {} })
+    const back = head.children.flat().find((x) => x && x.type === 'button')
+    back.props.onClick()
+    check('全页详情头：「← 返回」是带边框的实体胶囊（34 高），头部吸顶毛玻璃 + 底线', backs.length === 1 && back.props.className.includes('asset-back') && !back.props.className.includes('ghost') &&
+      /\.ddp \.ddp-assethead:not\(\.inpeek\)\{position:sticky;top:0;z-index:5;[^}]*backdrop-filter:var\(--dd-blur\);box-shadow:inset 0 -1px 0 var\(--dd-line\)\}/.test(S) &&
+      /\.ddp \.ddp-assethead \.dd-bt\.asset-back\{flex:none;height:34px;padding:0 12px 0 9px;gap:5px;border-radius:10px;background:var\(--dd-s1\);box-shadow:inset 0 0 0 1px var\(--dd-line2\),var\(--dd-sh1\);color:var\(--dd-t1\)/.test(S) &&
+      /\.ddp \.ddp-assethead \.dd-bt\.asset-back:hover\{background:var\(--dd-f2\)\}/.test(S))
+    const acts = []
+    const bar = T.TrialBar({ t, onKeep: () => acts.push('keep') })
+    const btns = bar.children.flat().filter(Boolean)
+    btns.forEach((b) => b.props.onClick())
+    check('试用态顶栏：只常驻「保留」（带说明）；「返回原设计」随模板直接落盘那条路一起去掉了', acts.join() === 'keep' && btns.length === 1 && text(btns[0]).includes('保留') &&
+      btns[0].props['data-tip'] && btns[0].props['aria-label'] && btns[0].props.className.includes('dd-trkeep') && !('prevDesign' in T.ZH) && !('trialBackTip' in T.EN))
+    check('试用态接线：只在画布左浮岛、st.trial 时挂在项目名右边（顶栏里没有）；不再记「试用前的原设计」',
+      !src.includes('trialPrev') && src.includes("!addr && st?.trial ? h(TrialBar, { key: 'trial', t, onKeep: () => keepTrial() }) : null") &&
+      src.indexOf("h(TrialBar, { key: 'trial'") > src.indexOf("key: 'proj', t, history") &&
+      src.indexOf("h(TrialBar, { key: 'trial'") > src.indexOf("const cvBar = () => {") && src.indexOf("h(TrialBar, { key: 'trial'") < src.indexOf("h('div', { key: 'r', className: 'dd-cvbar-r' }") &&
+      !/\.dd-trback/.test(S) && !/\.dd-(top|bar)[^{}]*\.dd-trialbar/.test(S) &&
+      /\.ddp \.dd-cvbar \.dd-trialbar \.dd-trkeep\{[^}]*color:color-mix\(in srgb,var\(--dd-ok\) 70%,#000\)/.test(S) &&
+      T.ZH.trialKeepTip && T.EN.trialKeepTip)
+  }
+  // 3. 真机舞台：按模板真实画幅缩放、App 套 iPhone 外框（灵动岛 + Home 条），不裁不滚
+  {
+    check('模板画幅：先认 size（393x852 / 1440×900），没写或写坏按类型默认', JSON.stringify(T.tplSize({ kind: 'app', size: '393x852' })) === '[393,852]' &&
+      JSON.stringify(T.tplSize({ kind: 'desktop', size: '1440×900' })) === '[1440,900]' && JSON.stringify(T.tplSize({ kind: 'app' })) === '[390,844]' &&
+      JSON.stringify(T.tplSize({ kind: 'miniprogram', size: 'huge' })) === '[375,812]' && JSON.stringify(T.tplSize({ kind: 'nope' })) === '[1280,800]' && JSON.stringify(T.tplSize({ kind: 'web', size: '20x20' })) === '[1280,800]')
+    const phone = T.deviceBox('app', [393, 852]), desk = T.deviceBox('desktop', [1280, 800])
+    const sPhone = T.fitScale([1000, 600], phone), sDesk = T.fitScale([1000, 600], desk)
+    check('舞台缩放：整台设备（含外框）长宽都装进去、不放大；全屏可放大到上限；量不到按 1', phone.join() === '415,874' && Math.abs(sPhone - 600 / 874) < 1e-9 && phone[1] * sPhone <= 600 && phone[0] * sPhone <= 1000 &&
+      Math.abs(sDesk - 600 / 800) < 1e-9 && desk[0] * sDesk <= 1000 && T.fitScale([4000, 4000], phone) === 1 && T.fitScale([4000, 4000], phone, 2) === 2 && T.fitScale(null, phone) === 1)
+    const layer = { type: 'div', props: { key: 's:a.jpg', className: 'ddp-stscr cur' }, children: [] }
+    const st = T.FitStage({ t, kind: 'app', size: [393, 852], label: 'Now', full: false, onFull: () => {}, layers: [null, layer] })
+    const dev = kids(st).find((x) => x.type === T.Device)
+    const devTree = T.Device({ ...dev.props, children: dev.children })
+    const vp = devTree.children.find((x) => x?.props?.className === 'ddp-vp')
+    const isl = devTree.children.find((x) => x?.props?.className === 'ddp-island'), ind = devTree.children.find((x) => x?.props?.className === 'ddp-homeind')
+    const full = kids(st).find((x) => x.type === 'button' && /stfull/.test(x.props.className || ''))
+    check('App 模板舞台：真实 393×852 套 iPhone 外框（灵动岛 + 底部 Home 条），屏幕层在设备视口里，右上角有「全屏看」', st.props.className.includes('stage fit k-app') &&
+      dev.props.kind === 'app' && dev.props.w === 393 && dev.props.h === 852 && vp.props.style.width === 393 && vp.props.style.height === 852 && [vp.children].flat(3).includes(layer) &&
+      isl.props.style.display === 'block' && ind.props.style.display === 'block' && ind.props.style.bottom === 19 && full.props['aria-expanded'] === false && full.props['aria-label'] === '全屏看')
+    const se = T.Device({ kind: 'app', w: 375, h: 667 })
+    check('SE 矮屏：外框照旧，灵动岛和 Home 条都不画', se.children.find((x) => x?.props?.className === 'ddp-island').props.style.display === 'none' && se.children.find((x) => x?.props?.className === 'ddp-homeind').props.style.display === 'none')
+    const fullOn = T.FitStage({ t, kind: 'desktop', size: [1440, 900], label: '', full: true, onFull: () => {}, layers: [layer] })
+    check('全屏看：铺满面板（fixed），按钮变「退出全屏」带 Esc；顶栏与回顶部按钮让开，侧栏拖宽用 ResizeObserver 同步重定位', fullOn.props.className.includes(' full') && kids(fullOn).find((x) => x.type === 'button').props['aria-label'] === '退出全屏' &&
+      /\.ddp \.ddp-mkd \.stage\.fit\.fit\.full\{position:fixed;inset:0;z-index:60/.test(S) && /\.ddp:has\(\.ddp-mkd \.stage\.fit\.full\) :is\(\.ddp-top,\.ddp-floatchat,\.dr-hd,\.dr-bar,\.ddp-totop\)\{visibility:hidden\}/.test(S) &&
+      /new ResizeObserver\(place\)/.test(T.FitStage.toString()) &&
+      /if \(isEsc\(ev\)\) \{ ev\.preventDefault\(\); ev\.stopPropagation\(\); setFull\(false\) \}/.test(src))
+    { const src = T.FitStage.toString()
+      check('快速预览舞台按浮层可见区收高、让开底下对话条与切屏条，不重复减 scrollTop；全屏时不插手', /closest\('\.ddp-qbox>\.ddp-mkd'\)/.test(src) && /\.ddp-floatchat/.test(src) && /!full && el/.test(src) &&
+        !/bottom - r\.top - sc\.scrollTop/.test(src) && /bottom - r\.top/.test(src) && /if \(fc\) ro\.observe\(fc\)/.test(src) &&
+        /Math\.max\(300, want\)/.test(src) && /new ResizeObserver\(fit\)/.test(src) && /el\.style\.height = '' *\}/.test(src)) }
+    check('舞台样式：不写死 390 宽 / 50vh 高、不出滚动条（overflow:hidden），设备居中按 scale 缩、不被详情列挤矮（flex:none）；Home 条 134×5 圆角、点不到', /\.ddp \.ddp-mkd \.stage\.fit\.fit\{position:relative;display:block;flex:none;height:clamp\(340px,60vh,720px\);[^}]*overflow:hidden/.test(S) &&
+      /\.ddp \.ddp-qbox \.ddp-mkd \.stage\.fit\.fit\{height:clamp\(320px,62vh,680px\)/.test(S) && /\.ddp-homeind\{position:absolute;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:999px;[^}]*pointer-events:none\}/.test(S) &&
+      /\.ddp \.ddp-mkd \.stage\.fit\.fit \.ddp-stscr>iframe\.live\{display:block;width:100%;height:100%/.test(S) && /\.ddp-island::after\{/.test(S))
+    const e = { id: 'x', type: 'template', kind: 'app', size: '393x852', screens: [{ title: 'a' }, { title: 'b' }] }
+    const md = T.MarketDetail({ t, e, favorite: { saved: null, add: {}, onSay: () => {} }, onBack: () => {}, onUseTpl: () => {}, onPutMarket: () => {}, onSay: () => {} })
+    check('详情还没拿到截图：不硬画空手机，先显示准备中', !kids(md).some((x) => x.type === T.FitStage) && text(md).includes(t('mkStaging')))
+    {
+      // 目录带了封面图（thumb）：截图清单还没来也先用 mthumb 垫一台（不露「正在准备预览…」），胶片带按屏数占位（空格子，读屏 / Tab 跳过）
+      const eT = { ...e, id: 'x-thumb', thumb: 'x-thumb.webp', screens: [{ title: 'a' }, { title: 'b' }, { title: 'c' }] }
+      const mdT = T.MarketDetail({ t, e: eT, favorite: { saved: null, add: {}, onSay: () => {} }, onBack: () => {}, onUseTpl: () => {}, onPutMarket: () => {}, onSay: () => {} })
+      const fsT = kids(mdT).find((x) => x.type === T.FitStage)
+      const phImg = fsT && kids(fsT).find((x) => x.type === 'img')
+      const sk = kids(mdT).find((x) => /\bdr-strip\b/.test(x.props?.className || '') && /\bskel\b/.test(x.props.className))
+      check('有封面图的模板：截图没到先拿 mthumb 垫在 FitStage 里，不出「正在准备预览…」；胶片带 3 格空占位、点不到', !!fsT && !text(mdT).includes(t('mkStaging')) &&
+        !!phImg && /mthumb\?/.test(phImg.props.src) && fsT.props.hasDots === true && !!sk && sk.props['aria-hidden'] === true &&
+        kids(sk).filter((x) => /dr-thumb/.test(x.props?.className || '')).every((b) => b.props.tabIndex === -1) && kids(sk).filter((x) => /dr-thumb/.test(x.props?.className || '')).length === 3,
+        JSON.stringify({ fs: !!fsT, img: phImg && phImg.props.src, sk: sk && sk.props }))
+    }
+    const ph = T.SingleThumb({ kind: 'app', src: '/a.webp' }), web = T.SingleThumb({ kind: 'web', src: '/a.webp' })
+    const stack = T.PaperStack({ kind: 'miniprogram', srcs: ['/a.jpg', '/b.jpg'] })
+    check('模板卡封面：App / 小程序套手机细框 + 迷你灵动岛（单屏带 container-type:size，裂图回退不留黑框），网页不套', ph.props.className === 'ddp-singlethumb phone' && ph.children[0].props.className === 'ddp-phthumb' && web.props.className === 'ddp-singlethumb' &&
+      stack.props.className === 'ddp-paperstack phone' && /\.ddp \.ddp-paperstack\.phone>\.front::after,\.ddp \.ddp-phthumb::after\{/.test(S) &&
+      /\.ddp \.ddp-singlethumb\.phone\{[^}]*container-type:size/.test(S) && /\.ddp \.ddp-paperstack\.phone img:not\(\.dd-art\)\{/.test(S) &&
+      /PHONE_KIND\[kind\] && !frontDead \? ' phone' : ''/.test(T.PaperStack.toString()))
+    check('交叉审查 P0 回归：素材库选中分段焦点圈不用白框、全屏焦点陷阱跳过 hidden 元素并拦截后台上下键、详情按 key 独立记 loaded',
+      !/\.ddp-assetseg>button\.on:focus-visible\{outline-color:#fff\}/.test(S) &&
+      /\.ddp-assetseg>button\.on:focus-visible\{outline-color:var\(--dd-t1\)\}/.test(S) &&
+      /getComputedStyle\(x\)\.visibility !== 'hidden'/.test(T.QuickPeek.toString()) &&
+      /if \(fullStage\) return/.test(T.QuickPeek.toString()) &&
+      /const markLoaded = \(key\) => setLoaded/.test(T.MarketDetail.toString()) &&
+      /const done = isCur \? \(\) => markLoaded\(key\) : undefined/.test(T.MarketDetail.toString()))
+  }
+  // 4. 演示：静止外壳 + 屏内转场；底栏 / 页签切换走溶入
+  {
+    let d = { stack: [{ key: 'a.html', state: '' }], layers: [{ id: 1, key: 'a.html', state: '', dir: 0, shown: true }] }
+    const seq = { current: 1 }
+    const nav = T.makeDemoNav({ setDemo: (f) => { d = typeof f === 'function' ? f(d) : f }, demoSeq: seq, fileTarget: true })
+    nav.demoGo('/b.html', '', false, '', true)
+    const tab1 = d.layers[1].tr === 'tab' && d.layers[1].dir === 1 && d.stack.map((x) => x.key).join() === 'a.html,b.html'
+    nav.demoShown(2)
+    nav.demoGo('/c.html', '', false, '')
+    const push = !d.layers[d.layers.length - 1].tr && d.layers[d.layers.length - 1].dir === 1
+    nav.demoGo('', '', true, '', true)
+    const pop = !d.layers[d.layers.length - 1].tr && d.layers[d.layers.length - 1].dir === -1
+    nav.demoGo('/b.html', '', false, '', true)
+    const same = d.layers[d.layers.length - 1].key === 'b.html'
+    check('makeDemoNav：第 5 个参数 tab 记 tr:"tab"（底栏切页签），不给就是普通推屏，返回不算页签', tab1 && push && pop && same, JSON.stringify(d))
+    const top = { id: 2, dir: 1, shown: false }, under = { id: 1, dir: 0, shown: true }
+    const cls = (l, tp) => T.demoLayerClass(l, tp)
+    check('演示层样式：顶层没载好 wait、底层等顶层载好才 out；前进 f、返回 b（含曾返回的底层再前进仍按新方向 f）、页签 t，第一屏直接显示',
+      cls(top, top) === 'lay top wait f' && cls(under, top) === 'lay under f' && cls(under, { ...top, shown: true }) === 'lay under out f' &&
+      cls({ id: 1, dir: -1, shown: true }, { id: 2, dir: 1, shown: false }) === 'lay under f' &&
+      cls({ id: 1, dir: -1, shown: true }, { id: 2, dir: 1, shown: true }) === 'lay under out f' &&
+      cls({ id: 3, dir: -1, shown: false }, { id: 3, dir: -1, shown: false }) === 'lay top wait b' && cls(under, { id: 3, dir: -1, shown: true }) === 'lay under out b' &&
+      cls({ id: 4, dir: 1, tr: 'tab', shown: false }, { id: 4, dir: 1, tr: 'tab', shown: false }) === 'lay top wait t' && cls({ id: 1, dir: 0, shown: true }, { id: 1, dir: 0, shown: true }) === 'lay top f')
+    const demoMatch = /      if \(demo\) \{\r?\n        const aside = rightOn/.exec(src)
+    const demoAt = demoMatch ? demoMatch.index : -1
+    const demoSrc = demoAt >= 0 ? src.slice(demoAt, src.indexOf('      } else if (inStAll) {', demoAt)) : ''
+    check('演示：只渲染一台静止的设备外壳，各层屏放进它的视口（.ddp-demo-stage），不再每层各包一台设备', (demoSrc.match(/h\(Device,/g) || []).length === 1 &&
+      demoSrc.indexOf("h('div', { className: 'ddp-demo-stage ' + motion }, ...layers)") > demoSrc.indexOf('h(Device, {') && T.DEMO_IOS.app && T.DEMO_IOS.miniprogram && T.DEMO_IOS.tablet && !T.DEMO_IOS.web && !T.DEMO_IOS.desktop)
+    check('演示过场：iOS 推屏 380ms (.32,.72,0,1)、旧屏左移 28% 压暗 .18、返回旧屏在上层滑走、页签溶入 .986→1，减少动态效果淡出底层不遮挡',
+      /\.ddp-demo-stage\.ios \.lay\{transition:transform 380ms cubic-bezier\(\.32,\.72,0,1\)/.test(S) && /\.ddp-demo-stage\.ios \.lay\.top\.f\.wait\{transform:translate3d\(100%,0,0\)\}/.test(S) &&
+      /\.ddp-demo-stage\.ios \.lay\.under\.f\.out\{transform:translate3d\(-28%,0,0\)\}/.test(S) && /\.ddp-demo-stage\.ios \.lay\.under\.f\.out::after\{opacity:\.18\}/.test(S) &&
+      /\.ddp-demo-stage\.ios \.lay\.under\.b\{z-index:3;box-shadow:-14px 0 36px rgba\(0,0,0,\.22\)\}/.test(S) && /\.ddp-demo-stage\.ios \.lay\.under\.b\.out\{transform:translate3d\(100%,0,0\)\}/.test(S) &&
+      /\.ddp-demo-stage \.lay\.top\.t\.wait\{opacity:0;transform:scale\(\.986\)\}/.test(S) &&
+      /@media \(prefers-reduced-motion:reduce\)\{\s*\.ddp \.ddp-demo-stage \.lay\{transform:none!important[\s\S]*?\.ddp \.ddp-demo-stage \.lay\.top\.wait,\.ddp \.ddp-demo-stage \.lay\.under\.out\{opacity:0\}/.test(S) &&
+      !/\.ddp-demo \.lay\.wait\.f\{transform:translateX\(var\(--dd-x3\)\)\}/.test(S))
+    check('演示手机类：画布演示层把 demoTouch（DEMO_IOS：app / miniprogram / tablet）交给 Screen，网页 / 桌面不给；Screen 换帧、载好、开关时 demo 消息都带 touch',
+      demoSrc.includes('demoTouch: !!DEMO_IOS[kind]') && demoSrc.indexOf('demoTouch: !!DEMO_IOS[kind]') > demoSrc.indexOf('demo: isTop,') &&
+      (src.match(/if \(p\.demo\) postTo\(id, \{ type: 'demo', on: true, touch: !!p\.demoTouch \}\)/g) || []).length === 2 &&
+      src.includes("useEffect(() => { if (cur) postTo(cur, { type: 'demo', on: !!props.demo, touch: !!props.demoTouch }) }, [!!props.demo, !!props.demoTouch])") &&
+      !/type: 'demo', on: (true|!!props\.demo) \}/.test(src) &&
+      ['app', 'miniprogram', 'tablet'].every((k) => !!T.DEMO_IOS[k]) && ['web', 'desktop', 'poster', 'slides'].every((k) => !T.DEMO_IOS[k]))
+    check('Screen 把页面报的 tab 透传给 onNav（第 5 个参数），拉取失败也触发 onShown 防演示冻死', src.includes("d.hash : '', d.tab === true)") && src.includes('if (!curRef.current) { setFailed(true); if (P.current.onShown) P.current.onShown() }'))
+    const pk = fs.readFileSync(new URL('../lib/picker.js', import.meta.url), 'utf8')
+    check('picker：仅显式底栏 / 页签或底部 2–6 项导航条才带 tab:true（不误伤顶部导航与页脚）；试用时挂 data-dsh-demo，按压用独立 scale .968',
+      pk.includes(`const DEMO_TAB_SEL = '[role="tablist"], [role="tab"], .tabbar, .tab-bar, .tabs, .dock, .bottom-bar, .bottom-nav, .tab-nav, .pill-bar'`) &&
+      pk.includes('function isDemoTab(el)') && pk.includes('const tab = !l.back && isDemoTab(el)') && pk.includes('...(tab ? { tab: true } : null)') &&
+      pk.includes("else if (d.type === 'demo') setDemoMode(!!d.on, !!d.touch)") && pk.includes("root.setAttribute('data-dsh-demo', '1')") && pk.includes("root.removeAttribute('data-dsh-demo')") &&
+      pk.includes("':where(:active){scale:.968;opacity:.86}'") && pk.includes('@media (prefers-reduced-motion:reduce){') && !/:active\{[^}]*transform:/.test(pk.slice(pk.indexOf('const DEMO_TOUCH'), pk.indexOf('let demoStyle'))))
+  }
+  // 5. iPhone 16 / 17 画幅预设（默认 App 画幅不变）
+  {
+    const app = T.KIND_PRESETS.app || []
+    const has = (list, w, ht) => list.some((x) => x[0] === w && x[1] === ht)
+    const dev = T.deviceOptions('app').map(([, , wh]) => wh.join('x'))
+    check('iPhone 预设：App 画幅菜单有 iPhone 16 / 16 Pro / 16 Pro Max / 14 / SE，多设备里也能一键选；默认仍 390×844', JSON.stringify(T.KIND_SIZE.app) === '[390,844]' &&
+      has(app, 393, 852) && has(app, 402, 874) && has(app, 440, 956) && has(app, 390, 844) && has(app, 375, 667) && ['393x852', '402x874', '440x956'].every((x) => dev.includes(x)) &&
+      ['393x852', '402x874', '440x956'].every((x) => T.pageSizes('app').grid.some(([w, ht]) => w + 'x' + ht === x)) && T.pageSizes('app').pick(390, 844) === '' && T.pageSizes('app').pick(402, 874) === '402x874')
+    check('iPhone 预设名中英成对', ['szIp16', 'szIp16Pro', 'szIp16Max', 'szIp14', 'szIpSe'].every((k) => T.ZH[k] && T.EN[k]) && T.ZH.szIp16Pro === 'iPhone 16 Pro / 17' && T.EN.szIp16Max === 'iPhone 16 Pro Max' &&
+      app.every((x) => typeof x[2] === 'string' && T.ZH[x[2]]))
+  }
+}
+
+// ── v2.8.0：画布手势按帧写画面、顶栏量着收页签、素材库默认实时预览、体检文案补全、浏览器面板、look 降级抓图、轮询快路 ──
+{
+  const T = mod._test, S = T.STYLE
+  const find = (el, ok) => {
+    if (el == null || el === false || typeof el !== 'object') return null
+    if (Array.isArray(el)) { for (const x of el) { const r = find(x, ok); if (r) return r } return null }
+    if (ok(el)) return el
+    return find(el.props?.children, ok) || find(el.children || [], ok)
+  }
+  // 1. 画布：滚轮 / 捏合 / 拖着平移时每帧只写画面，不过 React；停了（滚轮 120ms 后、松手）才提交；键盘监听只挂一次
+  {
+    const { Canvas, layoutGrid: lg, fitCam: fc } = T
+    const saved = { RO: globalThis.ResizeObserver, gcs: globalThis.getComputedStyle, st: globalThis.setTimeout, ct: globalThis.clearTimeout, raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame, wa: window.addEventListener, wr: window.removeEventListener }
+    const timers = [], rafs = [], winAdds = []
+    const win = new Map()
+    globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb } observe() {} disconnect() {} }
+    globalThis.getComputedStyle = () => ({ backgroundSize: 'auto', backgroundPosition: '0 0', transform: 'none' })
+    globalThis.requestAnimationFrame = (fn) => { rafs.push(fn); return rafs.length }
+    globalThis.cancelAnimationFrame = () => {}
+    window.addEventListener = (k, fn) => { winAdds.push(k); win.set(k, fn) }
+    window.removeEventListener = (k) => { win.delete(k) }
+    try {
+      const box = { states: [], at: 0 }, refs = [], fx = { deps: [], at: 0, queue: [] }
+      let wheel = null
+      const zoomLab = { textContent: '' }
+      const stage = { clientWidth: 1000, clientHeight: 900, addEventListener: (k, fn) => { if (k === 'wheel') wheel = fn }, removeEventListener: () => {}, getBoundingClientRect: () => ({ left: 0, top: 0 }),
+        querySelector: (q) => (q.includes('.ddp-zoom') ? zoomLab : {}), closest: () => null, focus: () => {} }
+      const classes = new Set()
+      const world = { style: {}, children: [], classList: { remove: (c) => classes.delete(c), add: (c) => classes.add(c) } }
+      const dots = { style: {} }
+      const props = { t: T.makeT('zh'), screens: [{ key: 'a.html', url: 'http://x/a.html' }, { key: 'b.html', url: 'http://x/b.html' }], kind: 'embedded', size: [480, 272], render: () => null, labelOf: (x) => x.key, sel: '' }
+      const draw = () => {
+        const prev = [keptRefs, keptAt]
+        box.at = 0; hookRun = box; keptRefs = refs; keptAt = 0; fx.at = 0; fxRun = fx
+        let out
+        try { out = Canvas(props) } finally { hookRun = null; fxRun = null; [keptRefs, keptAt] = prev }
+        out.props.ref.current = stage
+        const w = find(out, (el) => typeof el.props?.className === 'string' && el.props.className.startsWith('ddp-world'))
+        if (w) w.props.ref.current = world
+        const g = find(out, (el) => el.props?.className === 'dd-grid-dots')
+        if (g && g.props.ref) g.props.ref.current = dots
+        for (const fn of fx.queue.splice(0)) fn()
+        return out
+      }
+      const camOf = (out) => {
+        const w = find(out, (el) => typeof el.props?.className === 'string' && el.props.className.startsWith('ddp-world'))
+        const m = w && /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/.exec(w.props.style.transform)
+        return m ? { x: +m[1], y: +m[2], z: +m[3] } : null
+      }
+      const shown = () => { const m = /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/.exec(world.style.transform || ''); return m ? { x: +m[1], y: +m[2], z: +m[3] } : null }
+      const frame = () => { for (const fn of rafs.splice(0)) fn() }
+      globalThis.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length }
+      globalThis.clearTimeout = (id) => { if (timers[id - 1]) timers[id - 1].fn = null }
+      const flush = (ms) => { for (const x of timers.splice(0)) if (x.fn && (ms === undefined || x.ms === ms)) x.fn() }
+      draw(); draw(); let out = draw()
+      const c0 = camOf(out)
+      const fit = fc(lg(2, 504, 296, 1000, 900), 1000, 900)
+      check('画布手势：开局照旧适合画布', !!c0 && Math.abs(c0.z - fit.z) < 1e-9)
+      const keydowns = winAdds.filter((k) => k === 'keydown').length
+      draw(); draw(); out = draw()
+      check('画布键盘：keydown / keyup / blur 只挂一次（以前每次重画都摘了重挂）', keydowns === 1 && winAdds.filter((k) => k === 'keydown').length === 1 && winAdds.filter((k) => k === 'blur').length === 1, JSON.stringify(winAdds))
+      // 滚轮平移：两下只写画面（合成一帧），React 的镜头没动；120ms 后才提交
+      classes.add('anim')
+      wheel({ preventDefault() {}, deltaX: 30, deltaY: 10, ctrlKey: false, metaKey: false })
+      wheel({ preventDefault() {}, deltaX: 10, deltaY: 0, ctrlKey: false, metaKey: false })
+      check('画布手势：一帧里的几下滚轮只排一次绘制', rafs.length === 1)
+      frame()
+      out = draw()
+      const live = shown()
+      check('画布手势：滚轮平移每帧直接写画面（世界、点阵），React 的镜头先不动', Math.abs(live.x - (c0.x - 40)) < 1e-9 && Math.abs(live.y - (c0.y - 10)) < 1e-9 && camOf(out).x === c0.x &&
+        dots.style.backgroundPosition === `${c0.x - 40}px ${c0.y - 10}px` && !classes.has('anim'), JSON.stringify({ live, c0, react: camOf(out) }))
+      flush(120)
+      out = draw()
+      check('画布手势：滚轮停下 120ms 后提交给 React，和画面一致', Math.abs(camOf(out).x - (c0.x - 40)) < 1e-9 && Math.abs(camOf(out).y - (c0.y - 10)) < 1e-9)
+      // ⌘ 滚轮 / 捏合：倍率、屏名、读数跟着每帧改，停下才提交
+      const c1 = camOf(out)
+      wheel({ preventDefault() {}, deltaX: 0, deltaY: -20, deltaMode: 0, ctrlKey: true, metaKey: false, clientX: 300, clientY: 300 })
+      frame()
+      out = draw()
+      const z1 = shown().z
+      check('画布手势：捏合每帧改倍率和读数，React 的倍率先不动', z1 > c1.z && camOf(out).z === c1.z && zoomLab.textContent === Math.round(z1 * 100) + '%', JSON.stringify({ z1, c1, lab: zoomLab.textContent }))
+      flush(120)
+      out = draw()
+      check('画布手势：捏合停下后提交，倍率对上', Math.abs(camOf(out).z - z1) < 1e-12)
+      // 拖着平移：每帧写画面，松手提交
+      const c2 = camOf(out)
+      out.props.onPointerDown({ button: 0, target: { closest: () => null }, preventDefault() {}, pointerId: 7, clientX: 100, clientY: 100, shiftKey: false, nativeEvent: {} })
+      win.get('pointermove')({ pointerId: 7, clientX: 160, clientY: 125 })
+      frame()
+      out = draw()
+      check('画布手势：拖着平移每帧写画面，松手前 React 不动', Math.abs(shown().x - (c2.x + 60)) < 1e-9 && camOf(out).x === c2.x)
+      win.get('pointerup')({ pointerId: 7, clientX: 160, clientY: 125 })
+      out = draw()
+      check('画布手势：松手提交平移', Math.abs(camOf(out).x - (c2.x + 60)) < 1e-9 && Math.abs(camOf(out).y - (c2.y + 25)) < 1e-9)
+      check('画布手势：源码里滚轮、捏合走 liveTo（按帧），按钮 / 适合画布 / 定位先 stopLive 再马上提交',
+        /zoomAt\(Math\.exp\([^\n]*, false, true\)/.test(src) && /liveTo\(\{ \.\.\.c, x: c\.x - e\.deltaX, y: c\.y - e\.deltaY \}, WHEEL_SETTLE\)/.test(src) &&
+        /if \(live\) return liveTo\(next, WHEEL_SETTLE\)\s*stopLive\(\)\s*setAnim\(!!smooth\)/.test(src) && /zoomed\.current = false\s*stopLive\(\)\s*setAnim\(true\)/.test(src) &&
+        /if \(type === 'pan' && moved\) commitLive\(\)/.test(src) && /\}, \[\]\)\s*useEffect\(\(\) => \(\) => \{ stopLive\(\); gesture\.current\?\.\(\) \}, \[\]\)/.test(src))
+    } finally {
+      if (saved.RO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = saved.RO
+      if (saved.gcs === undefined) delete globalThis.getComputedStyle; else globalThis.getComputedStyle = saved.gcs
+      if (saved.raf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = saved.raf
+      if (saved.caf === undefined) delete globalThis.cancelAnimationFrame; else globalThis.cancelAnimationFrame = saved.caf
+      globalThis.setTimeout = saved.st; globalThis.clearTimeout = saved.ct
+      if (saved.wa === undefined) delete window.addEventListener; else window.addEventListener = saved.wa
+      if (saved.wr === undefined) delete window.removeEventListener; else window.removeEventListener = saved.wr
+    }
+  }
+  // 2. 素材卡片：封面不挂 content-visibility:auto（避免 Blink 首次悬停重合成闪一下），高度由 aspect-ratio 定
+  check('素材卡片：封面不挂 content-visibility（防首次悬停闪动），高度由 aspect-ratio 定',
+    !/\.cover[^{]*\{[^}]*content-visibility/.test(S) && !/:is\(\.ddp-assetcard,\.ddp-recentcard\)\{[^}]*content-visibility/.test(S) && /\.ddp :is\(\.ddp-assetcard,\.ddp-recentcard\)>\.cover\{[^}]*aspect-ratio:1\.44;overflow:hidden/.test(S))
+  // 3. 顶栏：一级页签量着收（迟滞不抖），兜底 CSS 只在画布页 819 以下收
+  {
+    const c = T.topNavCompact
+    check('顶栏页签：字全展开后还有空就带字，没空才收；收起后要多空出 16px 才展开（不抖）；量不到保持原样',
+      c({ free: 0 }) === true && c({ free: 0.5 }) === true && c({ free: 3 }) === false && c({ free: 10, was: true }) === true && c({ free: T.NAV_HYST, was: true }) === false &&
+      c({ free: NaN, was: true }) === true && c({ free: NaN }) === false && T.NAV_HYST === 16)
+    check('顶栏页签：nav-compact 收字留图标（压得住 ≤480 只留字那条），≤359 照旧 30 宽；量着时（nav-auto）不再按宽度一刀切，也不再按画布页单独兜底',
+      /\.ddp \.dd-top\.nav-compact \.dd-navt \.lb\{display:none\}\.ddp \.dd-top\.nav-compact \.dd-navt svg\{display:block\}\.ddp \.dd-top\.nav-compact \.dd-navt\{width:32px;padding:0\}/.test(S) &&
+      S.indexOf('.ddp .dd-top.nav-compact .dd-navt .lb{display:none}') > S.indexOf('@container (max-width:480px){.ddp .dd-top .dd-navt svg{display:none}') &&
+      /@container \(max-width:359px\)\{[^\n]*\.ddp \.dd-top \.dd-navt,\.ddp \.dd-top\.nav-compact \.dd-navt\{width:30px;padding:0\}\}/.test(S) &&
+      !/@container \(max-width:819px\)\{\.ddp \.dd-top/.test(S))
+    check('顶栏页签：临时展开量左右双弹簧剩的空并判断是否绝对居中（量完当场换回类），栏、各块大小和子元素增减都重量，类名接到 header 上',
+      src.includes("if (hadC) cl.remove('nav-compact')") && src.includes("if (hadCen) cl.remove('nav-center')") && src.includes("if (!hadA) cl.add('nav-auto')") &&
+      src.includes("bar.querySelector(':scope > .dd-sp-l')") && src.includes("bar.querySelector(':scope > .dd-sp-r')") &&
+      src.includes('for (const el of bar.children) ro.observe(el)') && src.includes("mo.observe(bar, { childList: true })") &&
+      src.includes("(navFit.auto ? ' nav-auto' : '') + (navFit.compact ? ' nav-compact' : '') + (navFit.center ? ' nav-center' : '')") && src.includes("ref: setTopEl,") &&
+      /\.ddp \.dd-top\.nav-center>\.dd-nav\{position:absolute;left:50%;top:50%;transform:translate\(-50%,-50%\);z-index:1\}/.test(S))
+    const tc = T.topNavCenter
+    check('顶栏页签居中：首页开着项目时左右宽裕走绝对居中，画布右侧操作多撞车时退回双弹簧居中，临界点带迟滞不抖',
+      tc({ barW: 600, navW: 226, leftEdge: 117, rightEdge: 556 }) === true &&
+      tc({ barW: 420, navW: 226, leftEdge: 12, rightEdge: 376 }) === true &&
+      tc({ barW: 720, navW: 226, leftEdge: 117, rightEdge: 408 }) === false &&
+      tc({ barW: 960, navW: 226, leftEdge: 117, rightEdge: 648 }) === true &&
+      tc({ barW: 600, navW: 226, leftEdge: 177, rightEdge: 556, was: false }) === false &&
+      tc({ barW: 600, navW: 226, leftEdge: 177, rightEdge: 556, was: true }) === true)
+    // 开着项目、人在首页：顶栏不带 nav-compact，已删除 Logo，三个一级页签夹在左右双弹簧中间
+    const home = body.comp({ ...body.opts.inject('sEmpty') })
+    const top = findEl(home, (el) => el.type === 'header' && /\bdd-top\b/.test(el.props?.className || ''))
+    const kidsTop = top.children.flat(Infinity).filter((k) => k && typeof k === 'object')
+    check('顶栏：已删除 Logo，一级页签夹在 dd-sp-l 与 dd-sp-r 中间，首页不带 nav-compact',
+      !kidsTop.some((k) => /\bdd-logo\b/.test(k.props?.className || '')) &&
+      kidsTop.findIndex((k) => k.type === T.NavTabs) > kidsTop.findIndex((k) => /\bdd-sp-l\b/.test(k.props?.className || '')) &&
+      kidsTop.findIndex((k) => k.type === T.NavTabs) < kidsTop.findIndex((k) => /\bdd-sp-r\b/.test(k.props?.className || '')) &&
+      !/\bnav-compact\b/.test(top.props.className) && top.props['data-route'] === 'home')
+  }
+  // 4. 体检：picker 报的每一种问题都有中英文的名字（ck_）和具体说明（cd_），占位符和 picker 给的字段对得上
+  {
+    const pk = fs.readFileSync(new URL('../lib/picker.js', import.meta.url), 'utf8')
+    const types = [...new Set([...pk.matchAll(/(?<![.\w])add\('([a-z]+)',/g)].map((m) => m[1]))]
+    const lack = types.flatMap((ty) => ['ck_', 'cd_'].flatMap((pre) => [['ZH', T.ZH], ['EN', T.EN]].filter(([, L]) => typeof L[pre + ty] !== 'string' || !L[pre + ty]).map(([n]) => `${n} 缺 ${pre}${ty}`)))
+    check('体检文案：picker 报的每种问题（含 pagefit / margin / emlayout / emtable / viewport / fakeshell / emweight / dgdepth / dgpos / imgalt）中英文都有 ck_ 和 cd_',
+      types.length >= 40 && ['pagefit', 'margin', 'emlayout', 'emtable', 'viewport', 'fakeshell', 'emweight', 'dgdepth', 'dgpos', 'imgalt'].every((x) => types.includes(x)) && !lack.length, lack.join(', '))
+    const tz = T.makeT(T.ZH)
+    const det = T.formatCheck(tz, [{ label: '首页', url: 'http://127.0.0.1:5/a.html', issues: [
+      { type: 'pagefit', h: 1400, vh: 1080, kind: 'slides' }, { type: 'emweight', n: 5, weights: '300 / 400 / 500 / 600 / 700' }, { type: 'imgalt', src: 'hero.png' }, { type: 'margin', px: 12, min: 48 }, { type: 'emlayout', display: 'flex' },
+    ] }], { target: { kind: 'file', file: '/d/a.html', root: '/d' } })
+    check('体检文案：新补的几种拼出来是人话，不露键名和花括号', det.includes('一页放不下') && det.includes('1400px') && det.includes('300 / 400') && det.includes('hero.png') && det.includes('48px') && det.includes('display: flex') && !/\{\w+\}|cd_|ck_/.test(det), det)
+  }
+  // 5. 素材库实时预览：页面里点链接推进、data-back 按走过的路退、页签原地换；沙盒只放我们带 nonce 的 picker
+  {
+    const f = ['home.html', 'detail.html', 'cart.html']
+    const nv = T.liveNavTo
+    const push = nv(f, { path: '/detail.html' }, 0, [])
+    const pop = nv(f, { path: '', back: true }, 1, [0])
+    const popHref = nv(f, { path: '/home.html', back: true }, 2, [])
+    const tab = nv(f, { path: '/cart.html', tab: true }, 0, [0])
+    check('实时预览跳屏：链接 → 推进（记路），data-back → 按走过的路退，没路可退去它写的那屏，底栏页签 → 原地换不记路',
+      push && push.k === 1 && push.how === 'push' && push.hist.join() === '0' && pop && pop.k === 0 && pop.how === 'pop' && pop.hist.length === 0 &&
+      popHref && popHref.k === 0 && popHref.how === 'pop' && tab && tab.k === 2 && tab.how === 'tab' && tab.hist.length === 0, JSON.stringify({ push, pop, popHref, tab }))
+    check('实时预览跳屏：清单外的页、同一屏、没路可退也没写去哪的返回：不动', nv(f, { path: '/nope.html' }, 0, []) === null && nv(f, { path: '/home.html' }, 0, []) === null && nv(f, { back: true }, 1, []) === null &&
+      nv(['子 页.html'], { path: '/%E5%AD%90%20%E9%A1%B5.html' }, 1, [])?.k === 0)
+    const md = T.MarketDetail.toString()
+    check('实时预览：iframe 只给 allow-scripts allow-same-origin（模板脚本被 CSP 拦、只有带 nonce 的 picker 跑），载好发 demo 开试用模式，只认正在看那一帧的 nav',
+      (md.match(/sandbox: 'allow-scripts allow-same-origin'/g) || []).length === 1 && !/sandbox: 'allow-same-origin'/.test(md) &&
+      md.includes("type: 'demo', on: true") && md.includes('key !== curKey') && src.includes('ev.source !== f.contentWindow') && src.includes('ev.origin !== live.origin') &&
+      T.ZH.mkLiveTip.includes('脚本一律拦下') && T.EN.mkLiveTip.includes('scripts are blocked'))
+    check('实时预览过场：手机类照 iOS 推进 / 返回 / 页签溶入，旧屏等新屏载好（go）才动，减少动效时全关',
+      /\.ddp-stscr\.cur\.ready\.push\{animation:dd-stpush-in 380ms/.test(S) && /\.ddp-stscr\.old\.pop\{z-index:3/.test(S) && /\.ddp-stscr\.old\.pop\.go\{animation:dd-stpop-out/.test(S) &&
+      /@keyframes dd-stpush-out\{to\{transform:translate3d\(-28%,0,0\)/.test(S) && /\.ddp \*,\.ddp \*::before,\.ddp \*::after\{animation:none!important/.test(S))
+  }
+  // 6. 浏览器设置面板：输入法回车不提交、忙时只读不丢焦点、存好后只在面板里说一次、按钮变「关闭」
+  {
+    const sent = []
+    const realFetch = globalThis.fetch
+    globalThis.fetch = async (url, opt) => { sent.push({ url: String(url), body: opt && opt.body ? JSON.parse(opt.body) : null }); return { ok: true, status: 200, json: async () => ({ ok: true, custom: '/opt/chrome', bin: '/opt/chrome', available: true, source: 'custom' }) } }
+    const bx = { states: [], at: 0 }
+    const render = () => { bx.at = 0; hookRun = bx; try { return T.BrowserPanel ? T.BrowserPanel({ t: T.makeT(T.ZH), onClose: () => {} }) : null } finally { hookRun = null } }
+    try {
+      const all = (el, ok, out = []) => { if (el == null || el === false || typeof el !== 'object') return out; if (Array.isArray(el)) { el.forEach((x) => all(x, ok, out)); return out } if (ok(el)) out.push(el); all(el.props?.children, ok, out); (el.children || []).forEach((x) => all(x, ok, out)); return out }
+      let tree = render()
+      const input = () => all(tree, (el) => el.type === 'input')[0]
+      const foot = () => all(tree.props?.footer, (el) => el.type === 'button')
+      const inp = input()
+      inp.props.onChange({ target: { value: '/opt/chrome' } })
+      tree = render()
+      input().props.onKeyDown({ key: 'Enter', keyCode: 229, nativeEvent: { isComposing: true } })
+      await new Promise((r) => setTimeout(r, 0))
+      const imeSent = sent.length
+      input().props.onKeyDown({ key: 'Enter', keyCode: 13, nativeEvent: { isComposing: false } })
+      await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0))
+      tree = render()
+      check('浏览器面板：输入法选字的回车不提交，真回车才保存', imeSent === 0 && sent.length === 1 && sent[0].body.path === '/opt/chrome', JSON.stringify(sent))
+      check('浏览器面板：忙时只读不禁用（焦点不丢），带 aria-busy', inp.props.readOnly === false && inp.props.disabled === undefined && 'aria-busy' in inp.props)
+      check('浏览器面板：主按钮「保存」在最右，「取消 / 关闭」挨着它（推到右边），当前路径用「：」', text(foot().at(-1)) === T.ZH.browserSave && /\bpri\b/.test(foot().at(-1).props.className) && /\bend\b/.test(foot().at(-2).props.className) &&
+        all(tree, (el) => el.props?.className === 'br-path').map(text).join() === '当前路径：/opt/chrome', JSON.stringify([foot().map((b) => [text(b), b.props.className]), all(tree, (el) => el.props?.className === 'br-path').map(text), T.ZH.browserSave]))
+      check('浏览器面板：存好后只在面板里说一次（不再另弹提示），「取消」变「关闭」', text(foot().at(-2)) === '关闭' && !/onSaved: \(\) => say\(t\('browserSaved'\)\)/.test(src) &&
+        all(tree, (el) => el.props?.className === 'br-msg ok').length === 1)
+      input().props.onChange({ target: { value: '/opt/other' } })
+      tree = render()
+      check('浏览器面板：存完又改了路径：按钮回到「取消」', text(foot().at(-2)) === '取消')
+    } finally { globalThis.fetch = realFetch }
+  }
+  // 7. look_design 降级抓图：真开始抓才记做过、先认整串 key、默认状态另挂、整页图宽高分开封顶并报截断、网页单看按画幅重挂、回传失败要报
+  {
+    const lk = src.slice(src.indexOf("const doneLookReq = useRef('')"), src.indexOf('const checkOff = !url'))
+    check('look 降级：1.2 秒里被取消的请求不算做过（真开始抓才记），换会话时直接回报',
+      lk.includes('let started = false') && lk.indexOf('doneLookReq.current = lkReqId') > lk.indexOf('started = true') && !/doneLookReq\.current = lkReqId\s*const req = lkReq/.test(lk) &&
+      lk.includes('if (started) return') && lk.includes("error: '预览的会话已切换'"))
+    check('look 降级：先认整串 key（路由本身带 ?state= 的也认），要默认状态而画布选着别的状态就按默认另挂',
+      lk.includes('const exact = pool.find((sc) => sc.key === rk)') && lk.includes("const qi = exact ? -1 : rk.indexOf('?state=')") &&
+      lk.includes('if (found.state && !found.v)') && lk.includes("url: withState(found.url, def), state: '', xs: def, ghost: true"))
+    check('look 降级：整页图宽 ≤ 1440、高 ≤ 3200 分开封顶（390×3200 不再缩成 195 宽），截到顶时量整页高、报 actualH / capturedH / truncated',
+      /const LOOK_MAX_W = 1440, LOOK_MAX_H = 3200/.test(src) && lk.includes('Math.min(1, LOOK_MAX_W / Math.max(1, img.width), LOOK_MAX_H / Math.max(1, img.height))') &&
+      lk.includes('scrollH: actualH, actualH, capturedH, truncated: actualH > capturedH') && lk.includes('await api.measure()'))
+    check('look 降级：网页单看（右侧栏按栏宽排版）一律在背后按画幅重挂再截；回传失败记日志并补一条短报错',
+      lk.includes("const narrowWeb = a.kind === 'web' && !a.canvas") && lk.includes('narrowWeb || !!sc.xs || !!sc.ghost') && lk.includes("console.warn('[dsh-design-studio] look_design 抓图回传失败'") &&
+      !/post\('look'[^\n]*\.catch\(\(\) => \{\}\)/.test(lk) && src.includes('withFrames, kind, canvas: canvas && !implSc, statesFor: statesForX }'))
+  }
+  // 8. 轮询快路：回包原文和上一份一样就不解析、不比对；局部改过状态后不走快路
+  {
+    const P = T.poller('sRawFast_' + Date.now())
+    const realFetch = globalThis.fetch
+    let raw = JSON.stringify({ url: 'http://x/a.html', view: 'canvas', n: 1 })
+    let calls = 0
+    globalThis.fetch = async () => { calls++; return { ok: true, status: 200, text: async () => raw } }
+    const realParse = JSON.parse
+    let parses = 0
+    try {
+      const tick = async () => { P.start(); for (let k = 0; k < 6; k++) await new Promise((r) => setImmediate(r)) }
+      const got = []
+      P.subs.add((x) => got.push(x))
+      await tick()
+      check('轮询：第一份照常解析、应用，记下原文', calls === 1 && P.state && P.state.n === 1 && P.raw === raw && got.length === 1)
+      JSON.parse = (...a) => { parses++; return realParse(...a) }
+      await tick()
+      check('轮询快路：原文一字不差 → 不解析、不通知', calls === 2 && parses === 0 && got.length === 1)
+      JSON.parse = realParse
+      P.set({ ...P.state, n: 99 })
+      check('轮询：局部改了状态 → 原文作废', P.raw === null && P.state.n === 99)
+      await tick()
+      check('轮询：局部改过后同一份原文照常解析，状态回到服务端那份', calls === 3 && P.state.n === 1 && P.raw === raw)
+    } finally { JSON.parse = realParse; globalThis.fetch = realFetch }
+  }
+}
+
+// ── 顶栏四格常驻「首页 ｜ 画布 ｜ 素材库 ｜ 我的」+ 画布浮岛（.dd-cvbar）：切页时顶栏一点不动，项目 / 换屏 / 分享 / 导出 / 转成代码只在画布浮岛上 ──
+{
+  const T = mod._test, S = T.STYLE, t = T.makeT(T.ZH)
+  const cls = (el) => String(el?.props?.className || '').split(/\s+/)
+  const topOf = (v) => findEl(v, (el) => el.type === 'header' && cls(el).includes('dd-top'))
+  const cvOf = (v) => findEl(v, (el) => el.type === 'div' && cls(el).includes('dd-cvbar'))
+  const tabsOf = (el) => { const out = []; findEl(el, (x) => { if (x.props?.role === 'tab') out.push(x); return false }); return out }
+  const kidsOf = (el) => [el?.children].flat(Infinity).filter((k) => k && typeof k === 'object')
+  const keysOf = (top) => kidsOf(top).map((k) => k.props.key).join()
+  // 顶栏里不该有的：项目名 ▾、换屏器、试用条、分享 / 导出 / ⋯、转成代码、地址框
+  const bare = (top) => !!top && !findComp(top, 'PageMenu') && !findComp(top, 'SwitchMenu') && !findComp(top, 'TrialBar') && !findComp(top, 'DropMenu') && !findComp(top, 'AddressForm') &&
+    !findEl(top, (el) => ['dd-code', 'dd-pj', 'dd-where', 'secondary', 'ddp-stt', 'dd-trialbar'].some((c) => cls(el).includes(c)))
+  // 真记状态地渲染整个设计台：点页签后按新状态再画一遍
+  const liveStudio = (sid) => {
+    const box = { states: [], at: 0 }, refs = []
+    return () => {
+      const prev = [keptRefs, keptAt]
+      box.at = 0; hookRun = box; keptRefs = refs; keptAt = 0
+      try { return body.comp({ ...body.opts.inject(sid) }) } finally { hookRun = null; [keptRefs, keptAt] = prev }
+    }
+  }
+  const O = 'http://127.0.0.1:7'
+  T.poller('sNav4').state = { url: O + '/home.html', turn: false, kind: 'app', view: 'canvas', label: 'Coffee', origin: O,
+    target: { kind: 'file', root: '/d/Coffee', file: '/d/Coffee', directory: true },
+    screens: [{ key: 'home.html', url: O + '/home.html' }, { key: 'menu.html', url: O + '/menu.html' }] }
+  const render = liveStudio('sNav4')
+  // 1. 画布上：顶栏四格、「画布」选中、没有小点；浮岛在舞台里，左边项目名 ▾，右边换屏器、分享、导出、转成代码
+  let v = render()
+  let top = topOf(v), tabs = tabsOf(top), cv = cvOf(v)
+  const canvasKeys = keysOf(top)
+  const stage = findEl(v, (el) => el.type === 'div' && cls(el).includes('ddp-stage'))
+  const L = cv && kidsOf(cv).find((k) => cls(k).includes('dd-cvbar-l')), R = cv && kidsOf(cv).find((k) => cls(k).includes('dd-cvbar-r'))
+  const pm = L && findComp(L, 'PageMenu'), sw = R && findComp(R, 'SwitchMenu')
+  const rBtns = R ? kidsOf(R).filter((k) => k.type === 'button') : []
+  check('顶栏：四格顺序「首页,画布,素材库,我的」，左边一格和「＋」一样宽的空位 + 双弹簧（正中），右边只有「＋」；画布上「画布」选中、没有小点',
+    tabs.map(text).join() === '首页,画布,素材库,我的' && canvasKeys === 'bal,sp-l,nav,sp-r,more,tip' && top.props['data-route'] === 'canvas' && cls(top).includes('glass') &&
+    tabs[1].props['aria-selected'] === true && tabs[1].props.tabIndex === 0 && !tabs[1].props['aria-disabled'] && !cls(tabs[1]).includes('live') && !findEl(tabs[1], (el) => cls(el).includes('dd-navdot')) &&
+    tabs.filter((b) => b.props['aria-selected']).length === 1 && tabs.map((b) => b.props['data-tab']).join() === 'home,canvas,assets,mine', canvasKeys)
+  check('顶栏：画布上也一个项目 / 换屏 / 分享 / 导出 / 转成代码都没有（全在画布浮岛上）', bare(top))
+  check('画布浮岛：开着设计、在画布上才有，挂在舞台里（不在顶栏里）；左浮岛「▣ 项目名 ▾」，右浮岛换屏器 + 分享 + 导出 + 转成代码',
+    !!cv && kidsOf(stage).includes(cv) && !findEl(top, (el) => cls(el).includes('dd-cvbar')) && cv.props.role === 'group' && !!pm && !!sw &&
+    !findComp(R, 'PageMenu') && !findComp(L, 'SwitchMenu') && rBtns.some((b) => cls(b).includes('dd-code') && cls(b).includes('pri')) &&
+    rBtns.filter((b) => cls(b).includes('secondary')).map(text).join() === '分享,导出' && typeof pm.props.name === 'string' && pm.props.name.length > 0 &&
+    !('away' in pm.props) && !('onBack' in pm.props) && sw.props.canvas === true)
+  check('画布浮岛：画布排版从顶栏 + 浮岛下面开始（top = 52 + 8 + 40），屏和屏名不钻到浮岛底下', findComp(v, 'Canvas')?.props.top === 100)
+  // 2. 已经在画布总览上再点「画布」：原地不动
+  tabs[1].props.onClick()
+  v = render(); top = topOf(v)
+  check('「画布」：已经在画布总览上再点，原地不动（浮岛还在、还是选中）', top.props['data-route'] === 'canvas' && !!cvOf(v) && tabsOf(top)[1].props['aria-selected'] === true)
+  // 3. 去首页 / 素材库 / 我的：浮岛收起，顶栏一模一样（同样几块、同样顺序），「画布」带小点、悬停是项目名
+  const seen = []
+  for (const [i, route] of [[0, 'home'], [2, 'library'], [3, 'mine']]) {
+    tabsOf(topOf(render()))[i].props.onClick()
+    v = render(); top = topOf(v); tabs = tabsOf(top)
+    const c = tabs[1]
+    seen.push({ route: top.props['data-route'], keys: keysOf(top), cv: !!cvOf(v), bare: bare(top), sel: tabs.findIndex((b) => b.props['aria-selected']),
+      dot: !!findEl(c, (el) => cls(el).includes('dd-navdot')), tip: c.props['data-tip-d'], dis: !!c.props['aria-disabled'], solid: cls(top).includes('solid') })
+  }
+  check('切到首页 / 素材库 / 我的：画布浮岛收起，顶栏同样几块同样顺序（不挪、不变形），当前页签选中',
+    seen.map((x) => x.route).join() === 'home,library,mine' && seen.every((x) => x.keys === canvasKeys && !x.cv && x.bare && x.solid) && seen.map((x) => x.sel).join() === '0,2,3', JSON.stringify(seen))
+  check('开着设计、人在别的页：「画布」正常亮度点得动、不挂小蓝点，悬停说明是开着的项目名', seen.every((x) => !x.dot && !x.dis && x.tip === pm.props.name), JSON.stringify(seen))
+  // 4. 从「我的」点「画布」平切回画布：浮岛回来
+  tabsOf(topOf(render()))[1].props.onClick()
+  v = render(); top = topOf(v)
+  check('从别的页点「画布」：平切回画布，浮岛回来、没有多余小点', top.props['data-route'] === 'canvas' && !!cvOf(v) && tabsOf(top)[1].props['aria-selected'] === true && !findEl(tabsOf(top)[1], (el) => cls(el).includes('dd-navdot')))
+  // 4b. 项目菜单里点「打开 HTML…」：左浮岛整座换成地址框，右浮岛先收起；顶栏照旧四格 +「＋」
+  findComp(cvOf(render()), 'PageMenu').props.onOpenHtml()
+  v = render(); cv = cvOf(v)
+  check('「打开 HTML…」：地址框开在画布左浮岛里（整座换掉项目名），右浮岛先收起；顶栏不变',
+    !!cv && cls(cv).includes('addr') && !!findComp(cv, 'AddressForm') && !findComp(cv, 'PageMenu') && !kidsOf(cv).some((k) => cls(k).includes('dd-cvbar-r')) &&
+    bare(topOf(v)) && keysOf(topOf(v)) === canvasKeys)
+  // 5. 没开设计：「画布」照样占位、变淡、点不动，悬停说「还没有打开的设计」；没有浮岛
+  T.poller('sNav0').state = { url: '' }
+  const home0 = body.comp({ ...body.opts.inject('sNav0') })
+  const top0 = topOf(home0), tabs0 = tabsOf(top0), c0 = tabs0[1]
+  const hits = []
+  const nt = T.NavTabs({ t, tab: '', on: true, onTab: (k) => hits.push(k), canvas: { on: false, has: false } })
+  const ntTabs = tabsOf(nt)
+  ntTabs.forEach((b) => b.props.onClick())
+  check('没开设计：「画布」照样占位（四格宽度不变），变淡点不动，悬停说「还没有打开的设计」，没有小点；也没有画布浮岛',
+    keysOf(top0) === canvasKeys && tabs0.length === 4 && c0.props['aria-disabled'] === true && cls(c0).includes('off') && c0.props['data-tip-d'] === '还没有打开的设计' && c0.props.tabIndex === -1 &&
+    !findEl(c0, (el) => cls(el).includes('dd-navdot')) && !cvOf(home0) && bare(top0) && hits.join() === ',assets,mine' &&
+    T.makeT({ locale: { bind: () => (k) => T.EN[k] } })('noDesignYet') === 'No design open yet')
+  // 6. 方向键在能点的几格之间走，跳过变淡的「画布」
+  const doc = globalThis.document
+  let focused = null
+  const fake = ntTabs.map((b) => ({ dis: b.props['aria-disabled'], getAttribute: (k) => (k === 'aria-disabled' && b.props['aria-disabled'] ? 'true' : null), focus() { focused = this } }))
+  const press = (key, from) => { globalThis.document = { ...doc, activeElement: from }; focused = null; nt.props.onKeyDown({ key, currentTarget: { querySelectorAll: () => fake }, preventDefault() {} }); return fake.indexOf(focused) }
+  const keys = [press('ArrowRight', fake[0]), press('ArrowLeft', fake[2]), press('End', fake[0]), press('Home', fake[3]), press('ArrowRight', fake[3])]
+  const all = T.NavTabs({ t, tab: '', on: false, onTab: () => {}, canvas: { on: true, has: true, name: 'Coffee' } })
+  const fakeAll = tabsOf(all).map(() => ({ getAttribute: () => null, focus() { focused = this } }))
+  globalThis.document = { ...doc, activeElement: fakeAll[0] }; focused = null
+  all.props.onKeyDown({ key: 'ArrowRight', currentTarget: { querySelectorAll: () => fakeAll }, preventDefault() {} })
+  const allNext = fakeAll.indexOf(focused)
+  globalThis.document = doc
+  check('方向键：左右 / Home / End 只在能点的几格之间走，跳过变淡的「画布」（首页 → 素材库，素材库 ← 首页，到头绕回）；开着设计时「画布」照常走到',
+    keys.join() === '2,0,3,0,0' && allNext === 1, keys.join() + ' / ' + allNext)
+  // 7. 样式：浮岛整条不接鼠标、两座毛玻璃浮岛（和底栏一个质感，12 圆角），右边开着面板时右浮岛让开；顶栏只剩页签和「＋」的规则
+  check('画布浮岛样式：顶栏下 8px、整条 pointer-events:none（空处照样拖画布），自己是查询容器；浮岛 40 高、12 圆角，玻璃底在 ::before（--dd-glass / --dd-blur / --dd-ring / --dd-sh2），菜单不被磨砂父层吃掉',
+    /\.ddp \.dd-cvbar\{position:absolute;left:10px;right:10px;top:60px;z-index:10;[^}]*pointer-events:none;container:cvbar\/inline-size;/.test(S) &&
+    /\.ddp :is\(\.dd-cvbar-l,\.dd-cvbar-r\)\{position:relative;isolation:isolate;[^}]*height:40px;box-sizing:border-box;padding:4px;border-radius:12px;pointer-events:auto/.test(S) &&
+    /\.ddp :is\(\.dd-cvbar-l,\.dd-cvbar-r\)::before\{[^}]*background:var\(--dd-glass\);-webkit-backdrop-filter:var\(--dd-blur\);backdrop-filter:var\(--dd-blur\);box-shadow:var\(--dd-ring\),var\(--dd-sh2\)/.test(S) &&
+    !/\.dd-cvbar-[lr]\{[^}]*backdrop-filter/.test(S) && /\.ddp \.dd-cvbar\.dim\{opacity:\.45\}/.test(S))
+  check('画布浮岛避让：右边开着面板（宽过 1000）右浮岛让到面板左边，面板上沿和浮岛对齐；单看 / 演示 / 对比的版面从浮岛下面开始；窄了按浮岛自己的宽收（分享导出只留图标、转成代码只留图标）',
+    /\.ddp \.ddp-stage\.dd-rs>\.dd-cvbar\{right:340px\}/.test(S) && /\.ddp \.dd-sheet\{left:auto;right:10px;top:60px;/.test(S) && /\.ddp-body\.pad\{top:100px;/.test(S) &&
+    /@container \(max-width:720px\)\{\s*\.ddp \.dd-cvbar-r>\.ddp-btn\.secondary \.lb\{display:none\}/.test(S) && /@container \(max-width:419px\)\{\s*\.ddp \.dd-cvbar \.dd-code \.lb\{display:none\}/.test(S) &&
+    src.includes('const hudW = box.w - (sheet && box.w > 1000 ? CV_SIDE : 0)') && src.includes('const compactBar = hudW > 0 && hudW < 640') &&
+    src.includes('const ah = Math.max(0, box.h - CV_R - botR - viewportBottom)') && src.includes('box.h - CV_R - botROf(box.w)') && !/top: TOP_R\b/.test(src))
+  check('画布浮岛菜单：右浮岛的（换屏、⋯）贴浮岛右边往左展开，左浮岛的项目菜单左对齐，都不超出浮岛这一条；按钮、状态 ▾、试用条在浮岛里照样是顶栏那套样子',
+    /\.ddp \.dd-cvbar-r :is\(\.ddp-kind,\.dd-where\)\{position:static\}/.test(S) && /\.ddp \.dd-cvbar-r \.ddp-menu\{left:auto;right:0;top:calc\(100% \+ 6px\)/.test(S) &&
+    /\.ddp \.dd-cvbar \.ddp-menu\{max-width:calc\(100cqw - 8px\);box-sizing:border-box\}/.test(S) && /\.ddp :is\(\.dd-bar,\.dd-cvbar\) \.ddp-btn\{height:32px/.test(S) &&
+    /\.ddp \.dd-cvbar-r>\.ddp-stt\{height:32px/.test(S) && /\.ddp \.dd-cvbar \.dd-trialbar \.ddp-btn\{height:30px/.test(S) &&
+    !/\.dd-bar>\.ddp-stt|\.dd-bar :is\(\.dd-proj|\.dd-top[^{}]*\.dd-(code|ptab|proj|where)/.test(S))
+  check('顶栏样式：左边空位和「＋」一样宽（双弹簧正好居中），「画布」无设计时变淡、不再挂小蓝点，也不再有幽灵缩略图', /\.ddp \.dd-top>\.dd-top-bal\{width:32px;height:32px;pointer-events:none\}/.test(S) &&
+    /\.ddp \.dd-nav \.dd-navt\.off,\.ddp \.dd-nav \.dd-navt\.off:hover\{color:var\(--dd-t3\);opacity:\.5;cursor:default\}/.test(S) &&
+    !/\.dd-navdot/.test(S) && !/ddp-opening-thumb/.test(S))
+  check('接线：「画布」页签从别的页 goCanvas、在单看 / 并排 / 演示里回总览；回画布时焦点交给「画布」页签；离开画布就收起浮岛菜单和地址框；浮岛只在 route === canvas 且开着设计时画',
+    /if \(k === 'canvas'\) \{\s*if \(!url\) return\s*if \(homeVisible\) goCanvas\(\)\s*else if \(!onCanvas\) toCanvas\(\)/.test(src) && src.includes("tabFocus.current = '.dd-nav [data-tab=canvas]'") &&
+    src.includes("if (route !== 'canvas' || !url) return null") && /if \(route === 'canvas'\) return\s*setPgMenu\(false\); setScrMenu\(false\); setActionsOpen\(false\)\s*if \(!editing\) return/.test(src))
+}
+
+// ── 素材库模板卡：编辑式元信息（不装胶囊）、精品 / 动态判定（兼容旧缓存目录）、动态多屏卡悬停并排成竖直的几台实时屏 ──
+{
+  const T = mod._test, S = T.STYLE, t = T.makeT(T.ZH), tE = T.makeT({ locale: { bind: () => (key) => T.EN[key] } })
+  const kidsOf = (el) => [el?.props?.children, el?.children].flat(Infinity).filter((x) => x && typeof x === 'object')
+  const rawFind = (el, ok) => {
+    if (!el || typeof el !== 'object') return null
+    if (Array.isArray(el)) { for (const x of el) { const r = rawFind(x, ok); if (r) return r } return null }
+    if (ok(el)) return el
+    return rawFind(el.props?.children, ok) || rawFind(el.children || [], ok)
+  }
+  const MOCHI = 'orderg-x__mochi-lingo'
+  const D = (id, x = {}) => ({ id, type: 'template', rev: 'r1', kind: 'app', size: '390x844', title: { zh: id, en: id }, screens: [1, 2, 3, 4].map((n) => ({ file: `s${n}.html`, title: { zh: '屏' + n, en: 'S' + n } })), ...x })
+  // 1. 精品 / 动态：新目录（featured ≤ 15、有 motion）照字段；旧缓存目录（49 套 featured、没有 motion）只认绒语集
+  const fresh = [D(MOCHI, { featured: true, motion: true }), D('orderg-x__a', { motion: true }), D('orderg-x__b'), D('orderg-x__c', { featured: true })]
+  const legacy = [D(MOCHI, { featured: true }), ...Array.from({ length: 48 }, (_, i) => D('orderg-x__old' + i, { featured: true })), D('orderg-x__plain')]
+  check('精品判定：新目录 featured ≤ 15 套就照字段（绒语集、c 是，a、b 不是）', T.isCuratedTpl(fresh[0], fresh) && !T.isCuratedTpl(fresh[1], fresh) && !T.isCuratedTpl(fresh[2], fresh) && T.isCuratedTpl(fresh[3], fresh) &&
+    T.isCuratedTpl(D('x', { featured: true }), Array.from({ length: 15 }, (_, i) => D('f' + i, { featured: true }))))
+  check('精品判定：旧缓存目录 49 套都 featured（>15）时只认绒语集，其余 48 套和没 featured 的都不算；空目录 / 没给目录照字段',
+    legacy.length === 50 && T.isCuratedTpl(legacy[0], legacy) && legacy.slice(1).every((e) => !T.isCuratedTpl(e, legacy)) &&
+    T.isCuratedTpl(D('y', { featured: true }), []) && T.isCuratedTpl(D('y', { featured: true })) && !T.isCuratedTpl(null, fresh) &&
+    !T.isCuratedTpl(D('z', { featured: true }), Array.from({ length: 16 }, (_, i) => D('f' + i, { featured: true }))))
+  check('动态判定：有 motion 字段的目录照字段（a 是、b 不是）；一套 motion 都没有的旧目录只认绒语集',
+    T.isMotionTpl(fresh[0], fresh) && T.isMotionTpl(fresh[1], fresh) && !T.isMotionTpl(fresh[2], fresh) && !T.isMotionTpl(fresh[3], fresh) &&
+    T.isMotionTpl(legacy[0], legacy) && legacy.slice(1).every((e) => !T.isMotionTpl(e, legacy)) &&
+    !T.isMotionTpl(D(MOCHI), [D('m', { motion: true })]) && T.isMotionTpl(D('q', { motion: true }), legacy) && !T.isMotionTpl(undefined, legacy))
+  check('精品判定：目录带 tier 时直接照 tier（S 才算精选），不再走 featured / 15 套悬崖',
+    T.isCuratedTpl(D('tier-s', { tier: 'S' }), legacy) && !T.isCuratedTpl(D('tier-a', { tier: 'A', featured: true }), fresh) &&
+    !T.isCuratedTpl(D('tier-b', { tier: 'B', featured: true }), fresh) && !T.isCuratedTpl(D('tier-arch', { tier: 'archive', featured: true }), fresh))
+  // 2. 默认「最新」：精品浮到最前（旧目录也只浮绒语集）；tier 目录按 S/A/普通或 B/archive 分档，同档按时间；最相关照旧按分
+  const row = (e, score = 0) => ({ item: e, score })
+  const L = [D('orderg-x__old1', { featured: true, added: '2026-12-01' }), D(MOCHI, { featured: true, added: '2026-06-01' }), D('orderg-x__old2', { featured: true, added: '2026-11-01' })]
+  const legacyList = [...L, ...Array.from({ length: 20 }, (_, i) => D('pad' + i, { featured: true, added: '2025-01-01' }))]
+  const freshList = [D(MOCHI, { featured: true, motion: true, added: '2026-06-01' }), D('n1', { added: '2026-12-01' }), D('n2', { added: '2026-11-01' })]
+  const tiered = [
+    D('s-old', { tier: 'S', added: '2026-01-01' }), D('a-new', { tier: 'A', added: '2026-12-01' }), D('b-new', { tier: 'B', added: '2026-11-01' }),
+    D('plain-new', { added: '2026-10-01' }), D('arch-new', { tier: 'archive', added: '2026-12-31' }), D('s-new', { tier: 'S', added: '2026-02-01' }),
+  ]
+  const tierOrder = 's-new,s-old,a-new,b-new,plain-new,arch-new'
+  check('默认最新：精品模板（绒语集）领头，其余按上架时间；旧缓存目录也只把绒语集提前；最相关仍按分数',
+    legacyList.slice(0, 3).map((e) => row(e)).sort(T.marketSort('new', legacyList)).map((r) => r.item.id).join() === `${MOCHI},orderg-x__old1,orderg-x__old2` &&
+    freshList.map((e) => row(e)).sort(T.marketSort('new', freshList)).map((r) => r.item.id).join() === `${MOCHI},n1,n2` &&
+    [row(freshList[0], 1), row(freshList[1], 3)].sort(T.marketSort('relevance', freshList)).map((r) => r.item.id).join() === `n1,${MOCHI}` &&
+    [row({ id: 's', type: 'system', featured: true, added: '2020-01-01' }), row({ id: 's2', type: 'system', added: '2026-01-01' })].sort(T.marketSort('new', [])).map((r) => r.item.id).join() === 's2,s')
+  check('门面 tier 排序：S 在前、A 其次、普通和 B 居中、archive 沉底；同档按上架 / 更新时间，新建弹窗和市场共用',
+    tiered.slice().sort((a, b) => T.tplFrontRank(a, b, tiered)).map((e) => e.id).join() === tierOrder &&
+    tiered.map((e) => row(e)).sort(T.marketSort('new', tiered)).map((r) => r.item.id).join() === tierOrder &&
+    src.includes('const allTpls = tplsOf(designList).sort((a, b) => tplFrontRank(a, b, designList))') &&
+    src.includes('const rank = (a, b) => tplFrontRank(a, b, all)'))
+  // 3. 卡片元信息：一行不装框的灰字，不加中点、不挂动态小点，只靠间距和字重分层；卡上没有系统 title 悬停框
+  const meta = (el) => rawFind(el, (x) => x.props?.className === 'dd-meta')
+  const plain = T.AssetCard({ t, id: 'b', name: 'B', type: 'system', meta: '教育学习，4 屏，可商用', onOpen: () => {}, favorite: {} })
+  const m = meta(plain), items = kidsOf(m)
+  const titled = (el) => rawFind(el, (x) => x.props && 'title' in x.props)
+  check('经典卡副行：平铺的 span（无 className、不装框），没有中点也没有「● 动态」；整张卡没有 title 属性（读屏名照旧）',
+    m && m.type === 'span' && items.map(text).join('|') === '教育学习|4 屏|可商用' && items.every((x) => x.type === 'span' && !x.props.className) &&
+    !rawFind(plain, (x) => x.props?.className === 'live') && !titled(plain) && rawFind(plain, (x) => x.props?.className === 'asset-open').props['aria-label'] === 'B' &&
+    !('live' in T.AssetCard({ t, id: 'x', name: 'X', type: 'template', meta: 'App', onOpen: () => {}, favorite: {} }).props) &&
+    !/className: 'dd-mchips?'|'dd-mchips'|dd-mchip' \}/.test(src) && !/\.ddp \.dd-mchips\{/.test(S))
+  const sysEl = T.AssetCard({ t, id: 's', name: 'S', type: 'system', meta: 'a', onOpen: () => {}, favorite: { saved: null, add: {}, onSay: () => {} }, onAction: () => {} })
+  const favEl = rawFind(sysEl, (x) => x.type?.name === 'FavoriteButton'), actEl = rawFind(sysEl, (x) => x.type?.name === 'AssetAction')
+  const favOut = favEl.type(favEl.props), favOn = favEl.type({ ...favEl.props, saved: { id: 'i1' } })
+  const actOut = actEl.type(actEl.props), actTip = actEl.type({ ...actEl.props, tip: '放进对话框', keys: 'Enter' })
+  check('收藏 / 加入对话按钮不用系统 title：收藏走自家悬停提示（data-tip）+ 读屏名，加入对话有可见字、带说明时同样走自家提示',
+    !('title' in favOut.props) && favOut.props['data-tip'] === '收藏' && favOut.props['aria-label'] === '收藏' && favOut.props['aria-pressed'] === false &&
+    favOn.props['data-tip'] === '已收藏' && favOn.props['aria-pressed'] === true && favOn.props.className === 'fav on' &&
+    !('title' in actOut.props) && text(actOut) === '加入对话' && !('title' in actTip.props) && actTip.props['data-tip'] === '加入对话' && actTip.props['data-tip-d'] === '放进对话框' && actTip.props['aria-keyshortcuts'] === 'Enter')
+  {
+    const domTitle = /h\('(?:b|span|div|button|em|i|article|a)', \{[^}]*\btitle:/
+    const cut = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
+    const parts = { card: cut('function AssetCard(', 'function styleFavorite('), market: cut('function marketCard(', 'function MarketTab('), recent: cut('function HomeWorks(', 'function HomeSectionHead('),
+      works: cut('function WorksTab(', 'const formal = shown.filter'), frames: cut("className: 'ddp-work ddp-frm'", 'frames.length ? h(Empty'), fav: cut('function FavoriteButton(', 'function AssetHeader(') }
+    const bad = Object.entries(parts).filter(([, x]) => !x || domTitle.test(x)).map(([k]) => k)
+    check('素材卡、模板卡、首页最近、我的设计 / 外框卡、收藏和操作按钮里都没有系统 title 悬停框（缩略图按钮改用读屏名，置顶图标 role=img）', !bad.length &&
+      parts.works.includes("h('button', { type: 'button', className: 'th', 'aria-label': w.title,") && parts.works.includes("h('span', { className: 'pin', role: 'img', 'aria-label': t('wkPin') }"), bad.join())
+  }
+  check('英文卡片：动态叫 Live，精品叫 Curated', T.EN.tplLive === 'Live' && T.EN.tplCurated === 'Curated' && T.ZH.tplLive === '动态' && T.ZH.tplCurated === '精品')
+  check('副行样式：12px --dd-t3 灰字、一行省略，没有底色 / 圆角 / 描边；不再用 ::before 画中点、没有动态小点；第一项稍深；署名小标也不装框',
+    /\.ddp \.dd-meta\{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var\(--dd-t3\);font-size:12px;/.test(S) &&
+    !/\.ddp \.dd-meta\{[^}]*(background|border|box-shadow|padding)/.test(S) && !/content:"·"/.test(S) && !/\.dd-meta>\.live/.test(S) &&
+    /\.ddp \.dd-meta>\*\+\*\{margin-left:\.85em\}/.test(S) && /\.ddp \.dd-meta>:first-child\{color:var\(--dd-t2\)\}/.test(S) &&
+    /\.ddp \.dd-meta>abbr\.lic\{[^}]*text-decoration:none/.test(S) && !/abbr\.lic\{[^}]*(box-shadow|background|border-radius)/.test(S) &&
+    /\.ddp \.ddp-recentcard>\.foot>\.dd-meta\{flex-basis:100%/.test(S) && /\.ddp \.ddp-library-page \.ddp-work \.mt\.dd-meta\{font-size:12px;white-space:nowrap\}/.test(S))
+  // 4. marketCard：只有精品又动态的多屏旗舰（绒语集）悬停并排成实时屏；别的多屏（含只动态不精品的）照旧扇形纸堆
+  const cat = { designs: legacy, metadata: { categories: [{ id: 'edu', zh: '教育学习', en: 'Education' }] } }
+  const mochi = { ...legacy[0], categories: ['edu'], palette: { bg: '#FFF7EE', text: '#2A2420', primary: '#E07A5F' } }
+  const mc = T.marketCard({ t, d: { ...cat, designs: [mochi, ...legacy.slice(1)] }, mine: [], e: mochi, onOpen: () => {}, onPutMarket: () => {}, onSay: () => {} })
+  const old = T.marketCard({ t, d: cat, mine: [], e: legacy[3], onOpen: () => {}, onPutMarket: () => {}, onSay: () => {} })
+  const tagOf = (c, cls) => [].concat(c.props.tag || []).find((x) => x && x.props?.className === cls)
+  const isCur = (c) => c.props.mark?.props.className === 'tpl-cur'
+  const play = tagOf(mc, 'tpl-live') && kidsOf(tagOf(mc, 'tpl-live'))[0]
+  check('绒语集卡（Way 4）：名字旁金色「精品」小方标；右边「▶ 动态」（14px 实心圆里的三角，读屏不念）；封面不压任何字、没有配色点；副行「教育学习 App」，不写屏数；多屏封面走 LiveSplitPreview（只取前 3 屏）',
+    isCur(mc) && text(mc.props.mark) === '精品' && text(tagOf(mc, 'tpl-live')) === '动态' && play?.type === 'i' && play.props['aria-hidden'] === true && kidsOf(play)[0]?.props.viewBox === '0 0 10 10' &&
+    !mc.props.extra && mc.props.meta === '教育学习 App' && !('count' in mc.props) && !/屏/.test(text(mc)) &&
+    mc.props.preview.type === T.LiveSplitPreview && mc.props.preview.props.srcs.length === 3 && mc.props.preview.props.e === mochi, JSON.stringify([mc.props.meta, mc.props.count]))
+  check('绒语集卡：走画廊展陈、展台统一中性灰（不按主色染），不带首字头像', mc.props.gallery === true && !('tint' in mc.props) && !('mono' in mc.props))
+  check('旧缓存目录里别的精选模板：没有精品字、没有动态标，封面照旧是扇形纸堆（悬停不请求实时页）',
+    !old.props.extra && !isCur(old) && !tagOf(old, 'tpl-live') && old.props.preview.type === T.PaperStack && !/mlive/.test(T.PaperStack.toString()))
+  const fd = { designs: fresh, metadata: cat.metadata }
+  const onlyMotion = T.marketCard({ t, d: fd, mine: [], e: fresh[1], onOpen: () => {}, onPutMarket: () => {}, onSay: () => {} })
+  const onlyCur = T.marketCard({ t, d: fd, mine: [], e: fresh[3], onOpen: () => {}, onPutMarket: () => {}, onSay: () => {} })
+  const both = T.marketCard({ t, d: fd, mine: [], e: fresh[0], onOpen: () => {}, onPutMarket: () => {}, onSay: () => {} })
+  check('悬停并排实时屏只给「精品且动态且多屏」：只动态的挂「▶ 动态」但还是纸堆，只精品的挂「精品」也是纸堆',
+    onlyMotion.props.preview.type === T.PaperStack && !!tagOf(onlyMotion, 'tpl-live') && !isCur(onlyMotion) &&
+    onlyCur.props.preview.type === T.PaperStack && isCur(onlyCur) && !tagOf(onlyCur, 'tpl-live') &&
+    both.props.preview.type === T.LiveSplitPreview && isCur(both) && !!tagOf(both, 'tpl-live'))
+  const single = T.marketCard({ t, d: fd, mine: [], e: { ...fresh[0], screens: [{ file: 'a.html' }] }, onOpen: () => {}, onPutMarket: () => {}, onSay: () => {} })
+  check('精品又动态但只有 1 屏：单张封面（悬停只轻轻上浮）', single.props.preview.type === T.SingleThumb)
+  const sys = T.marketCard({ t, d: { ...cat, systems: [] }, mine: [], e: { id: 'sys1', type: 'system', title: { zh: '规范', en: 'Sys' }, categories: ['edu'], license: 'CC-BY-4.0', author: { login: 'someone', name: 'Someone' }, palette: { bg: '#fff', primary: '#123456' } }, onOpen: () => {}, onPutMarket: () => {}, onSay: () => {} })
+  check('设计规范卡仍是经典卡：副行「行业，许可，@作者」（渲染时拆成平铺 span，不加中点），能加入对话，不走画廊', sys.props.meta === '教育学习，可商用，要署名，@Someone' && !sys.props.gallery && typeof sys.props.onAction === 'function',
+    sys.props.meta)
+  check('样式：「精品」4px 圆角金色小方标（浅色 #8f5e00 / #fff0c7，深色 #f5c86b / 金色 16%）10.5px/700；「▶ 动态」14px 实心反色圆 + 11px/620 高对比字、无描边；封面里不再有 asset-mark / 配色点',
+    /\.ddp \.tpl-cur\{[^}]*border-radius:4px;background:#fff0c7;color:#8f5e00;font-size:10\.5px;font-weight:700;/.test(S) &&
+    /body\[data-ds-dark-theme\] \.ddp \.tpl-cur\{background:rgba\(245,200,107,\.16\);color:#f5c86b\}/.test(S) &&
+    /\.ddp \.tpl-live\{[^}]*color:var\(--dd-t1\);font-size:11px;font-weight:620;/.test(S) && !/\.tpl-live\{[^}]*(border|box-shadow)/.test(S) &&
+    /\.ddp \.tpl-live>i\{[^}]*width:14px;height:14px;border-radius:50%;background:var\(--dd-t1\);color:var\(--dd-bg\)\}/.test(S) &&
+    !/asset-mark/.test(S) && !/asset-dots/.test(S))
+  check('画廊卡样式：14px 圆角统一中性灰展台（--dd-s2，不染色）、去掉首字头像、名字 14.5px/650、右边标签不折行、短句 12px；单屏悬停上浮',
+    /\.ddp \.ddp-assetcard\.gallery>\.cover\{border-radius:14px;background:var\(--dd-s2\)\}/.test(S) && !/assetcard\.gallery\.tinted/.test(S) &&
+    !/\.ddp \.ddp-assetcard\.gallery \.mono\{/.test(S) && /\.ddp \.ddp-assetcard\.gallery \.title-g>b\{[^}]*font-size:14\.5px;font-weight:650;/.test(S) &&
+    /\.ddp \.ddp-assetcard\.gallery \.row-r\{flex:none;[^}]*white-space:nowrap\}/.test(S) && !/assetcard\.gallery \.count/.test(S) &&
+    /\.ddp \.ddp-assetcard\.gallery \.phrase\{[^}]*font-size:12px;/.test(S) &&
+    /\.ddp \.ddp-assetcard\.gallery:is\(:hover,:has\(:focus-visible\)\) \.ddp-singlethumb\{translate:0 calc\(-2 \* var\(--dd-lift-hover\)\)\}/.test(S))
+  check('防重动效：画廊卡和带纸堆展开的卡悬停不再整卡上抬，无边框画廊卡悬停也不再冒外框阴影',
+    /\.ddp :is\(\.ddp-page,\.ddp-lib,\.dd-stg,\.ddp-start,\.ddp-swcomm\) :is\([^)]*\.ddp-assetcard:not\(\.gallery\)[^)]*\):not\(:has\(\.ddp-paperstack\)\):hover\{transform:translateY/.test(S) &&
+    /\.ddp :is\(\.ddp-recentcard,\.ddp-assetcard:not\(\.gallery\),[^)]*\):hover::after\{opacity:1/.test(S) &&
+    /\.ddp \[data-paper-card\]:has\(\.ddp-paperstack\):is\(:hover,:focus-within\),\.ddp \.ddp-assetcard\.gallery:is\(:hover,:focus-within\)\{transform:none\}/.test(S))
+  // 画廊卡渲染：中性展台、第一行「名字 + 精品｜动态 署」、第二行一句话（无首字头像、无屏数）
+  const lic = { type: 'abbr', props: { key: 'lic', className: 'lic', 'aria-label': t('mkUseBY') }, children: [t('mkCredit')] }
+  const gal = T.AssetCard({ t, id: 'g', name: '绒语集', type: 'template', meta: '教育学习 App', mark: { type: 'span', props: { className: 'tpl-cur' }, children: ['精品'] }, tag: [lic], gallery: true, onOpen: () => {}, favorite: {} })
+  const galTag = T.AssetCard({ t, id: 'g2', name: 'G', type: 'template', meta: 'App', tag: null, gallery: true, onOpen: () => {}, favorite: {} })
+  const gRow = rawFind(gal, (x) => x.props?.className === 'row')
+  check('画廊卡：article.gallery 不带 style；第一行左「名字 + 精品」右「署」；第二行「教育学习 App」；无首字头像、没 title',
+    gal.props.className === 'ddp-assetcard gallery' && !gal.props.style && !!rawFind(gal, (x) => x.props?.className === 'cover') &&
+    !rawFind(gal, (x) => x.props?.className === 'mono') && text(rawFind(gRow, (x) => x.props?.className === 'title-g')) === '绒语集精品' &&
+    text(rawFind(gRow, (x) => x.props?.className === 'row-r')) === t('mkCredit') && !rawFind(gal, (x) => x.props?.className === 'count') &&
+    text(rawFind(gal, (x) => x.props?.className === 'phrase')) === '教育学习 App' && !titled(gal) && rawFind(gal, (x) => x.props?.className === 'asset-open').props['aria-label'] === t('previewAsset', { name: '绒语集' }))
+  {
+    const r2 = rawFind(gal, (x) => x.props?.className === 'row2')
+    const top = [gal.children].flat(3).filter(Boolean)
+    check('画廊卡收藏星挪到第二行最右（不再压在封面上）：.row2 里「短句 + 星」，article 直接子级没有星；样式 flex 两端对齐、星 24px 透明底',
+      !!r2 && r2.children.length === 2 && r2.children[0].props.className === 'phrase' && r2.children[1].type?.name === 'FavoriteButton' &&
+      !top.some((x) => x.type?.name === 'FavoriteButton') && !rawFind(rawFind(gal, (x) => x.props?.className === 'cover'), (x) => x.type?.name === 'FavoriteButton') &&
+      /\.ddp \.ddp-assetcard\.gallery \.row2\{display:flex;align-items:center;justify-content:space-between;/.test(S) &&
+      /\.ddp \.ddp-assetcard\.gallery \.row2>\.fav\{position:relative;[^}]*width:24px;height:24px;[^}]*background:transparent;/.test(S) &&
+      !/\.ddp \.ddp-assetcard\.gallery>\.fav/.test(S))
+  }
+  check('没标签的画廊卡：第一行只有名字，不留空的右栏', galTag.props.className === 'ddp-assetcard gallery' && !galTag.props.style &&
+    !rawFind(galTag, (x) => x.props?.className === 'row-r') && text(rawFind(galTag, (x) => x.props?.className === 'title-g')) === 'G')
+  {
+    // Dribbble 式详情：吸顶头、按主色淡染的展台、「实时交互｜全部 N 屏」、真截图胶片带、故事板、配色板点了复制、规格表、同类型推荐
+    const m2 = { ...fresh[0], categories: ['edu'], palette: { bg: '#FFF7EE', text: '#2A2420', primary: '#E07A5F', accent: '#e07a5f' }, description: { zh: '一套软糯的背单词 App', en: 'A soft vocab app' },
+      check: { severe: 0, warn: 0 }, license: 'CC-BY-4.0' }
+    const all = [m2, fresh[1], fresh[2], fresh[3], D('orderg-x__w', { kind: 'web', categories: ['edu'] })]
+    const catalog = { designs: all, metadata: cat.metadata }
+    const said = [], went = []
+    const hb = { states: [], at: 0 }, refs = []
+    const run = (e = m2, extra = {}) => {
+      const prevK = [keptRefs, keptAt]
+      hb.at = 0; hookRun = hb; keptRefs = refs; keptAt = 0
+      try { return T.MarketDetail({ t, e, favorite: { saved: null, add: {}, onSay: () => {} }, onBack: () => {}, onUseTpl: () => {}, onPutMarket: () => {}, onSay: (m) => said.push(m),
+        allDesigns: all, catalog, mine: [], onGo: (id) => went.push(id), seq: { at: 0, n: 2, go: () => {} }, ...extra }) } finally { hookRun = null; [keptRefs, keptAt] = prevK }
+    }
+    run()
+    hb.states[0] = ['01.jpg', '02.jpg', '03.jpg', '04.jpg'] // 截图到了
+    let tree = run()
+    const cls = (c) => (x) => String(x.props?.className || '').split(' ').includes(c)
+    const allOf = (n, ok) => { const out = []; const walk = (el) => { if (!el || typeof el !== 'object') return; if (Array.isArray(el)) return el.forEach(walk); if (ok(el)) out.push(el); walk(el.props?.children); (el.children || []).forEach(walk) }; walk(n); return out }
+    const stage = rawFind(tree, cls('dr-stage'))
+    const segBtns = allOf(rawFind(tree, cls('dr-seg')), (x) => x.type === 'button')
+    check('详情展台：按主色在 oklab 里淡染（--tint = stageTint），一个吸顶头；左上「▶ 实时交互｜全部 4 屏」，按下的是单屏',
+      stage.props.className === 'dr-stage tinted' && stage.props.style['--tint'] === T.stageTint(m2) && stage.props['data-view'] === 'single' &&
+      allOf(tree, (x) => x.type === 'header').length === 1 && rawFind(tree, cls('dr-hd')) &&
+      segBtns.map(text).join('|') === '实时交互|全部 4 屏' && segBtns[0].props['aria-pressed'] === true && segBtns[1].props['aria-pressed'] === false &&
+      segBtns[0].children[0]?.type === 'svg', segBtns.map(text).join('|'))
+    {
+      const ht = rawFind(tree, cls('dr-ht'))
+      check('详情头只有一行：.dr-ht 里就一个 h2（名字 + 精品），原来那行「教育学习 App」小字挪进规格表「类别」；样式单行居中、不再有 .sub',
+        !!ht && [ht.children].flat(3).filter(Boolean).length === 1 && ht.children.flat(3).filter(Boolean)[0].type === 'h2' && !rawFind(ht, cls('sub')) &&
+        /\.ddp \.dr-ht\{display:flex;align-items:center;min-width:0;min-height:32px\}/.test(S) && !/\.dr-ht>\.sub/.test(S))
+      // 方案 B：头永远一行（不折行、52px），名字放不下就省略；返回、收藏都是 32×32 只有图标的方块，右边两颗字按钮照旧
+      const hd = rawFind(tree, cls('dr-hd')), hl = rawFind(hd, cls('dr-hl')), hr = rawFind(hd, cls('dr-hr'))
+      const back = rawFind(hl, cls('qback')), h2 = rawFind(ht, (x) => x.type === 'h2')
+      const favEl = rawFind(hr, (x) => x.type?.name === 'FavoriteButton'), favBtn = favEl.type(favEl.props), favOn = favEl.type({ ...favEl.props, saved: { id: 'i1' } })
+      const kids = (x) => [x.props?.children, x.children].flat(Infinity).filter((k) => k != null && k !== false && k !== '')
+      check('方案 B 结构：[<] 只有一个返回图标（没有字，读屏名 / 悬停提示「返回」、Esc）；[☆] 只有星（没有字、不再传 label），收藏了 aria-pressed + on；名字 h2 不带行内字号',
+        kids(back).length === 1 && kids(back)[0].type !== 'span' && text(back) === '' && back.props['data-tip'] === '返回' && back.props['aria-label'] === '返回' && back.props['aria-keyshortcuts'] === 'Escape' &&
+        !('label' in favEl.props) && kids(favBtn).length === 1 && text(favBtn) === '' && favBtn.props.className === 'fav' && favBtn.props['aria-label'] === '收藏' && favBtn.props['aria-pressed'] === false &&
+        favOn.props.className === 'fav on' && favOn.props['aria-pressed'] === true && favOn.props['aria-label'] === '已收藏' &&
+        !h2.props.style && h2.children[0].type === 'b' && text(h2.children[0]) === m2.title.zh &&
+        allOf(hr, (x) => x.type?.name === 'AssetAction').length === 2, JSON.stringify(kids(back).map((k) => k.type)))
+      // 唯一的例外：≤560px 且名字连 90px 都留不住（设计规范多一颗按钮）时，按钮才挪到第二行
+      const wrapNarrow = '@container (max-width:560px){.ddp .dr-hd{flex-wrap:wrap;row-gap:0}.ddp .dr-hl{flex:1 1 132px;min-width:132px;min-height:52px}.ddp .dr-hr{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;max-width:100%;padding-block:6px}}'
+      check('方案 B 样式：.dr-hd 不折行（只有 ≤560px 放不下名字时例外）、最少 52px、上下不留内边距；.dr-hl 占满剩下的（flex:1 1 0）能缩；名字 15px / 1.2 一行省略；返回、收藏 32×32 方块；不再有把右边整排挤到第二行的 flex-basis:100%',
+        /\.ddp \.dr-hd\{position:sticky;[^}]*flex-wrap:nowrap;gap:12px;min-height:52px;padding:0 18px;/.test(S) && S.includes(wrapNarrow) && !/\.ddp \.dr-hd\{[^}]*flex-wrap:wrap/.test(S.replace(wrapNarrow, '')) &&
+        /\.ddp \.dr-hl\{display:flex;align-items:center;gap:12px;flex:1 1 0;min-width:0\}/.test(S) &&
+        /\.ddp \.ddp-mkd\.dr \.dr-ht>h2\{[^}]*font-size:15px;line-height:1\.2;/.test(S) && /\.ddp \.dr-ht>h2>b\{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;/.test(S) &&
+        /\.ddp \.dr-hd \.dd-bt\.qback\{flex:none;width:32px;height:32px;padding:0;/.test(S) &&
+        /\.ddp \.dr-hr>\.fav\{[^}]*flex:none;width:32px;height:32px;padding:0;/.test(S) && /\.ddp \.dr-hr>\.fav\.on svg\{color:var\(--dd-warn\);fill:currentColor\}/.test(S) &&
+        /\.ddp \.dr-hd :is\(\.qback,\.dd-bt,\.fav\):focus-visible\{outline:2px solid/.test(S) &&
+        !/\.dr-hr\{flex-basis:100%/.test(S) && !/\.dr-hr>\.fav>span/.test(S) && !/\.dr-hr>\.dd-bt\.pri\{flex:1 1 auto\}/.test(S) &&
+        /@container \(max-width:470px\)\{\.ddp \.dr-hd\{padding:0 14px;gap:10px\}\.ddp \.dr-hl\{gap:10px\}/.test(S) &&
+        /@container \(max-width:440px\)\{\.ddp \.dr-hr>\.dd-bt\{padding:0 10px\}\.ddp \.dr-hr>\.dd-bt>svg\{display:none\}\}/.test(S))
+    }
+    const thumbs = allOf(rawFind(tree, cls('dr-strip')), cls('dr-thumb'))
+    check('单屏底下一条真截图胶片带（手机画幅）：4 张 mshot 缩略图、名字是屏名、当前这张 aria-current',
+      rawFind(tree, cls('dr-strip')).props.className === 'dr-strip phone' && thumbs.length === 4 && thumbs[0].props['aria-current'] === 'true' && !thumbs[1].props['aria-current'] &&
+      thumbs.every((b, k) => /mshot\?/.test(rawFind(b, (x) => x.type === 'img').props.src) && rawFind(b, (x) => x.type === 'img').props.src.includes('0' + (k + 1) + '.jpg') && b.props['aria-label'] === '屏' + (k + 1)) &&
+      !rawFind(tree, cls('dr-grid')))
+    segBtns[1].props.onClick()
+    tree = run()
+    const tiles = allOf(rawFind(tree, cls('dr-grid')), cls('dr-tile'))
+    check('点「全部 4 屏」：平铺成故事板（01 屏1…），胶片带和全屏按钮收起，切换条跟着换', rawFind(tree, cls('dr-stage')).props['data-view'] === 'grid' && tiles.length === 4 &&
+      text(rawFind(tiles[0], (x) => x.type === 'span')) === '01 屏1' && tiles[2].props['aria-label'] === t('mkOpenScreen', { name: '屏3' }) &&
+      !rawFind(tree, cls('dr-strip')) && !rawFind(tree, cls('dr-full')) && allOf(rawFind(tree, cls('dr-seg')), (x) => x.type === 'button')[1].props['aria-pressed'] === true)
+    tiles[2].props.onClick()
+    tree = run()
+    check('故事板里点第 3 屏：回单屏，正看第 3 屏', rawFind(tree, cls('dr-stage')).props['data-view'] === 'single' &&
+      allOf(rawFind(tree, cls('dr-strip')), cls('dr-thumb'))[2].props['aria-current'] === 'true')
+    const flow = allOf(rawFind(tree, cls('dr-flow')), (x) => x.type === 'button')
+    check('两栏左边：设计说明 + 可点的「包含页面」（01 屏1…，当前这屏 aria-current）', text(rawFind(tree, cls('dr-desc'))) === '一套软糯的背单词 App' && flow.length === 4 &&
+      text(flow[0]) === '01屏1' && flow[2].props['aria-current'] === 'true')
+    const sw = allOf(rawFind(tree, cls('dr-sw')), (x) => x.type === 'button')
+    await sw[2].props.onClick()
+    check('主配色板：底 / 字 / 主色（重复的去掉），按钮念「复制 #E07A5F」，点了复制并提示', sw.length === 3 && sw.map(text).join() === '#FFF7EE,#2A2420,#E07A5F' &&
+      sw[2].props['aria-label'] === t('mkCopyHex', { hex: '#E07A5F' }) && said.length === 1 && said[0].includes('#E07A5F'), said.join())
+    const specs = allOf(rawFind(tree, cls('dr-specs')), (x) => x.type === 'div' && x.props['data-k'])
+    const specTxt = specs.map((d) => text(rawFind(d, (x) => x.type === 'dt')) + '=' + text(rawFind(rawFind(d, (x) => x.type === 'dd'), (x) => x.type === 'span')))
+    check('规格表：类别（原来头里那行小字挪进来）、设计画幅 390 × 844（等宽）、风格气质（没风格写浅色 / 深色）、交互动效、开源许可（带说明）、安全体检；存到哪在下面', specTxt.join('|') ===
+      ['类别=教育学习 App', '设计画幅=390 × 844', '风格气质=' + t('fToneLight'), '交互动效=' + t('mkFxMotion'), '开源许可=' + t('mkLicShortBY'), '安全体检=' + t('mkCheckOk')].join('|') &&
+      specs[0].props['data-k'] === 'cat' && rawFind(specs[1], (x) => x.type === 'dd').props.className === 'mono' && !!rawFind(specs[4], (x) => x.type === T.Help || x.type?.name === 'Help'), specTxt.join('|'))
+    const more = rawFind(tree, cls('dr-more'))
+    const rel = allOf(rawFind(more, cls('dr-relgrid')), (x) => x.type === T.AssetCard)
+    rel[0].props.onOpen()
+    check('最底下「更多 App 模板」：同类型 3 套、精品先，中性灰画廊卡（不染色），点了直接打开那套', text(rawFind(more, (x) => x.type === 'h3')) === '更多 App 模板' &&
+      rel.length === 3 && rel[0].props.id === fresh[3].id && rel.every((c) => c.props.gallery && !('tint' in c.props)) && went.join() === fresh[3].id, went.join())
+    check('relatedTpls：同类型不够拿同行业补，补了就不是「更多同类型」；不含自己', (() => {
+      const r1 = T.relatedTpls(m2, all), r2 = T.relatedTpls(m2, all, 4), r3 = T.relatedTpls(all[4], all)
+      return r1.same && r1.items.length === 3 && !r1.items.includes(m2) && !r2.same && r2.items[3] === all[4] && !r3.same && r3.items.map((x) => x.id).join() === MOCHI
+    })())
+    check('swatchesOf：只认合法颜色、去重、最多 5 个；detailSpecs 没体检数据写「没体检」、有提醒写几处', T.swatchesOf({ palette: { bg: '#fff', text: 'url(x)', primary: '#123456', accent: '#123456' } }).join() === '#ffffff,#123456' &&
+      T.swatchesOf({ palette: { bg: '#111111', surface: '#222222', text: '#333333', ink: '#444444', primary: '#555555', accent: '#666666' } }).length === 5 && T.swatchesOf(null).length === 0 &&
+      T.detailSpecs(t, { ...m2, check: null }, all, catalog).find((x) => x.k === 'safe').value === t('mkCheckOff') &&
+      T.detailSpecs(t, { ...m2, check: { severe: 1, warn: 2 } }, all, catalog).find((x) => x.k === 'safe').value === t('mkCheckN', { n: 3 }) &&
+      T.tplPhrase(t, m2, cat.metadata) === '教育学习 App' && T.tplPhrase(t, { kind: 'web' }, null) === t('kindWeb'))
+    // 别的切换形态：固定画幅多屏「单屏预览｜全部 N 屏」；能实时跑的单屏「▶ 实时交互｜截图」；固定画幅单屏没有切换
+    const segOf = (e) => { hb.states = []; const tr = run(e); return allOf(rawFind(tr, cls('dr-seg')), (x) => x.type === 'button').map(text).join('|') }
+    const poster = { ...D('p', { kind: 'poster', size: '1080x1350' }) }
+    check('切换条：固定画幅多屏「单屏预览｜全部 4 张」，能实时跑的单屏「实时交互｜截图」，固定画幅单屏不出切换',
+      /^单屏预览\|全部 4/.test(segOf(poster)) && segOf(D('one', { kind: 'web', screens: [{ file: 'a.html' }] })) === '实时交互|截图' &&
+      segOf({ ...poster, screens: [{ file: 'a.html' }] }) === '', segOf(poster))
+    check('上一套 / 下一套：第一套时上一套灰掉；只有一套（或不在列表里）不出', (() => {
+      hb.states = []; const a = run(m2), b = run(m2, { seq: { at: 0, n: 1, go: () => {} } }), c = run(m2, { seq: null })
+      return rawFind(a, cls('dr-prev')).props.disabled === true && rawFind(a, cls('dr-next')).props.disabled === false && !rawFind(b, cls('dr-prev')) && !rawFind(c, cls('dr-next'))
+    })())
+    check('详情样式：展台淡染（浅 16%、深 22%）、头吸顶、两栏 ≤600 叠起、推荐 ≤520 横滑；规格表细线格子',
+      /\.ddp \.dr-stage\.tinted\{background:color-mix\(in oklab,var\(--tint\) 16%,var\(--dd-s2\)\)\}/.test(S) &&
+      /body\[data-ds-dark-theme\] \.ddp \.dr-stage\.tinted\{background:color-mix\(in oklab,var\(--tint\) 22%,var\(--dd-s2\)\)\}/.test(S) &&
+      /@container \(max-width:600px\)\{\.ddp \.dr-body\{grid-template-columns:minmax\(0,1fr\)/.test(S) && /@container \(max-width:520px\)\{[^\n]*\.dr-relgrid\{/.test(S) && /\.ddp \.dr-specs\{display:grid;[^}]*gap:1px/.test(S))
+  }
+  check('stageTint：取主色 → 点缀色 → 底色，明度夹在 0.42～0.62、饱和度 ≤ 0.78；近白底色出来是带一丝暖的中性色；没颜色给空', (() => {
+    const lum = (hx) => { const n = parseInt(hx.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => v / 255); return (Math.max(...c) + Math.min(...c)) / 2 }
+    const a = T.stageTint({ palette: { primary: '#000080' } }), b = T.stageTint({ palette: { accent: '#ffe4e1' } }), c = T.stageTint({ palette: { bg: '#f8f4f3' } })
+    return [a, b, c].every((x) => /^#[0-9a-f]{6}$/.test(x) && lum(x) >= 0.41 && lum(x) <= 0.63) && T.stageTint({ palette: { primary: 'url(x)' } }) === '' && T.stageTint({}) === '' && T.stageTint(null) === '' &&
+      T.stageTint({ palette: { primary: '#123456', bg: '#ffffff' } }) === T.stageTint({ palette: { primary: '#123456' } })
+  })())
+  check('templatePreview：live 但只有 1 屏仍是单张；不 live 的多屏还是 PaperStack', T.templatePreview(D('one', { screens: [{ file: 'a.html' }] }), true).type === T.SingleThumb &&
+    T.templatePreview(D('many'), false).type === T.PaperStack && T.templatePreview(D('many')).type === T.PaperStack && T.templatePreview(D('many'), true).type === T.LiveSplitPreview)
+  // 5. 并排几何：三台竖直、互不遮挡、左右 ≥ 4.5cqw、上下各 ≥ 10cqh；同一套比例，卡宽 150～440 都一样不裁（收藏星在第二行，封面上不用再让）
+  const fits = (g, n = 3) => {
+    const ws = g.s * g.w, hs = (ws * 1.44) / g.ratio // cqw → cqh：素材库封面 1.44
+    const half = ((n - 1) / 2) * (ws + g.gap) + ws / 2
+    return 50 - half >= 4.5 - 1e-6 && 50 + half <= 95.5 + 1e-6 && 50 + g.dy - hs / 2 >= 10 - 1e-6 && 50 + g.dy + hs / 2 <= 90 + 1e-6 && g.s <= 1
+  }
+  const app = T.splitGeom(390 / 844, 1.44, true)
+  const ext = (g) => { const ws = g.s * g.w; return [50 - 1.5 * ws - g.gap, 50 + 1.5 * ws + g.gap].map((x) => +x.toFixed(2)) }
+  check('并排几何（390×844 手机、封面 1.44）：静止一台 25.67cqw，展开不缩（s = 1）、缝 3.5cqw、不下移（dy = 0），三台占 8～92cqw，上下正好 10～90cqh',
+    Math.abs(app.w - 25.667) < 0.01 && app.s === 1 && app.gap === 3.5 && app.dy === 0 && fits(app) && ext(app).join() === '7.99,92.01', JSON.stringify({ ...app, ext: ext(app) }))
+  // 按真实卡宽量：封面高 = 宽 / 1.44；封面上不压东西（clear = 0），每个卡宽都一样：s = 1、dy = 0，上下各 10%、左右 ≥ 4.5%，三台互不重叠
+  const widths = [150, 220, 260, 300, 360, 440].map((cw) => {
+    const ch = cw / 1.44, g = T.splitGeom(390 / 844, 1.44, true, ch), ws = g.s * g.w, hs = (ws * 1.44) / g.ratio
+    const px = (v, base) => +((v * base) / 100).toFixed(1)
+    return { cw, s: g.s, ws: px(ws, cw), left: px(50 - 1.5 * ws - g.gap, cw), right: px(50 + 1.5 * ws + g.gap, cw), top: px(50 + g.dy - hs / 2, ch), bottom: px(50 + g.dy + hs / 2, ch), ch, gap: px(g.gap, cw) }
+  })
+  check('卡宽 150～440px 都不裁：每个卡宽都 s = 1、dy = 0（中间那台原地不缩不沉），上下各 10%、左右 ≥ 4.5%、缝 3.5%',
+    widths.every((x) => x.s === 1 && Math.abs(x.top - 0.1 * x.ch) <= 0.11 && Math.abs(x.bottom - 0.9 * x.ch) <= 0.11 && x.left >= 0.045 * x.cw - 0.1 && x.right <= 0.955 * x.cw + 0.1 && x.gap > 0) &&
+    [150, 220, 300, 440].every((cw) => T.splitGeom(390 / 844, 1.44, true, cw / 1.44).dy === 0), JSON.stringify(widths))
+  check('别的画幅 / 封面比例也不裁：小程序 375×812、平板、网页 1.6、窄封面 1.6 / 宽封面 2.15、两屏',
+    [[375 / 812, 1.44, true], [820 / 1180, 1.44, false], [1.6, 1.44, false], [390 / 844, 1.6, true], [390 / 844, 2.15, true], [390 / 844, 1.2, true]].every(([r, a, ph]) => {
+      const g = T.splitGeom(r, a, ph), ws = g.s * g.w, hs = (ws * a) / r
+      return 50 - 1.5 * ws - g.gap >= 4.5 - 1e-6 && 50 + g.dy + hs / 2 <= 90 + 1e-6 && 50 + g.dy - hs / 2 >= 10 - 1e-6 && g.s <= 1
+    }) && fits(app, 2))
+  // 6. PaperStack 并排模式：按屏序从左到右（--side -1 / 0 / 1）、依次 0 / 35 / 70ms；CSS 竖直不扇形
+  const ps = T.PaperStack({ kind: 'app', srcs: ['/a', '/b', '/c'], split: { ...app, on: true }, layer: (i) => (i === 1 ? { type: 'span', props: { className: 'lv' }, children: [] } : null) })
+  const slots = kidsOf(ps)
+  check('并排模式的纸堆：类名 motion on、三台 front / next / last，--side = -1 / 0 / 1、--i = 0 / 1 / 2，几何变量写在根上，实时层挂在对应那台里',
+    ps.props.className === 'ddp-paperstack phone motion on' && slots.map((x) => x.props.className).join() === 'front,next,last' &&
+    slots.map((x) => x.props.style['--side']).join() === '-1,0,1' && slots.map((x) => x.props.style['--i']).join() === '0,1,2' &&
+    ps.props.style['--s'] === 1 && ps.props.style['--gap'] === '3.5cqw' && ps.props.style['--dy'] === '0cqh' && Math.abs(ps.props.style['--ratio'] - 390 / 844) < 1e-9 &&
+    kidsOf(slots[1]).some((x) => x.props?.className === 'lv') && !kidsOf(slots[0]).some((x) => x.props?.className === 'lv'))
+  const two = T.PaperStack({ kind: 'app', srcs: ['/a', '/b'], split: { ...app, on: false } })
+  check('两屏的动态卡：两台以中线对称（--side -0.5 / 0.5），收着时没有 on', two.props.className === 'ddp-paperstack phone motion' && kidsOf(two).map((x) => x.props.style['--side']).join() === '-0.5,0.5')
+  check('并排 CSS：静止时第 2、3 屏缩 0.96 藏在正后方（不转、不露边）；悬停 / 键盘聚焦 / 离开宽限的 .on 立刻平移成竖直并排（rotate(0deg)），阻尼曲线 + 0/20/40ms 错开且仅展开时挂 will-change；三台都有手机框和灵动岛',
+    /\.ddp \.ddp-paperstack\.motion>:not\(\.front\)\{opacity:0;transform:scale\(\.96\)\}/.test(S) &&
+    /\.ddp \.ddp-paperstack\.motion>i\{transform-origin:50% 50%;[^}]*transition:transform var\(--dd-d4\) cubic-bezier\(\.22,1,\.36,1\),opacity var\(--dd-d2\) cubic-bezier\(\.22,1,\.36,1\)\}/.test(S) &&
+    /\.ddp \[data-paper-card\]:is\(:hover,:focus-visible,:has\(:focus-visible\)\) \.ddp-paperstack\.motion>i,\.ddp \.ddp-paperstack\.motion\.on>i\{will-change:transform,opacity;opacity:1;transform:translate\(calc\(var\(--side\) \* \(var\(--s\) \* 100% \+ var\(--gap\)\)\),var\(--dy\)\) rotate\(0deg\) scale\(var\(--s\)\);transition-delay:calc\(var\(--i\) \* 20ms\)\}/.test(S) &&
+    !/\.motion[^{}]*\{[^}]*rotate\(calc/.test(S) && /\.ddp \.ddp-paperstack\.phone\.motion>i::after,\.ddp \.ddp-paperstack\.phone>\.front::after/.test(S) &&
+    /\.ddp \.ddp-paperstack \.lv>iframe\{[^}]*left:var\(--x,0px\);top:0;[^}]*transform-origin:0 0;transform:scale\(var\(--k,0\)\);opacity:0;[^}]*pointer-events:none\}/.test(S) && /\.ddp \.ddp-paperstack \.lv>iframe\.ready\{opacity:1\}/.test(S) &&
+    /\.ddp \.ddp-paperstack \.lv\{[^}]*pointer-events:none\}/.test(S) && /\.ddp \.ddp-assetcard \.cover\{pointer-events:none\}/.test(S))
+  // 7. LiveSplitPreview 和详情共用实时页握手。只合并在途请求，再次悬停重新取地址。
+  const saved = { st: globalThis.setTimeout, ct: globalThis.clearTimeout, fetch: globalThis.fetch, RO: globalThis.ResizeObserver, mm: globalThis.matchMedia }
+  const oldLocation = globalThis.location, oldAdd = window.addEventListener, oldRemove = window.removeEventListener
+  const listeners = new Set()
+  const origin = 'http://127.0.0.1:61001'
+  const attach = (node) => {
+    const messages = []
+    const frame = { contentWindow: { postMessage: (d, to) => messages.push({ ...d, to }) } }
+    node.props.ref?.(frame)
+    const send = (type, extra = {}, from = origin, source = frame.contentWindow) => {
+      for (const fn of listeners) fn({ origin: from, source, data: { dshDesign: 1, type, ...extra } })
+    }
+    return { messages, send, frame }
+  }
+  const realTimeout = saved.st
+  const tick = () => new Promise((r) => realTimeout(r, 0))
+  const timers = new Map()
+  let tid = 0
+  const fire = (ms) => { for (const [id, x] of [...timers]) if (x.ms === ms) { timers.delete(id); x.fn() } }
+  const calls = []
+  try {
+    globalThis.setTimeout = (fn, ms) => { timers.set(++tid, { fn, ms }); return tid }
+    globalThis.clearTimeout = (id) => { timers.delete(id) }
+    globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb } observe() {} disconnect() {} }
+    window.addEventListener = (type, fn) => { if (type === 'message') listeners.add(fn) }
+    window.removeEventListener = (type, fn) => { if (type === 'message') listeners.delete(fn) }
+    globalThis.location = new URL('http://localhost:8000')
+    let port = 61001
+    globalThis.fetch = async (url, opt) => {
+      const b = JSON.parse(opt.body)
+      calls.push(url.replace(/^.*\/api\//, '') + ':' + b.id + '@' + b.rev)
+      return { ok: true, status: 200, json: async () => url.endsWith('mstage') ? { shots: ['1.jpg', '2.jpg', '3.jpg', '4.jpg'] }
+        : { origin: 'http://127.0.0.1:' + port, screens: ['s1.html', 's2.html', 's3.html', 's4.html'], id: b.id, rev: b.rev } }
+    }
+    const mount = (e) => {
+      const listeners = {}, lvs = [0, 1, 2].map(() => ({ clientWidth: 97.5, style: { props: {}, setProperty(k, v) { this.props[k] = v } } }))
+      const card = { addEventListener: (k, fn) => { listeners[k] = fn }, removeEventListener: (k, fn) => { if (listeners[k] === fn) delete listeners[k] }, contains: () => false }
+      const root = { clientWidth: 300, clientHeight: 300 / 1.44, closest: (sel) => (sel === '[data-paper-card]' ? card : null), querySelectorAll: (sel) => (sel === '.lv' ? lvs : []) }
+      const box = { states: [], at: 0 }, refs = [{ current: root }], fx = { deps: [], at: 0, queue: [] }, ups = []
+      const render = () => {
+        const prev = [keptRefs, keptAt]
+        box.at = 0; hookRun = box; keptRefs = refs; keptAt = 0; fx.at = 0; fxRun = fx
+        let out
+        try { out = T.LiveSplitPreview({ e, srcs: ['/t0', '/t1', '/t2'], cover: '/t' }) } finally { hookRun = null; fxRun = null; [keptRefs, keptAt] = prev }
+        for (const fn of fx.queue.splice(0)) { const up = fn(); if (typeof up === 'function') ups.push(up) } // 卸载时一起清
+        return out
+      }
+      const unmount = () => { for (const up of ups.splice(0)) up() }
+      return { render, unmount, listeners, lvs }
+    }
+    const e = D(MOCHI, { rev: 'r7', featured: true, motion: true })
+    const c = mount(e)
+    let out = c.render()
+    const unmeasured = out.props.split.s === 1 && out.props.split.dy === 0 // 第一次画还没量到封面：按 1.44 兜底
+    out = c.render() // 量到 300×208 之后重画
+    const g300 = T.splitGeom(390 / 844, 1.44, true, 300 / 1.44)
+    check('挂上：并排几何按量到的封面（300×208，比例 1.44）算：s = 1、dy = 0；三类监听（指针进出 + 键盘焦点）都接上，还没请求', unmeasured && out.type === T.PaperStack && out.props.split.s === g300.s && g300.s === 1 && g300.dy === 0 && out.props.split.dy === g300.dy && out.props.split.on === false && out.props.layer === null &&
+      ['pointerenter', 'pointerleave', 'focusin', 'focusout'].every((k) => typeof c.listeners[k] === 'function') && calls.length === 0 && out.props.rootRef.current.clientWidth === 300)
+    const INTENT = T.CARD_LIVE_INTENT, GRACE = T.CARD_LIVE_GRACE, PAINT = T.CARD_LIVE_PAINT
+    c.listeners.pointerenter()
+    out = c.render()
+    const intentQueued = [...timers.values()].some((x) => x.ms === INTENT)
+    c.listeners.pointerleave()
+    fire(GRACE)
+    out = c.render()
+    await tick()
+    check('悬停一进来立刻展开（.on），意图期内划走：不发 mlive，宽限后收拢', intentQueued && calls.length === 0 && out.props.split.on === false && out.props.layer === null && ![...timers.values()].some((x) => x.ms === INTENT))
+    c.listeners.pointerenter()
+    fire(INTENT)
+    await tick(); await tick()
+    out = c.render()
+    const lay = [0, 1, 2].map((i) => out.props.layer && out.props.layer(i))
+    const fr = lay.map((x) => x && kidsOf(x)[0])
+    check('停够意图期：发一次 mlive（带 id、rev），三台各挂一个实时 iframe（按屏序 s1/s2/s3），沙箱 allow-scripts allow-same-origin、不带 referrer、不进 Tab、读屏跳过，按设备原尺寸 390×844 排',
+      calls.join() === `mlive:${MOCHI}@r7` && out.props.split.on === true && fr.every(Boolean) && fr.map((f) => f.props.src).join() === 'http://127.0.0.1:61001/s1.html,http://127.0.0.1:61001/s2.html,http://127.0.0.1:61001/s3.html' &&
+      fr.every((f) => f.type === 'iframe' && f.props.sandbox === 'allow-scripts allow-same-origin' && f.props.referrerPolicy === 'no-referrer' && f.props.tabIndex === -1 && f.props['aria-hidden'] === true &&
+        f.props.style.width === '390px' && f.props.style.height === '844px' && f.props.className === '') && lay.every((x) => x.props.className === 'lv'), JSON.stringify(calls))
+    check('实时页按屏宽缩：--k = 屏内宽 / 设备宽（97.5 / 390 = 0.25）', c.lvs.every((x) => x.style.props['--k'] === '0.25'))
+    const cardFrame = attach(fr[1])
+    cardFrame.send('hello')
+    fr[1].props.onLoad?.({ currentTarget: cardFrame.frame })
+    cardFrame.send('ready', { err: 'missing' })
+    cardFrame.send('ready', {}, 'http://localhost:9999')
+    cardFrame.send('ready', {}, origin, {})
+    check('卡片只认自己那一帧的握手（带 lite:true 跳过全量巡检），浏览器 load、出错页和别处的 ready 都不撤截图',
+      cardFrame.messages[0]?.type === 'init' && cardFrame.messages[0]?.lite === true && cardFrame.messages[0]?.to === origin && kidsOf(c.render().props.layer(1))[0].props.className === '')
+    cardFrame.send('ready')
+    out = c.render()
+    const fr2 = [0, 1, 2].map((i) => kidsOf(out.props.layer(i))[0])
+    check('哪台载好哪台才淡入（.ready），截图一直垫在底下', fr2.map((f) => f.props.className).join() === ',ready,')
+    c.listeners.pointerleave()
+    out = c.render()
+    const stillUp = out.props.split.on === true && !!out.props.layer
+    fire(GRACE)
+    out = c.render()
+    check('离开：宽限内还展开着（不闪），之后收拢并卸掉 iframe', stillUp && out.props.split.on === false && out.props.layer === null)
+    // 连续看满另外八套，模拟服务池已回收第一套的端口
+    for (let i = 1; i <= 8; i++) {
+      const other = mount(D('other-' + i))
+      other.render(); other.listeners.pointerenter(); fire(INTENT); await tick(); other.render(); other.unmount()
+    }
+    port = 61099
+    c.listeners.pointerenter()
+    fire(INTENT)
+    await tick(); await tick()
+    out = c.render()
+    check('连续悬停 9 套后再看第一套，重新请求并挂到新端口', calls.length === 10 && calls[0] === calls.at(-1) && kidsOf(out.props.layer(0))[0].props.src === 'http://127.0.0.1:61099/s1.html')
+    port = 61001
+    c.listeners.focusout({ relatedTarget: null })
+    fire(GRACE)
+    out = c.render()
+    check('键盘焦点离开整张卡也收拢、卸掉', out.props.split.on === false && out.props.layer === null)
+    c.listeners.pointerenter()
+    c.unmount()
+    check('卸载：监听全摘掉、计时器清空（不留请求和 iframe）', Object.keys(c.listeners).length === 0 && timers.size === 0)
+    // 防首次悬停闪屏：动态纸堆底图立刻预解码，握手后等双帧 rAF + PAINT 再淡入，提前离开会清掉
+    {
+      const savedRaf = globalThis.requestAnimationFrame, savedCaf = globalThis.cancelAnimationFrame
+      const rafs = new Map(); let rid = 0
+      globalThis.requestAnimationFrame = (fn) => { const id = ++rid; rafs.set(id, fn); return id }
+      globalThis.cancelAnimationFrame = (id) => rafs.delete(id)
+      const stepRaf = () => { const list = [...rafs.entries()]; rafs.clear(); for (const [, fn] of list) fn() }
+      try {
+        const psMotion = T.PaperStack({ kind: 'app', srcs: ['/a', '/b', '/c'], cover: '/a', split: { ratio: 390 / 844, s: 1, gap: 3.5, dy: 0, on: false } })
+        const psPlain = T.PaperStack({ kind: 'app', srcs: ['/a', '/b', '/c'], cover: '/cov' })
+        const psPlainSeenHooks = { states: [true, false], at: 0 }
+        let psPlainSeen
+        hookRun = psPlainSeenHooks
+        try { psPlainSeen = T.PaperStack({ kind: 'app', srcs: ['/a', '/b', '/c'], cover: '/cov' }) } finally { hookRun = null }
+        const mImgs = kidsOf(psMotion).map((x) => kidsOf(x)[0]).filter((x) => x && x.type === 'img')
+        const pImg0 = kidsOf(kidsOf(psPlain)[0])[0]
+        const pSeen0 = kidsOf(kidsOf(psPlainSeen)[0])[0]
+        const pSeen1 = kidsOf(kidsOf(psPlainSeen)[1])[0]
+        check('动态卡底图取消懒加载（eager + sync），普通多屏卡首屏悬停前后死守 cover 不卸载重挂，背面载好柔淡入（bk）',
+          mImgs.length === 3 && mImgs.every((im) => im.props.loading === 'eager' && im.props.decoding === 'sync') &&
+          pImg0.props.loading === 'lazy' && pImg0.props.decoding === 'async' &&
+          pImg0.props.src === '/cov' && pSeen0.props.src === '/cov' && pSeen0.props.key === '/cov' &&
+          pSeen1.props.src === '/b' && pSeen1.props.className === 'bk' && typeof pSeen1.props.onLoad === 'function')
+        const w = mount(D('orderg-x__cold', { rev: 'r9', motion: true }))
+        w.render()
+        w.listeners.pointerenter()
+        fire(INTENT)
+        await tick(); await tick()
+        let wo = w.render()
+        // border-box 内框（76×169 比 390:844 瘦）：实时层按 cover（max(w/dw, h/dh)）缩放并水平居中，和截图对齐无重影
+        const inner = { clientWidth: 76, clientHeight: 169, style: { props: {}, setProperty(k, v) { this.props[k] = v } } }
+        wo.props.layer(0).props.ref(inner)
+        const expK = 169 / 844, expX = (76 - 390 * expK) / 2
+        check('实时层按 cover + 水平居中缩放（对齐截图，消除 border-box 4.5px 错位重影）',
+          Math.abs(Number(inner.style.props['--k']) - expK) < 1e-9 && Math.abs(parseFloat(inner.style.props['--x']) - expX) < 1e-9,
+          JSON.stringify(inner.style.props))
+        const wf = kidsOf(wo.props.layer(0))[0]
+        attach(wf).send('ready')
+        wo = w.render()
+        const early = kidsOf(wo.props.layer(0))[0].props.className === ''
+        stepRaf(); stepRaf()
+        const queuedPaint = [...timers.values()].some((x) => x.ms === PAINT)
+        fire(PAINT)
+        wo = w.render()
+        const painted = kidsOf(wo.props.layer(0))[0].props.className === 'ready'
+        w.listeners.pointerleave(); fire(GRACE); w.render()
+        w.listeners.pointerenter(); fire(INTENT); await tick(); await tick(); wo = w.render()
+        attach(kidsOf(wo.props.layer(0))[0]).send('ready')
+        stepRaf(); stepRaf()
+        w.listeners.pointerleave(); fire(GRACE); w.render()
+        const cleaned = rafs.size === 0 && timers.size === 0
+        w.unmount()
+        check('实时页 ready 后等双帧 rAF + PAINT 再淡入，提前离开清干净', early && queuedPaint && painted && cleaned)
+      } finally {
+        if (savedRaf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = savedRaf
+        if (savedCaf === undefined) delete globalThis.cancelAnimationFrame; else globalThis.cancelAnimationFrame = savedCaf
+      }
+    }
+    // 减少动态：照样并排静态截图，但不挂实时页、不请求
+    const callsBeforeReduced = calls.length
+    globalThis.matchMedia = (q) => ({ matches: q === '(prefers-reduced-motion: reduce)' })
+    const r = mount(D('orderg-x__calm', { rev: 'r1', motion: true }))
+    r.render()
+    r.listeners.pointerenter()
+    fire(INTENT)
+    await tick()
+    out = r.render()
+    check('减少动态：悬停照样展开成并排静态屏，但不发 mlive、不挂 iframe', out.props.split.on === true && out.props.layer === null && calls.length === callsBeforeReduced && timers.size === 0)
+    r.unmount()
+    delete globalThis.matchMedia
+    const before = calls.length
+    const pending = T.cardLive(e)
+    const duplicate = T.cardLive({ ...e })
+    const first = await pending
+    port = 61002
+    const current = await T.cardLive(e)
+    check('同版本同时悬停合并为一个请求，完成后再请求得到最新地址', pending === duplicate && calls.length === before + 2 && first.origin === origin && current.origin === 'http://127.0.0.1:61002')
+    port = 61001
+    globalThis.location = new URL('https://studio.example')
+    const remoteCallsBefore = calls.length
+    const remoteLive = await T.cardLive(e)
+    const far = mount(e)
+    far.render(); far.listeners.pointerenter(); fire(INTENT); await tick()
+    const remoteCard = far.render()
+    check('远程悬停本机模板只展开截图，不发 mlive 也不挂 127.0.0.1 的 iframe', remoteLive === null && calls.length === remoteCallsBefore && remoteCard.props.split.on && !remoteCard.props.layer && remoteCard.props.srcs.length === 3)
+    far.unmount()
+    const detail = (id) => {
+      const box = { states: [], at: 0 }, refs = [], fx = { deps: [], queue: [] }, cleanups = []
+      const props = { t, e: D(id), favorite: {}, onSay: () => {}, peek: { current: null } }
+      const render = () => {
+        const prev = [keptRefs, keptAt]
+        box.at = 0; hookRun = box; keptRefs = refs; keptAt = 0; fx.at = 0; fxRun = fx
+        let tree
+        try { tree = T.MarketDetail(props) } finally { hookRun = null; fxRun = null; [keptRefs, keptAt] = prev }
+        for (const fn of fx.queue.splice(0)) { const up = fn(); if (typeof up === 'function') cleanups.push(up) }
+        const stage = rawFind(tree, (x) => x.type === T.FitStage)
+        const cur = rawFind(stage, (x) => x.props?.className?.startsWith('ddp-stscr cur'))
+        return { tree, shot: rawFind(stage, (x) => x.type === 'img' && x.props.src.includes('mshot?')),
+          frame: rawFind(cur, (x) => x.type === 'iframe'), ready: cur?.props.className.includes('ready') }
+      }
+      return { render, unmount: () => cleanups.forEach((fn) => fn()) }
+    }
+    const remote = detail('remote-detail')
+    remote.render(); await tick()
+    let stage = remote.render()
+    stage.shot?.props.onLoad?.({ currentTarget: { getAttribute: () => stage.shot.props.src, naturalWidth: 390, naturalHeight: 844 } })
+    fire(1600); remote.render(); fire(420)
+    stage = remote.render()
+    check('远程详情经过 1.6 秒仍显示已加载的高清截图，不挂本机实时页，切屏入口标明单屏预览',
+      stage.ready && stage.shot?.props.src.includes('1.jpg') && !rawFind(stage.tree, (x) => x.type === 'iframe') &&
+      text(rawFind(stage.tree, (x) => x.props?.['data-k'] === 'single')) === t('mkOneView'))
+    remote.unmount()
+    globalThis.location = new URL('http://localhost:8000')
+    const local = detail('local-detail')
+    local.render(); await tick()
+    stage = local.render()
+    const one = attach(stage.frame)
+    one.send('hello')
+    stage.frame.props.onLoad?.({ currentTarget: one.frame })
+    one.send('ready', { err: 'down' })
+    one.send('ready', {}, 'https://other.example')
+    one.send('ready', {}, origin, {})
+    fire(1600); local.render(); fire(420)
+    stage = local.render()
+    check('本机详情的 iframe 未就绪时不盲切，错误页、不同源或其他帧的消息都不能撤掉截图',
+      one.messages[0]?.type === 'init' && !stage.ready && stage.shot?.props.src.includes('1.jpg') && stage.frame?.props.title === 's1.html')
+    one.send('ready')
+    local.render(); fire(420); stage = local.render()
+    check('本机详情收到正确的 ready 才显示实时页、开启交互并撤掉截图',
+      stage.ready && !stage.shot && one.messages.at(-1)?.type === 'demo' && one.messages.at(-1).touch === true)
+    one.send('nav', { path: '/s2.html' })
+    stage = local.render()
+    const two = attach(stage.frame)
+    one.send('nav', { path: '/s3.html' })
+    fire(1600); stage = local.render()
+    check('旧帧不能跳页，目标屏握手超时仍有对应截图', stage.frame?.props.title === 's2.html' && !stage.ready && stage.shot?.props.src.includes('2.jpg'))
+    two.send('ready'); local.render(); fire(420)
+    stage = local.render()
+    stage.frame.props.ref(null)
+    rawFind(stage.tree, (x) => x.props?.['data-k'] === 'grid').props.onClick()
+    stage = local.render()
+    rawFind(stage.tree, (x) => x.props?.['data-k'] === 'single').props.onClick()
+    stage = local.render()
+    check('切到全部屏再回来，同名 iframe 必须重新握手', !stage.ready && stage.shot?.props.src.includes('2.jpg'))
+    local.unmount()
+    check('详情和卡片卸载后释放所有实时页监听', listeners.size === 0)
+    const fetchLive = globalThis.fetch
+    globalThis.fetch = async (url, opt) => ({ ok: true, status: 200, json: async () => ({ origin: 'http://x', screens: ['a.html'], id: JSON.parse(opt.body).id, rev: 'newer' }) })
+    let stale = ''
+    await T.cardLive({ id: 'st', rev: 'old' }).catch((er) => { stale = er.message })
+    await tick()
+    globalThis.fetch = fetchLive
+    globalThis.location = new URL('http://localhost:8000')
+    check('回包版本不符时拒绝，下一次能重新请求', stale === 'stale' && (await T.cardLive({ id: 'st', rev: 'old' })).origin === origin)
+  } finally {
+    globalThis.setTimeout = saved.st; globalThis.clearTimeout = saved.ct; globalThis.fetch = saved.fetch
+    if (saved.RO === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = saved.RO
+    if (saved.mm === undefined) delete globalThis.matchMedia; else globalThis.matchMedia = saved.mm
+    if (oldLocation === undefined) delete globalThis.location; else globalThis.location = oldLocation
+    window.addEventListener = oldAdd; window.removeEventListener = oldRemove
+  }
+}
+
+// ── #42 高刷屏（300Hz）60fps 限帧、空闲降频、后台暂停与卸载停转 ──
+{
+  const T = mod._test
+  const saved = {
+    raf: globalThis.requestAnimationFrame,
+    caf: globalThis.cancelAnimationFrame,
+    st: globalThis.setTimeout,
+    ct: globalThis.clearTimeout,
+    le: react.useLayoutEffect,
+    doc: globalThis.document,
+    winAdd: window.addEventListener,
+    winRm: window.removeEventListener,
+  }
+  let rafId = 0, tmId = 0, hidden = false
+  const rafs = new Map(), tms = new Map(), docLs = new Map(), winLs = new Map()
+  let cleanup = null
+  try {
+    globalThis.document = {
+      get hidden() { return hidden },
+      addEventListener: (k, fn) => { docLs.set(k, fn) },
+      removeEventListener: (k) => { docLs.delete(k) },
+    }
+    globalThis.requestAnimationFrame = (fn) => { const id = ++rafId; rafs.set(id, fn); return id }
+    globalThis.cancelAnimationFrame = (id) => { rafs.delete(id) }
+    globalThis.setTimeout = (fn, ms) => { const id = ++tmId; tms.set(id, { fn, ms }); return id }
+    globalThis.clearTimeout = (id) => { tms.delete(id) }
+    window.addEventListener = (k, fn) => { winLs.set(k, fn) }
+    window.removeEventListener = (k) => { winLs.delete(k) }
+    react.useLayoutEffect = (fn) => { cleanup = fn() }
+
+    let reads = 0, curX = 100
+    const acts = []
+    const el = { style: {}, dataset: {}, offsetWidth: 240, offsetHeight: 40 }
+    const stageEl = {
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }
+    const frameEl = {
+      isConnected: true,
+      getBoundingClientRect: () => { reads++; return { left: curX, top: 40, right: curX + 390, bottom: 884, width: 390, height: 844 } },
+    }
+    const sel = { frame: frameEl, name: 'btn', text: 'OK', box: { left: 10, top: 10, width: 80, height: 32 }, at: { current: { left: 10, top: 10, width: 80, height: 32 } }, vp: { current: { w: 390, h: 844 } } }
+    const refs = [{ current: el }]
+    const prev = [keptRefs, keptAt]
+    keptRefs = refs; keptAt = 0
+    try {
+      T.SelBar({ t: T.makeT(T.ZH), sel, stage: { current: stageEl }, dock: { current: null }, busy: false, free: true, styleOk: true, onAct: (a) => acts.push(a) })
+    } finally { [keptRefs, keptAt] = prev }
+
+    // 模拟 300Hz 连续拖拽 100ms（每帧 3.33ms，共 30 次 vsync）：应限制在 ≤ 60fps（≤ 8 次布局读取）
+    const readsAfterMount = reads
+    let t = performance.now() + 20
+    for (let i = 0; i < 30; i++) {
+      t += 1000 / 300
+      curX += 1
+      for (const [id, fn] of [...rafs]) { rafs.delete(id); fn(t) }
+    }
+    const readsAt300Hz = reads - readsAfterMount
+    // 拖动停下先落定尾帧，再静止超过 360ms 后应自动退出 rAF 循环，改由 120ms 空闲定时器兜底
+    t += 20
+    for (const [id, fn] of [...rafs]) { rafs.delete(id); fn(t) }
+    t += 400
+    for (const [id, fn] of [...rafs]) { rafs.delete(id); fn(t) }
+    const idleBackedOff = rafs.size === 0 && [...tms.values()].some((x) => x.ms === 120)
+    // 页签隐藏时彻底暂停（0 rAF、0 定时器）；切回可见时自动唤醒
+    hidden = true
+    docLs.get('visibilitychange')?.()
+    const pausedHidden = rafs.size === 0 && tms.size === 0
+    hidden = false
+    docLs.get('visibilitychange')?.()
+    const wokeVisible = rafs.size === 1
+    // 目标 iframe 断开连接后立即通知 gone 且停止排帧
+    frameEl.isConnected = false
+    t += 30
+    for (const [id, fn] of [...rafs]) { rafs.delete(id); fn(t) }
+    const stoppedOnGone = acts.includes('gone') && rafs.size === 0 && tms.size === 0
+    cleanup?.()
+
+    const draftSrc = fs.readFileSync(new URL('../lib/draft-page.js', import.meta.url), 'utf8')
+    const pickerSrc = fs.readFileSync(new URL('../lib/picker.js', import.meta.url), 'utf8')
+    const draftOk = draftSrc.includes('const FRAME_MS = 15') && draftSrc.includes('!document.hidden && ts - last >= FRAME_MS') &&
+      draftSrc.includes('() => el.isConnected') && draftSrc.includes("addEventListener('pagehide'") && !draftSrc.includes('requestAnimationFrame(tryType)')
+    const pickerOk = pickerSrc.includes('function frameCap(fn)') && pickerSrc.includes('const FRAME_MS = 15') &&
+      pickerSrc.includes('emitSelBox.cancel()') && pickerSrc.includes('flushSlot.cancel()') && pickerSrc.includes("document.addEventListener('visibilitychange'")
+    const clientOk = src.includes('const paintLiveFrame = (ts) =>') && src.includes('const paintFrame = (ts) =>') && src.includes('document.addEventListener(\'visibilitychange\', onVis)')
+
+    check('#42 高刷屏限帧：SelBar 300Hz 连续拖动 100ms 限在 ≤ 60fps（实测 ' + readsAt300Hz + ' 次），静止自动降频，后台暂停，断帧即停；draft-page / picker / client 同步 60fps 节流与清理',
+      readsAt300Hz >= 4 && readsAt300Hz <= 8 && idleBackedOff && pausedHidden && wokeVisible && stoppedOnGone && draftOk && pickerOk && clientOk,
+      JSON.stringify({ readsAt300Hz, idleBackedOff, pausedHidden, wokeVisible, stoppedOnGone, draftOk, pickerOk, clientOk }))
+  } finally {
+    if (saved.raf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = saved.raf
+    if (saved.caf === undefined) delete globalThis.cancelAnimationFrame; else globalThis.cancelAnimationFrame = saved.caf
+    globalThis.setTimeout = saved.st; globalThis.clearTimeout = saved.ct
+    react.useLayoutEffect = saved.le
+    window.addEventListener = saved.winAdd; window.removeEventListener = saved.winRm
+    if (saved.doc === undefined) delete globalThis.document; else globalThis.document = saved.doc
+  }
+}
+
+// ── v2.8.0 前端 QA 回归：分段条盒模型 / 面板头分段、变量名字、调样式色块、平台快捷键、SelBar 随页面滚动唤醒、look 降级中途交图 ──
+{
+  const T = mod._test, S = T.STYLE, tz = T.makeT('zh'), te = T.makeT({ locale: { bind: () => (key) => T.EN[key] } })
+  check('分段条：.dd-seg 一律 border-box（width:100% 的不再多出 4px 撑破列）；导出面板「拼版」那条也铺满整列',
+    /\.ddp \.dd-seg\{position:relative;display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;box-sizing:border-box;padding:2px;/.test(S) &&
+    S.includes('.ddp .ddp-xo .dd-col>.dd-seg{width:100%;margin-bottom:16px}') &&
+    ['.ddp .dd-demo .dd-col>.dd-seg,.ddp .dd-shm.solo>.dd-seg{width:100%', '.ddp .dd-shf .dd-f .dd-seg{width:100%}', '.ddp .ddp-lktw .dd-seg{width:100%}'].every((x) => S.includes(x)))
+  // 头里的分段：等宽两格（::before 的宽按 --n 等分，选中底才对得齐）；≤1000 时头不折行、分段跟着收窄，副标题留 40px；宽过 1000 照旧挪到头下面一整行
+  const hseg = T.styleSeg(tz, { key: 'a.html', selector: '.x', name: 'div.x', base: { 'padding-top': '0px' }, live: { 'padding-top': '20px' }, rules: { 'padding-top': { sel: '.x', href: 'http://127.0.0.1:9/app.css', n: 0, cls: 'x', cnt: 4, uni: true, sig: 'A|x' } }, shareSeen: { x: true } }, true, () => {})
+  check('面板头「仅改这个 / 同类一起改」：两格等宽（选中底对齐），≤1000 时头不折行、分段收窄字省略、副标题至少留 40px、× 一直在头一行；宽过 1000 照旧挪到头下面一整行（Chrome 实测 460 / 580 都是单行）',
+    hseg?.props.className === 'dd-seg dd-hseg' && hseg.props.style['--n'] === 2 &&
+    S.includes('.ddp .dd-sh>.dd-hseg{flex:0 1 auto;min-width:0;grid-auto-columns:minmax(0,1fr)}') &&
+    S.includes('@container (max-width:1000px){.ddp .dd-sh:has(>.dd-hseg){flex-wrap:nowrap}.ddp .dd-sh:has(>.dd-hseg)>.sub{min-width:40px}.ddp .dd-sh>.dd-hseg>button{padding:0 6px}}') &&
+    /\.ddp \.dd-seg::before\{[^}]*width:calc\(\(100% - 4px\) \/ var\(--n,4\)\)/.test(S) && /\.ddp \.dd-seg>button\{[^}]*overflow:hidden;text-overflow:ellipsis\}/.test(S) &&
+    /@container \(min-width:1001px\)\{[\s\S]*?\.ddp \.dd-sh>\.dd-tabs,\.ddp \.dd-sh>\.dd-hseg\{order:9;flex:1 1 100%/.test(S), JSON.stringify(hseg?.props))
+  const L = (name, t = tz) => T.tokenLabel(t, { name, value: '#e5e7eb' })
+  check('变量名字：--color-line-subtle / --border-subtle / --border-muted / --divider-faint 是浅一点的分隔线，不再当成「次要字（line）」；--subtle、--muted、--text-subtle 照旧是次要字',
+    ['--color-line-subtle', '--border-subtle', '--border-muted', '--divider-faint', '--line-dim'].every((n) => L(n) === '分隔线（浅）') && L('--color-line-subtle', te) === 'Divider (light)' &&
+    L('--color-border') === '分隔线' && ['--subtle', '--muted', '--text-subtle', '--fg-subtle'].every((n) => L(n) === '次要字') && L('--bg-subtle') === '背景（浅）',
+    ['--color-line-subtle', '--border-muted', '--subtle'].map((n) => L(n)).join())
+  {
+    // 调样式的颜色一行：diagram.css 里转手的变量（alias）不出色块（和外观面板一样），自己的变量照常
+    const base = { 'font-size': '16px', 'font-weight': '400', color: 'rgb(17, 24, 39)', background: 'rgba(0, 0, 0, 0)', 'border-radius': '0px',
+      'padding-top': '8px', 'padding-right': '12px', 'padding-bottom': '8px', 'padding-left': '12px', gap: 'normal', 'line-height': '24px', 'letter-spacing': 'normal',
+      'text-align': 'start', opacity: '1', 'margin-top': '0px', 'margin-right': '0px', 'margin-bottom': '0px', 'margin-left': '0px', 'border-width': '0px',
+      'border-style': 'none', 'border-color': 'rgb(17, 24, 39)', 'box-shadow': 'none', 'flex-direction': 'row', 'justify-content': 'normal', 'align-items': 'normal', width: 'auto', height: 'auto' }
+    const sty = { key: 'home.html', selector: 'p.x', name: 'p.x', text: '你好', loc: { tag: 'p' }, base, live: {}, vars: {}, rules: {}, layout: '', isMedia: false, hasText: true, tag: 'p', box: { width: 320, height: 48 } }
+    // picker 报上来的 alias 变量 value 是算好的值（--dg-ink: var(--color-text) → #222222），alias 标着它是转手的
+    const tokens = [{ name: '--dg-ink', value: '#222222', href: 'http://127.0.0.1:9/diagram.css?v=2', alias: true }, { name: '--brand', value: '#c2410c', href: 'http://127.0.0.1:9/tokens.css' },
+      { name: '--color-text', value: '#222222', href: 'http://127.0.0.1:9/tokens.css' }, { name: '--fx-accent', value: '#ff0066', href: 'http://127.0.0.1:9/assets/diagram.css', alias: true }]
+    const tree = T.StylePanel({ t: tz, head: null, onClose() {}, sty, tokens, write: { ok: true, tip: '' }, onSet() {}, onReset() {}, onAsk() {}, onSave() {} })
+    const sw = []
+    findEl(tree, (el) => { if (el.type === 'button' && /\bdd-swc\b/.test(el.props?.className || '')) sw.push(el.props['aria-label']); return false })
+    check('调样式：diagram.css 里转手的变量（--dg-ink、--fx-accent）不出色块 / 档位，自己的变量照常列', sw.length >= 2 && sw.some((x) => /主色|brand/.test(x)) && sw.some((x) => x === '正文字') && !sw.some((x) => /dg|ink|fx|accent|强调/i.test(x)) &&
+      /const shown = \(tokens \|\| \[\]\)\.filter\(\(tok\) => !\(tok\.alias && \/\(\^\|\\\/\)diagram\\\.css/.test(src) && /const names = tokenLabels\(t, shown\)\r?\n      const nice/.test(src), sw.join())
+  }
+  {
+    // ⌘V 只在苹果上：换成 Linux 重新载一遍，快捷键前缀变 Ctrl+；拖放区提示按平台拼
+    const navDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+    const W = globalThis.window, prevLoader = W.__ModuleLoader__
+    let mod2 = null
+    try {
+      Object.defineProperty(globalThis, 'navigator', { value: { platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' }, configurable: true, writable: true })
+      W.__ModuleLoader__ = { load: ({ factory }) => { mod2 = factory((name) => (name === 'react' ? react : null)) } }
+      new Function(src)()
+    } finally {
+      W.__ModuleLoader__ = prevLoader
+      if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc); else delete globalThis.navigator
+    }
+    check('拖入图片提示按平台写快捷键：苹果 ⌘V，Windows / Linux Ctrl+V（不再写死 ⌘V）', mod2?._test.MOD === 'Ctrl+' && (T.MOD === '⌘' || T.MOD === 'Ctrl+') &&
+      (src.match(/t\('newDropHint', \{ k: MOD \+ 'V' \}\)/g) || []).length === 2 && !src.includes("k: '⌘V'") && tz('newDropHint', { k: mod2._test.MOD + 'V' }) === '拖入图片或 Ctrl+V 粘贴')
+  }
+}
+// SelBar：页面里滚动（selBox 报新位置）直接叫醒操作条，不等 120ms 轻轮询；卸掉时把 wake 收回
+{
+  const T = mod._test
+  const saved = { raf: globalThis.requestAnimationFrame, caf: globalThis.cancelAnimationFrame, st: globalThis.setTimeout, ct: globalThis.clearTimeout, le: react.useLayoutEffect, doc: globalThis.document, winAdd: window.addEventListener, winRm: window.removeEventListener }
+  let rafId = 0, tmId = 0, cleanup = null, reads = 0
+  const rafs = new Map(), tms = new Map()
+  try {
+    globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} }
+    globalThis.requestAnimationFrame = (fn) => { const id = ++rafId; rafs.set(id, fn); return id }
+    globalThis.cancelAnimationFrame = (id) => { rafs.delete(id) }
+    globalThis.setTimeout = (fn, ms) => { const id = ++tmId; tms.set(id, { fn, ms }); return id }
+    globalThis.clearTimeout = (id) => { tms.delete(id) }
+    window.addEventListener = () => {}; window.removeEventListener = () => {}
+    react.useLayoutEffect = (fn) => { cleanup = fn() }
+    const el = { style: {}, dataset: {}, offsetWidth: 240, offsetHeight: 40 }
+    const stageEl = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }), addEventListener() {}, removeEventListener() {} }
+    const frameEl = { isConnected: true, getBoundingClientRect: () => { reads++; return { left: 100, top: 40, right: 490, bottom: 884, width: 390, height: 844 } } }
+    const sel = { frame: frameEl, name: 'btn', text: 'OK', box: { left: 10, top: 100, width: 80, height: 32 }, at: { current: { left: 10, top: 100, width: 80, height: 32 } }, vp: { current: { w: 390, h: 844 } } }
+    const prev = [keptRefs, keptAt]
+    keptRefs = [{ current: el }]; keptAt = 0
+    try { T.SelBar({ t: T.makeT(T.ZH), sel, stage: { current: stageEl }, dock: { current: null }, busy: false, free: true, styleOk: true, onAct() {} }) } finally { [keptRefs, keptAt] = prev }
+    const exposed = typeof sel.wake === 'function'
+    // 静止下来：rAF 停了，只剩 120ms 的轻轮询
+    let t = performance.now() + 1000
+    for (let i = 0; i < 3; i++) { t += 400; for (const [id, fn] of [...rafs]) { rafs.delete(id); fn(t) } }
+    const idle = rafs.size === 0 && [...tms.values()].some((x) => x.ms === 120)
+    const y0 = el.style.top
+    // 页面里滚了：selBox 报上来新位置（onSelBox 改 at 再 wake）→ 120ms 定时器撤掉、下一帧就量、操作条跟上
+    sel.at.current = { left: 10, top: 300, width: 80, height: 32 }
+    const r0 = reads
+    sel.wake?.()
+    const woke = rafs.size === 1 && ![...tms.values()].some((x) => x.ms === 120)
+    t += 16; for (const [id, fn] of [...rafs]) { rafs.delete(id); fn(t) }
+    const moved = reads === r0 + 1 && el.style.top !== y0
+    cleanup?.()
+    const lf = src.replace(/\r\n/g, '\n')
+    check('SelBar：页面里滚动（selBox）直接叫醒操作条——撤掉 120ms 轻轮询、下一帧就跟上新位置；卸掉时 wake 收回；画布和状态两处 onSelBox 都叫醒',
+      exposed && idle && woke && moved && sel.wake === null && (lf.match(/x\.at\.current = b; if \(vp\) x\.vp\.current = vp; x\.wake\?\.\(\)/g) || []).length === 2 &&
+      lf.includes('sel.wake = wake') && lf.includes('if (sel.wake === wake) sel.wake = null'), JSON.stringify({ exposed, idle, woke, moved, y0, y1: el.style.top, wake: typeof sel.wake }))
+  } finally {
+    globalThis.requestAnimationFrame = saved.raf; globalThis.cancelAnimationFrame = saved.caf; globalThis.setTimeout = saved.st; globalThis.clearTimeout = saved.ct
+    react.useLayoutEffect = saved.le; window.addEventListener = saved.winAdd; window.removeEventListener = saved.winRm
+    if (saved.doc === undefined) delete globalThis.document; else globalThis.document = saved.doc
+  }
+}
+// look_design 降级：要好几屏时每抓完一屏先交一份中途结果（partial），右侧栏没挂着的屏也占一格报出来
+{
+  const T = mod._test
+  const plan = [{ key: 'a.html', label: 'A' }, { key: 'b.html', label: 'B' }, { key: 'gone.html', label: 'gone.html', missing: true }, { key: 'c.html', label: 'C' }]
+  const shotA = { key: 'a.html', label: 'A', w: 10, h: 10, data: 'AAAA' }, shotB = { key: 'b.html', label: 'B', error: 'boom' }, shotC = { key: 'c.html', label: 'C', w: 10, h: 10, data: 'CCCC' }
+  const got = []
+  const b = T.lookBatch(plan, async (shots) => { got.push(shots) })
+  b.done('a.html', shotA); await b.idle()
+  b.done('b.html', shotB); await b.idle()
+  b.done('c.html', shotC); await b.idle()
+  b.close()
+  const fin = b.final()
+  const errs = (list) => list.map((x) => x.data ? 'ok' : x.error).join('|')
+  // 同一拍里抓完两屏只交一份（发的时候才拼最新的）；关了之后排着的不再发；alive 不成立不发；只要一屏（另一屏没挂着）不交中途结果
+  const co = [], late = [], dead = [], one = []
+  const b4 = T.lookBatch(plan, async (s) => { co.push(s) }); b4.done('a.html', shotA); b4.done('b.html', shotB); await b4.idle()
+  const b2 = T.lookBatch(plan, async (s) => { late.push(s) }); b2.done('a.html', shotA); b2.close(); await b2.idle()
+  const b3 = T.lookBatch(plan, async (s) => { dead.push(s) }, () => false); b3.done('a.html', shotA); await b3.idle()
+  const b1 = T.lookBatch([{ key: 'a.html', label: 'A' }, { key: 'x.html', label: 'x.html', missing: true }], async (s) => { one.push(s) }); b1.done('a.html', shotA); await b1.idle()
+  // 中途那份没送到（抛错）也不影响后面
+  const flaky = []
+  const b5 = T.lookBatch(plan, async (s) => { flaky.push(s); if (flaky.length === 1) throw new Error('net') }); b5.done('a.html', shotA); await b5.idle(); b5.done('b.html', shotB); await b5.idle()
+  check('look 降级 lookBatch：要 ≥2 屏时每抓完一屏交一份中途结果（没轮到的记「截图超时，未在时限内完成」，没挂着的记「当前未在右侧栏加载」，按要的顺序），全抓完不再交；最后那份照实',
+    got.length === 2 && errs(got[0]) === 'ok|截图超时，未在时限内完成|当前未在右侧栏加载|截图超时，未在时限内完成' && got[0].map((x) => x.key).join() === 'a.html,b.html,gone.html,c.html' &&
+    errs(got[1]) === 'ok|boom|当前未在右侧栏加载|截图超时，未在时限内完成' && errs(fin) === 'ok|boom|当前未在右侧栏加载|ok' && fin[2].label === 'gone.html' &&
+    co.length === 1 && errs(co[0]) === 'ok|boom|当前未在右侧栏加载|截图超时，未在时限内完成' && !late.length && !dead.length && !one.length && flaky.length === 2 &&
+    errs(T.lookBatch(plan, async () => {}).final()) === 'capture failed|capture failed|当前未在右侧栏加载|capture failed',
+    JSON.stringify({ got: got.map(errs), fin: errs(fin), co: co.map(errs), late: late.length, dead: dead.length, one: one.length, flaky: flaky.length }))
+  const lk = src.slice(src.indexOf("const doneLookReq = useRef('')"), src.indexOf('const checkOff = !url'))
+  check('look 降级接上 lookBatch：没挂着的屏记进 plan（不再悄悄 continue 掉），每屏抓完 done() 一下、中途那份带 partial: true 发，收尾 close() 后发完整的；中途那份没送到不补报错（免得服务端提前收工）',
+    lk.includes("if (!found) { plan.push({ key: rk, label: rk, missing: true }); continue }") && !lk.includes('if (!found) continue') &&
+    lk.includes('batch = lookBatch(plan, (shots) => sendLook({ session: sid0, id: req.id, targetKey: tk0, partial: true, shots })') &&
+    lk.includes('const shotDone = (sc, shot) => batch.done(sc.key, shot)') && (lk.match(/shotDone\(sc, await captureOne\(sc(, map)?\)\)/g) || []).length === 2 &&
+    lk.indexOf('batch.close()') < lk.indexOf('shots: batch.final() })') && lk.includes('if (!body.shots || body.partial) return') && lk.includes('batch?.close()'))
+}
+
+// ── Wave 1B：状态轮询卡住会超时掐掉、「重新连」掐掉卡住的那一问马上重问；对比框里 _top / _parent 链接跳不出去；关掉的会话不把沙盒名单留给别的会话 ──
+{
+  const T = mod._test
+  const flush = async () => { for (let k = 0; k < 8; k++) await new Promise((r) => setImmediate(r)) }
+  const saved = { fetch: globalThis.fetch, st: globalThis.setTimeout, ct: globalThis.clearTimeout }
+  const tms = new Map()
+  let tmSeq = 0
+  const reqs = []
+  let honor = true // 假 fetch 认不认 signal（老测试里的假 fetch 都不认）
+  globalThis.setTimeout = (fn, ms) => { const id = ++tmSeq; tms.set(id, { fn, ms }); return id }
+  globalThis.clearTimeout = (id) => { tms.delete(id) }
+  globalThis.fetch = (url, opts) => new Promise((resolve, reject) => {
+    const r = { url, opts, resolve, reject }
+    reqs.push(r)
+    if (honor && opts?.signal) opts.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+  })
+  const fire = (ms) => { for (const [id, x] of [...tms]) if (x.ms === ms) { tms.delete(id); x.fn() } }
+  const msOf = () => [...tms.values()].map((x) => x.ms).sort((a, b) => a - b).join()
+  const okRes = (s) => { const raw = JSON.stringify(s); return { ok: true, status: 200, text: async () => raw } }
+  try {
+    const P = T.poller('sHang_' + Date.now())
+    P.refs = 1 // 当作有人在看
+    P.start()
+    await flush()
+    const r0 = reqs[0]
+    const armed = reqs.length === 1 && P.inflight === true && !!P.ac && r0.opts?.signal === P.ac?.signal && msOf() === '12000'
+    fire(12000) // 请求一直挂着：12 秒到了
+    await flush()
+    const timedOut = r0.opts?.signal?.aborted && P.inflight === false && P.ac === null && P.fails === 1 && msOf() === '5000'
+    check('轮询：请求挂着不回 → 12 秒掐掉、算一次没问到、放开 inflight、照常排下一轮', armed && timedOut, JSON.stringify({ armed, timedOut, fails: P.fails, ms: msOf() }))
+
+    fire(5000) // 下一轮又挂住
+    await flush()
+    const r1 = reqs[1]
+    const hung = reqs.length === 2 && P.inflight === true
+    P.kick() // 「重新连」
+    await flush()
+    const r2 = reqs[2]
+    check('「重新连」：卡着的那一问当场掐掉，马上重问；被掐的那一问不算连不上、不另排一轮',
+      hung && r1?.opts?.signal?.aborted && reqs.length === 3 && P.inflight === true && P.ac && r2?.opts?.signal === P.ac?.signal && !r2.opts.signal.aborted && P.fails === 1 && msOf() === '12000',
+      JSON.stringify({ hung, n: reqs.length, fails: P.fails, ms: msOf() }))
+    r2?.resolve(okRes({ url: 'http://x/a.html', n: 2 }))
+    await flush()
+    check('「重新连」：新的那一问回来照常用上、连不上的计数清零', P.state?.n === 2 && P.inflight === false && P.ac === null && P.fails === 0 && msOf() === '5000', JSON.stringify({ s: P.state, fails: P.fails, ms: msOf() }))
+
+    honor = false // 假 fetch 不认 signal：被换下的那一问晚到了
+    fire(5000)
+    await flush()
+    const r3 = reqs[3]
+    P.kick()
+    await flush()
+    const r4 = reqs[4]
+    r3?.resolve(okRes({ url: 'http://x/a.html', n: 3 }))
+    await flush()
+    const lateIgnored = P.state?.n === 2 && P.inflight === true && P.ac && r4?.opts?.signal === P.ac?.signal && msOf() === '12000'
+    r4?.resolve(okRes({ url: 'http://x/a.html', n: 4 }))
+    await flush()
+    check('「重新连」：被换下的旧回包晚到也不认（不改状态、不动新那一问的 inflight / ac、不多排一轮）',
+      lateIgnored && P.state?.n === 4 && P.inflight === false && P.ac === null && msOf() === '5000', JSON.stringify({ lateIgnored, s: P.state, ms: msOf() }))
+
+    honor = true
+    fire(5000)
+    await flush()
+    const r5 = reqs[5]
+    P.refs = 0
+    P.stop() // 会话关了
+    await flush()
+    check('会话关了：在途的那一问掐掉、不再排下一轮', !!r5?.opts?.signal?.aborted && P.inflight === false && P.ac === null && msOf() === '' && P.fails === 0, JSON.stringify({ ms: msOf(), fails: P.fails }))
+  } finally {
+    globalThis.fetch = saved.fetch; globalThis.setTimeout = saved.st; globalThis.clearTimeout = saved.ct
+  }
+
+  // 头先到（200）、身子一直不来：12 秒掐掉也算一次没问到；连着 4 次报「连不上」（头到了不能就把计数清零），身子整份到了才清零
+  {
+    const saved2 = { fetch: globalThis.fetch, st: globalThis.setTimeout, ct: globalThis.clearTimeout }
+    const tm2 = new Map()
+    let seq2 = 0
+    globalThis.setTimeout = (fn, ms) => { const id = ++seq2; tm2.set(id, { fn, ms }); return id }
+    globalThis.clearTimeout = (id) => { tm2.delete(id) }
+    const fire2 = (ms) => { for (const [id, x] of [...tm2]) if (x.ms === ms) { tm2.delete(id); x.fn() } }
+    let stall = true, heads = 0
+    globalThis.fetch = (_u, opts) => {
+      heads++
+      return Promise.resolve({ ok: true, status: 200, text: () => stall
+        ? new Promise((_r, reject) => opts?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))))
+        : Promise.resolve(JSON.stringify({ url: 'http://x/a.html', n: 7 })) })
+    }
+    try {
+      const P = T.poller('sStall_' + Date.now())
+      const downs = []
+      P.downSubs.add((d) => downs.push(d))
+      P.refs = 1
+      P.start()
+      await flush()
+      const fails = []
+      for (let k = 0; k < 4; k++) {
+        fire2(12000) // 头到了、身子卡着：12 秒掐掉
+        await flush()
+        fails.push(P.fails)
+        if (k < 3) { fire2(5000); await flush() }
+      }
+      check('轮询：头先到、身子卡到超时 → 每次都算没问到（不被头清零），连着 4 次报「连不上」',
+        heads === 4 && fails.join() === '1,2,3,4' && P.down === true && downs.join() === 'true', JSON.stringify({ heads, fails, down: P.down, downs }))
+      stall = false
+      fire2(5000)
+      await flush()
+      check('轮询：身子整份到了才清零，「连不上」自己消失', P.fails === 0 && P.down === false && P.state?.n === 7 && downs.join() === 'true,false',
+        JSON.stringify({ fails: P.fails, down: P.down, s: P.state, downs }))
+      P.refs = 0
+      P.stop()
+    } finally {
+      globalThis.fetch = saved2.fetch; globalThis.setTimeout = saved2.st; globalThis.clearTimeout = saved2.ct
+    }
+  }
+
+  // 关掉的会话不把沙盒名单留给别的会话（同一个地址在另一个会话里没被标成别人做的）
+  {
+    const url = 'http://127.0.0.1:9/home.html'
+    const sa = 'sStrictA_' + Date.now(), sb = 'sStrictB_' + Date.now()
+    const states = { [sa]: { url, strict: [url] }, [sb]: { url, strict: [] } }
+    const realFetch = globalThis.fetch
+    globalThis.fetch = async (u) => okRes(states[decodeURIComponent(/session=([^&]+)/.exec(u)[1])])
+    const mount = (sid) => {
+      const box = { states: [], at: 0 }, fx = { deps: [], at: 0, queue: [] }
+      hookRun = box; fxRun = fx
+      try { T.usePreview(sid, true) } finally { hookRun = null; fxRun = null }
+      const cleanups = fx.queue.map((fn) => fn()).filter((f) => typeof f === 'function')
+      return () => cleanups.forEach((f) => f())
+    }
+    try {
+      const offA = mount(sa)
+      await flush()
+      const aOn = T.isStrict(url + '?x=1')
+      offA()
+      const aOff = !T.isStrict(url)
+      const offB = mount(sb)
+      await flush()
+      const bClean = !T.isStrict(url)
+      check('沙盒名单：会话 A 开着时它的地址按别人做的；A 关了、B 打开同一个地址 → 不再被沙盒住', aOn && aOff && bClean, JSON.stringify({ aOn, aOff, bClean }))
+      const offA2 = mount(sa)
+      const back = T.isStrict(url) // 不等回包：按记着的状态马上补上
+      await flush()
+      const still = T.isStrict(url) // 回包原文没变（不走 apply）也还在
+      offA2()
+      states[sa] = { url, strict: [url], n: 2 }
+      T.poller(sa).kick() // 关了以后的回包（「重新连」/ 迟到）
+      await flush()
+      const lateClean = !T.isStrict(url)
+      offB()
+      check('沙盒名单：A 重新打开立刻补上（不等回包）；关了以后迟到的回包不把名单写回去', back && still && lateClean, JSON.stringify({ back, still, lateClean }))
+    } finally { globalThis.fetch = realFetch }
+  }
+
+  // 对比框（sync）里的链接：_top / _parent 不能把外面整个 DSH 窗口跳走
+  {
+    const pk = fs.readFileSync(new URL('../lib/picker.js', import.meta.url), 'utf8')
+    const at = pk.indexOf('function onSyncGesture(e) {')
+    let end = -1
+    for (let i = pk.indexOf('{', at), d = 0; i < pk.length; i++) {
+      if (pk[i] === '{') d++
+      else if (pk[i] === '}' && --d === 0) { end = i + 1; break }
+    }
+    const fnSrc = pk.slice(at, end)
+    const O = 'http://127.0.0.1:5'
+    const run = ({ attrs, base = null, sync = {}, baseURI, page = '/home.html' }) => {
+      const posts = [], assigned = []
+      const loc = { href: O + page, origin: O, assign: (u) => assigned.push(u) }
+      const doc = { baseURI, querySelector: (sel) => (sel === 'base[target]' && base ? { getAttribute: (k) => (k === 'target' ? base : null) } : null) }
+      const a = { getAttribute: (k) => (k in attrs ? attrs[k] : null), hasAttribute: (k) => k in attrs }
+      const ev = { type: 'click', target: { closest: () => a }, prevented: false, stopped: false, preventDefault() { this.prevented = true }, stopImmediatePropagation() { this.stopped = true } }
+      const onSyncGesture = new Function('sync', 'post', 'location', 'document', 'performance', 'sessionStorage', 'NAV_KEY', fnSrc + '\nreturn onSyncGesture')(
+        sync, (m) => posts.push(m), loc, doc, { now: () => 1 }, { setItem() {} }, 'k')
+      onSyncGesture(ev)
+      return { prevented: ev.prevented, stopped: ev.stopped, blocked: posts.filter((m) => m.type === 'blocked').map((m) => m.href).join(), assigned: assigned.join() }
+    }
+    const extTop = run({ attrs: { href: 'https://evil.example/x', target: '_top' } })
+    const extParent = run({ attrs: { href: 'https://evil.example/y', target: '_PARENT' } })
+    const blank = run({ attrs: { href: 'about:blank', target: '_top' } })
+    check('对比框：target=_top / _PARENT 的站外链接、about:blank → 拦下报一声，DSH 窗口不跳',
+      extTop.prevented && extTop.stopped && extTop.blocked === 'https://evil.example/x' && !extTop.assigned &&
+      extParent.prevented && extParent.blocked === 'https://evil.example/y' && blank.prevented && blank.blocked === 'about:blank',
+      JSON.stringify({ extTop, extParent, blank }))
+    const inTop = run({ attrs: { href: '/menu.html', target: '_top' } })
+    const inParent = run({ attrs: { href: 'menu.html?x=1', target: '_parent' } })
+    const baseTop = run({ attrs: { href: '/menu.html' }, base: '_top' })
+    const baseExt = run({ attrs: { href: 'https://evil.example/z' }, base: '_TOP' })
+    check('对比框：target=_top / _parent（含 <base target="_top">）的站内链接 → 留在框里跳，不报拦下',
+      inTop.prevented && inTop.assigned === O + '/menu.html' && !inTop.blocked && inParent.prevented && inParent.assigned === O + '/menu.html?x=1' &&
+      baseTop.prevented && baseTop.assigned === O + '/menu.html' && baseExt.prevented && baseExt.blocked === 'https://evil.example/z' && !baseExt.assigned,
+      JSON.stringify({ inTop, inParent, baseTop, baseExt }))
+    const js = run({ attrs: { href: 'javascript:void(0)', target: '_top' } })
+    const blankTg = run({ attrs: { href: 'https://evil.example/', target: '_blank' } })
+    const self = run({ attrs: { href: 'https://evil.example/', target: '_self' } })
+    const plainIn = run({ attrs: { href: '/menu.html' } })
+    const explicitSelf = run({ attrs: { href: '/menu.html', target: '' }, base: '_top' })
+    const off = run({ attrs: { href: 'https://evil.example/', target: '_top' }, sync: null })
+    check('对比框：其余照旧（javascript: 不拦、_blank 不管、_self 站外照拦、站内普通链接不动、写了空 target 不按 base 算、没开同步不管）',
+      !js.prevented && !blankTg.prevented && self.prevented && self.blocked === 'https://evil.example/' && !plainIn.prevented && !explicitSelf.prevented && !off.prevented,
+      JSON.stringify({ js, blankTg, self, plainIn, explicitSelf, off }))
+    // 页面写了 <base href="/shop/">：/index.html 里的相对链接按 document.baseURI 算（/shop/checkout.html），不是按页面地址（/checkout.html）
+    const baseParent = run({ attrs: { href: 'checkout.html', target: '_parent' }, page: '/index.html', baseURI: O + '/shop/' })
+    const baseTopQ = run({ attrs: { href: '../menu.html?x=1' }, base: '_top', page: '/index.html', baseURI: O + '/shop/deep/' })
+    const baseOff = run({ attrs: { href: 'x.html' }, page: '/index.html', baseURI: 'https://cdn.example/assets/' })
+    check('对比框：相对链接按 <base href>（document.baseURI）算：_parent → /shop/checkout.html、<base target=_top> → /shop/menu.html；base 指到站外的普通链接照拦',
+      baseParent.prevented && baseParent.assigned === O + '/shop/checkout.html' && !baseParent.blocked &&
+      baseTopQ.prevented && baseTopQ.assigned === O + '/shop/menu.html?x=1' && !baseTopQ.blocked &&
+      baseOff.prevented && baseOff.stopped && baseOff.blocked === 'https://cdn.example/assets/x.html' && !baseOff.assigned,
+      JSON.stringify({ baseParent, baseTopQ, baseOff }))
+  }
+}
+
+// ── issue #43：手机（iOS WebContent ~1.5GB）上画布不被系统杀掉：省显存的样式、骨架用完卸掉、手机判断、默认单看、远程「在浏览器打开」、画布挂几屏 ──
+{
+  const T = mod._test
+  const css = T.STYLE
+  const ruleOf = (re) => (css.match(re) || [''])[0]
+  // 1. 骨架：显示出来后不再扫光，淡出完就卸掉
+  check('#43 骨架：淡出时停掉扫光', css.includes('.ddp-skel.gone b::after{animation:none}'))
+  // 2. 格子光晕：没选中的格子没有糊的 ::after；选中那格用径向渐变，不用 filter:blur
+  const selGlow = ruleOf(/\.ddp \.ddp-cell\.sel::after,[^{]*\{[^}]*\}/)
+  check('#43 格子光晕：没选中的格子不再挂糊的 ::after、选中的用径向渐变不糊',
+    !/\.ddp \.ddp-cell::after\{/.test(css) && !css.includes('blur(calc(34px') && /radial-gradient\(closest-side/.test(selGlow) && !/filter:\s*blur/.test(selGlow) && /ddp-single>\.ddp-fit\.au:not\(\.fill\)::after/.test(selGlow), selGlow.slice(0, 200))
+  check('#43 生成中那团光：模糊半径封顶 48px（缩小画布时不再糊出几千 px 的层）', /\.ddp \.dd-glow\{[^}]*filter:blur\(min\(calc\(40px \/ var\(--z, 1\)\), 48px\)\)/.test(css))
+  // 4. 新手引导：暗幕铺在 tour-dim 上，高亮框不用 9999px 的阴影
+  const ring = ruleOf(/\.dd-tour \.tour-ring\{[^}]*\}/), corners = ruleOf(/\.dd-tour \.tour-ring::before\{[^}]*\}/) // 补角不能画在带圆角的框自己身上：会被圆角裁掉
+  check('#43 新手引导：暗幕由 tour-dim 铺、高亮框只留 2px 描边（不再有 9999px 阴影），圆角外的四角照样压暗',
+    /\.dd-tour \.tour-dim\{[^}]*background:var\(--dd-scrim-color\)[^}]*clip-path/.test(css) && ring && !ring.includes('9999px') && ring.includes('box-shadow:0 0 0 2px var(--dd-acc)') && !ring.includes('radial-gradient') && (corners.match(/radial-gradient\(circle at/g) || []).length === 4 && !corners.includes('border-radius'), ring.slice(0, 300) + corners.slice(0, 200))
+  // 5. 触屏：浮层不用毛玻璃、骨架和格子不动、生成光不糊；电脑上的毛玻璃一点没动
+  const COARSE = '@media (pointer:coarse) and (hover:none) and (max-width:1023px){'
+  const at = css.indexOf(COARSE)
+  check('#43 触屏省显存的样式和 isMobileTouch 同一个判断：手指 + 不能悬停 + 窗口 ≤1023（Windows 触屏笔记本、横着的平板不算）；只有这一处 pointer:coarse',
+    at > 0 && (css.match(/@media \(pointer:coarse\)/g) || []).length === 1 &&
+    src.includes("window.matchMedia('(pointer: coarse) and (hover: none)').matches && window.innerWidth <= 1023"))
+  const coarse = at < 0 ? '' : css.slice(at, css.indexOf('\n}', at) + 2)
+  check('#43 触屏：浮岛 / 菜单 / 提示不用毛玻璃、底换成几乎不透明的实色',
+    /\.ddp\{--dd-blur:none;--dd-glass:rgba\(255,255,255,\.97\)\}/.test(coarse) && /body\[data-ds-dark-theme\] \.ddp\{--dd-glass:rgba\(28,28,31,\.97\)\}/.test(coarse) &&
+    /\.dd-top\.glass,\.ddp-isl,\.ddp-zoom[^{]*\{-webkit-backdrop-filter:none;backdrop-filter:none\}/.test(coarse), coarse.slice(0, 300))
+  check('#43 触屏：骨架不扫光、格子不做进场动画、生成光换成不糊的渐变',
+    /\.ddp \.ddp-skel b::after[^{]*\{animation:none\}/.test(coarse) && /\.ddp \.ddp-cell,\.ddp \.ddp-cell\.dd-returned\{animation:none\}/.test(coarse) &&
+    /\.ddp \.dd-glow\{filter:none;background:radial-gradient/.test(coarse) && /\.ddp \.dd-glow>b\{display:none\}/.test(coarse))
+  check('#43 电脑上的毛玻璃照旧（--dd-blur 还是 blur(22px)，菜单、提示还用它）',
+    css.includes('--dd-glass:rgba(255,255,255,.86);--dd-blur:blur(22px) saturate(1.4)') && /\.ddp \.ddp-menu\{[^}]*backdrop-filter:var\(--dd-blur\)/.test(css) && /\.ddp \.ddp-tipbox\{[^}]*backdrop-filter:var\(--dd-blur\)/.test(css) && css.indexOf('--dd-blur:none') > at)
+
+  // 1. 骨架组件：一开始就有内容不挂；有了内容先淡出（带 gone），淡出完卸掉；又没内容了再挂回来
+  {
+    const box = { states: [], at: 0 }, refs = [], fx = { deps: [], at: 0, queue: [] }
+    const draw = (props) => {
+      const prev = [keptRefs, keptAt]
+      box.at = 0; hookRun = box; keptRefs = refs; keptAt = 0; fx.at = 0; fxRun = fx
+      let out
+      try { out = T.Skeleton(props) } finally { hookRun = null; fxRun = null; [keptRefs, keptAt] = prev }
+      for (const fn of fx.queue.splice(0)) fn()
+      return out
+    }
+    const fresh = (() => { const b = { states: [], at: 0 }; hookRun = b; try { return T.Skeleton({ gone: true }) } finally { hookRun = null } })()
+    const s0 = draw({ gone: false })
+    const s1 = draw({ gone: true })
+    const s1b = draw({ gone: true })
+    await new Promise((r) => setTimeout(r, 380))
+    const s2 = draw({ gone: true })
+    const s3 = draw({ gone: false })
+    const s4 = draw({ gone: false })
+    check('#43 骨架：一挂上就有内容不渲染；有了内容先淡出、淡出完卸掉；又没内容了重新挂回来',
+      fresh === null && s0?.props.className === 'ddp-skel' && s1?.props.className === 'ddp-skel gone' && s1b?.props.className === 'ddp-skel gone' && s2 === null &&
+      s3?.props.className === 'ddp-skel' && s4?.props.className === 'ddp-skel',
+      JSON.stringify([fresh, s0?.props.className, s1?.props.className, s2, s3?.props.className]))
+  }
+
+  // Part 2：手机判断（手指 + 窄窗口）、画布同时挂几屏
+  {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'location')
+    // matchMedia 按查询里的每一条算：pointer（coarse / fine）、hover（none / hover）都要对上才 matches
+    const env = (coarse, w, loc, hover = !coarse) => {
+      if (coarse === null) delete window.matchMedia
+      else if (coarse === 'throw') window.matchMedia = () => { throw new Error('x') }
+      else window.matchMedia = (q) => ({ matches: [...q.matchAll(/\((pointer|hover):\s*(\w+)\)/g)].every(([, f, v]) => (f === 'pointer' ? v === (coarse ? 'coarse' : 'fine') : v === (hover ? 'hover' : 'none'))) })
+      window.innerWidth = w
+      if (loc) Object.defineProperty(globalThis, 'location', { configurable: true, writable: true, value: new URL(loc) })
+      else delete globalThis.location
+    }
+    try {
+      env(true, 402); const phone = T.isMobileTouch()
+      env(true, 820); const padPortrait = T.isMobileTouch()
+      env(true, 1180); const padLand = T.isMobileTouch()
+      env(false, 400); const narrowDesk = T.isMobileTouch()
+      env(null, 402); const noMM = T.isMobileTouch()
+      env('throw', 402); const thrown = T.isMobileTouch()
+      env(true, 900, undefined, true); const touchLaptop = T.isMobileTouch() // Windows 触屏笔记本缩窄了：手指能点，但能悬停
+      check('#43 isMobileTouch：手指 + 不能悬停 + 窗口 ≤1023 才算（手机、竖着的平板）；电脑窄窗口、横着的 iPad、能悬停的触屏笔记本、没 matchMedia、出错都不算',
+        phone === true && padPortrait === true && padLand === false && narrowDesk === false && noMM === false && thrown === false && touchLaptop === false,
+        JSON.stringify({ phone, padPortrait, padLand, narrowDesk, noMM, thrown, touchLaptop }))
+      env(false, 1280, 'http://127.0.0.1:52680'); const deskLocal = T.liveMaxOf()
+      env(false, 1280); const deskNoLoc = T.liveMaxOf()
+      env(false, 1280, 'https://dsh.example'); const deskAway = T.liveMaxOf()
+      env(true, 402, 'https://dsh.example'); const phoneAway = T.liveMaxOf()
+      env(true, 402, 'http://localhost:52680'); const phoneLocal = T.liveMaxOf()
+      check('#43 画布同时挂几屏：手机 2（WebKit 每多一个 ~90MB）、别的设备打开 8、电脑本机照旧 24',
+        T.MOBILE_LIVE_MAX === 2 && T.REMOTE_LIVE_MAX === 8 && T.LIVE_MAX === 24 && deskLocal === 24 && deskNoLoc === 24 && deskAway === 8 && phoneAway === 2 && phoneLocal === 2,
+        JSON.stringify({ deskLocal, deskNoLoc, deskAway, phoneAway, phoneLocal }))
+
+      // 远程「在浏览器打开」：预览地址是电脑的 127.0.0.1，手机上打不开 → 打包接口的独立页面（raw=1，不带 parent）
+      const remote = { sid: 'sess-1', root: '/design/A' }
+      env(false, 1280, 'http://127.0.0.1:52680')
+      const atHome = T.remoteOpenUrl('http://127.0.0.1:41001/pages/a.html', remote)
+      env(true, 402, 'https://dsh.example')
+      const page = T.remoteOpenUrl('http://127.0.0.1:41001/pages/a%20b.html?state=open', remote)
+      const old = T.remoteOpenUrl('http://127.0.0.1:41001/__dsh_design__/v/3/index.html', remote)
+      const dir = T.remoteOpenUrl('http://localhost:41001/', remote)
+      const q = new URL(page, 'https://dsh.example')
+      const qo = new URL(old, 'https://dsh.example')
+      const qd = new URL(dir, 'https://dsh.example')
+      check('#43 远程「在浏览器打开」：电脑本机原样；别的设备打开换成 /bundle?raw=1（不带 parent），哪屏、哪个状态、哪一版都带上',
+        atHome === 'http://127.0.0.1:41001/pages/a.html' &&
+        q.pathname === '/dsh-design-studio/api/bundle' && q.searchParams.get('session') === 'sess-1' && q.searchParams.get('key') === 'pages/a b.html' && q.searchParams.get('raw') === '1' &&
+        q.searchParams.get('state') === 'open' && !q.searchParams.has('parent') && !q.searchParams.has('fresh') &&
+        qo.searchParams.get('v') === '3' && qo.searchParams.get('key') === 'index.html' && qo.searchParams.get('raw') === '1' && qd.searchParams.get('key') === 'index.html',
+        JSON.stringify({ atHome, page, old, dir }))
+      check('#43 远程「在浏览器打开」：开发服务器的预览（没 remote）、没会话给空（按钮藏起来，不给打不开的 127.0.0.1）；不是电脑本机的地址原样；没地址给空',
+        T.remoteOpenUrl('http://127.0.0.1:41001/a.html', null) === '' && T.remoteOpenUrl('http://127.0.0.1:41001/a.html', { sid: '' }) === '' &&
+        T.remoteOpenUrl('https://cdn.example/a.html', remote) === 'https://cdn.example/a.html' && T.remoteOpenUrl('', remote) === '' && T.remoteOpenUrl('', null) === '')
+      // 带上哪套设计（targetKey）；旧版本再带上那一版的 at（当前版不带）
+      const tk = 'file|/design/A'
+      const cur = new URL(T.remoteOpenUrl('http://127.0.0.1:41001/pages/a.html?state=paid', remote, { targetKey: tk, at: 1700 }), 'https://dsh.example')
+      const past = new URL(T.remoteOpenUrl('http://127.0.0.1:41001/__dsh_design__/v/3/pages%2Fa.html', remote, { targetKey: tk, at: 1700 }), 'https://dsh.example')
+      const pastNoAt = new URL(T.remoteOpenUrl('http://127.0.0.1:41001/__dsh_design__/v/3/index.html', remote, { targetKey: tk }), 'https://dsh.example')
+      check('#43 远程「在浏览器打开」：带 targetKey；看旧版本带那一版的 v 和 at，当前版不带 at；状态照带',
+        cur.searchParams.get('targetKey') === tk && !cur.searchParams.has('at') && cur.searchParams.get('state') === 'paid' && cur.searchParams.get('key') === 'pages/a.html' &&
+        past.searchParams.get('targetKey') === tk && past.searchParams.get('v') === '3' && past.searchParams.get('at') === '1700' && past.searchParams.get('key') === 'pages/a.html' && !past.searchParams.has('parent') &&
+        !pastNoAt.searchParams.has('at') && pastNoAt.searchParams.get('v') === '3',
+        JSON.stringify({ cur: cur.search, past: past.search, pastNoAt: pastNoAt.search }))
+      env(false, 1280, 'http://127.0.0.1:52680')
+      check('#43 电脑本机「在浏览器打开」：正在看的那屏原样（状态、旧版本路径都在），开发服务器的也原样',
+        T.remoteOpenUrl('http://127.0.0.1:41001/b.html?state=paid', remote, { targetKey: tk }) === 'http://127.0.0.1:41001/b.html?state=paid' &&
+        T.remoteOpenUrl('http://127.0.0.1:41001/__dsh_design__/v/2/b.html', null, { targetKey: tk, at: 9 }) === 'http://127.0.0.1:41001/__dsh_design__/v/2/b.html')
+    } finally {
+      delete window.matchMedia; delete window.innerWidth
+      if (had) Object.defineProperty(globalThis, 'location', had)
+      else delete globalThis.location
+    }
+  }
+
+  // 手机默认单看：只在这边显示，不回写服务端；用户自己点了「画布」才去画布
+  check('#43 手机默认单看：画布（电脑存的 / 默认）→ 单看；点过画布、看版本选了画布、不是手机、本来就单看都照旧',
+    T.mobileSingleView('canvas', true, undefined, false) === 'single' && T.mobileSingleView('canvas', true, undefined, true) === 'canvas' &&
+    T.mobileSingleView('canvas', true, 'canvas', false) === 'canvas' && T.mobileSingleView('canvas', false, undefined, false) === 'canvas' &&
+    T.mobileSingleView('single', true, undefined, false) === 'single' && T.mobileSingleView('single', false, 'single', true) === 'single')
+  check('#43 手机默认单看：右侧栏按 mobileSingleView 算 view、不 change / postDesign 回写；点「画布」记下这个设计',
+    src.includes('const view = mobileSingleView(wantView, mobileTouch, ver?.browseView, mobileCanvasFor === draftSite)') &&
+    !/mobile(?:Touch|CanvasFor|SingleView)[^\n]*(?:change\(\{|postDesign\()/.test(src.replace(/const toCanvas = [^\n]*/, '')) &&
+    /const toCanvas = \(\) => \{[^\n]*setMobileCanvasFor\(draftSite\)[^\n]*change\(\{ view: 'canvas' \}\)/.test(src))
+  check('#43 手机：单看 ↔ 画布不做放大缩小的过渡（两边都挂着 iframe）', /!reduced\(\) && !isMobileTouch\(\)/.test(src))
+  {
+    // openUrl 在算出正在看的那屏（shown / curScreen）之后才算，按那屏的地址（带状态、旧版本路径），带 targetKey 和旧版本的 at
+    const def = src.indexOf("const openUrl = url ? remoteOpenUrl(activeHref, remote, { targetKey, at: ver?.at }) : ''")
+    check('#43 「在浏览器里打开」：按正在看的那屏（画布选中的、单看的、试用翻到的、旧版本那一版）算，带 targetKey / at；不再按 st.url',
+      def > 0 && !src.includes('remoteOpenUrl(url, remote)') && src.indexOf('const curScreen = demo ?') < def && src.indexOf('const shown = ver') < def &&
+      src.includes('const activeKey = canvas ? sel || focus : focus') && src.includes('const activeSc = demo ? curScreen : shown.find((x) => x.key === activeKey) || shown[0]') &&
+      src.includes('const activeHref = frameOpenHref(activeSc?.url || (ver && focus ? vbase + encodeURIComponent(focus) : url), frameHref, singleId)') &&
+      src.indexOf('const singleId = ') > 0 && src.indexOf('const singleId = ') < def)
+    check('#43 「在浏览器里打开」：给空时右上菜单不出、手机按钮不出、命令面板变灰（点了也不开）',
+      /ext && h\('a', \{ key: 'ext', role: 'menuitem', href: ext/.test(src) && src.includes("{ if (!openUrl) return; const a = document.createElement('a'); a.href = openUrl") && src.includes("{ off: !openUrl, kw: kwOf('external') }"))
+  }
+  check('#43 远程「在浏览器打开」：右上菜单、命令面板都用 remoteOpenUrl；手机上画布工具条多一个一点就开的按钮',
+    src.includes('ext: openUrl,') && src.includes('a.href = openUrl') &&
+    /mobileTouch && openUrl && !editing \? h\('a', \{ key: 'ext', className: 'ddp-btn dd-ext', href: openUrl, target: '_blank', rel: 'noopener noreferrer'/.test(src) &&
+    /\.ddp a\.ddp-btn\.dd-ext\{text-decoration:none/.test(css))
+  check('#43 「全部状态」「多尺寸」两块画布也按 liveCap 挂、挂不下的放占位（sleep）',
+    /sel: '',\r?\n\s*labelOf: \(sc\) => sc\.label,\r?\n\s*sleep: restScreen\(\(\) => \(\{ kind, size \}\), \(\) => labelOf\(base\)\),[^\r\n]*\r?\n\s*liveMax: liveCap,/.test(src) &&
+    /key: 'multi',[\s\S]{0,800}sleep: restScreen\(\(sc\) => sc, \(sc\) => labelOf\(sc\)\),[^\r\n]*\r?\n\s*liveMax: liveCap,/.test(src))
+  check('#43 背后挂的那层按开始时记下的批大小切（转 iPad 途中不漏屏）',
+    src.includes('(backFrames.at || 0) + (backFrames.batchSize || liveCap)') && src.includes('setBackFrames({ list, size, at, batchSize, dark, perPage,') && src.includes('(i < at || i >= at + batchSize)'))
+  check('#43 画布 / 预检 / 导出都按 liveMaxOf 的数挂（不再写死 LIVE_MAX）；远程取包时正在看 / 选中的那屏先取',
+    (src.match(/liveMax: liveCap/g) || []).length >= 5 && src.includes('const liveCap = props.liveMax || LIVE_MAX') && (src.match(/const liveCap = x\.liveMax \|\| LIVE_MAX/g) || []).length === 2 &&
+    src.includes('const liveCap = liveMaxOf()') && src.includes('front: !canvas || sc.key === sel'))
+
+  // makeExporter：屏数超过 liveMax 就在背后分批挂（不拿画布上的）；默认 24 屏内直接用画布上挂着的。
+  // 一批几屏开始时定下来记在 backFrames.batchSize 上（转 iPad 途中不变）；手机上一批只挂 1 屏（前台画布还挂着）
+  {
+    const pages = ['a', 'b', 'c', 'd', 'e'].map((key) => ({ key }))
+    const mk = (liveMax) => {
+      const backs = []
+      const apis = new Map(pages.map((p) => [p.key, { from: 'canvas', key: p.key }]))
+      const ghost = new Map(pages.map((p) => [p.key, { from: 'ghost', key: p.key }]))
+      const ex = T.makeExporter({
+        shown: pages, canvas: true, focus: 'a', kind: 'app', size: [390, 844], t: (k) => k, say: () => {}, ik: (sc) => sc.key, apis: { current: apis },
+        designSeq: { current: 1 }, designNow: { current: 'd' }, ghostApis: { current: ghost }, ghostBatch: { current: 0 }, ghostQueue: { current: Promise.resolve() },
+        setBackFrames: (f) => { backs.push(typeof f === 'function' ? f(backs.filter((b) => b && typeof b === 'object').at(-1)) : f) }, liveMax,
+      })
+      return { ex, backs, ghost }
+    }
+    const phone = (on) => {
+      if (on) { window.matchMedia = (q) => ({ matches: /pointer:\s*coarse/.test(q) }); window.innerWidth = 402 } else { delete window.matchMedia; delete window.innerWidth }
+    }
+    const ats = (backs) => backs.filter(Boolean).map((b) => b.at)
+    try {
+      const d = mk(undefined)
+      const dr = await d.ex.withFrames((m) => pages.map((p) => m.get(p.key).from))
+      const m4 = mk(4)
+      m4.ghost.clear()
+      const mr = await m4.ex.withFrames((m) => { for (const p of pages) m4.ghost.set(p.key, { from: 'ghost' }); return pages.map((p) => m.get(p.key).from) })
+      const first = m4.backs[0]
+      check('#43 导出 / 预检：默认 5 屏都在画布上直接用；远程（liveMax 4）5 屏 > 4 改在背后挂、按 4 屏一批挪、用完撤',
+        dr.every((x) => x === 'canvas') && !d.backs.length &&
+        mr.every((x) => x === 'ghost') && first?.list?.length === 5 && first.at === 0 && first.batchSize === 4 && JSON.stringify(ats(m4.backs)) === '[0,4]' && m4.backs.at(-1) === null,
+        JSON.stringify({ dr, mr, backs: m4.backs.map((b) => b && { n: b.list?.length, at: b.at, bs: b.batchSize }) }))
+
+      // 途中转了 iPad（竖 → 横 / 手机判断变了）：批大小还是开始时那个数，不会按新数挪批、漏掉 5–8 屏
+      const pages8 = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((key) => ({ key }))
+      const rot = (() => {
+        const backs = []
+        const ghost = new Map(pages8.map((p) => [p.key, { from: 'ghost' }]))
+        const ex = T.makeExporter({
+          shown: pages8, canvas: true, focus: 'a', kind: 'app', size: [390, 844], t: (k) => k, say: () => {}, ik: (sc) => sc.key, apis: { current: new Map() },
+          designSeq: { current: 1 }, designNow: { current: 'd' }, ghostApis: { current: ghost }, ghostBatch: { current: 0 }, ghostQueue: { current: Promise.resolve() },
+          setBackFrames: (f) => { backs.push(typeof f === 'function' ? f(backs.filter((b) => b && typeof b === 'object').at(-1)) : f) }, liveMax: 4,
+        })
+        return { ex, backs }
+      })()
+      await rot.ex.withFrames((m) => pages8.map((p, i) => { if (i === 2) phone(true); return m.get(p.key) }))
+      phone(false)
+      check('#43 导出途中转了 iPad：批大小按开始时记下的（4），挪批只在 0、4，背后那层按 batchSize 切不漏屏',
+        rot.backs[0]?.batchSize === 4 && JSON.stringify(ats(rot.backs)) === '[0,4]' && rot.backs.filter(Boolean).every((b) => b.batchSize === 4),
+        JSON.stringify(rot.backs.map((b) => b && { at: b.at, bs: b.batchSize })))
+
+      // 手机：前台画布还挂着 2 屏，背后一批只挂 1 屏（总帧数不翻倍）
+      phone(true)
+      const mp = mk(2)
+      const pr = await mp.ex.withFrames((m) => { for (const p of pages) mp.ghost.set(p.key, { from: 'ghost' }); return pages.map((p) => m.get(p.key).from) })
+      phone(false)
+      check('#43 手机导出：背后一批只挂 1 屏，一屏一屏挪，用完撤',
+        pr.every((x) => x === 'ghost') && mp.backs[0]?.batchSize === 1 && JSON.stringify(ats(mp.backs)) === '[0,1,2,3,4]' && mp.backs.at(-1) === null,
+        JSON.stringify(mp.backs.map((b) => b && { at: b.at, bs: b.batchSize })))
+    } finally {
+      phone(false)
+    }
+  }
+}
+
+// ── 交叉审查（Astra signoff-43 P2 ×3）：单看框里跳页后「在浏览器里打开」跟着走；手机「查全部」不抢背后那一个位置；多尺寸睡着的尺寸也导得出、量得到 ──
+{
+  const T = mod._test
+  const phone = (on) => {
+    if (on) { window.matchMedia = (q) => ({ matches: /pointer:\s*coarse/.test(q) }); window.innerWidth = 402 } else { delete window.matchMedia; delete window.innerWidth }
+  }
+  // 假的背后那层（和 ghostLayer 一样）：只挂 setBackFrames 记下的这一批（at .. at + batchSize），挪批就撤掉别的；
+  // 新挂上的过一会儿才就绪（真的 iframe 要载），撤掉再挂回来的是新的一帧，又得从头等
+  const READY_MS = 12
+  const mkEnv = ({ liveMax, live = [] }) => {
+    const apis = new Map(), ghost = new Map(), mounts = [], backs = [], calls = []
+    let cur = null
+    const mkApi = (key, from, born = Date.now()) => {
+      const api = {
+        from, key,
+        ready: () => Date.now() - born >= READY_MS,
+        // 帧没就绪、或者已经被撤掉（换批）：页面不会回话，和真的一样报错
+        gone: () => !api.ready() || (from === 'ghost' && ghost.get(key) !== api),
+        measure: async () => { if (api.gone()) throw new Error('not loaded'); calls.push('measure:' + key + ':' + from); return { w: 390, h: 844, pageW: 390, pageH: 844, key } },
+        check: async () => { if (api.gone()) throw new Error('not loaded'); calls.push('check:' + key + ':' + from); return { issues: [] } },
+        capture: async () => { if (api.gone()) throw new Error('not loaded'); calls.push('capture:' + key + ':' + from); return { png: null, w: 1, h: 1, links: [] } },
+      }
+      return api
+    }
+    for (const sc of live) apis.set(sc.key, mkApi(sc.key, 'live', 0))
+    const setBackFrames = (f) => {
+      cur = typeof f === 'function' ? f(cur) : f
+      backs.push(cur && { at: cur.at, batchSize: cur.batchSize, perPage: cur.perPage, n: cur.list.length })
+      if (!cur) { ghost.clear(); return }
+      const want = cur.list.slice(cur.at || 0, (cur.at || 0) + (cur.batchSize || liveMax))
+      const keep = new Set(want.map((sc) => sc.key))
+      for (const k of [...ghost.keys()]) if (!keep.has(k)) ghost.delete(k)
+      for (const sc of want) if (!ghost.has(sc.key)) { ghost.set(sc.key, mkApi(sc.key, 'ghost')); mounts.push({ key: sc.key, size: sc.size || null }) }
+    }
+    // 和 PreviewTab 的 apiOf 一样：挂着的等它就绪，背后现挂的多等一会儿
+    const apiOf = async (sc, map = apis) => {
+      const tries = map === apis ? 10 : 30
+      let api = map.get(sc.key)
+      for (let i = 0; i < tries && !(api && api.ready()); i++) { await new Promise((r) => setTimeout(r, 4)); api = map.get(sc.key) }
+      if (!api) throw new Error('not loaded')
+      return api
+    }
+    const ctx = {
+      t: (k) => k, say: () => {}, ik: (sc) => sc.key, apis: { current: apis }, designSeq: { current: 1 }, designNow: { current: 'd' },
+      ghostApis: { current: ghost }, ghostBatch: { current: 0 }, ghostQueue: { current: Promise.resolve() }, setBackFrames, liveMax, apiOf,
+      kind: 'app', size: [390, 844], dark: false, meta: {}, tokens: [],
+    }
+    return { apis, ghost, mounts, backs, calls, apiOf, ctx }
+  }
+  const quiet = async (fn) => { const w = console.warn, logs = []; console.warn = (...a) => logs.push(a.map((x) => String((x && x.message) || x)).join(' ')); try { return { r: await fn(), logs } } finally { console.warn = w } }
+
+  // 1. 单看时框里 A → B（带状态）：「在浏览器里打开」开 B；换屏、换设计、回画布都回到正在看的那屏
+  {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'location')
+    try {
+      Object.defineProperty(globalThis, 'location', { configurable: true, writable: true, value: new URL('https://dsh.example') })
+      const remote = { sid: 'sess-1', root: '/design/A' }, tk = 'file|/design/A'
+      const A = 'http://127.0.0.1:41001/a.html', B = 'http://127.0.0.1:41001/b.html?state=paid#receipt'
+      const idA = JSON.stringify(['file:d1', tk, '', 'a.html', A]), idC = JSON.stringify(['file:d1', tk, '', 'c.html', 'http://127.0.0.1:41001/c.html'])
+      const idOther = JSON.stringify(['file:d2', 'file|/design/B', '', 'a.html', A])
+      const tracked = { id: idA, href: B }
+      const openUrl = (href, tr, id) => new URL(T.remoteOpenUrl(T.frameOpenHref(href, tr, id), remote, { targetKey: tk }), 'https://dsh.example')
+      const open = (href, tr, id) => openUrl(href, tr, id).searchParams
+      const navUrl = openUrl(A, tracked, idA)
+      const nav = navUrl.searchParams
+      const swapped = open('http://127.0.0.1:41001/c.html', tracked, idC)
+      const design = open(A, tracked, idOther)
+      const grid = open(A, tracked, '')
+      check('signoff-43 #1 单看时框里 A → B（带状态和锚点）：「在浏览器里打开」开 B、状态和 #receipt；换屏、换设计、不是单看（画布）都回到正在看的那屏',
+        nav.get('key') === 'b.html' && nav.get('state') === 'paid' && nav.get('targetKey') === tk && navUrl.hash === '#receipt' &&
+        swapped.get('key') === 'c.html' && !swapped.has('state') && design.get('key') === 'a.html' && grid.get('key') === 'a.html' &&
+        T.frameOpenHref(A, null, idA) === A && T.frameOpenHref(A, { id: idA, href: '' }, idA) === A,
+        JSON.stringify({ nav: navUrl.href, swapped: String(swapped), design: String(design), grid: String(grid) }))
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'location', had)
+      else delete globalThis.location
+    }
+    check('signoff-43 #1 接线：单看那屏把 singleId 交给 Screen（onActiveHref 只在单看那屏上），换屏 / 换设计 / 回画布清掉；PageMenu、手机按钮、命令面板都用同一个 openUrl',
+      src.includes("const singleOne = demo || canvas || inSide || (ver && cmp) || implSc ? null : singleOf()") &&
+      src.includes("const singleId = singleOne ? JSON.stringify([site, targetKey, ver ? `${ver.n}:${ver.at || ''}` : '', singleOne.key, singleOne.url]) : ''") &&
+      src.includes('useEffect(() => { setFrameHref(null) }, [singleId])') &&
+      src.includes('const one = singleOne || singleOf()') && src.includes('renderScreen(one, z, fill, flipR.current.dir, singleId)') &&
+      src.includes('onActiveHref: track ? (href) => setFrameHref((o) => (o && o.id === track && o.href === href ? o : { id: track, href })) : undefined') &&
+      (src.match(/renderScreen\(sc, z, false\)/g) || []).length === 2 &&
+      src.indexOf('const openUrl = url ? remoteOpenUrl(activeHref, remote') < src.indexOf("ext: openUrl,") && src.includes('a.href = openUrl'))
+  }
+
+  // 2. 手机「查全部」：背后一批只挂 1 屏，2 屏不能同时量（会抢同一个位置，两屏轮流被撤）
+  {
+    const pages = ['a.html', 'b.html'].map((key) => ({ key, url: 'http://127.0.0.1:41001/' + key, label: key }))
+    const runAll = async (liveMax) => {
+      const e = mkEnv({ liveMax })
+      const ex = T.makeExporter({ ...e.ctx, shown: pages, every: pages, canvas: false, focus: 'a.html', sel: '' })
+      const cks = []
+      const ck = T.makeCheck({ sid: '', fileTarget: false, kind: 'app', kindOf: () => 'app', url: pages[0].url, st: { label: 'A' }, stRef: { current: {} }, canvas: false, shown: pages, focus: 'a.html',
+        ik: (sc) => sc.key, labelOf: (sc) => sc.label, apis: e.ctx.apis, apiOf: e.apiOf, ck: null, setCk: (v) => cks.push(v), ckGen: { current: 0 }, ckOpen: { current: false },
+        setCkCount: () => {}, setReveal: () => {}, setSel: () => {}, onOpen: () => {}, insert: () => {}, say: () => {}, t: (k) => k,
+        withFrames: ex.withFrames, load: async () => pages, count: pages.length, liveMax })
+      const out = await ck.runCheck(true)
+      return { e, out, final: cks.at(-1) }
+    }
+    phone(true)
+    let mob
+    try { mob = await runAll(T.MOBILE_LIVE_MAX) } finally { phone(false) }
+    check('signoff-43 #2 手机「查全部」2 屏：背后一批 1 屏、一屏一屏量，2 屏都量到（0 失败）',
+      mob.final?.coverage?.ok === 2 && mob.final.coverage.fail === 0 && mob.out.every((r) => !r.error) &&
+      mob.e.backs[0]?.batchSize === 1 && JSON.stringify(mob.e.mounts.map((m) => m.key)) === '["a.html","b.html"]' && mob.e.backs.at(-1) === null,
+      JSON.stringify({ cov: mob.final?.coverage, out: mob.out.map((r) => r.error || 'ok'), mounts: mob.e.mounts.map((m) => m.key), backs: mob.e.backs }))
+    // 电脑上照旧一批几屏一起量（批大小 2：两屏一起挂、一起量）
+    const desk = await runAll(2)
+    check('signoff-43 #2 电脑「查全部」：一批几屏照旧一起挂、一起量，都量到',
+      desk.final?.coverage?.ok === 2 && desk.final.coverage.fail === 0 && desk.e.backs[0]?.batchSize === 2 && desk.e.mounts.length === 2,
+      JSON.stringify({ cov: desk.final?.coverage, backs: desk.e.backs }))
+    // withFrames 把一批几屏交给回调：背后挂是那一批的数，都挂着（直接用画布上的）是 liveMax
+    const e2 = mkEnv({ liveMax: 2 })
+    phone(true)
+    let backBatch, liveBatch
+    try {
+      const ex = T.makeExporter({ ...e2.ctx, shown: pages, every: pages, canvas: false, focus: 'a.html', sel: '' })
+      backBatch = await ex.withFrames((map, batch) => [batch, map.batchSize], pages, pages, true)
+      const e3 = mkEnv({ liveMax: 2, live: pages })
+      liveBatch = await T.makeExporter({ ...e3.ctx, shown: pages, every: pages, canvas: true, focus: 'a.html', sel: '' }).withFrames((map, batch) => batch)
+    } finally { phone(false) }
+    check('signoff-43 #2 withFrames 把一批几屏交给回调（手机背后 1、都挂着时 liveMax）；查全部按它切，所有调用方都不多于这一批',
+      JSON.stringify(backBatch) === '[1,1]' && liveBatch === 2 &&
+      src.includes('const step = Math.max(1, Math.min(liveCap, Number(batch) || liveCap))') && src.includes('out.push(...await measure(pages.slice(at, at + step), true, map))') &&
+      src.includes('try { return await fn({ get, batchSize }, batchSize) } finally { setBackFrames(null) }'),
+      JSON.stringify({ backBatch, liveBatch }))
+  }
+
+  // 3. 手机多尺寸 3 个尺寸（前台只挂 2 个，第 3 个睡着）：导出、预检都在背后按它自己的尺寸挂上，3 个都量到、截到，没有 not loaded
+  {
+    const base = { key: 'a.html', url: 'http://127.0.0.1:41001/a.html', label: 'A' }
+    const devs = [[390, 844, 'app'], [820, 1180, 'tablet'], [1440, 900, 'web']].map(([w, h, kind]) => {
+      const id = w + 'x' + h, key = 'a.html@' + id
+      return { ...base, key, baseKey: 'a.html', id: key, device: id, kind, size: [w, h], label: kind + ' ' + w }
+    })
+    const mk = () => {
+      const e = mkEnv({ liveMax: T.MOBILE_LIVE_MAX, live: devs.slice(0, T.MOBILE_LIVE_MAX) })
+      const main = T.makeExporter({ ...e.ctx, shown: [base], every: [base], canvas: true, focus: 'a.html', sel: 'a.html' })
+      const live = (sc) => e.apis.has(sc.key)
+      // 和 PreviewTab 的 deviceExporter 一样：每个尺寸一个导出器，有外面那次背后挂的 map 就从它取
+      const devEx = (sc, frames) => T.makeExporter({ ...e.ctx, collectResult: true, kind: sc.kind, size: sc.size, canvas: true, focus: base.key, sel: base.key, frames,
+        shown: [{ ...base, device: sc.device }], every: [{ ...base, device: sc.device }], loadHidden: null, ik: () => sc.key, apiOf: (_page, map) => e.apiOf(sc, map || frames || undefined), suffix: '-' + sc.device })
+      return { e, main, live, devEx }
+    }
+    phone(true)
+    let pre, exp, old
+    try {
+      const a = mk()
+      pre = await quiet(() => T.viaDevices(devs, a.live, a.main.withFrames, (map) => T.measureDevices(devs, (sc) => a.e.apiOf(sc, map || undefined), null)))
+      pre.e = a.e
+      const b = mk()
+      exp = await quiet(() => T.viaDevices(devs, b.live, b.main.withFrames, async (frames) => {
+        const out = []
+        for (const sc of devs) out.push(await b.devEx(sc, frames).exportShots('pdf', base.key, { fit: '', scope: 'all', pick: [], keys: null, states: false }))
+        return out
+      }))
+      exp.e = b.e
+      // 修之前：直接问睡着的那个尺寸要接口
+      const c = mk()
+      old = await quiet(() => T.measureDevices(devs, (sc) => c.e.apiOf(sc), null))
+    } finally { phone(false) }
+    const sleeper = devs[2]
+    check('signoff-43 #3 手机多尺寸预检：第 3 个尺寸睡着也在背后按它的尺寸挂上量到（3/3，没有 not loaded）；挂着的 2 个照用前台的',
+      pre.r.length === 3 && pre.r.every((m) => !m.failed) && !pre.logs.some((l) => /not loaded/.test(l)) &&
+      JSON.stringify(pre.e.mounts) === JSON.stringify([{ key: sleeper.key, size: sleeper.size }]) && pre.e.backs[0]?.batchSize === 1 && pre.e.backs[0]?.perPage === true && pre.e.backs.at(-1) === null &&
+      JSON.stringify(pre.e.calls) === JSON.stringify(['measure:a.html@390x844:live', 'measure:a.html@820x1180:live', 'measure:a.html@1440x900:ghost']),
+      JSON.stringify({ r: pre.r, logs: pre.logs, mounts: pre.e.mounts, calls: pre.e.calls }))
+    check('signoff-43 #3 手机多尺寸导出：3 个尺寸都截到（睡着的在背后挂，导出器里不再另排一次背后挂、不死锁），没有 not loaded',
+      exp.r.length === 3 && JSON.stringify(exp.e.calls) === JSON.stringify(['capture:a.html@390x844:live', 'capture:a.html@820x1180:live', 'capture:a.html@1440x900:ghost']) &&
+      !exp.logs.some((l) => /not loaded/.test(l)) && exp.e.backs.filter(Boolean).every((b) => b.n === 1 && b.batchSize === 1) && exp.e.backs.at(-1) === null,
+      JSON.stringify({ calls: exp.e.calls, logs: exp.logs, backs: exp.e.backs }))
+    check('signoff-43 #3 修之前的走法（直接问睡着的尺寸）确实 not loaded：测试能抓到这个回归',
+      old.r.filter((m) => m.failed).length === 1 && old.logs.some((l) => /not loaded/.test(l)))
+    // 都挂着：不在背后挂，map 给 null（用前台的）
+    let allLive = null
+    const e4 = mkEnv({ liveMax: 24, live: devs })
+    await T.viaDevices(devs, (sc) => e4.apis.has(sc.key), T.makeExporter({ ...e4.ctx, shown: [base], every: [base], canvas: true, focus: 'a.html', sel: 'a.html' }).withFrames, (map) => { allLive = map; return null })
+    check('signoff-43 #3 多尺寸都挂着（电脑上）：照旧直接用前台的，不在背后另挂',
+      allLive === null && e4.backs.length === 0 && e4.mounts.length === 0)
+    check('signoff-43 #3 接线：deviceExporter 带上外面那次的 map；导出（PDF/PPT 和图片）、导出面板预检都走 deviceFrames；背后那层按尺寸自己的 size 挂',
+      src.includes('function deviceExporter(sc, collectResult = false, frames = null)') && src.includes("apiOf: (_page, map) => apiOf(sc, map || frames || undefined), suffix: '-' + sc.device") &&
+      src.includes('const deviceFrames = (fn) => viaDevices(operationScreens, (sc) => apis.current.has(ik(sc)), withFrames, fn)') &&
+      src.includes('await deviceFrames(async (frames) => { for (const sc of operationScreens) if ((await run(sc, frames))?.path) ok++ })') &&
+      src.includes('await deviceExporter(sc, false, frames).exportShots(mode, curScreen.key,') &&
+      src.includes('if (inMulti) return deviceFrames((map) => measureDevices(operationScreens, (sc) => apiOf(sc, map || undefined), tok))') &&
+      !src.includes('Promise.all(operationScreens.map(async sc => (await apiOf(sc)).measure()))') &&
+      src.includes('const [width, height] = sc.device && Array.isArray(sc.size) ? sc.size : backFrames.perPage ?') &&
+      src.includes('if (x.frames) return fn(x.frames, 1)'))
+  }
+  // ── issue #50：第三方宿主（如 DS Bot）CSP frame-src 拦住本机 127.0.0.1 预览帧 → 秒级识别 +「在浏览器里打开」兜底 ──
+  {
+    const target = 'http://127.0.0.1:57406/index.html?v=1'
+    check('#50 safeExternalHref：只放行 http/https，拒 javascript:/data:/blob:/非法地址',
+      T.safeExternalHref(target) === target &&
+      T.safeExternalHref('https://example.com/a') === 'https://example.com/a' &&
+      T.safeExternalHref('javascript:alert(1)') === '' &&
+      T.safeExternalHref('data:text/html,hi') === '' &&
+      T.safeExternalHref('blob:http://127.0.0.1:57406/x') === '' &&
+      T.safeExternalHref('') === '' &&
+      T.safeExternalHref(null) === '')
+    check('#50 cspFrameBlocked：命中 Chromium 截断的纯 origin 和完整 URL，仅认 frame-src / child-src',
+      T.cspFrameBlocked({ effectiveDirective: 'frame-src', blockedURI: 'http://127.0.0.1:57406', disposition: 'enforce' }, target) === true &&
+      T.cspFrameBlocked({ effectiveDirective: 'frame-src', blockedURI: 'http://127.0.0.1:57406/other.html', disposition: 'enforce' }, target) === true &&
+      T.cspFrameBlocked({ violatedDirective: 'child-src \'self\'', blockedURI: 'http://127.0.0.1:57406', disposition: 'enforce' }, target) === true)
+    check('#50 cspFrameBlocked：忽略 report-only、default-src 与非 frame 指令、不同端口/源与非 http(s) URI',
+      T.cspFrameBlocked({ effectiveDirective: 'frame-src', blockedURI: 'http://127.0.0.1:57406', disposition: 'report' }, target) === false &&
+      T.cspFrameBlocked({ effectiveDirective: 'default-src', blockedURI: 'http://127.0.0.1:57406', disposition: 'enforce' }, target) === false &&
+      T.cspFrameBlocked({ effectiveDirective: 'img-src', blockedURI: 'http://127.0.0.1:57406', disposition: 'enforce' }, target) === false &&
+      T.cspFrameBlocked({ effectiveDirective: 'script-src', blockedURI: 'http://127.0.0.1:57406', disposition: 'enforce' }, target) === false &&
+      T.cspFrameBlocked({ effectiveDirective: 'frame-src', blockedURI: 'http://127.0.0.1:57407', disposition: 'enforce' }, target) === false &&
+      T.cspFrameBlocked({ effectiveDirective: 'frame-src', blockedURI: 'https://evil.example', disposition: 'enforce' }, target) === false &&
+      T.cspFrameBlocked({ effectiveDirective: 'frame-src', blockedURI: 'inline', disposition: 'enforce' }, target) === false &&
+      T.cspFrameBlocked({ effectiveDirective: 'frame-src', blockedURI: 'http://127.0.0.1:57406', disposition: 'enforce' }, 'javascript:void(0)') === false)
+    check('#50 双语文案、CSS 与 Screen 接线完整：监听 securitypolicyviolation 早于首帧挂载，拦截后阻断 onFrameLoad 1.6s 覆盖，CSP/超时均提供浏览器打开',
+      typeof T.ZH.scrFailCspT === 'string' && typeof T.ZH.scrFailCsp === 'string' && T.ZH.scrFailCsp.includes('{file}') &&
+      typeof T.EN.scrFailCspT === 'string' && typeof T.EN.scrFailCsp === 'string' && T.EN.scrFailCsp.includes('{file}') &&
+      src.includes("document.addEventListener('securitypolicyviolation', onCsp)") &&
+      src.includes('!L.blocked.has(id) && !L.readied.has(id)') &&
+      src.includes("fail.err === 'csp' && openHref") &&
+      src.includes("fail.err === 'timeout' && openHref") &&
+      src.includes('.ddp .ddp-fail .dd-bt{') && /\.ddp \.ddp-fail \.dd-bt\{[^}]*text-decoration:none/.test(src))
+
+    // Screen 行为级闭环：拦截 → 出错卡（含外链和重试）→ 1.6s onLoad 不覆盖 → 无关 iframe 不误伤 → 重试清错卡 → 迟到 ready 恢复 → 已有帧重载被拦截保旧画面
+    const docListeners = new Map()
+    const winListeners = new Map()
+    const origDoc = globalThis.document
+    const origAddWin = globalThis.window.addEventListener
+    const origRmWin = globalThis.window.removeEventListener
+    const origSetT = globalThis.setTimeout
+    const origClrT = globalThis.clearTimeout
+    const timers = new Map()
+    let tSeq = 1
+    globalThis.setTimeout = (fn, ms) => { const id = tSeq++; timers.set(id, { fn, ms }); return id }
+    globalThis.clearTimeout = (id) => { timers.delete(id) }
+    globalThis.document = {
+      addEventListener: (ev, fn) => { if (!docListeners.has(ev)) docListeners.set(ev, new Set()); docListeners.get(ev).add(fn) },
+      removeEventListener: (ev, fn) => { docListeners.get(ev)?.delete(fn) },
+    }
+    globalThis.window.addEventListener = (ev, fn) => { if (!winListeners.has(ev)) winListeners.set(ev, new Set()); winListeners.get(ev).add(fn) }
+    globalThis.window.removeEventListener = (ev, fn) => { winListeners.get(ev)?.delete(fn) }
+    const emitDoc = (ev, payload) => { for (const fn of [...(docListeners.get(ev) || [])]) fn(payload) }
+    const emitWin = (ev, payload) => { for (const fn of [...(winListeners.get(ev) || [])]) fn(payload) }
+    const runTimers = (maxMs) => {
+      for (const [id, t] of [...timers]) if (t.ms <= maxMs) { timers.delete(id); t.fn() }
+    }
+    const walk = (n, fn) => {
+      if (!n) return
+      if (Array.isArray(n)) { for (const x of n) walk(x, fn); return }
+      if (typeof n === 'object') { fn(n); walk(n.children, fn) }
+    }
+    const prevRefs = keptRefs, prevAt = keptAt, prevHook = hookRun, prevFx = fxRun
+    const refs = [], states = [], fx = { deps: [], at: 0, queue: [] }, cleanups = []
+    const makeFrameEl = (s) => ({ tagName: 'IFRAME', getAttribute: (k) => (k === 'src' ? s : null), hasAttribute: () => false, contentWindow: { postMessage() {} } })
+    const frameEls = new Map()
+    const renderScreen = (props) => {
+      keptRefs = refs; keptAt = 0
+      hookRun = { states, at: 0 }
+      fxRun = fx; fx.at = 0; fx.queue = []
+      const tree = T.Screen(props)
+      keptRefs = prevRefs; keptAt = prevAt; hookRun = prevHook; fxRun = prevFx
+      walk(tree, (el) => {
+        if (el.type === 'iframe' && typeof el.props.ref === 'function') {
+          if (!frameEls.has(el.props.key)) frameEls.set(el.props.key, makeFrameEl(el.props.src))
+          el.props.ref(frameEls.get(el.props.key))
+        }
+      })
+      for (const fn of fx.queue) { const c = fn(); if (typeof c === 'function') cleanups.push(c) }
+      return tree
+    }
+    try {
+      const zhT = T.makeT({})
+      const baseProps = { src: target, label: 'home.html', zoom: 1, reloadSeq: 0, t: zhT }
+      renderScreen(baseProps)
+      runTimers(0) // 触发首帧 load(null)
+      let tree = renderScreen(baseProps)
+      const firstIframes = []
+      walk(tree, (el) => { if (el.type === 'iframe') firstIframes.push(el) })
+      // 1) 无关的另一张 IFRAME target 不得误伤当前帧
+      emitDoc('securitypolicyviolation', { effectiveDirective: 'frame-src', blockedURI: 'http://127.0.0.1:57406', disposition: 'enforce', target: makeFrameEl(target) })
+      tree = renderScreen(baseProps)
+      let failCard = null
+      walk(tree, (el) => { if (el.props?.className === 'ddp-fail') failCard = el })
+      check('#50 行为：无关 IFRAME target 的 CSP 事件不会误标当前加载帧', firstIframes.length === 1 && !failCard)
+
+      // 2) 真实 Chromium 样式（target 为 document，blockedURI 为纯 origin）命中当前已挂载帧 → 秒出 CSP 错卡
+      emitDoc('securitypolicyviolation', { effectiveDirective: 'frame-src', blockedURI: 'http://127.0.0.1:57406', disposition: 'enforce', target: globalThis.document })
+      tree = renderScreen(baseProps)
+      let linkEl = null, retryBtn = null
+      failCard = null
+      walk(tree, (el) => {
+        if (el.props?.className === 'ddp-fail') failCard = el
+        if (el.type === 'a' && el.props?.className === 'dd-bt') linkEl = el
+        if (el.type === 'button' && el.props?.className === 'lk') retryBtn = el
+      })
+      // 模拟紧接着触发的 onLoad，等 1.6s 兜底也不得覆盖错卡
+      firstIframes[0].props.onLoad()
+      runTimers(2000)
+      tree = renderScreen(baseProps)
+      let failAfterLoad = null
+      walk(tree, (el) => { if (el.props?.className === 'ddp-fail') failAfterLoad = el })
+      check('#50 行为：命中 CSP 后秒出「当前客户端拦住了预览」与「在浏览器里打开」链接，且 1.6s onLoad 兜底不会把错卡覆盖成空白页',
+        !!failCard && !!failAfterLoad && linkEl?.props?.href === target && linkEl?.props?.target === '_blank' && !!retryBtn)
+
+      // 3) 点「重试」清掉错卡并挂起新帧，若新帧发出真实 ready 则正常 swap 显示
+      retryBtn.props.onClick()
+      tree = renderScreen(baseProps)
+      let failAfterRetry = null
+      const retryIframes = []
+      walk(tree, (el) => {
+        if (el.props?.className === 'ddp-fail') failAfterRetry = el
+        if (el.type === 'iframe') retryIframes.push(el)
+      })
+      const secondEl = frameEls.get(retryIframes[0]?.props?.key)
+      emitWin('message', { origin: 'http://127.0.0.1:57406', source: secondEl?.contentWindow, data: { dshDesign: 1, type: 'ready' } })
+      tree = renderScreen(baseProps)
+      let curIframe = null
+      walk(tree, (el) => { if (el.type === 'iframe' && /\bcur\b/.test(el.props?.className || '')) curIframe = el })
+      check('#50 行为：点重试清错卡并挂新帧，新帧发 ready 后正常进入 cur 显示', !failAfterRetry && retryIframes.length === 1 && !!curIframe)
+
+      // 4) 已有正常画面（cur > 0）后触发重载，新帧遇 CSP 拦截 → 保住原画面不白屏，且移除失败新帧
+      const reloadProps = { ...baseProps, reloadSeq: 1 }
+      renderScreen(reloadProps)
+      runTimers(450) // 400ms snapshot 兜底发起 load(null, true)
+      tree = renderScreen(reloadProps)
+      const framesDuringReload = []
+      walk(tree, (el) => { if (el.type === 'iframe') framesDuringReload.push(el) })
+      const newest = framesDuringReload.at(-1)
+      emitDoc('securitypolicyviolation', { effectiveDirective: 'frame-src', blockedURI: 'http://127.0.0.1:57406', disposition: 'enforce', target: globalThis.document })
+      newest?.props?.onLoad?.()
+      runTimers(2000)
+      tree = renderScreen(reloadProps)
+      const framesAfterReloadCsp = []
+      walk(tree, (el) => { if (el.type === 'iframe') framesAfterReloadCsp.push(el) })
+      check('#50 行为：已有正常帧后台重载遇 CSP 拦截，保住原 cur 帧且 1.6s onLoad 不把空白新帧换上来',
+        framesDuringReload.length === 2 && framesAfterReloadCsp.length === 1 && framesAfterReloadCsp[0].props.key === curIframe.props.key && /\bcur\b/.test(framesAfterReloadCsp[0].props.className))
+    } finally {
+      for (const c of cleanups) try { c() } catch {}
+      globalThis.document = origDoc
+      globalThis.window.addEventListener = origAddWin
+      globalThis.window.removeEventListener = origRmWin
+      globalThis.setTimeout = origSetT
+      globalThis.clearTimeout = origClrT
+    }
+  }
 }
 
 console.log(`\n${pass} 通过，${fail} 失败`)

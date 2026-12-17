@@ -3,7 +3,7 @@
  *   node test/test-skill.mjs
  *
  * 技能文件都在、提到的参考文件都有；提供者交出来的东西过得了 DSH 技能服务的校验；
- * 技能分两层：SKILL.md 是每次都发的精简总控（不超过 7000 字符），细则在 references/ 里按需读——
+ * 技能分两层：SKILL.md 是每次都发的精简总控（不超过 4000 字符），细则在 references/ 里按需读——
  *   每一篇都从 SKILL.md 找得到、互相提到的不断链、写到「读某篇的某一节」的那一节真的在；
  * 技能那行（DSH 有技能服务时）把提供者挂上；工具那行挂 preview_page 和 check_design，工作台没开时说清楚；
  * check_design 经轮询（checkReq）交给右侧栏、右侧栏 POST /api/check 交回来，右侧栏没开就超时说明；
@@ -39,7 +39,7 @@ const body = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8')
 check('SKILL.md 在', body.length > 1000)
 check('技能覆盖六种工作台标签，加入对话后等用户发送',
   ['〔新设计〕', '〔模板参考〕', '〔用设计系统新建〕', '〔换风格补齐〕', '〔抽组件〕', '〔组件 名称〕'].every(tag => body.includes('- ' + tag))
-  && body.includes('发送后才处理'))
+  && body.includes('发出后才处理'))
 const refs = [...new Set(body.match(/references\/[\w-]+\.md/g) || [])]
 check('提到的参考文件都在', refs.length >= 5 && refs.every((r) => fs.existsSync(path.join(dir, r))), refs.join(','))
 
@@ -47,7 +47,7 @@ check('提到的参考文件都在', refs.length >= 5 && refs.every((r) => fs.ex
 const refDir = path.join(dir, 'references')
 const refFiles = fs.readdirSync(refDir).filter((f) => f.endsWith('.md'))
 const refText = Object.fromEntries(refFiles.map((f) => [f, fs.readFileSync(path.join(refDir, f), 'utf8')]))
-check('SKILL.md 是精简的总控（不超过 7000 字符）', body.length <= 7000, String(body.length))
+check('SKILL.md 是精简的总控（不超过 4000 字符）', body.length <= 4000, String(body.length))
 check('SKILL.md 末尾不留空行（载入时后面还要接设计系统那一节）', /\n$/.test(body) && !/\n\n$/.test(body))
 const orphans = refFiles.filter((f) => !body.includes('references/' + f))
 check('references/ 里每一篇都从 SKILL.md 找得到（没有孤儿文档）', refFiles.length >= 20 && orphans.length === 0, orphans.join(','))
@@ -65,12 +65,20 @@ const dangling = [
 check('写到「读某篇的某一节」的，那一节真的在', dangling.length === 0, JSON.stringify(dangling))
 check('工具结果里让模型去查的还在：技能里有「自查」清单、「调节滑块」',
   /^## 自查/m.test(body) && body.includes('调节滑块'))
-check('设计功底在 craft.md：原则、中文排版、别有「AI 味」、风格卡',
-  ['## 设计原则', '## 中文排版', '## 别有「AI 味」', '## 风格卡', '## 自查清单', 'tabular-nums', '运动能量'].every((x) => refText['craft.md'].includes(x)))
-check('低频流程在 workflow-extra.md：三个方向、适配设备、配图字体、手改、滑块、项目规矩、标记大全、检查修法、分享、转成代码、改现有项目、原生小程序写回',
-  ['## 新做设计', '## 适配设备', '## 配图与字体', '## 用户在工作台里手改过', '## 调节滑块', '## `rules.md`', '标记大全', '## 改检查出来的问题', '## 准备分享', '## 转成代码', '## 改现有的前端项目', '## 原生小程序', 'home-a.html', '`framework` 填 `same`'].every((x) => refText['workflow-extra.md'].includes(x)))
-check('Home Assistant 参考：主题变量、卡片、sections 网格、实体状态色',
-  ['--primary-color', 'ha-card', 'Sections', '--state-'].every((x) => refText['homeassistant.md'].includes(x)))
+check('设计功底在 craft.md：原则、中英排版、别有「AI 味」、风格卡',
+  ['## 设计原则与做工', '## 中英排版', '## 别有「AI 味」', '## 风格卡', '## 自查清单', 'tabular-nums', '运动能量'].every((x) => refText['craft.md'].includes(x)))
+check('新设计默认直接完成，三方向与风格卡都可选',
+  ['直接开做', '3 行「设计主张」', '1–2 个问题', '仅用户明确要对比方案', '`pick_style` 仅作可选', '禁沿用占位色', '十个行业'].every((x) => body.includes(x)) &&
+  refText['workflow-extra.md'].includes('可选探索模式'))
+check('材质与动效技法从总控和做工页都可达，包含五套案例与减弱动效处理',
+  [body, refText['craft.md']].every((s) => s.includes('references/techniques.md')) &&
+  ['paceslip', 'miwen-vinyl', 'cardfolio', 'mochi-lingo', 'ios-sky', 'stroke-dashoffset', 'animation-timeline', '@property', 'perspective', '@view-transition', 'backdrop-filter', 'prefers-reduced-motion'].every((x) => refText['techniques.md']?.includes(x)) &&
+  refText['craft.md'].includes('opacity: 0'))
+check('低频流程在 workflow-extra.md：新做设计、适配设备、页面状态、配图字体、滑块、项目规矩、标记大全、转成代码、改现有项目与原生小程序',
+  ['## 新做设计', '## 适配设备', '## 页面状态', '## 配图与字体取舍', '## 调节滑块与 `rules.md`', '## 标记大全', '## 转成代码', '## 改现有的前端项目与原生小程序', 'home-a.html', '`framework` 填 `same`'].every((x) => refText['workflow-extra.md'].includes(x)))
+check('Home Assistant 参考与 tokens-ha.css：主题变量、卡片、sections 网格、实体状态色',
+  ['tokens-ha.css', 'ha-card', 'Sections', '--state-'].every((x) => refText['homeassistant.md'].includes(x)) &&
+  ['--primary-color', '--state-active-color'].every((x) => fs.readFileSync(path.join(dir, 'tokens-ha.css'), 'utf8').includes(x)))
 {
   const app = fs.readFileSync(path.join(dir, 'references', 'app.md'), 'utf8')
   const devices = [['标准手机', '390×844'], ['大折叠内屏', '884×1104'], ['平板竖屏', '820×1180']]
@@ -80,13 +88,21 @@ check('Home Assistant 参考：主题变量、卡片、sections 网格、实体�
     app.includes('look_design') && app.includes('check_design'))
 }
 check('六种类型都讲到', ['web', 'app', 'tablet', 'poster', 'slides', 'email'].every((k) => body.includes('`' + k + '`')))
-check('起手的设计变量模板在', /--color-primary/.test(fs.readFileSync(path.join(dir, 'tokens.css'), 'utf8')))
+{
+  const css = fs.readFileSync(path.join(dir, 'tokens.css'), 'utf8')
+  const [light, dark = ''] = css.split('[data-theme="dark"] {')
+  check('起手色为中性占位，要求按产品重写，保留暗色与减弱动效（深色主色配白字不撞白）',
+    light.includes('不要沿用占位值') && ['--color-bg: #FAFAF9', '--color-surface: #FFFFFF', '--color-surface-2: #F4F4F5',
+      '--color-text: #18181B', '--color-muted: #52525B', '--color-line: #E4E4E7', '--color-primary: #2563EB', '--color-accent: #0D9488'].every((x) => light.includes(x)) &&
+    ['--color-bg: #111113', '--color-surface: #18181B', '--color-surface-2: #27272A', '--color-primary: #2563EB', '--color-primary-ink: #FFFFFF', 'prefers-reduced-motion: reduce'].every((x) => dark.includes(x)))
+}
 check('图表：类型表里有 diagram，指向细则；diagram.css 在、四种图都有、没有脚本', body.includes('`diagram`') && body.includes('references/diagram.md') && (() => { const css = fs.readFileSync(path.join(dir, 'diagram.css'), 'utf8'); return ['.mm-root', '.tr-row', '.rm-bar', '.ar-layer'].every((x) => css.includes(x)) && !/<script|javascript:|@import|url\(/i.test(css) })())
 {
   const md = fs.readFileSync(path.join(dir, 'references', 'diagram.md'), 'utf8')
+  const fx = fs.readFileSync(path.join(dir, 'references', 'diagram-fx.md'), 'utf8')
   const css = fs.readFileSync(path.join(dir, 'diagram.css'), 'utf8')
-  check('图表细则：申报书炫酷样式（fx-*）有部件表和骨架，diagram.css 里都有这些部件、颜色走 tokens', ['## 申报书炫酷样式', 'fx-page', 'fx-rail', 'fx-flow', 'fx-loop', '--color-primary'].every((x) => md.includes(x)) && ['.fx-page', '.fx-title', '.fx-panel', '.fx-rail', '.fx-band', '.fx-tag', '.fx-slab', '.fx-item', '.fx-arrow', '.fx-loop', '.fx-ribbon', '.fx-core', '.fx-flow', '.fx-warm', '.fx-cool'].every((x) => css.includes(x)) && /--fx-1: var\(--color-primary/.test(css))
-  check('图表细则：先列逻辑骨架请用户确认、版块之间要有关系（带关系词的箭头、对齐成栏、编号对应）、照参考图画、字号按画幅定；diagram.css 有 dg-link、字号乘 --dg-scale', ['## 先理逻辑，确认了再画', '逻辑骨架', '（推测）', '## 版块之间要有关系', '## 照参考图画', '## 字号', 'dg-links', '画幅宽 ÷ 70'].every((x) => md.includes(x)) && body.includes('先列「逻辑骨架」请用户确认再画') && ['.dg-link', '.dg-links', '.dg-link.up', '.dg-link.two'].every((x) => css.includes(x)) && !/font(-size)?: [^;]*\d+px;/.test(css.replace(/calc\([^;]*var\(--dg-scale, 1\.25\)\)/g, '')))
+  check('图表细则：申报书炫酷样式（fx-*）按需拆至 diagram-fx.md，diagram.css 部件齐备且走 tokens', ['## 申报书炫酷样式', 'references/diagram-fx.md'].every((x) => md.includes(x)) && ['fx-page', 'fx-rail', 'fx-flow', 'fx-loop', '--color-primary'].every((x) => fx.includes(x)) && ['.fx-page', '.fx-title', '.fx-panel', '.fx-rail', '.fx-band', '.fx-tag', '.fx-slab', '.fx-item', '.fx-arrow', '.fx-loop', '.fx-ribbon', '.fx-core', '.fx-flow', '.fx-warm', '.fx-cool'].every((x) => css.includes(x)) && /--fx-1: var\(--color-primary/.test(css))
+  check('图表细则：先理逻辑骨架请用户确认、版块之间要有关系、照参考图画、字号按画幅定；diagram.css 有 dg-link、字号乘 --dg-scale', ['## 先理逻辑，确认了再画', '逻辑骨架', '（推测）', '## 版块之间要有关系', '## 照参考图画', '## 字号', 'dg-links', '画幅宽 ÷ 70'].every((x) => md.includes(x)) && body.includes('先列「逻辑骨架」请用户确认') && ['.dg-link', '.dg-links', '.dg-link.up', '.dg-link.two'].every((x) => css.includes(x)) && !/font(-size)?: [^;]*\d+px;/.test(css.replace(/calc\([^;]*var\(--dg-scale, 1\.25\)\)/g, '')))
 }
 
 // 按 DSH 技能服务（dsh-skill）的校验规则过一遍
@@ -120,7 +136,12 @@ check('工作台本体不再自己挂技能（交给技能那行）', mounted.le
 // 工具那行：挂 preview_page；工作台关着时调用会说清楚
 const tools = []
 toolRow.apply({ tools: { register: (t) => tools.push(t) } })
-check('工具那行挂上 preview_page、check_design、look_design、extract_design_system、handoff_design、compare_design、find_photos、find_icons、use_icons、use_fonts、pick_style、save_frame', tools.map((x) => x.name).join() === 'preview_page,read_design_changes,check_design,look_design,extract_design_system,handoff_design,compare_design,find_photos,find_icons,use_icons,use_fonts,pick_style,save_frame' && tools[0].parameters.required.includes('target') && tools.find(x => x.name === 'extract_design_system').parameters.required.includes('sources') && tools.find(x => x.name === 'compare_design').parameters.required.includes('url'))
+check('工具那行挂上 preview_page、check_design、look_design、extract_design_system、handoff_design、compare_design、find_photos、find_icons、use_icons、find_components、use_fonts、pick_style、save_frame', tools.map((x) => x.name).join() === 'preview_page,read_design_changes,check_design,look_design,extract_design_system,handoff_design,compare_design,find_photos,find_icons,use_icons,find_components,use_fonts,pick_style,save_frame' && tools[0].parameters.required.includes('target') && tools.find(x => x.name === 'extract_design_system').parameters.required.includes('sources') && tools.find(x => x.name === 'compare_design').parameters.required.includes('url'))
+check('find_components 已挂接：name、参数与执行', (() => {
+  const t = tools.find((x) => x.name === 'find_components')
+  return !!t && ['query', 'category', 'needs', 'id', 'count'].every((k) => k in (t.parameters.properties || {})) && /tokens\.css/.test(t.description)
+})())
+{ const t = tools.find((x) => x.name === 'find_components'); const hit = await t.execute({ query: '旋钮', count: 3 }); check('find_components：搜索命中旋钮', /dial-knob/.test(hit.text) && /id 再次调用 find_components/.test(hit.text), hit.text); const full = await t.execute({ id: 'dial-knob' }); check('find_components：按 id 取精简源码', /```html/.test(full.text) && /```css/.test(full.text) && /```js/.test(full.text) && !/<style data-stage>/.test(full.text) && !/<script data-stage>/.test(full.text) && /接入要点/.test(full.text)) }
 const saved = studio.tracker
 studio.tracker = null
 let msg = ''
@@ -199,6 +220,47 @@ studio.tracker = saved
     } finally { studio.check = real; studio.tracker = realTracker }
   })()
   check('check_design：右侧栏开着但预览没回应 → 到点说清楚没量成', /没回应/.test(noReply.text), noReply.text)
+  const openTimeout = await (async () => {
+    const real = studio.check
+    studio.check = (sid) => real(sid, 80)
+    studio.tracker = { snapshot: () => ({ url: 'http://127.0.0.1:9/home.html' }) }
+    try {
+      const p = checkTool.execute({}, { agent: { session: { id: 'sOpenTo' } } })
+      const st = await call('state', 'GET', '/dsh-design-studio/api/state?session=sOpenTo')
+      check('check_design (#44)：侧栏轮询已拿到 checkReq', typeof st.body.checkReq === 'string' && st.body.checkReq.length > 0)
+      return await p
+    } finally { studio.check = real; studio.tracker = realTracker }
+  })()
+  check('check_design (#44)：侧栏开着但 30 秒超时没收到回传 → 明确提示开着但超时，不再误报「没开着」',
+    /开着/.test(openTimeout.text) && /30 秒内没收到量测结果/.test(openTimeout.text) && !/没开着/.test(openTimeout.text), openTimeout.text)
+  const closedWithToolbarPoll = await (async () => {
+    const real = studio.check
+    studio.check = (sid) => real(sid, 80)
+    studio.tracker = { snapshot: () => ({ url: 'http://127.0.0.1:9/home.html' }) }
+    try {
+      const p = checkTool.execute({}, { agent: { session: { id: 'sClosedBar' } } })
+      const st = await call('state', 'GET', '/dsh-design-studio/api/state?session=sClosedBar&panel=0')
+      check('check_design (#44)：侧栏未开仅顶栏/开关轮询（panel=0）不下发 checkReq', st.body.checkReq === undefined)
+      return await p
+    } finally { studio.check = real; studio.tracker = realTracker }
+  })()
+  check('check_design (#44)：侧栏未开但顶栏/开关在轮询（panel=0）→ 仍准确提示「没开着」', /没开着/.test(closedWithToolbarPoll.text), closedWithToolbarPoll.text)
+  // 单侧栏收起立即清掉它的 cid 心跳（不等 12 秒 TTL），同会话另一个仍开着的侧栏不受影响
+  await call('state', 'GET', '/dsh-design-studio/api/state?session=sCid&panel=1&cid=winA')
+  await call('state', 'GET', '/dsh-design-studio/api/state?session=sCid&panel=1&cid=winB')
+  await call('state', 'GET', '/dsh-design-studio/api/state?session=sCid&panel=0&cid=winA')
+  const stillB = await studio.check('sCid', 50)
+  await call('state', 'GET', '/dsh-design-studio/api/state?session=sCid&panel=0&cid=winB')
+  const bothClosed = await studio.check('sCid', 50)
+  check('check_design (#44)：按 cid 独立维护心跳——关掉 A 窗口时 B 仍在线，两窗都关掉后立刻判离线（不等 12 秒）',
+    stillB?.timedOut === true && bothClosed === null, JSON.stringify({ stillB, bothClosed }))
+  // look_design 已排队但唯一在线侧栏收起（panel=0）时立即结算，不等 60 秒超时
+  await call('state', 'GET', '/dsh-design-studio/api/state?session=sLkClose&panel=1&cid=only1')
+  const tLk = Date.now()
+  const lkP = studio.look('sLkClose', { screens: ['a.html'] }, 10000)
+  await call('state', 'GET', '/dsh-design-studio/api/state?session=sLkClose&panel=0&cid=only1')
+  const lkRes = await lkP
+  check('look_design (#41/#44)：最后一个在线侧栏收起时立刻结算挂起截图，不等 60 秒超时', lkRes === null && Date.now() - tLk < 2000, JSON.stringify({ lkRes, dt: Date.now() - tLk }))
   // Current design and saved user settings travel with the next real model step.
   {
     const first = path.join(fakeHome, 'opened-a')
@@ -308,6 +370,102 @@ studio.tracker = saved
     live.length = 0
     fs.rmSync(hb, { recursive: true, force: true })
   }
+  // 会话级开关（issue #37）：按会话启停设计台工具、技能、预步骤通知和自动预览，重启可保留，归档时清理
+  {
+    const regTools = []
+    toolRow.apply({ tools: { register: (t, opts) => regTools.push({ t, opts }) } })
+    let skillInv = 0
+    const ac = new AbortController()
+    skillRow.apply({
+      logger: { warn: () => {} },
+      inject: (deps, fn) => {
+        if (deps.includes('skills')) fn({ skills: { registerProvider: (f) => f({ signal: ac.signal, invalidate: () => { skillInv++ } }) } })
+      },
+    })
+    const callRaw = (name, method, url, rawBody) => new Promise((resolve) => {
+      const req = Readable.from(rawBody !== undefined ? [Buffer.from(rawBody)] : [])
+      Object.assign(req, { method, url, headers: { host: '127.0.0.1:1' }, socket: { remoteAddress: '127.0.0.1' } })
+      const res = { headersSent: false, writeHead(code) { this.code = code; this.headersSent = true }, end(s) { resolve({ code: this.code, body: JSON.parse(s) }) } }
+      routes[name](req, res)
+    })
+    const stInit = await call('state', 'GET', '/dsh-design-studio/api/state?session=sTogA')
+    const badMethod = await callRaw('toggle', 'GET', '/dsh-design-studio/api/toggle')
+    const badJson = await callRaw('toggle', 'POST', '/dsh-design-studio/api/toggle', '{bad')
+    const badMissing = await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: '', enabled: false })
+    const badLong = await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: 'x'.repeat(300), enabled: false })
+    const badBool = await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: 'sTogA', enabled: 'false' })
+    const badNoBool = await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: 'sTogA' })
+    const offRes = await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: 'sTogA', enabled: false })
+    const stOff = await call('state', 'GET', '/dsh-design-studio/api/state?session=sTogA')
+    const stOther = await call('state', 'GET', '/dsh-design-studio/api/state?session=sTogB')
+    const scopeA = { scope: { session: { id: 'sTogA' } } }
+    const scopeB = { scope: { session: { id: 'sTogB' } } }
+    const listOff = await skillProvider.list(scopeA)
+    const getOff = await skillProvider.get(designSkill, scopeA)
+    const listOther = await skillProvider.list(scopeB)
+    const toolsOff = regTools.every(({ opts }) => opts?.when({ agent: { session: { id: 'sTogA' } } }) === false)
+    const toolsOther = regTools.every(({ opts }) => opts?.when({ agent: { session: { id: 'sTogB' } } }) === true)
+    let guardMsg = ''
+    try { await regTools[0].t.execute({ target: '/tmp/x.html' }, { agent: { session: { id: 'sTogA' } } }) } catch (e) { guardMsg = e.message }
+    // 关闭后 open / view / close 回包均保留 enabled: false，且 agent/pre-step 不注入设计台通知
+    const tmpDir = path.join(fakeHome, 'tog-design')
+    fs.mkdirSync(tmpDir)
+    fs.writeFileSync(path.join(tmpDir, 'home.html'), '<meta name="dsh-design" content="web"><title>测试A</title>')
+    fs.writeFileSync(path.join(tmpDir, 'detail.html'), '<meta name="dsh-design" content="web"><title>测试B</title>')
+    const openOff = await call('open', 'POST', '/x', { session: 'sTogA', target: tmpDir })
+    const viewOff = await call('view', 'POST', '/x', { session: 'sTogA', focus: 'detail.html' })
+    const userMsg = { id: 'uTog', role: 'user', source: { kind: 'user' }, content: '改首页' }
+    const preOff = await events['agent/pre-step']({ agent: { session: { id: 'sTogA' } } }, async () => ({ kind: 'enter', messages: [userMsg] }))
+    const closeOff = await call('close', 'POST', '/x', { session: 'sTogA' })
+    await call('open', 'POST', '/x', { session: 'sTogA', target: tmpDir })
+    // 持久化目录按会话独立文件记下了关闭的会话
+    const disabledDir = path.join(fakeHome, '.dsh', 'cache', 'dsh-design-studio-disabled')
+    const savedDisabled = fs.readdirSync(disabledDir).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(disabledDir, f), 'utf8')).id)
+    // 重新打开 → 工具、技能和通知恢复，且再次触发技能缓存失效
+    const onRes = await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: 'sTogA', enabled: true })
+    const listBack = await skillProvider.list(scopeA)
+    const toolsBack = regTools.every(({ opts }) => opts?.when({ agent: { session: { id: 'sTogA' } } }) === true)
+    const preOn = await events['agent/pre-step']({ agent: { session: { id: 'sTogA' } } }, async () => ({ kind: 'enter', messages: [userMsg] }))
+    // 写盘失败 → 返回 500。目录被普通文件占住时没有会话标记，仍沿用未标记会话的状态。
+    fs.rmSync(disabledDir, { recursive: true, force: true })
+    fs.writeFileSync(disabledDir, 'block') // 同名普通文件占坑导致 mkdir/write 必败
+    const invBeforeFail = skillInv
+    const failRes = await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: 'sPersistFail', enabled: false })
+    const blockedState = await call('state', 'GET', '/dsh-design-studio/api/state?session=sPersistFail')
+    const memAfterFail = studio.isEnabled('sPersistFail')
+    const invAfterFail = skillInv
+    fs.rmSync(disabledDir, { force: true }) // 恢复存储
+    const retryRes = await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: 'sPersistFail', enabled: false })
+    // 归档会话保留关闭记录，卸载技能提供者不再触发失效回调
+    await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: 'sTogArc', enabled: false })
+    events['workspace/session-archived']({ sessionId: 'sTogArc' })
+    const stArc = await call('state', 'GET', '/dsh-design-studio/api/state?session=sTogArc')
+    const invBeforeAbort = skillInv
+    ac.abort()
+    await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: 'sTogA', enabled: false })
+    await call('toggle', 'POST', '/dsh-design-studio/api/toggle', { session: 'sTogA', enabled: true })
+    check('会话级开关：校验方法与参数（非 POST 405，非法 JSON / 缺 session / 超长 / 非布尔 enabled 均返 400）',
+      badMethod.code === 405 && badJson.code === 400 && badMissing.code === 400 && badLong.code === 400 && badBool.code === 400 && badNoBool.code === 400,
+      JSON.stringify([badMethod.code, badJson.code, badMissing.code, badLong.code, badBool.code, badNoBool.code]))
+    check('会话级开关：未标记的旧会话开启，关闭只影响当前会话；open / view / close 回包均保留开关及来源',
+      stInit.body.enabled === true && stInit.body.enabledBy === 'implicit' && offRes.code === 200 && offRes.body.enabled === false &&
+      stOff.body.enabled === false && stOther.body.enabled === true && savedDisabled.includes('sTogA') && onRes.body.enabled === true &&
+      [offRes, onRes, stOff, openOff, viewOff, closeOff].every(r => r.body.enabledBy === 'manual') &&
+      openOff.body.enabled === false && viewOff.body.enabled === false && closeOff.body.enabled === false)
+    check('会话级开关：写盘失败返 500 且不改开关不刷缓存，恢复后重试成功',
+      failRes.code === 500 && failRes.body.ok === false && memAfterFail === true && invAfterFail === invBeforeFail &&
+      blockedState.code === 200 && blockedState.body.enabled && blockedState.body.enabledBy === 'implicit' &&
+      retryRes.code === 200 && retryRes.body.enabled === false,
+      JSON.stringify({ failRes, memAfterFail, enabledBy: blockedState.body.enabledBy, invBeforeFail, invAfterFail, retryRes }))
+    check('会话级开关：关闭后 14 个工具 when 返回 false、强行执行报错、ui-design 技能隐身并刷新缓存，其他会话不受影响',
+      regTools.length === 14 && toolsOff && toolsOther && /已关闭设计工作台/.test(guardMsg) &&
+      listOff.length === 0 && getOff === undefined && listOther.length === 1 && listBack.length === 1 && toolsBack && skillInv >= 3 && skillInv === invBeforeAbort)
+    check('会话级开关：关闭后 agent/pre-step 不注入设计上下文，重开恢复；会话归档保留开关',
+      preOff.messages.length === 1 && preOn.messages.length > 1 && stArc.body.enabled === false && stArc.body.enabledBy === 'manual')
+    const patchText = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cordis.patch.yml'), 'utf8')
+    check('触发词收紧：designSkill 与 SKILL.md 明确改已有前端项目或开关关闭时不启动设计台',
+      designSkill.description.includes('已有前端工程代码') && body.includes('修改开发好的前端'))
+  }
   studio.tracker = { snapshot: () => ({ url: 'http://127.0.0.1:9/home.html' }) }
   const t0 = Date.now()
   const waiting = checkTool.execute({}, exec)
@@ -317,6 +475,72 @@ studio.tracker = saved
   studio.tracker = realTracker
   check('check_design：插件停掉时等着的体检马上返回', Date.now() - t0 < 1000 && /没开着/.test(stopped.text) && studio.check === null, stopped.text)
   check('插件停掉时无头浏览器也收走', studio.browser === null)
+  // 模拟 DSH 冷重启：前一个实例完全停掉后再挂载新实例，确认从磁盘重载 sPersistFail 仍保持关闭
+  {
+    const routes2 = {}
+    const disposers2 = []
+    apply({
+      logger: { warn: () => {} },
+      effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers2.push(d) },
+      webServer: { register: (r) => { routes2[r.path.split('/').pop()] = r.handler; return () => {} }, getOrigin: () => 'http://127.0.0.1:1' },
+      tools: { register: () => {} },
+      on: () => {},
+      get: () => null,
+    })
+    const reloaded = await new Promise((resolve) => {
+      const req = Readable.from([])
+      Object.assign(req, { method: 'GET', url: '/dsh-design-studio/api/state?session=sPersistFail', headers: { host: '127.0.0.1:1' }, socket: { remoteAddress: '127.0.0.1' } })
+      const res = { headersSent: false, writeHead(code) { this.code = code; this.headersSent = true }, end(s) { resolve({ code: this.code, body: JSON.parse(s) }) } }
+      routes2.state(req, res)
+    })
+    const reloadSkill = await skillProvider.list({ scope: { session: { id: 'sPersistFail' } } })
+    // 多实例并发共享目录：两个实例分别关闭 sMultiA 和 sMultiB 互不覆盖，且 A 能更新 B 写入的独立标记文件
+    const routes3 = {}
+    const disposers3 = []
+    apply({
+      logger: { warn: () => {} },
+      effect: (fn) => { const d = fn(); if (typeof d === 'function') disposers3.push(d) },
+      webServer: { register: (r) => { routes3[r.path.split('/').pop()] = r.handler; return () => {} }, getOrigin: () => 'http://127.0.0.1:1' },
+      tools: { register: () => {} },
+      on: () => {},
+      get: () => null,
+    })
+    const postTo = (rt, body) => new Promise((resolve) => {
+      const req = Readable.from([Buffer.from(JSON.stringify(body))])
+      Object.assign(req, { method: 'POST', url: '/dsh-design-studio/api/toggle', headers: { host: '127.0.0.1:1' }, socket: { remoteAddress: '127.0.0.1' } })
+      const res = { headersSent: false, writeHead(code) { this.code = code; this.headersSent = true }, end(s) { resolve({ code: this.code, body: JSON.parse(s) }) } }
+      rt.toggle(req, res)
+    })
+    const [mA, mB] = await Promise.all([
+      postTo(routes2, { session: 'sMultiA', enabled: false }),
+      postTo(routes3, { session: 'sMultiB', enabled: false }),
+    ])
+    const getFrom = (rt, sid) => new Promise((resolve) => {
+      const req = Readable.from([])
+      Object.assign(req, { method: 'GET', url: '/dsh-design-studio/api/state?session=' + encodeURIComponent(sid), headers: { host: '127.0.0.1:1' }, socket: { remoteAddress: '127.0.0.1' } })
+      const res = { headersSent: false, writeHead(code) { this.code = code; this.headersSent = true }, end(s) { resolve({ code: this.code, body: JSON.parse(s) }) } }
+      rt.state(req, res)
+    })
+    // 实例 3 关闭 sMultiB 后，已运行的实例 2 实时读到 false；实例 2 开启 sMultiB 后，实例 3 实时读到 true
+    const crossOffSeenBy2 = (await getFrom(routes2, 'sMultiB')).body.enabled
+    const dd = path.join(fakeHome, '.dsh', 'cache', 'dsh-design-studio-disabled')
+    const bothSaved = fs.readdirSync(dd).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(dd, f), 'utf8')).id)
+    const multiOn = await postTo(routes2, { session: 'sMultiB', enabled: true })
+    const crossOnSeenBy3 = (await getFrom(routes3, 'sMultiB')).body.enabled
+    const afterDisk = fs.readdirSync(dd).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(dd, f), 'utf8')))
+    const restamp = studio.restampBlank
+    disposers2.forEach((d) => d())
+    const keptRestamp = studio.restampBlank === restamp
+    disposers3.forEach((d) => d())
+    check('会话级开关：卸载旧实例保留当前默认开关回调，卸载当前实例时清除',
+      typeof restamp === 'function' && keptRestamp && studio.restampBlank === null)
+    check('会话级开关：模拟重启冷重载后持久化生效，双实例并发关闭互不覆盖且跨实例实时读到最新状态',
+      reloaded.body.enabled === false && reloadSkill.length === 0 && mA.code === 200 && mB.code === 200 &&
+      crossOffSeenBy2 === false && bothSaved.includes('sMultiA') && bothSaved.includes('sMultiB') &&
+      multiOn.code === 200 && crossOnSeenBy3 === true && afterDisk.some(m => m.id === 'sMultiA' && m.enabled === false) &&
+      afterDisk.some(m => m.id === 'sMultiB' && m.enabled === true && !m.auto),
+      JSON.stringify({ reloaded: reloaded.body.enabled, reloadSkill, crossOffSeenBy2, bothSaved, multiOn, crossOnSeenBy3, afterDisk }))
+  }
 }
 
 // 自动打开预览那行：开着 +1，关掉还原
@@ -333,7 +557,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const patch = fs.readFileSync(path.join(root, 'cordis.patch.yml'), 'utf8').replace(/\r\n/g, '\n') // Windows 上签出可能是 CRLF
 const rowNames = [...patch.matchAll(/^\s+name: '?(dsh-design-studio[^'\s]*)'?$/gm)].map((m) => m[1])
 check('patch 里的几行都能从包里找到', rowNames.length >= 6 && rowNames.every((n) => n === 'dsh-design-studio' || pkg.exports['./' + n.split('/')[1]]), rowNames.join(','))
-for (const sub of ['auto', 'offline', 'annotations', 'tool', 'skill', 'preset']) {
+for (const sub of ['auto', 'default-on', 'offline', 'annotations', 'tool', 'skill', 'preset']) {
   const ok = ['zh', 'en'].every((l) => {
     const f = pkg.exports[`./${sub}/locale/*.json`]
     const meta = f && JSON.parse(fs.readFileSync(path.join(root, f.replace('*', l)), 'utf8')).meta
@@ -344,6 +568,7 @@ for (const sub of ['auto', 'offline', 'annotations', 'tool', 'skill', 'preset'])
 // 本 fork 去掉「设计模式」预设：它照抄标准模式的整套插件清单，DSH 一变就得跟着改，
 // 而我们只在默认模式里挂预览工具和设计技能。这里断言它确实不在，防止升级时被带回来。
 check('预设区段已移除（本 fork 定制）', !/- id: preset-design/.test(patch) && !/\n\s+id: design\n/.test(patch))
+
 const need = ['dsh-persona', 'dsh-tool-bash', 'dsh-tool-pwsh', 'dsh-tool-fs', 'dsh-tool-fs-search', 'dsh-skill-filesystem', 'dsh-tool-skill', 'dsh-plan-mode', 'dsh-compaction-basic', 'dsh-tool-subagent', 'dsh-tool-ask-user', 'dsh-tool-todo', 'dsh-tool-web']
 // 预设没了，标准模式的工具由 DSH 自己的模式提供；本插件不再列它们。
 check('不重复注册标准模式的工具', need.every((n) => !patch.includes(`'@deepseek-ai/${n}'`)))

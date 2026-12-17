@@ -12,7 +12,8 @@ import zlib from 'node:zlib'
 import { mock } from 'node:test'
 import { createMarket, verifyCatalog, vcmp, race, MarketError, STALE_MS, RETRY_MS } from '../lib/gallery/market.js'
 import { createMarketRoutes, installSystem, recordSystem } from '../lib/gallery/market-routes.js'
-import { packDesign } from '../lib/gallery/pack.js'
+import { createLibraryRoutes } from '../lib/gallery/routes.js'
+import { packDesign, zipOf } from '../lib/gallery/pack.js'
 import { checkPack } from '../lib/gallery/policy.js'
 import { createLibrary, PAST_MAX } from '../lib/works.js'
 import { createHistory } from '../lib/history.js'
@@ -79,8 +80,8 @@ const PV = '2026.1106.1'
 const shotJpg = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
 const thumbWebp = Buffer.from('RIFFxxxxWEBP')
 const media = (p, b) => ({ p, sha256: sha(b), size: b.length })
-const tplEntry = { id: 'alice__matcha', type: 'template', rev: 'abc1234def56', title: { zh: '抹茶时光' }, kind: 'app', style: 'fresh', license: 'CC0-1.0', author: { login: 'alice', id: 1 }, screens: [{ file: 'home.html', title: { zh: '首页' } }, { file: 'menu.html', title: { zh: '菜单' } }], files: list(tplFiles), digest: digest(tplFiles), pack: { v: PV, path: 'd/alice__matcha/abc1234def56/' }, shots: [media('_shots/home.jpg', shotJpg), '_shots/menu.jpg'], thumb: media('thumbs/alice__matcha.webp', thumbWebp), minPlugin: '0.11.0', updated: '2026-11-06T00:00:00Z', shareHash: 'ab'.repeat(16) }
-const sysEntry = { id: 'bob__bamboo', type: 'system', rev: 'fed9876abc12', title: sysManifest.title, license: 'CC0-1.0', author: { login: 'bob', id: 2 }, files: list(sysFiles), digest: digest(sysFiles), pack: { v: PV, path: 'd/bob__bamboo/fed9876abc12/' }, shareHash: 'NOT-HEX' }
+const tplEntry = { id: 'alice__matcha', type: 'template', rev: 'abc1234def56', title: { zh: '抹茶时光' }, kind: 'app', style: 'fresh', tier: 'S', license: 'CC0-1.0', author: { login: 'alice', id: 1 }, screens: [{ file: 'home.html', title: { zh: '首页' } }, { file: 'menu.html', title: { zh: '菜单' } }], files: list(tplFiles), digest: digest(tplFiles), pack: { v: PV, path: 'd/alice__matcha/abc1234def56/' }, shots: [media('_shots/home.jpg', shotJpg), '_shots/menu.jpg'], thumb: media('thumbs/alice__matcha.webp', thumbWebp), minPlugin: '0.11.0', updated: '2026-11-06T00:00:00Z', shareHash: 'ab'.repeat(16) }
+const sysEntry = { id: 'bob__bamboo', type: 'system', rev: 'fed9876abc12', title: sysManifest.title, tier: 'INVALID', license: 'CC0-1.0', author: { login: 'bob', id: 2 }, files: list(sysFiles), digest: digest(sysFiles), pack: { v: PV, path: 'd/bob__bamboo/fed9876abc12/' }, shareHash: 'NOT-HEX' }
 const styleEntry = { id: 'carol__mint', type: 'style', rev: '0123456789ab', title: { zh: '薄荷' }, style: { c: { bg: '#ffffff', surface: '#f4fbf8', text: '#10221b', muted: '#3f5a50', line: '#d6e7e0', primary: '#1f7a5c', accent: '#f2a541', on: '#ffffff', link: '#1f7a5c' }, head: 'SANS', w: 700, radius: 12, shadow: 'none' } }
 const tooNew = { ...tplEntry, id: 'dave__future', minPlugin: '9.0.0' }
 
@@ -143,6 +144,7 @@ let v = m.view()
 check('取到目录：模板 / 设计系统 / 风格各一条', v.designs.length === 1 && v.systems.length === 1 && v.styles.length === 1 && v.source === 'cache', JSON.stringify(v).slice(0, 200))
 check('要更新插件才能用的那条不显示', !v.designs.some((d) => d.id === 'dave__future'))
 check('分享指纹：对的带给界面（认「我分享的已上架」），乱写的当没有', v.designs[0].shareHash === 'ab'.repeat(16) && v.systems[0].shareHash === '')
+check('tier 透传：合法 S/A/B/archive 透传给界面，非法值丢弃', v.designs[0].tier === 'S' && v.systems[0].tier === undefined, JSON.stringify({ d: v.designs[0].tier, s: v.systems[0].tier }))
 check('封面：只收目录里有的 id', !!m.thumbFile('alice__matcha') && !fs.existsSync(path.join(cacheDir, 'catalog', 'thumbs', 'nobody__x.webp')))
 check('状态：serial 记到用户目录（不在缓存里）', JSON.parse(fs.readFileSync(path.join(stateDir, 'gallery-state.json'), 'utf8')).serial === 2026110601)
 
@@ -380,7 +382,9 @@ for (const [index, expected] of [[0, shotJpg], [1, Buffer.from('menu.html')]]) {
   await routes.mthumb({ method: 'GET', url: '/x?id=' + tplEntry.id + '&r=' + tplEntry.rev + '&i=' + index }, res)
   check('模板逐屏预览：' + (index ? '缺图时用实际页面生成缩略图' : '优先读取已校验的截图'), res.code === 200 && res.data?.equals(expected))
 }
-let r = await call('muse', { session: 's1', id: 'alice__matcha' })
+let r = await call('mstage', { id: 'alice__matcha' })
+check('mstage 模板也返回本地解包目录 dir（新建参考可离线读取）', r.code === 200 && r.body.id === 'alice__matcha' && typeof r.body.dir === 'string' && fs.existsSync(path.join(r.body.dir, 'home.html')), JSON.stringify(r.body))
+r = await call('muse', { session: 's1', id: 'alice__matcha' })
 check('用这个开始：落到会话目录下新文件夹，画布打开第一屏', r.code === 200 && r.body.dir === path.join(work, '抹茶时光') && target && target.file === path.join(r.body.dir, 'home.html'), JSON.stringify(r.body).slice(0, 200))
 const w = library.get(r.body.dir)
 check('用这个开始：登记成「市场来的」，带上来源', w && w.trust === 'market' && w.from.id === 'alice__matcha' && /github\.com\/OrderG-X\/dsh-design-gallery/.test(w.from.url))
@@ -466,6 +470,61 @@ check('用这个开始：没有的（或下架的）说「已下架」', r.code 
   check('跨类型同 id：装系统说「已下架」，不会拿到模板', r.code === 410 && r.body.error === 'gone', JSON.stringify([r.code, r.body]))
   cat = { v: '2026.1106.84', tgz: catalog({ serial: 2026110634 }) }
   await m.refresh()
+}
+// 作品库故障：三个入口都不能留下没有登记的设计，也不能把别人的旧目录删掉。
+{
+  const initial = fs.readFileSync(library.file)
+  const before = fs.readdirSync(work)
+  const calls = [
+    ['muse', { id: 'alice__matcha', session: 's1' }],
+    ['msystem', { id: 'bob__bamboo' }],
+    ['usezip', { session: 's1', data: zipOf(p).toString('base64') }],
+  ]
+  const { usezip } = createLibraryRoutes({ admit: () => true, readBody: async req => req.body,
+    json: (res, code, body) => Object.assign(res, { code, body }), tracker, library })
+  const { readFileSync, renameSync } = fs
+  for (const failure of ['preflight', 'register']) {
+    const fault = failure === 'preflight' ? mock.method(fs, 'readFileSync', (file, ...args) => {
+      if (file === library.file) throw Object.assign(Error('read'), { code: 'EIO' })
+      return readFileSync(file, ...args)
+    }) : mock.method(fs, 'renameSync', (src, dst) => {
+      if (dst === library.file) throw Object.assign(Error('save'), { code: 'ENOSPC' })
+      return renameSync(src, dst)
+    })
+    try {
+      for (const [api, body] of calls) {
+        const res = {}
+        await (api === 'usezip' ? usezip : routes[api])({ method: 'POST', body }, res)
+        check(api + '：' + failure + ' 失败，原索引和目录不动', res.code === 503 && res.body.error === 'worksUnavailable'
+          && initial.equals(readFileSync(library.file)) && JSON.stringify(before) === JSON.stringify(fs.readdirSync(work))
+          && (!fs.existsSync(sysDir) || !fs.readdirSync(sysDir).length), JSON.stringify(res.body))
+      }
+    } finally { fault.mock.restore() }
+  }
+  const root = fs.mkdtempSync(path.join(tmp, 'rollback-'))
+  const entry = { id: 'bob__demo', rev: 'v1' }
+  const opts = { name: 'Demo', library }
+  const dest = installSystem(root, entry, sysFiles, opts).real
+  fs.writeFileSync(path.join(dest, 'mine.txt'), 'user')
+  const snapshot = () => fs.readdirSync(dest, { recursive: true }).sort().map(name => {
+    const file = path.join(dest, name)
+    return [name, fs.statSync(file).isFile() ? sha(fs.readFileSync(file)) : null]
+  })
+  const original = snapshot(), index = fs.readFileSync(library.file)
+  const replacement = sysFiles.filter(f => f.path !== 'assets/icon.svg')
+    .map(f => f.path === 'components.html' ? { ...f, data: Buffer.from('<h1>NEW</h1>') } : f)
+  replacement.push({ path: 'new/icon.svg', data: Buffer.from('<svg/>') })
+  const upgrade = () => installSystem(root, { ...entry, rev: 'v2' }, replacement, opts)
+  const fail = mock.method(fs, 'renameSync', (src, dst) => {
+    if (dst === library.file) throw Object.assign(Error('save'), { code: 'ENOSPC' })
+    return renameSync(src, dst)
+  })
+  let code
+  try { upgrade() } catch (e) { code = e.code } finally { fail.mock.restore() }
+  check('系统升级登记失败：新、旧、删除和用户自有文件与索引都还原', code === 'worksUnavailable'
+    && JSON.stringify(original) === JSON.stringify(snapshot()) && index.equals(fs.readFileSync(library.file)))
+  check('系统升级重试可用：仍就地更新、登记新版并保留用户文件', upgrade().updated && library.get(dest).from.rev === 'v2'
+    && fs.readFileSync(path.join(dest, 'mine.txt'), 'utf8') === 'user' && !fs.existsSync(path.join(dest, 'assets/icon.svg')))
 }
 // 用户自己已经有一个同名目录
 fs.mkdirSync(path.join(sysDir, 'bamboo__bob'), { recursive: true })
@@ -603,6 +662,43 @@ const longB = installSystem(sysDir, { id: `bea__${'x'.repeat(40)}`, rev: 'bbbbbb
 check('装设计系统：名字很长的两套（不同作者）不撞目录', longA.id !== longB.id && JSON.parse(fs.readFileSync(path.join(longA.real, 'system.json'), 'utf8')).name === 'A' && JSON.parse(fs.readFileSync(path.join(longB.real, 'system.json'), 'utf8')).name === 'B')
 r = await call('mstage', { id: 'carol__mint' })
 check('风格卡不用下载批次包', r.code === 410)
+
+// ── 性能优化验证：同批次并发共用一次下载 + 纳秒 stat 热缓存免读盘（改一字节立刻失效） ──
+{
+  fs.rmSync(path.join(cacheDir, 'staging'), { recursive: true, force: true })
+  fs.rmSync(path.join(cacheDir, 'packs'), { recursive: true, force: true })
+  hits = []
+  let release
+  packGate = new Promise((ok) => { release = ok })
+  const pA = m.stage('alice__matcha')
+  const pB = m.stage('bob__bamboo')
+  for (let k = 0; k < 50 && !hits.includes('/t/packs.tgz'); k++) await new Promise((ok) => setTimeout(ok, 10))
+  release(); packGate = null
+  const [stA, stB] = await Promise.all([pA, pB])
+  const packDownloadsCount = hits.filter((u) => u === '/t/packs.tgz').length
+  check('同批次并发 stage 两套：只下载一次 packs.tgz，两套全部校验通过', packDownloadsCount === 1 && stA.files.length === tplFiles.length && stB.files.length === sysFiles.length, JSON.stringify({ packDownloadsCount }))
+  // 先预热一次封面（截图已由上面的 stage 自动预热），随后热路径三项全部零重读盘
+  m.thumbFile('alice__matcha')
+  const origRead = fs.readFileSync
+  let hotReads = 0
+  fs.readFileSync = (p, ...args) => {
+    const s = String(p)
+    if (s.includes('staging') || s.includes('thumbs')) hotReads++
+    return origRead(p, ...args)
+  }
+  let warmSt, warmShot, warmThumb
+  try {
+    warmSt = await m.stage('alice__matcha')
+    warmShot = m.shotFile('alice__matcha', '_shots/home.jpg')
+    warmThumb = m.thumbFile('alice__matcha')
+  } finally {
+    fs.readFileSync = origRead
+  }
+  check('热缓存命中：stage / shotFile / thumbFile 零重读盘直接返回', hotReads === 0 && warmSt.files.length === tplFiles.length && !!warmShot && !!warmThumb, JSON.stringify({ hotReads }))
+  // 磁盘文件被改写：纳秒 stat / 大小变化立刻失效并拒绝
+  fs.writeFileSync(path.join(cacheDir, 'catalog', 'thumbs', 'alice__matcha.webp'), 'RIFFevilWEBP!')
+  check('热缓存防篡改：封面被改写后立刻拒绝', !m.thumbFile('alice__matcha'))
+}
 
 // ── 几个源：前一个挂了马上换下一个 ──
 const t0 = Date.now()

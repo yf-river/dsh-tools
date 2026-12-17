@@ -16,6 +16,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { allScreens } from './core.js'
+import { designText } from './design-transactions.js'
 import { collect, designWriteScope } from './history.js'
 import { parseColor, hexOf } from './system.js'
 import { FONT_DIR, fontBlockIds, fontPrefix, firstFamily, libFontOf, libIdsNamed, stripFontBlock, syncFontBlock } from './fonts.js'
@@ -71,10 +72,14 @@ function optionsOf(o) {
  * list：[{ id, i, label, note, kind: 'range' | 'color' | 'choice', var?, attr?, min, max, step, unit, options, value }]（i 是在原数组里第几个，写回时用）
  */
 export function parseTweaks(text) {
+  return parseTweakDocument(text).result
+}
+
+function parseTweakDocument(text) {
   let raw
-  try { raw = JSON.parse(String(text || '')) } catch (e) { return { list: [], errors: [`tweaks.json 不是合法的 JSON：${String(e.message).slice(0, 80)}`] } }
+  try { raw = JSON.parse(String(text || '')) } catch (e) { return { result: { list: [], errors: [`tweaks.json 不是合法的 JSON：${String(e.message).slice(0, 80)}`] } } }
   const arr = Array.isArray(raw) ? raw : raw && Array.isArray(raw.tweaks) ? raw.tweaks : null
-  if (!arr) return { list: [], errors: ['tweaks.json 里要有 "tweaks": [ … ]'] }
+  if (!arr) return { result: { list: [], errors: ['tweaks.json 里要有 "tweaks": [ … ]'] } }
   const list = []
   const errors = []
   const ids = new Set()
@@ -125,7 +130,7 @@ export function parseTweaks(text) {
     }
     list.push(k)
   })
-  return { list, errors }
+  return { raw, result: { list, errors } }
 }
 
 /** 一个滑块的值规整一下（越界、不在选项里的给 null） */
@@ -144,22 +149,37 @@ export const cssValue = (k, v) => (k.kind === 'range' ? `${v}${k.unit}` : String
 /** 给人看的值：滑块带单位，几选一写选项名 */
 export const shownValue = (k, v) => (k.kind === 'choice' ? (k.options.find((o) => o.value === String(v)) || { label: v }).label : cssValue(k, v))
 
-const cache = new Map() // 文件 → { mtime, size, r }
+const cache = new Map() // 文件 → { sig, r }
 
 /** 设计目录里的 tweaks.json → { list, errors }；没有这个文件给 null（按修改时间缓存） */
 export function readTweaks(root) {
+  return loadTweakDocument(root, false)?.result || null
+}
+
+function loadTweakDocument(root, editing) {
   if (!root) return null
   const file = path.join(root, TWEAKS_FILE)
   let st
   try { st = fs.lstatSync(file) } catch { cache.delete(file); return null }
   // 只认设计目录里的普通文件：软链接（可能指到目录外）当没有
-  if (!st.isFile()) return null
+  if (!st.isFile()) { cache.delete(file); return null }
   const hit = cache.get(file)
-  if (hit && hit.mtime === st.mtimeMs && hit.size === st.size) return hit.r
-  const r = st.size > MAX_FILE ? { list: [], errors: ['tweaks.json 太大了'] } : parseTweaks(fs.readFileSync(file, 'utf8'))
-  cache.set(file, { mtime: st.mtimeMs, size: st.size, r })
-  if (cache.size > 50) cache.delete(cache.keys().next().value)
-  return r
+  const sig = `${st.mtimeMs}:${st.size}:${st.ctimeMs}:${st.ino}`
+  if (!editing && hit?.sig === sig) return { result: hit.r }
+  let doc
+  try {
+    // The transaction's read captures the hash of the same bytes that supply both
+    // the editable JSON and the normalized slider values. Never plan from the cache.
+    doc = st.size > MAX_FILE ? { result: { list: [], errors: ['tweaks.json 太大了'] } } : parseTweakDocument(editableText(root, TWEAKS_FILE))
+  } catch (e) {
+    if (editing || e.code !== 'encoding') throw e
+    doc = { result: { list: [], errors: [e.message] } }
+  }
+  if (editing) return doc
+  cache.delete(file)
+  cache.set(file, { sig, r: doc.result })
+  if (cache.size > 200) cache.delete(cache.keys().next().value)
+  return doc
 }
 
 // ── 写回 ──────────────────────────────────────────────────────────────────
@@ -312,13 +332,37 @@ export function cleanVars(vars) {
   return out
 }
 
+// Read the staged bytes when a directory edit combines token and font changes.
+function editableText(root, rel, findVariable = '') {
+  const scope = designWriteScope.getStore()
+  const bytes = scope?.read && scope.root === root ? scope.read(rel) : fs.readFileSync(path.join(root, rel))
+  try { return designText(bytes ?? Buffer.alloc(0), rel) }
+  catch (e) {
+    if (e.code !== 'encoding' || !findVariable) throw e
+    // A global token search also visits unrelated pages. Inspect only; legacy bytes
+    // never become a write source. CSS variable names use ASCII in all supported inputs.
+    const wide = Buffer.from(findVariable, 'utf16le')
+    if (!bytes.includes(findVariable) && !bytes.includes(wide) && !bytes.includes(wide.swap16())) return ''
+    throw e
+  }
+}
+
 /**
  * 写回：values = { id: 值 }（调节滑块），vars = { '--名字': 值 }（外观面板里直接改的设计变量）。
  * CSS 变量改样式里的默认值，属性写到每屏的 <html> 上，tweaks.json 的 value 跟着改。
  * @returns { ok, changed: [{ id, label, from, to }], files: [相对路径], missed: [{ id, label }] }（missed：样式里找不到这个变量的默认值）
  */
 export function applyTweaks(root, values, vars, opts = {}) {
-  const r0 = readTweaks(root)
+  try { return writeTweaks(root, values, vars, opts) }
+  catch (e) {
+    if (e.code === 'encoding') return { ok: false, reason: e.code, error: e.message }
+    throw e
+  }
+}
+
+function writeTweaks(root, values, vars, opts) {
+  const document = loadTweakDocument(root, true)
+  const r0 = document?.result
   const hasTw = !!(r0 && r0.list.length && values && Object.keys(values).length)
   const varList = cleanVars(vars)
   if (!hasTw && !varList.length) return { ok: false, reason: 'no-tweaks' }
@@ -327,12 +371,10 @@ export function applyTweaks(root, values, vars, opts = {}) {
   // tweaks.json 是软链接（指到别处）就不写：写回只改设计目录自己的文件
   const twOwn = !!(r0 && r0.list.length) && ownFile(root, realRoot, TWEAKS_FILE)
   if (hasTw && !twOwn) return { ok: false, reason: 'no-tweaks' }
-  const file = path.join(root, TWEAKS_FILE)
-  let raw = null
-  try { raw = twOwn ? JSON.parse(fs.readFileSync(file, 'utf8')) : null } catch { if (hasTw) return { ok: false, reason: 'no-tweaks' } }
+  const raw = twOwn ? document.raw : null
   const arr = raw ? (Array.isArray(raw) ? raw : raw.tweaks) : []
   const texts = new Map()
-  const read = (rel) => (texts.has(rel) ? texts.get(rel) : fs.readFileSync(path.join(root, rel), 'utf8'))
+  const read = (rel, findVariable) => (texts.has(rel) ? texts.get(rel) : editableText(root, rel, findVariable))
   // opts.where：试穿风格 { 变量: 页面上它生效的那条声明所在的公共样式表 }——每个变量只写自己那份，
   // 别的样式表里的同名声明（别的屏用的）、引用别的变量的声明都不动；没给就照旧全找
   let where = null
@@ -355,7 +397,7 @@ export function applyTweaks(root, values, vars, opts = {}) {
       let done = false
       for (const rel of files(name)) {
         let t
-        try { t = read(rel) } catch { continue }
+        try { t = read(rel, where ? '' : name) } catch (e) { if (e.code === 'encoding') throw e; continue }
         const next = /\.html?$/i.test(rel) ? setVarInHtml(t, name, value, nested) : setVarDecl(t, name, value, nested, !!where)
         if (next === null) continue
         texts.set(rel, next)
@@ -466,18 +508,19 @@ export function syncFonts(root, rels, add, index, { drop = [] } = {}) {
   let realRoot
   try { realRoot = fs.realpathSync(root) } catch { return [] }
   const scope = designWriteScope.getStore()
-  const out = []
-  for (const rel of rels) {
+  const writes = new Map()
+  for (const rel of new Set(rels)) {
     if (!/\.(css|html?)$/i.test(rel) || !ownFile(root, realRoot, rel)) continue
     let t
-    try { t = (scope?.read ? scope.read(rel)?.toString('utf8') || '' : fs.readFileSync(path.join(root, rel), 'utf8')) } catch { continue }
+    try { t = editableText(root, rel) } catch (e) { if (e.code === 'encoding') throw e; continue }
     const next = syncFontBlock(t, add, index, { prefix: fontPrefix(rel), isHtml: /\.html?$/i.test(rel), drop })
-    if (next === null) continue
+    if (next !== null) writes.set(rel, next)
+  }
+  for (const [rel, next] of writes) {
     if (scope?.put) scope.put(rel, next)
     else fs.writeFileSync(path.join(root, rel), next)
-    out.push(rel)
   }
-  return out
+  return [...writes.keys()]
 }
 
 // 外链的样式表 / 字体：<link href="https://…">（样式表、预连接、字体）、@import 外链、@font-face 的 src 外链
@@ -559,7 +602,19 @@ export function lintTweaks(root) {
   for (const k of r.list) {
     if (k.var) {
       if (!new RegExp(`var\\(\\s*${escRe(k.var)}\\b`).test(all)) out.push(`「${k.label}」拖了不会有变化：没有样式用到 var(${k.var})`)
-      else if (!new RegExp(`${escRe(k.var)}\\s*:`).test(all)) out.push(`「${k.label}」的 ${k.var} 在样式里没有默认值（写在 tokens.css 的 :root 里，写回文件时才找得到地方写）`)
+      else {
+        const decl = new RegExp(`${escRe(k.var)}\\s*:\\s*([^;{}]+)`).exec(all)
+        if (!decl) out.push(`「${k.label}」的 ${k.var} 在样式里没有默认值（写在 tokens.css 的 :root 里，写回文件时才找得到地方写）`)
+        else {
+          const raw = decl[1].trim().replace(/\s*!important\s*$/i, '').toLowerCase()
+          const color = k.kind === 'color' ? parseColor(raw) : null
+          const got = color?.[3] === 1 ? hexOf(color) : raw
+          const want = cssValue(k, k.value).trim().toLowerCase()
+          if (got && !/var\(/i.test(got) && got !== want && !(k.kind === 'range' && parseFloat(got) === Number(k.value))) {
+            out.push(`「${k.label}」的 ${k.var} 默认值不一致：样式写着 ${decl[1].trim()}，tweaks.json 写着 ${cssValue(k, k.value)}`)
+          }
+        }
+      }
       if (k.kind === 'choice') {
         const miss = k.options.filter((o) => !all.includes(o.value))
         if (miss.length === k.options.length) out.push(`「${k.label}」的选项值在样式里一个都没出现，${k.var} 换成这些值多半不起作用`)
@@ -569,6 +624,17 @@ export function lintTweaks(root) {
       const used = k.options.filter((o) => new RegExp(`\\[\\s*${escRe(k.attr)}\\s*[~|^$*]?=\\s*["']?${escRe(o.value)}["'\\]\\s]`, 'i').test(all))
       const others = k.options.filter((o) => o.value !== k.value)
       if (!others.some((o) => used.includes(o))) out.push(`「${k.label}」除了现在这个，别的选项（${others.map((o) => o.label).join('、')}）在样式里都没有对应的 [${k.attr}="…"] 规则`)
+      // 若页面 <html> 上写了该属性，值必须在 options 合法列表内
+      const allowed = new Set(k.options.map((o) => o.value))
+      for (const rel of cssFiles(root)) {
+        if (!/\.html?$/i.test(rel)) continue
+        let head = ''
+        try { head = fs.readFileSync(path.join(root, rel), 'utf8').slice(0, 4096) } catch { continue }
+        const hm = /<html\b([^>]*)>/i.exec(head)
+        const am = hm && new RegExp(`\\b${escRe(k.attr)}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(hm[1])
+        const v = am ? (am[1] ?? am[2] ?? am[3] ?? '') : ''
+        if (v && !allowed.has(v)) { out.push(`${rel} 的 <html> 上 ${k.attr}="${v}" 不在 tweaks.json 的 options 里`); break }
+      }
     }
   }
   return out
@@ -606,20 +672,27 @@ function literalsInCss(css) {
  * 设计目录里写死的颜色：.css 文件、每屏 <style> 和 style="" 里管颜色的属性（SVG 图标、脚本里的不算）。
  * 返回 { n, files: [{ file, n }]（多的在前，最多 8 个）, dark: 有没有深色版的变量（试穿只换浅色那套） }
  */
-export function hardColors(root) {
+export function hardColors(root, checkedFiles = null) {
   let realRoot
   try { realRoot = fs.realpathSync(root) } catch { return { n: 0, files: [], dark: false } }
   let comps = []
-  try {
+  if (!checkedFiles) try {
     const cdir = path.join(root, 'components')
     if (fs.lstatSync(cdir).isDirectory() && path.dirname(fs.realpathSync(cdir)) === realRoot) {
       comps = fs.readdirSync(cdir).filter((n) => /\.html?$/i.test(n) && fs.lstatSync(path.join(cdir, n)).isFile()).map((n) => 'components/' + n)
     }
   } catch { comps = [] }
   // 每屏 <link> 进来的子目录样式表（styles/tokens.css 这种）也数：和保存试穿认的是同一个边界（目录里、不是软链接、不是点开头的）
-  const base = cssFiles(root, realRoot)
+  const base = checkedFiles
+    ? checkedFiles.filter((rel) => {
+      try {
+        const file = path.resolve(root, rel)
+        return fs.lstatSync(file).isFile() && fs.realpathSync(file).startsWith(realRoot + path.sep)
+      } catch { return false }
+    })
+    : cssFiles(root, realRoot)
   const linked = new Set()
-  for (const rel of base) {
+  for (const rel of checkedFiles ? [] : base) {
     if (!/\.html?$/i.test(rel)) continue
     let text = ''
     try { if (fs.statSync(path.join(root, rel)).size <= MAX_SCAN) text = fs.readFileSync(path.join(root, rel), 'utf8') } catch { continue }

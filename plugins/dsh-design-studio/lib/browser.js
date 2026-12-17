@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, execFile } from 'node:child_process'
+import { spawn, execFile, execFileSync } from 'node:child_process'
 
 const IDLE_MS = 30000 // 闲置多久关掉（#21：原来 90 秒，活动监视器里 Chrome Helper 挂太久；再开一次约 1 秒）
 const CALL_MS = 30000 // 一条指令最多等多久
@@ -18,20 +18,123 @@ const LOAD_MS = 15000 // 页面载入最多等多久（到点照样往下走：�
 const MAX_PAGES = 3 // 同时开几个页面
 const MAX_PSEUDO = 1500 // 伪元素最多问几个宿主的框（多了只问靠后的：底栏一般写在最后）
 
-/** 这台电脑上的 Chromium 系浏览器；DSH_DESIGN_BROWSER / CHROME_BIN 可以指定 */
-export function findBrowser({ env = process.env, platform = process.platform, exists = fs.existsSync, home = os.homedir() } = {}) {
+const PATH_BINS = {
+  darwin: ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser', 'brave', 'vivaldi', 'chrome'],
+  linux: ['google-chrome', 'google-chrome-stable', 'google-chrome-beta', 'chromium', 'chromium-browser', 'microsoft-edge', 'microsoft-edge-stable', 'brave-browser', 'brave', 'vivaldi', 'vivaldi-stable'],
+  win32: ['chrome.exe', 'msedge.exe', 'chromium.exe', 'brave.exe', 'vivaldi.exe'],
+}
+
+function isAbsFor(p, platform) {
+  return platform === 'win32' ? /^[A-Za-z]:[\\/]|^\\\\/.test(p) : p.startsWith('/')
+}
+
+/** 校验并规范化浏览器可执行文件路径（macOS 支持直接填 .app 包路径，支持 ~/ 开头） */
+export function resolveBrowserPath(raw, { platform = process.platform, home = os.homedir(), exists, stat = fs.statSync, access = fs.accessSync, readFile = fs.readFileSync } = {}) {
+  let s = String(raw || '').trim()
+  if (!s || s.length > 1024 || s.includes('\0')) return null
+  if (s.startsWith('~/') || (platform === 'win32' && s.startsWith('~\\'))) s = home + s.slice(1)
+  const customExists = typeof exists === 'function'
+  const checkFile = (p) => {
+    try {
+      if (customExists) return !!exists(p)
+      if (!stat(p).isFile()) return false
+      if (platform !== 'win32') access(p, fs.constants.X_OK)
+      return true
+    } catch { return false }
+  }
+  const clean = platform === 'win32' ? s.replace(/[\\/]+$/, '') : s.replace(/\/+$/, '')
+  if (!clean) return null
+  if (platform === 'win32' && /\.lnk$/i.test(clean)) return null
+  if (!customExists && !isAbsFor(clean, platform)) return null
+  if (platform === 'darwin' && /\.app$/i.test(clean)) {
+    const candidates = []
+    const plistPath = path.posix.join(clean, 'Contents', 'Info.plist')
+    const executable = /<key>\s*CFBundleExecutable\s*<\/key>\s*<string>\s*([^<\r\n]+?)\s*<\/string>/i
+    let m
+    try {
+      m = executable.exec(readFile(plistPath, 'utf8'))
+      if (!m) m = executable.exec(execFileSync('plutil', ['-convert', 'xml1', '-o', '-', plistPath], { timeout: 2000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    } catch { /* 读不到 Info.plist 就退回按包名猜 */ }
+    if (m?.[1] && !/[\\/]/.test(m[1]) && !/^\.{1,2}$/.test(m[1])) candidates.push(path.posix.join(clean, 'Contents', 'MacOS', m[1]))
+    const base = path.posix.basename(clean, path.posix.extname(clean))
+    if (base) candidates.push(path.posix.join(clean, 'Contents', 'MacOS', base))
+    for (const c of candidates) if (checkFile(c)) return c
+    return null
+  }
+  return checkFile(clean) ? clean : null
+}
+
+/** 探测 Chromium 系浏览器及来源：自定义配置 > 环境变量 > 固定安装目录 > PATH */
+export function detectBrowser({ custom = '', env = process.env, platform = process.platform, exists, home = os.homedir(), stat, access, readFile } = {}) {
+  const opts = { platform, home, exists, ...(stat ? { stat } : {}), ...(access ? { access } : {}), ...(readFile ? { readFile } : {}) }
+  let invalidCustom = false
+  const customStr = String(custom || '').trim()
+  if (customStr) {
+    const hit = resolveBrowserPath(customStr, opts)
+    if (hit) return { bin: hit, source: 'custom', invalidCustom: false }
+    invalidCustom = true
+  }
+  for (const p of [env.DSH_DESIGN_BROWSER, env.CHROME_BIN]) {
+    if (!p) continue
+    const hit = resolveBrowserPath(p, opts)
+    if (hit) return { bin: hit, source: 'env', invalidCustom }
+  }
   const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean)
   const mac = (app, bin) => [`/Applications/${app}.app/Contents/MacOS/${bin}`, `${home}/Applications/${app}.app/Contents/MacOS/${bin}`]
   const list = {
-    darwin: [...mac('Google Chrome', 'Google Chrome'), ...mac('Microsoft Edge', 'Microsoft Edge'), ...mac('Chromium', 'Chromium'), ...mac('Brave Browser', 'Brave Browser')],
-    win32: roots.flatMap((d) => [`${d}\\Google\\Chrome\\Application\\chrome.exe`, `${d}\\Microsoft\\Edge\\Application\\msedge.exe`, `${d}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`]),
-    linux: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium', '/usr/bin/microsoft-edge', '/usr/bin/brave-browser'],
+    darwin: [
+      ...mac('Google Chrome', 'Google Chrome'),
+      ...mac('Microsoft Edge', 'Microsoft Edge'),
+      ...mac('Chromium', 'Chromium'),
+      ...mac('Brave Browser', 'Brave Browser'),
+      ...mac('Vivaldi', 'Vivaldi'),
+      ...mac('Arc', 'Arc'),
+      ...mac('Google Chrome Canary', 'Google Chrome Canary'),
+    ],
+    win32: roots.flatMap((d) => [
+      `${d}\\Google\\Chrome\\Application\\chrome.exe`,
+      `${d}\\Microsoft\\Edge\\Application\\msedge.exe`,
+      `${d}\\Chromium\\Application\\chrome.exe`,
+      `${d}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`,
+      `${d}\\Vivaldi\\Application\\vivaldi.exe`,
+    ]),
+    linux: [
+      '/usr/bin/google-chrome',
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+      '/snap/bin/chromium',
+      '/usr/bin/microsoft-edge',
+      '/usr/bin/brave-browser',
+      '/usr/bin/vivaldi',
+    ],
   }
-  for (const p of [env.DSH_DESIGN_BROWSER, env.CHROME_BIN, ...(list[platform] || [])]) {
-    if (!p) continue
-    try { if (exists(p)) return p } catch { /* 读不了就下一个 */ }
+  for (const p of list[platform] || []) {
+    const hit = resolveBrowserPath(p, opts)
+    if (hit) return { bin: hit, source: 'known', invalidCustom }
   }
-  return null
+  const pathEnv = String(env.PATH || env.Path || '')
+  if (pathEnv) {
+    const sep = platform === 'win32' ? ';' : ':'
+    const join = platform === 'win32' ? path.win32.join : path.posix.join
+    const bins = PATH_BINS[platform] || []
+    const seen = new Set()
+    for (const rawDir of pathEnv.split(sep)) {
+      const dir = rawDir.trim().replace(/^"(.*)"$/, '$1')
+      if (!dir || seen.has(dir)) continue
+      seen.add(dir)
+      for (const name of bins) {
+        const hit = resolveBrowserPath(join(dir, name), opts)
+        if (hit) return { bin: hit, source: 'path', invalidCustom }
+      }
+    }
+  }
+  return { bin: null, source: 'none', invalidCustom }
+}
+
+/** 这台电脑上的 Chromium 系浏览器；自定义配置 / DSH_DESIGN_BROWSER / CHROME_BIN / 系统路径 / PATH */
+export function findBrowser(opts = {}) {
+  return detectBrowser(opts).bin
 }
 
 /** CDP 管道上的消息：JSON 后面跟一个 \0。一块数据里可能有半条、也可能有好几条 */
@@ -54,6 +157,10 @@ const PREFIX = 'dsh-design-browser-'
 const STALE_MS = 3600 * 1000 // 一小时没动过的临时用户目录：上回没删掉的（DSH 被强退、插件进程直接退出）
 let swept = false
 
+function browserError(code, cause) {
+  return Object.assign(new Error(cause instanceof Error ? cause.message : cause, { cause }), { code })
+}
+
 /** 清掉以前留下的临时用户目录（每个进程只扫一次；正在用的浏览器闲置 30 秒就关，不会一小时不动） */
 function sweep(dir = os.tmpdir(), now = Date.now()) {
   if (swept) return
@@ -67,24 +174,48 @@ function sweep(dir = os.tmpdir(), now = Date.now()) {
   }
 }
 
-export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = IDLE_MS, launch = spawn, platform = process.platform } = {}) {
+export function createBrowser(opts = {}) {
+  const { log = () => {}, idleMs = IDLE_MS, launch = spawn, platform = process.platform, env = process.env, exists, home = os.homedir() } = opts
+  const fixedBin = Object.prototype.hasOwnProperty.call(opts, 'bin')
+  let curCustom = String(opts.custom || '').trim()
+  const probe = (c = curCustom) => detectBrowser({ custom: c, env, platform, exists, home })
+  const init = fixedBin ? { bin: opts.bin || null, source: opts.bin ? 'custom' : 'none', invalidCustom: false } : probe(curCustom)
+  let bin = init.bin
+  let source = init.source
+  let invalidCustom = init.invalidCustom
   let proc = null
+  let version = ''
   let starting = null
   let closing = null // 正在等浏览器自己退出
   let dir = ''
   let seq = 0
   let open = 0
+  let pageBin = null // 当前一批页面预留的可执行文件
   let idle = null
   let dead = false // destroy() 之后：不再开浏览器，排队的、新来的都直接失败
+  let pipeError = null
   const pending = new Map() // 指令 id → { resolve, reject, timer }
-  const waiters = new Set() // 等事件的：{ method, sessionId, done }
+  const waiters = new Set() // 等事件的：{ method, sessionId, done, fail? }
+  const sessions = new Map() // 页面会话，在处理 attach 回包时登记，避免漏掉紧接着的断开事件
   const queue = [] // 等空位开页面的
   // 几个页面同时截图偶尔会截花（整张变成一小块重复铺满）：截图一个一个来，截前先把那页切到前台（后台标签页可能还没出新画面）
   let shooting = Promise.resolve()
 
-  const fail = (err) => {
-    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(err) }
-    pending.clear()
+  const fail = (err, sid) => {
+    for (const [id, p] of pending) if (!sid || p.sessionId === sid) {
+      pending.delete(id)
+      clearTimeout(p.timer)
+      p.reject(err)
+    }
+    for (const w of waiters) if (!sid || w.sessionId === sid) {
+      waiters.delete(w)
+      w.fail?.(err)
+    }
+    for (const [id, session] of sessions) if (!sid || id === sid) {
+      sessions.delete(id)
+      session.error = err
+      session.reject?.(err)
+    }
   }
 
   const onMsg = (msg) => {
@@ -94,31 +225,44 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
       pending.delete(msg.id)
       clearTimeout(p.timer)
       if (msg.error) p.reject(new Error(msg.error.message || 'cdp error'))
-      else p.resolve(msg.result || {})
+      else {
+        if (p.session && msg.result?.sessionId) sessions.set(msg.result.sessionId, p.session)
+        p.resolve(msg.result || {})
+      }
       return
+    }
+    if (msg.method === 'Target.detachedFromTarget' && msg.params && msg.params.sessionId) {
+      fail(browserError('browser-transport', 'target detached'), msg.params.sessionId)
     }
     for (const w of [...waiters]) if (w.method === msg.method && (!w.sessionId || w.sessionId === msg.sessionId)) w.done(msg.params || {})
   }
 
-  function call(method, params = {}, sessionId) {
-    if (!proc) return Promise.reject(new Error('browser not running'))
+  function call(method, params = {}, sessionId, timeoutMs = CALL_MS, session) {
+    if (!proc || pipeError) return Promise.reject(pipeError || browserError('browser-transport', 'browser not running'))
     return new Promise((resolve, reject) => {
       const id = ++seq
-      const timer = setTimeout(() => { if (pending.delete(id)) reject(new Error(`${method} timeout`)) }, CALL_MS)
-      pending.set(id, { resolve, reject, timer })
-      try { proc.stdio[3].write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`) } catch (e) { pending.delete(id); clearTimeout(timer); reject(e) }
+      const timer = setTimeout(() => { if (pending.delete(id)) reject(new Error(`${method} timeout`)) }, timeoutMs)
+      pending.set(id, { resolve, reject, timer, sessionId, session })
+      const writeFailed = (e) => {
+        if (!e || !pending.delete(id)) return
+        clearTimeout(timer)
+        reject(browserError('browser-transport', e))
+      }
+      try { proc.stdio[3].write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`, writeFailed) } catch (e) { writeFailed(e) }
     })
   }
 
   /** 等一个事件（到点就当等到了，返回 null） */
   function once(method, sessionId, ms) {
-    let w
-    const p = new Promise((resolve) => {
-      const timer = setTimeout(() => { waiters.delete(w); resolve(null) }, ms)
-      w = { method, sessionId, done: (v) => { clearTimeout(timer); waiters.delete(w); resolve(v) } }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => w.done(null), ms)
+      const w = {
+        method, sessionId,
+        done: v => { clearTimeout(timer); waiters.delete(w); resolve(v) },
+        fail: err => { clearTimeout(timer); reject(err) },
+      }
       waiters.add(w)
     })
-    return p
   }
 
   /** 一直听某个事件（不像 once 只等一次）；返回取消的函数 */
@@ -130,12 +274,12 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
 
   // 宿主进程退出时浏览器来不及报「退出了」：那时同步删掉临时目录
   let onHostExit = null
-  function cleanup() {
+  function cleanup(err = browserError('browser-transport', 'browser exited')) {
     if (onHostExit) { process.removeListener('exit', onHostExit); onHostExit = null }
     proc = null
-    starting = null
-    fail(new Error('browser exited'))
-    for (const w of [...waiters]) w.done(null) // 等页面载入的不用再等了
+    pipeError = null
+    version = ''
+    fail(err)
     const d = dir
     dir = ''
     // 自己建的临时用户目录：浏览器退了马上删（Windows 上进程刚退时文件可能还占着，隔一会儿再试，最多三次；
@@ -154,10 +298,10 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
 
   async function start() {
     if (closing) await closing // 上一个还在关：等它退了再开，别往快关掉的浏览器发命令
-    if (proc) return
+    if (dead) throw browserError('browser-transport', 'browser closed')
     if (starting) return starting
-    if (!bin) throw new Error('no-browser')
-    if (dead) throw new Error('browser closed')
+    if (proc) return
+    if (!pageBin) throw browserError('browser-launch', 'no-browser')
     sweep()
     starting = (async () => {
       dir = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX))
@@ -172,15 +316,31 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
         ...(platform === 'win32' ? ['--disable-features=msWindowTabManagerPublic'] : []),
         ...(platform === 'linux' && process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : []),
         'about:blank']
-      const p = launch(bin, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true })
+      const p = launch(pageBin, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true })
       proc = p
       p.on('exit', () => { if (proc === p) cleanup() })
-      p.on('error', (e) => { log(e); if (proc === p) cleanup() })
-      p.stdio[4].on('data', frameReader(onMsg))
-      p.stdio[3].on('error', () => {})
-      await call('Browser.getVersion')
+      p.on('error', (e) => { log(e); if (proc === p) cleanup(browserError('browser-transport', e)) })
+      const pipeFailed = (e) => {
+        if (proc !== p || closing) return
+        pipeError = browserError('browser-transport', e)
+        fail(pipeError)
+        stop()
+      }
+      p.stdio[4].on('data', frameReader((msg) => { if (proc === p) onMsg(msg) }))
+      p.stdio[4].on('error', pipeFailed)
+      const pipeClosed = () => pipeFailed(new Error('browser pipe closed'))
+      p.stdio[4].on('end', pipeClosed)
+      p.stdio[4].on('close', pipeClosed)
+      p.stdio[3].on('error', pipeFailed)
+      const ver = await call('Browser.getVersion')
+      version = String((ver && (ver.product || ver.userAgent)) || '')
     })()
-    try { await starting } catch (e) { stop(); throw e } finally { starting = null }
+    starting = starting.catch((e) => {
+      if (proc) stop()
+      else cleanup()
+      throw browserError('browser-launch', e)
+    }).finally(() => { starting = null })
+    return starting
   }
 
   function stop() {
@@ -199,7 +359,16 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
         try { p.kill() } catch { /* 已经退了 */ }
       })
     }, CLOSE_MS * 3) : null
-    p.once('exit', () => { clearTimeout(kill); clearTimeout(tree); closing = null; done() })
+    const closed = () => {
+      p.removeListener('exit', closed)
+      p.removeListener('close', closed)
+      clearTimeout(kill)
+      clearTimeout(tree)
+      closing = null
+      done()
+    }
+    p.once('exit', closed)
+    p.once('close', closed)
     // 先让它自己关（各系统一样）：它自己退才清得干净临时目录；系统临时目录里的 com.google.Chrome.XXXXXX 更是只有它自己删得掉。等一会儿还没退再杀
     try { p.stdio[3].write(`${JSON.stringify({ id: ++seq, method: 'Browser.close' })}\0`); p.stdio[3].end() } catch { /* 已经断了 */ }
   }
@@ -213,7 +382,7 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
 
   const touch = (ms = idleMs) => {
     clearTimeout(idle)
-    if (!open) idle = setTimeout(() => { if (!open) stop() }, ms)
+    if (!open && proc && !closing && !dead) idle = setTimeout(() => { if (!open) stop() }, ms)
   }
 
   /**
@@ -225,19 +394,27 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
    *   offline：断网渲染（设计库的检查）：所有请求（样式、图片、字体、接口 …）只放行和页面同源的，别的一律拦下，记在 page.blocked
    */
   async function withPage({ url, w, h, scale = 1, dark = false, allow = null, offline = false, linger = idleMs, store = false }, fn) {
-    if (dead) throw new Error('browser closed')
-    if (open >= MAX_PAGES) await new Promise((r) => queue.push(r))
-    if (dead) throw new Error('browser closed')
+    while (!dead && (open >= MAX_PAGES || (open > 0 && pageBin !== bin))) await new Promise((r) => queue.push(r))
+    if (dead) throw browserError('browser-transport', 'browser closed')
+    if (!open) pageBin = bin
     open++
+    if (open < MAX_PAGES) queue.shift()?.()
     clearTimeout(idle)
     let targetId = ''
+    let pageProc
+    let sessionId
+    const session = {}
     let unlisten = null
     const blocked = []
     try {
       await start()
+      pageProc = proc
       ;({ targetId } = await call('Target.createTarget', { url: 'about:blank' }))
-      const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true })
-      const c = (m, p) => call(m, p, sessionId)
+      ;({ sessionId } = await call('Target.attachToTarget', { targetId, flatten: true }, undefined, CALL_MS, session))
+      const c = (m, p, ms) => {
+        if (session.error) return Promise.reject(session.error)
+        return proc === pageProc ? call(m, p, sessionId, ms) : Promise.reject(browserError('browser-transport', 'browser exited'))
+      }
       if (allow || offline) {
         let home = ''
         try { home = new URL(url).origin } catch { home = '' }
@@ -261,10 +438,15 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
       // 和右侧栏里一样按桌面方式排版（mobile: false）：页面宽就是 w，不看 <meta viewport>
       await c('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: scale, mobile: false })
       await c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
-      const loaded = once('Page.loadEventFired', sessionId, LOAD_MS)
-      const nav = await c('Page.navigate', { url })
-      if (nav.errorText) throw new Error(blocked.length ? `不是允许的地址，没打开：${blocked[0].slice(0, 120)}` : nav.errorText)
-      await loaded
+      // 先订阅再导航，同时接住两边的失败（断开时可能两边都被拒绝）。
+      if (session.error) throw session.error
+      await Promise.all([
+        once('Page.loadEventFired', sessionId, LOAD_MS),
+        c('Page.navigate', { url }).then(nav => {
+          if (nav.errorText) throw new Error(blocked.length ? `不是允许的地址，没打开：${blocked[0].slice(0, 120)}` : nav.errorText)
+        }),
+      ])
+      if (session.error) throw session.error
       const page = {
         // 换深浅色媒体（prefers-color-scheme），不重开页面：存外框时浅色、深色都在真的媒体环境下量
         media: (dk) => c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dk ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }] }),
@@ -272,20 +454,22 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
         // 截图底色透明（true）/ 恢复默认（false）：单独截某个元素、要带透明度时用
         background: (clear) => c('Emulation.setDefaultBackgroundColorOverride', clear ? { color: { r: 0, g: 0, b: 0, a: 0 } } : {}),
         // 在页面里最后一个子 iframe 里跑一段（沙盒、不透明源的也行：开一个隔离环境，DOM 是同一份）。测 HTML 演示包用
-        frameEval: async (expression) => {
-          const { frameTree } = await c('Page.getFrameTree')
+        frameEval: async (expression, opts = {}) => {
+          const ms = opts && opts.timeoutMs > 0 ? opts.timeoutMs : CALL_MS
+          const { frameTree } = await c('Page.getFrameTree', {}, ms)
           const kids = frameTree.childFrames || []
+          const evalOpts = { expression, awaitPromise: true, returnByValue: true, ...(opts && opts.userGesture ? { userGesture: true } : null) }
           let r
           if (kids.length) {
-            const { executionContextId } = await c('Page.createIsolatedWorld', { frameId: kids[kids.length - 1].frame.id, worldName: 'ddp-test' })
-            r = await c('Runtime.evaluate', { expression, contextId: executionContextId, awaitPromise: true, returnByValue: true })
+            const { executionContextId } = await c('Page.createIsolatedWorld', { frameId: kids[kids.length - 1].frame.id, worldName: 'ddp-test' }, ms)
+            r = await c('Runtime.evaluate', { ...evalOpts, contextId: executionContextId }, ms)
           } else {
             // 沙盒 iframe 在单独的进程里（站点隔离）：是另一个目标，连上去跑
-            const { targetInfos } = await call('Target.getTargets')
+            const { targetInfos } = await call('Target.getTargets', {}, undefined, ms)
             const fr = targetInfos.filter((x) => x.type === 'iframe')
             if (!fr.length) throw new Error('no child frame')
-            const { sessionId: fs2 } = await call('Target.attachToTarget', { targetId: fr[fr.length - 1].targetId, flatten: true })
-            try { r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, fs2) } finally { call('Target.detachFromTarget', { sessionId: fs2 }).catch(() => {}) }
+            const { sessionId: fs2 } = await call('Target.attachToTarget', { targetId: fr[fr.length - 1].targetId, flatten: true }, undefined, ms)
+            try { r = await call('Runtime.evaluate', evalOpts, fs2, ms) } finally { call('Target.detachFromTarget', { sessionId: fs2 }).catch(() => {}) }
           }
           if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text || 'eval failed')
           return r.result ? r.result.value : undefined
@@ -338,20 +522,95 @@ export function createBrowser({ bin = findBrowser(), log = () => {}, idleMs = ID
         },
         blocked,
       }
-      return await fn(page)
+      // 回调已经在等待别的异步工作时，断开也要立刻放出页面名额。
+      return await new Promise((resolve, reject) => {
+        session.reject = reject
+        Promise.resolve(fn(page)).then(resolve, reject)
+      })
     } finally {
       if (unlisten) unlisten()
-      if (targetId && proc) call('Target.closeTarget', { targetId }).catch(() => {})
+      if (sessionId && sessions.get(sessionId) === session) {
+        session.reject = null
+        fail(browserError('browser-transport', 'target closed'), sessionId)
+      }
+      if (targetId && proc && proc === pageProc) call('Target.closeTarget', { targetId }).catch(() => {})
       open--
-      const next = queue.shift()
-      if (next) next()
+      if (!open && pageBin !== bin) stop()
+      if (!open || pageBin === bin) queue.shift()?.()
       touch(Math.min(linger, idleMs)) // 后台活（画布缩略图）可以要求早点关
+    }
+  }
+
+  const info = () => ({
+    custom: curCustom,
+    bin,
+    source,
+    available: !!bin,
+    invalidCustom,
+    version: open && pageBin !== bin ? '' : version,
+    envBin: String(env.DSH_DESIGN_BROWSER || env.CHROME_BIN || ''),
+  })
+
+  function configure(next) {
+    const changed = next.bin !== bin
+    bin = next.bin
+    source = next.source
+    invalidCustom = next.invalidCustom
+    if (changed && !open) {
+      version = ''
+      stop()
+    }
+    if (changed && open && pageBin === bin && open < MAX_PAGES) queue.shift()?.()
+    return info()
+  }
+
+  /** 切换自定义浏览器路径：已有页面用完后再关旧进程 */
+  function setBin(nextCustom = '') {
+    curCustom = String(nextCustom || '').trim()
+    return configure(probe())
+  }
+
+  /** 重新探测可用浏览器（装完浏览器或修改环境后可直接生效） */
+  function refresh() {
+    if (fixedBin) return info()
+    return configure(probe())
+  }
+
+  /** 验证给定路径（或当前自动探测到的路径）能否正常拉起无头 CDP 会话 */
+  async function testBin(candidate = '') {
+    const raw = String(candidate || '').trim()
+    const target = raw
+      ? resolveBrowserPath(raw, { platform, exists })
+      : (fixedBin ? bin : probe('').bin)
+    if (!target) {
+      return { ok: false, bin: null, error: raw ? '路径不存在或不可执行（macOS 可直接填 .app 路径）' : '未探测到可用浏览器' }
+    }
+    const tester = createBrowser({ bin: target, idleMs: 500, launch, platform })
+    let timer
+    try {
+      const ver = await Promise.race([
+        tester.withPage({ url: 'about:blank', w: 320, h: 240 }, async () => tester.info().version || 'Chromium'),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(browserError('browser-launch', '连接浏览器超时（8s）')), 8000)
+          timer.unref?.()
+        }),
+      ])
+      return { ok: true, bin: target, version: String(ver || 'Chromium') }
+    } catch (e) {
+      return { ok: false, bin: target, error: String((e && e.message) || e) }
+    } finally {
+      clearTimeout(timer)
+      tester.destroy()
     }
   }
 
   return {
     available: () => !!bin,
     bin: () => bin,
+    info,
+    setBin,
+    refresh,
+    testBin,
     withPage,
     stop,
     destroy,

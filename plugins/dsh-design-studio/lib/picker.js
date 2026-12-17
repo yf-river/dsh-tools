@@ -19,7 +19,7 @@
   if (window.__dshDesignPicker) return
   window.__dshDesignPicker = true
 
-  let uiLang = /^en\b/i.test(navigator.language) ? 'en' : 'zh'
+  let uiLang = /^zh\b/i.test(navigator.language) ? 'zh' : 'en'
   const cfg = window.__DSH_DESIGN__ || {}
   // 只和 DSH 说话：外层的源得是服务端给的那几个（桌面版 dsh-app://app、DSH 网页端）。
   // 别的网站把预览嵌进去：当没有外层（不发消息、也不听它的），页面照常显示
@@ -29,6 +29,8 @@
   const fitsParent = (o) => o === anc || (o.endsWith(':*') && anc.startsWith(o.slice(0, -1)) && /^\d+$/.test(anc.slice(o.length - 1)))
   const parentOrigins = window.parent === window ? [] : anc ? (allowed.some(fitsParent) ? [anc] : []) : allowed.filter((o) => !o.endsWith(':*'))
   const parentWin = parentOrigins.length ? window.parent : null
+  // 演示手机类设计时鼠标按住拖 = 手指划（见 makeTouchDrag）。最先建好：它吞「拖完松手那一下 click」的监听要排在本脚本别的 click 监听前面
+  const touchDrag = makeTouchDrag(window, () => !picking && !textEdit && !styleOn)
   // 在右侧栏里不画滚动条（和手机上一样）：电脑设成「总是显示滚动条」时它占掉 15px，App 按 375 排版而不是 390，
   // 右侧栏的体检就和 check_design（无头浏览器不画滚动条）对不上
   if (parentWin) {
@@ -387,6 +389,28 @@
     if (anMarks.length) placeAnnots()
   }
 
+  /** 选择模式下滚轮仍能滚动页面：把滚轮交给指针下面真正能滚的那块（页面或内层 overflow 容器） */
+  function onWheel(e) {
+    if (e.ctrlKey || e.metaKey) return
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * innerHeight : e.deltaY
+    if (!dy) return
+    let el = under(e.clientX, e.clientY)
+    while (el && el !== document.documentElement && el !== document.body) {
+      const cs = getComputedStyle(el)
+      if (/auto|scroll|overlay/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1) {
+        const before = el.scrollTop
+        el.scrollTop = before + dy
+        if (el.scrollTop !== before) { e.preventDefault(); onSelMove(); return }
+      }
+      el = el.parentElement
+    }
+    const se = document.scrollingElement || document.documentElement
+    const before = se.scrollTop
+    se.scrollTop = before + dy
+    if (se.scrollTop !== before) e.preventDefault()
+    onSelMove()
+  }
+
   function mount(hint) {
     if (host) return
     host = document.createElement('dsh-design-picker')
@@ -405,6 +429,7 @@
     ui.layer.addEventListener('mousemove', onMove, true)
     ui.layer.addEventListener('mouseup', onUp, true)
     ui.layer.addEventListener('mouseleave', () => hide(), true)
+    ui.layer.addEventListener('wheel', onWheel, { passive: false })
   }
 
   function unmount() {
@@ -539,13 +564,48 @@
   // 右侧栏在元素旁边浮出操作条；用户点了哪个，右侧栏再发 selAct（text / style / ask / clear）。
   // 不带 select 的 pick、text、style 消息照旧（老的点选、改字、调样式一个都不变）
 
+  // 60fps 上限（15ms 防 60Hz 屏抖动掉帧，300Hz 屏不按刷新率空跑布局测量）；页签隐藏时暂停，切回来有脏状态再补一帧（#42）
+  const FRAME_MS = 15
+  const frameCaps = []
+  function frameCap(fn) {
+    let raf = 0, last = -Infinity, dirty = false
+    const step = (ts) => {
+      raf = 0
+      if (document.hidden) { dirty = true; return }
+      const now = typeof ts === 'number' ? ts : performance.now()
+      if (now - last < FRAME_MS) { raf = requestAnimationFrame(step); return }
+      last = now
+      dirty = false
+      fn()
+    }
+    const run = () => {
+      if (document.hidden) { dirty = true; return }
+      if (!raf) raf = requestAnimationFrame(step)
+    }
+    run.resume = () => { if (dirty && !document.hidden) run() }
+    run.cancel = () => { dirty = false; if (raf) { cancelAnimationFrame(raf); raf = 0 } }
+    frameCaps.push(run)
+    return run
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) for (const cap of frameCaps) cap.resume()
+  })
+
   let selectMode = false
   let selectedEl = null
   let selNode = null // 选中元素里拿来改字的那段文字节点（指针下面那段优先）
-  let selTick = 0
   let lastSelSig = ''
   let selRO = null
   let selMO = null
+  const emitSelBox = frameCap(() => {
+    if (!selectedEl || !selectedEl.isConnected) return
+    const box = selBox(selectedEl)
+    const vp = { w: innerWidth, h: innerHeight }
+    const sig = `${box.left},${box.top},${box.width},${box.height}|${vp.w}x${vp.h}`
+    if (sig === lastSelSig) return
+    lastSelSig = sig
+    post({ type: 'selBox', box, vp })
+  })
 
   function selBox(el) {
     const r = el.getBoundingClientRect()
@@ -553,20 +613,8 @@
     return { left: n(r.left), top: n(r.top), width: n(r.width), height: n(r.height) }
   }
 
-  /** 页面滚动、窗口变了、或页内布局变动：选中的元素挪了位置，告诉右侧栏把操作条跟过去（一帧最多报一次，没变不发） */
-  function onSelMove() {
-    if (selTick) return
-    selTick = requestAnimationFrame(() => {
-      selTick = 0
-      if (!selectedEl || !selectedEl.isConnected) return
-      const box = selBox(selectedEl)
-      const vp = { w: innerWidth, h: innerHeight }
-      const sig = `${box.left},${box.top},${box.width},${box.height}|${vp.w}x${vp.h}`
-      if (sig === lastSelSig) return
-      lastSelSig = sig
-      post({ type: 'selBox', box, vp })
-    })
-  }
+  /** 页面滚动、窗口变了、或页内布局变动：选中的元素挪了位置，告诉右侧栏把操作条跟过去（限 60fps，没变不发） */
+  function onSelMove() { emitSelBox() }
   function watchSel(on) {
     for (const ev of ['scroll', 'resize']) {
       removeEventListener(ev, onSelMove, true)
@@ -574,7 +622,7 @@
     }
     if (selRO) { selRO.disconnect(); selRO = null }
     if (selMO) { selMO.disconnect(); selMO = null }
-    if (!on) { lastSelSig = ''; return }
+    if (!on) { emitSelBox.cancel(); lastSelSig = ''; return }
     if (typeof ResizeObserver === 'function') {
       selRO = new ResizeObserver(onSelMove)
       if (selectedEl) selRO.observe(selectedEl)
@@ -649,9 +697,8 @@
     if (picking && ['Enter',' '].includes(e.key)) return blockActivation(e)
     if (e.key === 'Escape' && picking && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault()
-      // 选择工具里选住了一个元素：Esc 先收起操作条、不再选中；再按一次才退出
-      if (selectMode && selectedEl) clearSel(true)
-      else stop(true)
+      // #45：按一次 Esc 直接退出选择态（不再要求连按两次，且不阻断预览页内其他监听）
+      stop(true)
     }
   }
 
@@ -676,11 +723,14 @@
   function stop(cancelled) {
     if (!picking) return
     picking = false
-    // 选择工具收起：虚线框一起收；选住的元素先留着（紧接着的 selAct 改字 / 样式要用）
+    down = null
+    dragging = false
+    // 选择工具收起：虚线框一起收；取消退出时一并释放 selectedEl/selNode 防残留引用
     if (selectMode) { watchSel(false); unpin() }
     removeEventListener('keydown', onKey, true)
     for (const event of ['click','submit','auxclick']) removeEventListener(event, blockActivation, true)
     if (cancelled) {
+      if (selectMode) { selectedEl = null; selNode = null; lastSelSig = '' }
       unmount()
       post({ type: 'cancelled', style: styleOn }) // style：调样式里按了 Esc（右侧栏退出调样式）
       return
@@ -950,17 +1000,10 @@
     for (const s of h.inner) { try { s.el.scrollTo({ left: s.el.scrollLeft, top: s.el.scrollTop, behavior: 'instant' }) } catch { /* 元素没了 */ } }
   }
 
-  /** 闪一下；改的地方都不在屏幕里就先滚过去，闪完滚回来。窗口在后台时没人看，不滚 */
-  function play(els) {
+  /** 闪一下高亮；不改的地方不动：不滚页面（高亮留在原处，自己滚过去才看得到） */
+  function flashQuiet(els) {
     if (!els.length) return
-    if (els.some(inView) || document.hidden) return flash(els)
-    const inner = scrollersOf(els[0])
-    if (!scrollHome) scrollHome = { x: scrollX, y: scrollY, inner }
-    else for (const s of inner) if (!scrollHome.inner.some((o) => o.el === s.el)) scrollHome.inner.push(s)
-    try { els[0].scrollIntoView({ behavior: 'smooth', block: 'center' }) } catch { els[0].scrollIntoView() }
-    setTimeout(() => flash(els), 420)
-    clearTimeout(scrollHomeTimer)
-    scrollHomeTimer = setTimeout(() => goScrollHome('smooth'), FLASH_MS)
+    flash(els)
   }
 
   // ── 生成动画：元素按从上到下的顺序浮现，扫描光带一起往下走 ─────────────────
@@ -1265,7 +1308,21 @@
   let pending = null
   let busy = false
 
-  const seedNow = () => ({ href: here(), scroll: scrollHome ? { x: scrollHome.x, y: scrollHome.y } : { x: scrollX, y: scrollY }, sig: snapshot().map })
+  /** 页面里 overflow 滚动区（App 常把内容放在能滚的 main 里）的位置：换新一帧后要回到原处，别把用户滚回顶上 */
+  const innerScrolls = () => {
+    const out = []
+    if (!document.body) return out
+    const all = document.body.getElementsByTagName('*')
+    for (let i = 0; i < all.length && out.length < 20; i++) {
+      const el = all[i]
+      if (isOurs(el) || (!el.scrollTop && !el.scrollLeft)) continue
+      const cs = getComputedStyle(el)
+      if (!/auto|scroll|overlay/.test(cs.overflowY) && !/auto|scroll|overlay/.test(cs.overflowX)) continue
+      out.push({ sel: cssPath(el), x: el.scrollLeft, y: el.scrollTop })
+    }
+    return out
+  }
+  const seedNow = () => ({ href: here(), scroll: { x: scrollX, y: scrollY }, inner: innerScrolls(), sig: snapshot().map })
 
   /** 选择器列表按顶层逗号拆开（括号、方括号里的逗号不算） */
   function splitSelectors(text) {
@@ -1519,11 +1576,27 @@
     return m ? { states: ((m.hasAttribute('data-mock') ? '#mock\n' : '') + String(m.getAttribute('content') || '')).slice(0, 400), state: curState() } : {}
   }
 
-  function boot(seed) {
+  function boot(seed, hash, lite = false) {
     if (booted) return
     booted = true
+    // 素材库悬停缩略实时屏（lite: true）：只做最轻的 ready 握手，跳过全量样式表扫描、布局测量和快照，消除三帧并发卡顿
+    if (lite) {
+      const err = document.querySelector('meta[name="dsh-error"]')
+      post({ type: 'ready', sourceSig: editSig, err: err ? String(err.getAttribute('content') || 'missing').slice(0, 20) : '' })
+      return
+    }
     const same = seed && seed.href === here()
     if (same && seed.scroll) scrollTo(seed.scroll.x, seed.scroll.y)
+    // srcdoc 没有原页面的片段标识。hello 在 load 后发出，等布局完成再定位一次。
+    if (same && Array.isArray(seed.inner)) {
+      for (const s of seed.inner) {
+        let el = null
+        try { el = s.sel ? document.querySelector(s.sel) : null } catch { el = null }
+        if (el) { try { el.scrollLeft = s.x; el.scrollTop = s.y } catch { /* 元素变了 */ } }
+      }
+    }
+    else if (!same && HERE && typeof hash === 'string' && /^#[^\s#]{1,200}$/.test(hash)) requestAnimationFrame(() => jumpTo(hash, 'instant'))
+
     pending = same && seed.sig ? compare(seed.sig, snapshot()) : null
     const meta = document.querySelector('meta[name="dsh-design"]')
     const err = document.querySelector('meta[name="dsh-error"]') // 预览服务器给的出错页（文件没了 / 开发服务器连不上）
@@ -2429,6 +2502,561 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     // def：要的是默认状态（右侧栏没记默认那个的名字）；hash：链接里的锚点（order.html?state=paid#receipt），换好状态滚过去
     post({ type: 'stateGo', state: g.to, def: g.def, ...(g.clear ? { clear: true } : null), ...(g.hash ? { hash: g.hash } : null) })
   }
+  // ── 演示手机类设计：鼠标按住拖 = 手指划 ──────────────────────────────────────
+  // 电脑上试用手机 / 小程序 / 平板设计，人会按住左键上下拖（轮播左右拖），像在手机上划；原来只有滚轮 / 触控板滚得动。
+  //   - 按下没挪够 5px：什么都不做（点卡片、单选标签、按钮、字母索引照旧）
+  //   - 挪够了先定主方向（横 / 竖）。touch-action 不让这个方向（页面自己的轮播写了 pan-y）：不接管、不抓指针，事件原样给页面
+  //   - 再在这个方向能滚的一串里（由里到外，遇到 overscroll-behavior: contain / none 就不往外传）挑第一块还有余地的，跟手 1:1 滚；
+  //     门槛那 5px 不补（不一跳），其余的当下就滚（一下甩出 150px 的立刻滚 145px）。RTL、column-reverse 的负滚动范围照算
+  //   - 拖的时候先关掉那块的平滑滚动和吸附（行内 scroll-behavior / scroll-snap-type 写成 !important），每一帧都跟手、不和强吸附打架
+  //   - 松手按最后 80ms 的速度惯性滑行；吸附型的滑到离落点最近的吸附位（让浏览器自己挑），停稳了再把行内样式原样还回去。
+  //     系统开了「减少动态效果」就不滑：自由滚动停在松手处，吸附型直接落到最近的吸附位
+  //   - 拖过的这一下松手不算点击（不误开卡片）；滑行中按在滑着的那块上就停住（和手机一样），那一下也不算点击
+  //   - 取消 / 失焦 / 切到后台：同步收干净（不起吸附动画）；拖着时滚轮 / 滚动键接手、页面自己滚了：让给它
+  // 只用 w 上的东西（测试里给假的 window / document）
+  function makeTouchDrag(w, gate) {
+    const doc = w.document
+    const MIN = 5 // 挪够这么多 px 才算拖
+    const WIN = 80 // 松手速度按最后这么多 ms 算；最后一次挪动早于松手这么久 = 停住了再松的，不滑
+    const VMAX = 8 // px/ms
+    const FRAME = 1000 / 60
+    const FREE = 0.94, FREE_STOP = 0.08 // 自由滚动：每 16.7ms 剩 94% 速度，慢到 0.08px/ms 停
+    const SNAP = 0.92, SNAP_STOP = 0.16 // 吸附型利落一点（卡片翻页那种）
+    const EAT_MS = 250
+    // 这些上面按下不接管：输入框（选字、拖滑块）、页面自己的拖放、带控件的音视频。<label> <a> <button> 照接管（纸片集整张卡就是 <label>）
+    const SKIP = 'input:not([type=radio]):not([type=checkbox]):not([type=button]):not([type=submit]):not([type=reset]):not([type=image]),' +
+      'textarea,select,[contenteditable]:not([contenteditable=false]),[draggable=true],video[controls],audio[controls]'
+    const KEEP_DRAG = '[draggable=true],input,textarea,[contenteditable]:not([contenteditable=false])'
+    const SCROLLS = /^(auto|scroll|overlay)$/
+    const CLIPS = /^(hidden|clip)$/
+    const CONTAIN = /^(contain|none)$/
+    const OURS = { 'scroll-behavior': 'auto', 'scroll-snap-type': 'none' } // 拖的时候写上去的（还的时候认这个：页面中途自己改了就留它的）
+    // touch-action 按手指方向拆 4 位（pan-left = 内容往左滚 = 手指往右拖）
+    const FR = 1, FL = 2, FD = 4, FU = 8, ALL = 15
+    let on = false
+    let press = null // 按着还没松：{ id, x0, y0, t0, lx, ly, x, y, mask, drag, dead, caught, pts }
+    let ses = null // 正在接管的那块（拖着、或松手后在滑）：{ el, st, keep, bare, snap, ax, nx, ny, x, y, rx, ry, raf, moving }
+    let eatUntil = 0
+    const now = () => w.performance.now()
+    const stamp = (e) => (e && typeof e.timeStamp === 'number' && e.timeStamp > 0 ? e.timeStamp : now())
+    const root = () => doc.documentElement
+    const se = () => doc.scrollingElement || doc.documentElement
+    const css = (el) => { try { return el ? w.getComputedStyle(el) : null } catch { return null } }
+    const elOf = (t) => (t && t.nodeType === 1 ? t : (t && t.parentElement) || null)
+    const up = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+    const calm = () => { try { return !!(w.matchMedia && w.matchMedia('(prefers-reduced-motion: reduce)').matches) } catch { return false } }
+    const hit = (path, sel) => path.some((el) => { try { return !!el.matches && el.matches(sel) } catch { return false } })
+    const pans = (v) => {
+      const s = String(v || 'auto')
+      if (/auto|manipulation/.test(s)) return ALL
+      return (/pan-(x|left)/.test(s) ? FR : 0) | (/pan-(x|right)/.test(s) ? FL : 0) | (/pan-(y|up)/.test(s) ? FD : 0) | (/pan-(y|down)/.test(s) ? FU : 0)
+    }
+    // 这个方向（d > 0：手指往右 / 往下）要哪一位；d = 0 两头都行
+    const bit = (axis, d) => (axis === 'x' ? (d > 0 ? FR : d < 0 ? FL : FR | FL) : (d > 0 ? FD : d < 0 ? FU : FD | FU))
+
+    /** 按下的地方（含 Shadow DOM 里、slot 进去的）由里到外的元素 */
+    function pathOf(e) {
+      const out = []
+      let p = null
+      try { p = typeof e.composedPath === 'function' ? e.composedPath() : null } catch { p = null }
+      if (p) for (const n of p) if (n && n.nodeType === 1) out.push(n)
+      if (!out.length) for (let el = elOf(e.target); el; el = up(el)) out.push(el)
+      return out
+    }
+
+    // 滚动起点在「坐标大」那头（RTL 横向、column-reverse、vertical-rl……）时 scrollLeft / scrollTop 的范围是 [-max, 0]（Chrome / Safari / Firefox 现在都这样）。
+    // 不在 0 上看正负就知道；停在 0 上按样式推：行内方向 rtl 反、块方向 *-rl 反，弹性盒主轴 reverse / 交叉轴 wrap-reverse 再翻一次（整页只看 <body> 的书写方向）
+    function negOf(el, axis, c, page) {
+      const v = axis === 'x' ? el.scrollLeft : el.scrollTop
+      if (v < -0.5) return true
+      if (v > 0.5) return false
+      if (!c) return false
+      const wm = String(c.writingMode || '')
+      const vert = /^(vertical|sideways)/.test(wm)
+      let inl = c.direction === 'rtl', blk = /-rl$/.test(wm)
+      if (wm === 'sideways-lr') inl = !inl
+      if (!page && /flex/.test(String(c.display || ''))) {
+        const fd = String(c.flexDirection || ''), row = !/column/.test(fd), rev = /reverse/.test(fd), wrev = c.flexWrap === 'wrap-reverse'
+        if (row ? rev : wrev) inl = !inl
+        if (row ? wrev : rev) blk = !blk
+      }
+      return axis === 'x' ? (vert ? blk : inl) : (vert ? inl : blk)
+    }
+    const span = (el, axis) => Math.max(0, axis === 'x' ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight)
+    const bounds = (el, axis, neg) => { const m = span(el, axis); return neg ? [-m, 0] : [0, m] }
+
+    /** 按下的地方往上找能滚的：横、竖各一串（由里到外；overscroll-behavior 是 contain / none 的那块之后不再往外传），
+     *  和这一下的 touch-action（照 Chrome：从按下的元素一路求交，算到最近一块能滚的为止；一直没有就算到 <html>） */
+    function chainsAt(path) {
+      const r = root(), b = doc.body, s = se()
+      const rc = css(r)
+      const rootVis = !rc || (rc.overflowX === 'visible' && rc.overflowY === 'visible')
+      // <html> 两个方向都是 visible 时 <body> 的 overflow 归视口（body 自己不是滚动区）；不然 body 就是普通元素
+      const bodyOwn = !!b && b !== s && !rootVis
+      const X = [], Y = []
+      let mask = ALL, sealed = false, endX = false, endY = false, top = false
+      for (const el of path) {
+        if (el === r || el === s || (el === b && !bodyOwn)) { top = true; break }
+        const c = css(el)
+        if (!c) continue
+        if (!sealed) mask &= pans(c.touchAction)
+        const sy = SCROLLS.test(c.overflowY), sx = SCROLLS.test(c.overflowX)
+        const cy = sy && el.scrollHeight > el.clientHeight + 1
+        const cx = sx && el.scrollWidth > el.clientWidth + 1
+        if (cx || cy) sealed = true
+        if (cy && !endY) Y.push({ el, neg: negOf(el, 'y', c) })
+        if (cx && !endX) X.push({ el, neg: negOf(el, 'x', c) })
+        // CSS Overscroll Behavior：任何滚动容器（含内容刚好一屏没溢出或 overflow:hidden 的）写了 contain / none 都挡住往外传；
+        // 若里头原本没东西可滚，也记作零跨度边界块（zero:true，绝不改写它的 scrollTop/Left），确保在其上快甩仍吞掉误触点击
+        if (!endY && (sy || c.overflowY === 'hidden') && CONTAIN.test(String(c.overscrollBehaviorY || ''))) {
+          if (!cy && !Y.length) Y.push({ el, neg: false, zero: true })
+          endY = true
+        }
+        if (!endX && (sx || c.overflowX === 'hidden') && CONTAIN.test(String(c.overscrollBehaviorX || ''))) {
+          if (!cx && !X.length) X.push({ el, neg: false, zero: true })
+          endX = true
+        }
+      }
+      if (!top) return { x: X, y: Y, mask }
+      if (!sealed) for (const el of [b, r]) { const c = el === r ? rc : css(el); if (c) mask &= pans(c.touchAction) }
+      // 整页：视口的 overflow 是 hidden / clip 就不滚（纸片集开着名片详情时 <html> 锁了 overflow:hidden）。
+      // 视口的 overflow 只看 <html>（两个方向都 visible 时才看 <body>），和 scrollingElement 是谁无关（怪异模式下它是 <body>）
+      const vc = rootVis && b ? css(b) : rc
+      const pc = css(b) || rc
+      if (!endY && s.scrollHeight > s.clientHeight + 1 && !(vc && CLIPS.test(vc.overflowY))) Y.push({ el: s, neg: negOf(s, 'y', pc, true) })
+      if (!endX && s.scrollWidth > s.clientWidth + 1 && !(vc && CLIPS.test(vc.overflowX))) X.push({ el: s, neg: negOf(s, 'x', pc, true) })
+      return { x: X, y: Y, mask }
+    }
+
+    /** 过门槛：先定主方向，touch-action 不让就不接管（null）；再在那个方向的一串里挑第一块还有余地的 */
+    function choose(p, dx, dy) {
+      const horiz = Math.abs(dx) >= Math.abs(dy)
+      let axis = horiz ? 'x' : 'y'
+      if (!(p.mask & bit(axis, horiz ? dx : dy))) return null
+      if (!p[axis].length) {
+        // 这个方向上没东西可滚（竖着的页面上横着拖）：退到另一个方向（照样吞掉这下点击）；touch-action 也不让那个方向就不接管
+        const o = horiz ? 'y' : 'x'
+        if (!p[o].length || !(p.mask & bit(o, horiz ? dy : dx))) return null
+        axis = o
+      }
+      const d = axis === 'x' ? dx : dy
+      const room = (c) => {
+        if (c.zero) return false
+        const v = axis === 'x' ? c.el.scrollLeft : c.el.scrollTop
+        const [lo, hi] = bounds(c.el, axis, c.neg)
+        return d < 0 ? v < hi - 0.5 : d > 0 ? v > lo + 0.5 : hi > lo
+      }
+      const c = p[axis].find(room) || p[axis][0] // 里面那块到头了：交给外面还能滚的；都到头了就锁最里面那块（不动，但这下点击照样吞）
+      const o = axis === 'x' ? 'y' : 'x'
+      const twin = !c.zero && p[o][0] && p[o][0].el === c.el && !p[o][0].zero && (p.mask & bit(o, 0)) ? p[o][0] : null // 同一块两个方向都能滚：两个方向一起跟
+      const neg = { [axis]: c.neg, [o]: twin ? twin.neg : false }
+      const z = { [axis]: !!c.zero, [o]: false }
+      return { el: c.el, ax: twin ? 'xy' : axis, nx: neg.x, ny: neg.y, zx: z.x, zy: z.y }
+    }
+
+    /** 接管一块：关掉平滑滚动和吸附（记下行内原样，还的时候一字不差）；零跨度边界块不动样式 */
+    function take(el, ax, nx, ny, zx = false, zy = false) {
+      const st = el === se() ? root() : el // 整页的平滑滚动、吸附写在 <html> 上
+      const locked = (ax === 'x' && zx) || (ax === 'y' && zy)
+      const c = locked ? null : css(st)
+      const snap = !!c && !!c.scrollSnapType && c.scrollSnapType !== 'none'
+      const keep = []
+      const bare = !locked && !st.hasAttribute('style')
+      if (!locked) {
+        for (const k of snap ? ['scroll-behavior', 'scroll-snap-type'] : ['scroll-behavior']) {
+          keep.push([k, st.style.getPropertyValue(k), st.style.getPropertyPriority(k)])
+          st.style.setProperty(k, OURS[k], 'important')
+        }
+      }
+      const x = el.scrollLeft, y = el.scrollTop
+      return { el, st, keep, bare, snap, ax, nx, ny, zx, zy, x, y, rx: x, ry: y, raf: 0, moving: false }
+    }
+    const mine = (s, k) => { try { return s.st.style.getPropertyValue(k) === OURS[k] && s.st.style.getPropertyPriority(k) === 'important' } catch { return false } }
+    function giveBack(s, k) {
+      for (const [name, v, pr] of s.keep) {
+        if ((k && name !== k) || !mine(s, name)) continue // 页面拖动中自己改过：留它的
+        try { if (v) s.st.style.setProperty(name, v, pr); else s.st.style.removeProperty(name) } catch { /* 元素没了 */ }
+      }
+      if (!k && s.bare) { try { if (s.st.getAttribute('style') === '') s.st.removeAttribute('style') } catch { /* 元素没了 */ } }
+    }
+    /** 交还：停掉滑行，行内样式原样还回去 */
+    function finish(s) {
+      if (!s) return
+      if (s.raf) { w.cancelAnimationFrame(s.raf); s.raf = 0 }
+      s.moving = false
+      if (ses === s) ses = null
+      giveBack(s)
+    }
+    const put = (s, x, y) => {
+      if (s.ax !== 'y' && !s.zx) { s.x = x; s.el.scrollLeft = x; s.rx = s.el.scrollLeft }
+      if (s.ax !== 'x' && !s.zy) { s.y = y; s.el.scrollTop = y; s.ry = s.el.scrollTop }
+    }
+    // 别人动过（页面脚本、滚动条、滚动锚定、内容变短被浏览器夹回去）：现在的位置和上次写完读回来的对不上
+    const stirred = (s) => (s.ax !== 'y' && !s.zx && Math.abs(s.el.scrollLeft - s.rx) > 0.5) || (s.ax !== 'x' && !s.zy && Math.abs(s.el.scrollTop - s.ry) > 0.5)
+    const resync = (s) => { s.x = s.rx = s.el.scrollLeft; s.y = s.ry = s.el.scrollTop }
+    const lim = (s) => {
+      const [x0, x1] = s.zx ? [s.x, s.x] : bounds(s.el, 'x', s.nx)
+      const [y0, y1] = s.zy ? [s.y, s.y] : bounds(s.el, 'y', s.ny)
+      return { x0, x1, y0, y1 }
+    }
+
+    /** 吸附型：落点附近哪个吸附位（临时把吸附还回去、瞬间滚到落点让浏览器挑，读完关回去、滚回原处；同一帧里做完，看不到） */
+    function snapAt(s, ex, ey) {
+      const x0 = s.x, y0 = s.y
+      if (!mine(s, 'scroll-snap-type')) return { x: x0, y: y0 } // 页面自己改了吸附：不量
+      giveBack(s, 'scroll-snap-type')
+      try {
+        if (s.ax !== 'y') s.el.scrollLeft = ex
+        if (s.ax !== 'x') s.el.scrollTop = ey
+      } catch { /* 量不了就落在原处 */ }
+      const to = { x: s.ax === 'y' ? x0 : s.el.scrollLeft, y: s.ax === 'x' ? y0 : s.el.scrollTop }
+      s.st.style.setProperty('scroll-snap-type', OURS['scroll-snap-type'], 'important')
+      put(s, x0, y0)
+      return to
+    }
+
+    /** 松手：按速度滑（v：px/ms，正 = 往后滚） */
+    function glide(s, vx, vy) {
+      if (s.raf) { w.cancelAnimationFrame(s.raf); s.raf = 0 }
+      if (s.ax === 'y') vx = 0
+      if (s.ax === 'x') vy = 0
+      if (stirred(s)) resync(s)
+      if (calm()) { // 减少动态效果：不滑。吸附型直接落到最近的吸附位
+        if (s.snap) { const to = snapAt(s, s.x, s.y); put(s, to.x, to.y) }
+        finish(s)
+        return
+      }
+      if (!s.snap) {
+        const L0 = lim(s)
+        if (s.zx || (vx < 0 && s.x <= L0.x0 + 0.5) || (vx > 0 && s.x >= L0.x1 - 0.5)) vx = 0
+        if (s.zy || (vy < 0 && s.y <= L0.y0 + 0.5) || (vy > 0 && s.y >= L0.y1 - 0.5)) vy = 0
+        if (Math.hypot(vx, vy) < FREE_STOP) { finish(s); return }
+        let t = now()
+        s.moving = true
+        const step = (ts) => {
+          s.raf = 0
+          if (ses !== s) return
+          if (!on || !gate() || stirred(s)) { finish(s); return } // 页面自己滚了：让给它
+          const tt = typeof ts === 'number' ? ts : now()
+          const dt = clamp(tt - t, 0, 64)
+          t = Math.max(t, tt)
+          const k = Math.pow(FREE, dt / FRAME)
+          vx *= k
+          vy *= k
+          const L = lim(s)
+          const wx = s.x + vx * dt, wy = s.y + vy * dt
+          const nx = clamp(wx, L.x0, L.x1), ny = clamp(wy, L.y0, L.y1)
+          if (nx !== wx) vx = 0 // 滚到头了
+          if (ny !== wy) vy = 0
+          put(s, nx, ny)
+          if (Math.hypot(vx, vy) < FREE_STOP) { finish(s); return }
+          s.raf = w.requestAnimationFrame(step)
+        }
+        s.raf = w.requestAnimationFrame(step)
+        return
+      }
+      // 吸附型：照 0.92 衰减本该滑到哪（v × 16.7 / -ln 0.92 ≈ 200v），挑那附近的吸附位，缓出滑过去，起步速度接上松手的速度
+      const fast = Math.hypot(vx, vy) >= SNAP_STOP
+      const far = fast ? FRAME / -Math.log(SNAP) : 0 // 太慢的不往前推：就近吸
+      const L = lim(s)
+      const to = snapAt(s, clamp(s.x + vx * far, L.x0, L.x1), clamp(s.y + vy * far, L.y0, L.y1))
+      const x0 = s.x, y0 = s.y, dx = to.x - x0, dy = to.y - y0
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) { put(s, to.x, to.y); finish(s); return }
+      // easeOutCubic 起步速度 = 3 × 距离 / 时长：时长按松手速度定（接得上），没速度（或往反方向）按距离定
+      const along = (d, v) => (d * v > 0 ? (3 * Math.abs(d)) / Math.abs(v) : 0)
+      const fit = Math.max(along(dx, vx), along(dy, vy))
+      const dur = fit ? clamp(fit, 180, 700) : 180 + Math.min(240, Math.hypot(dx, dy) * 1.6)
+      const t0 = now()
+      s.moving = fast
+      const step = (ts) => {
+        s.raf = 0
+        if (ses !== s) return
+        if (!on || !gate() || stirred(s)) { finish(s); return }
+        const u = clamp(((typeof ts === 'number' ? ts : now()) - t0) / dur, 0, 1)
+        const e = 1 - Math.pow(1 - u, 3)
+        s.moving = (3 * Math.hypot(dx, dy) / dur) * (1 - u) * (1 - u) >= SNAP_STOP
+        if (u >= 1) { put(s, to.x, to.y); finish(s); return }
+        put(s, x0 + dx * e, y0 + dy * e)
+        s.raf = w.requestAnimationFrame(step)
+      }
+      s.raf = w.requestAnimationFrame(step)
+    }
+    const settle = (s) => glide(s, 0, 0) // 没速度：自由滚动就停，吸附型落到最近的吸附位
+
+    function velocity(p, t) {
+      const pts = p.pts, last = pts[pts.length - 1]
+      if (!last || t - last.t > WIN) return { x: 0, y: 0 }
+      let i = pts.length - 1
+      while (i > 0 && last.t - pts[i - 1].t <= WIN) i--
+      if (last.t - pts[i].t < 8 && i > 0 && last.t - pts[i - 1].t <= WIN * 2) i-- // 窗口里只有一两个点：往前多取一个，别被抖动带偏
+      const first = pts[i], dt = last.t - first.t
+      if (dt <= 0) return { x: 0, y: 0 }
+      return { x: clamp(-(last.x - first.x) / dt, -VMAX, VMAX), y: clamp(-(last.y - first.y) / dt, -VMAX, VMAX) }
+    }
+    /** 跟手：从上一个点挪到 (cx, cy)，按范围（含负的）夹住；单次连拖里内层到头、还有剩位移时顺着链交给外层还能滚的 */
+    function drive(p, cx, cy) {
+      let s = ses
+      if (!s) return
+      if (stirred(s)) resync(s) // 页面脚本 / 滚动条中途滚过：从现在的位置接着跟，不拽回去
+      let mx = cx - p.lx, my = cy - p.ly
+      p.lx = cx
+      p.ly = cy
+      const step = (ax, d) => {
+        if (Math.abs(d) < 0.01) return 0
+        const L = lim(s)
+        const cur = ax === 'x' ? s.x : s.y
+        const lo = ax === 'x' ? L.x0 : L.y0, hi = ax === 'x' ? L.x1 : L.y1
+        const next = clamp(cur - d, lo, hi)
+        if (ax === 'x') put(s, next, s.y)
+        else put(s, s.x, next)
+        return d - (cur - next) // 没吃掉的剩位移（同号）
+      }
+      let ax = s.ax, rem = 0
+      if (s.ax === 'xy') {
+        const rx = step('x', mx), ry = step('y', my)
+        ax = Math.abs(ry) >= Math.abs(rx) ? 'y' : 'x'
+        rem = ax === 'x' ? rx : ry
+        const otherConsumed = Math.abs(ax === 'y' ? mx - rx : my - ry)
+        if (Math.abs(rem) <= 0.5 || otherConsumed > 0.5) return
+      } else {
+        rem = step(ax, ax === 'x' ? mx : my)
+        if (Math.abs(rem) <= 0.5) return
+      }
+      const chain = p[ax]
+      let idx = chain.findIndex((c) => c.el === s.el)
+      while (Math.abs(rem) > 0.5 && idx >= 0 && idx + 1 < chain.length) {
+        let pick = -1
+        for (let i = idx + 1; i < chain.length; i++) {
+          const c = chain[i], [lo, hi] = bounds(c.el, ax, c.neg)
+          const v = ax === 'x' ? c.el.scrollLeft : c.el.scrollTop
+          if (rem < 0 ? v < hi - 0.5 : v > lo + 0.5) { pick = i; break }
+        }
+        if (pick < 0) break
+        const next = chain[pick]
+        finish(s)
+        s = ses = take(next.el, ax, ax === 'x' ? next.neg : false, ax === 'y' ? next.neg : false)
+        idx = pick
+        rem = step(ax, rem)
+      }
+    }
+    function track(p, t, x, y) {
+      p.pts.push({ t, x, y })
+      while (p.pts.length > 2 && t - p.pts[0].t > WIN * 2) p.pts.shift()
+    }
+
+    function listen(add) {
+      const f = add ? w.addEventListener : w.removeEventListener
+      f.call(w, 'pointermove', onMove, true)
+      f.call(w, 'pointerup', onUp, true)
+      f.call(w, 'pointercancel', onCancel, true)
+    }
+    function release(p) {
+      const r = root()
+      if (!r) return
+      r.removeAttribute('data-dsh-dragging')
+      try { if (r.hasPointerCapture && r.hasPointerCapture(p.id)) r.releasePointerCapture(p.id) } catch { /* 已经放了 */ }
+    }
+    /** 过 5px 门槛：进入拖动（move 和快甩直接到 up 两条路共用；touch-action 拒接返回 null） */
+    function startDrag(p, cx, cy, t, capture) {
+      const dx = cx - p.x0, dy = cy - p.y0
+      if (Math.hypot(dx, dy) < MIN) return false
+      const pick = choose(p, dx, dy)
+      if (!pick) return null
+      if (ses && ses.el === pick.el && !!ses.zx === !!pick.zx && !!ses.zy === !!pick.zy) { Object.assign(ses, { ax: pick.ax, nx: pick.nx, ny: pick.ny }); resync(ses) } // 滑行中按住接着拖同一块：接着用（样式还关着）
+      else { finish(ses); ses = take(pick.el, pick.ax, pick.nx, pick.ny, pick.zx, pick.zy) }
+      p.drag = true
+      if (capture) {
+        const r = root()
+        r.setAttribute('data-dsh-dragging', '1')
+        // 指针抓在 <html> 上：拖出设备屏幕（缩小显示的 iframe）也一直跟手；hover 不在卡片间乱跳
+        try { r.setPointerCapture(p.id) } catch { /* 抓不了就靠 window 上的监听 */ }
+      }
+      // 门槛那 5px 不补（免得一跳），超出门槛的这一下就滚：一下甩出 150px 的立刻滚 145px，速度从按下那一刻算起
+      if (pick.ax === 'xy') { const k = MIN / Math.hypot(dx, dy); p.lx = p.x0 + dx * k; p.ly = p.y0 + dy * k }
+      else if (pick.ax === 'x') { p.lx = p.x0 + Math.sign(dx) * Math.min(MIN, Math.abs(dx)); p.ly = p.y0 }
+      else { p.lx = p.x0; p.ly = p.y0 + Math.sign(dy) * Math.min(MIN, Math.abs(dy)) }
+      p.pts = [{ t: p.t0, x: p.x0, y: p.y0 }]
+      drive(p, cx, cy)
+      track(p, t, cx, cy)
+      return true
+    }
+    /** 按下这一下结束。up：真松手（拖过的按速度滑、吞掉这下点击）；lost：松手没收到（不滑、不吞，吸附型落位）；
+     *  cancel：取消 / 失焦 / 切走 / 关了——同步收干净，不起吸附动画 */
+    function endPress(e, how) {
+      const p = press
+      if (!p) return
+      press = null
+      listen(false)
+      if (p.dead) { if (how === 'up') eatUntil = now() + EAT_MS; return } // 拖着被滚轮 / 键盘接手了：早交还了，松手那下点击照样吞
+      if (!p.drag && how === 'up' && on && gate() && e && typeof e.clientX === 'number' && typeof e.clientY === 'number') {
+        // 快甩时 pointermove 还没过门槛（甚至没来）、到松手坐标才跨过 5px：当下启拖、滚掉并吞掉点击
+        const started = startDrag(p, e.clientX, e.clientY, stamp(e), false)
+        if (started === null) { if (ses) settle(ses); return }
+      }
+      if (!p.drag) {
+        // 只是点了一下：滑行中按住停下的那一下不算点击；停在半路的吸附型滑到最近的吸附位
+        if (!ses) return
+        if (how === 'cancel') { finish(ses); return }
+        if (p.caught && how === 'up') eatUntil = now() + EAT_MS
+        settle(ses)
+        return
+      }
+      release(p)
+      if (how === 'up') eatUntil = now() + EAT_MS
+      if (!ses) return
+      if (how === 'cancel') { finish(ses); return }
+      let v = { x: 0, y: 0 }
+      if (how === 'up') {
+        const t = stamp(e)
+        // 松手那一下离最后一次挪动还有一段（快甩时常见）：先补上再算速度（连拖切到外层后 ses 也会跟着更新）
+        if (e && typeof e.clientX === 'number' && typeof e.clientY === 'number' && (e.clientX !== p.lx || e.clientY !== p.ly)) {
+          drive(p, e.clientX, e.clientY)
+          track(p, t, e.clientX, e.clientY)
+        }
+        v = velocity(p, t)
+      }
+      if (ses) glide(ses, v.x, v.y)
+    }
+    /** 过了门槛但不归我们管（touch-action）：放手，事件原样给页面 */
+    function drop() {
+      press = null
+      listen(false)
+      if (ses) settle(ses)
+    }
+    // 停掉一切：手上的、滑着的（失焦、切到后台）
+    function halt() {
+      if (press) endPress(null, 'cancel')
+      if (ses) finish(ses)
+    }
+
+    function onDown(e) {
+      eatUntil = 0 // 新的一下按下来了：上一下拖完要吞的 click 要么吞过了、要么不会来了
+      if (press) endPress(null, 'lost') // 上一下的松手没收到
+      const path = pathOf(e)
+      const live = !!(ses && ses.raf)
+      // 按在正滑着的那块里才算「按住停下」（那一下不算点击）；按在别处的按钮照常点得开
+      const caught = live && ses.moving && (ses.el === se() || path.includes(ses.el))
+      if (live) { w.cancelAnimationFrame(ses.raf); ses.raf = 0 } // 滑行中按下 = 停（和手机一样）
+      const ok = on && gate() && e.button === 0 && e.pointerType === 'mouse' && e.isPrimary !== false && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey &&
+        path.length > 0 && !hit(path, SKIP)
+      const ch = ok ? chainsAt(path) : null
+      if (!ch || !ch.mask || (!ch.x.length && !ch.y.length)) { if (ses) settle(ses); return } // 这里滚不了：点击原样放过去
+      press = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: stamp(e), lx: e.clientX, ly: e.clientY, x: ch.x, y: ch.y, mask: ch.mask, drag: false, dead: false, caught, pts: [] }
+      listen(true)
+    }
+    function onMove(e) {
+      const p = press
+      if (!p || e.pointerId !== p.id) return
+      if (typeof e.buttons === 'number' && !(e.buttons & 1)) { endPress(e, 'lost'); return } // 在窗口外松的手，没收到 pointerup
+      if (p.dead) return
+      if (!on || !gate()) { endPress(e, 'cancel'); return }
+      const t = stamp(e)
+      if (!p.drag) {
+        const started = startDrag(p, e.clientX, e.clientY, t, true)
+        if (started === null) drop() // 页面自己处理这个方向（轮播写了 touch-action: pan-y 等）：不抓指针、不吞点击
+        return
+      }
+      if (!ses) return
+      drive(p, e.clientX, e.clientY)
+      track(p, t, e.clientX, e.clientY)
+    }
+    function onUp(e) { if (press && (e.pointerId == null || e.pointerId === press.id)) endPress(e, 'up') }
+    function onCancel(e) { if (press && (e.pointerId == null || e.pointerId === press.id)) endPress(e, 'cancel') }
+    function onBlur(e) { if (!e || !e.target || e.target === w) halt() }
+    function onVis() { if (doc.visibilityState === 'hidden') halt() }
+    // 滚轮 / 滚动键接手：立刻交还（吸附、平滑滚动照页面自己的）。拖着的时候也一样：这一下拖到此为止（不再跟手），松手那下点击照样吞
+    function onTakeOver(e) {
+      if (e && e.type === 'keydown' && !/^(Arrow|Page|Home$|End$| $)/.test(String(e.key || ''))) return
+      const p = press
+      if (p && p.drag && !p.dead) { p.dead = true; release(p) }
+      if (ses) finish(ses)
+    }
+    // 图片、链接默认能拖出残影：拖着滚的时候不要（页面自己写了 draggable=true 的拖放、输入框里拖字照常；Shadow DOM 里的也认）
+    function onDragStart(e) {
+      if (!on || !gate()) return
+      if (hit(pathOf(e), KEEP_DRAG)) return
+      e.preventDefault()
+    }
+    // 拖完松手那一下 click（不管落在哪）吞掉：不误开卡片、不误点链接。一直挂着（最先挂上，排在别的 click 监听前），只在刚拖完的 250ms 里起作用。
+    // 只认真点击：页面脚本在 pointerup 里自己 .click() 一下不算，不把这次机会用掉（不然后面那下真点击漏过去）
+    w.addEventListener('click', (e) => {
+      if (!eatUntil || !e.isTrusted) return
+      const live = now() <= eatUntil
+      eatUntil = 0
+      if (!live) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }, true)
+
+    function set(v) {
+      v = !!v
+      if (v === on) return
+      on = v
+      const r = root()
+      const f = v ? w.addEventListener : w.removeEventListener
+      f.call(w, 'pointerdown', onDown, true)
+      f.call(w, 'dragstart', onDragStart, true)
+      f.call(w, 'wheel', onTakeOver, { capture: true, passive: true })
+      f.call(w, 'keydown', onTakeOver, true)
+      f.call(w, 'blur', onBlur)
+      f.call(w, 'visibilitychange', onVis, true) // 冒泡到 window
+      if (v) { if (r) r.setAttribute('data-dsh-touch', '1'); return }
+      // 关了（退出演示、换成网页类）：手上的、滑着的全收掉，样式还回去
+      const p = press
+      press = null
+      if (p) listen(false)
+      if (r) {
+        if (p && p.drag) { try { if (r.hasPointerCapture && r.hasPointerCapture(p.id)) r.releasePointerCapture(p.id) } catch { /* 已经放了 */ } }
+        r.removeAttribute('data-dsh-dragging')
+        r.removeAttribute('data-dsh-touch')
+      }
+      finish(ses)
+      eatUntil = 0
+    }
+    return { set, on: () => on, busy: () => !!press || !!ses }
+  }
+
+  // 演示（试用）：显式页签 / 底栏或位于屏幕底部的 2–6 项导航条算切页签，不误伤顶部导航、面包屑和页脚；可点的东西按下去有真机那种轻按压
+  const DEMO_TAB_SEL = '[role="tablist"], [role="tab"], .tabbar, .tab-bar, .tabs, .dock, .bottom-bar, .bottom-nav, .tab-nav, .pill-bar'
+  function isDemoTab(el) {
+    if (!el || !el.closest) return false
+    if (el.closest(DEMO_TAB_SEL)) return true
+    const nav = el.closest('nav, [role="navigation"], footer')
+    if (!nav || !nav.getBoundingClientRect) return false
+    const r = nav.getBoundingClientRect(), vh = innerHeight || document.documentElement.clientHeight || 0
+    if (!vh || r.height <= 0 || r.height > 120 || r.top < vh * 0.72) return false
+    const n = nav.querySelectorAll('a[href], button, [data-to], [data-href], [role="tab"]').length
+    return n >= 2 && n <= 6
+  }
+  // 全包在 :where() 里（零优先级）：页面自己写了 transition / opacity 的照它的；按压用独立的 scale 属性，不覆盖页面自己的 transform
+  const DEMO_HIT = ':where(html[data-dsh-demo]) :where(a[href],button,[data-to],[data-back],[data-href],[role="tab"],[role="button"]):where(:not(:disabled))'
+  // 手机类（data-dsh-touch）：拖的时候不选中文字、不拖出图片 / 链接的残影（输入框照样能选字）；拖动中（data-dsh-dragging）整页抓手光标，
+  // 按下那一项的轻按压收回去（手机上一划起来按压态就没了）
+  const DEMO_DRAG = ':where(html[data-dsh-dragging]) :where(a[href],button,[data-to],[data-back],[data-href],[role="tab"],[role="button"])'
+  const DEMO_TOUCH = DEMO_HIT + '{-webkit-tap-highlight-color:transparent;transition:scale 140ms cubic-bezier(.22,1,.36,1),opacity 120ms ease}' +
+    DEMO_HIT + ':where(:active){scale:.968;opacity:.86}' +
+    '@media (prefers-reduced-motion:reduce){' + DEMO_HIT + ':where(:active){scale:none;opacity:.8}}' +
+    ':where(html[data-dsh-touch]){-webkit-user-select:none;user-select:none}' +
+    ':where(html[data-dsh-touch]) :where(input,textarea,select,[contenteditable]:not([contenteditable=false])){-webkit-user-select:text;user-select:text}' +
+    ':where(html[data-dsh-touch]) :where(img,a):where(:not([draggable="true"])){-webkit-user-drag:none}' +
+    ':where(html[data-dsh-dragging]),:where(html[data-dsh-dragging]) *{cursor:grabbing!important}' +
+    DEMO_DRAG + ':where(:active){scale:none;opacity:1}'
+  let demoStyle = null
+  // touch：手机 / 小程序 / 平板（右侧栏按设计类型给）——鼠标按住拖当手指划；网页 / 桌面不开（照常能选字）
+  function setDemoMode(on, touch) {
+    demo = on
+    touchDrag.set(on && !!touch)
+    const root = document.documentElement
+    if (!root) return
+    if (!on) { root.removeAttribute('data-dsh-demo'); return }
+    root.setAttribute('data-dsh-demo', '1')
+    if (demoStyle && demoStyle.isConnected) return
+    demoStyle = document.createElement('style')
+    demoStyle.setAttribute('data-dsh-design', 'demo')
+    demoStyle.textContent = DEMO_TOUCH
+    ;(document.head || root).appendChild(demoStyle)
+  }
   addEventListener('click', (e) => {
     stateWant = null
     if (!stateNav || demo || HERE || picking || textEdit || styleOn || !parentWin) return
@@ -2451,7 +3079,9 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     }
     e.preventDefault()
     e.stopPropagation()
-    post({ type: 'nav', path: l.path, ...(l.state ? { state: l.state } : null), ...(l.back ? { back: true } : null), ...(/^#[^\s#]{1,200}$/.test(l.hash || '') ? { hash: l.hash } : null) })
+    // 点的是底栏 / 页签条里的项：告诉右侧栏这是切页签（原地溶入），不是往里推一屏
+    const tab = !l.back && isDemoTab(el)
+    post({ type: 'nav', path: l.path, ...(l.state ? { state: l.state } : null), ...(l.back ? { back: true } : null), ...(/^#[^\s#]{1,200}$/.test(l.hash || '') ? { hash: l.hash } : null), ...(tab ? { tab: true } : null) })
   }, true)
 
   // 手机扫码看、在浏览器里直接打开（没有右侧栏）：返回（data-back）就是浏览器的后退——从哪来回哪去；
@@ -2470,12 +3100,12 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
   }
 
   /** 页内锚点（远程看时 <base> 指着原地址，#xx 会被当成跳到别的页面） */
-  function jumpTo(hash) {
+  function jumpTo(hash, behavior = 'smooth') {
     let id = String(hash || '').replace(/^#/, '')
     try { id = decodeURIComponent(id) } catch { /* 原样 */ }
     const t = id ? document.getElementById(id) || document.getElementsByName(id)[0] : null
-    if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    else if (!id || id === 'top') scrollTo({ top: 0, behavior: 'smooth' })
+    if (t) t.scrollIntoView({ behavior, block: 'start' })
+    else if (!id || id === 'top') scrollTo({ top: 0, behavior })
   }
 
   // 远程看：脚本里跳页（location.href = 'x.html'、表单提交）也拦下来
@@ -2493,7 +3123,7 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
       if (u.pathname === me.pathname && (!state || state === curState())) { if (u.hash) jumpTo(u.hash); return }
       let p = u.pathname
       try { p = decodeURIComponent(p) } catch { /* 原样 */ }
-      post({ type: 'nav', path: p, ...(state ? { state } : null) })
+      post({ type: 'nav', path: p, ...(state ? { state } : null), ...(/^#[^\s#]{1,200}$/.test(u.hash) ? { hash: u.hash } : null) })
     })
   }
 
@@ -2503,7 +3133,7 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     const c = pending
     pending = null
     if (opts && opts.build) build(opts.lang === 'en' ? 'en' : 'zh')
-    else if (!opts?.quiet && c && c.els.length) setTimeout(() => play(c.els), 60)
+    else if (!opts?.quiet && c && c.els.length) setTimeout(() => flashQuiet(c.els), 60)
     watchHmr()
   }
 
@@ -2541,7 +3171,7 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     const c = compare(baseline, cur)
     baseline = cur.map
     if (!c.count) return
-    play(c.els)
+    flashQuiet(c.els)
     post({ type: 'updated', changes: { count: c.count, whole: c.whole } })
   }
 
@@ -4054,8 +4684,8 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
 
     // 4. 对比度（WCAG：正文 4.5，大字 3）。取底色那段装一次「量画着什么」的临时样式（见 withProbe），量完撤掉
     const sizes = new Map()
-    // 字太小的下限：简历、单据证书按印刷算（正文 9pt 约 12px），11 起；数据大屏要远看，14 或 vw/120 取大的
-    const tinyMin = kind === 'app' || kind === 'miniprogram' ? 10 : kind === 'tablet' || kind === 'desktop' || kind === 'resume' || kind === 'document' ? 11 : kind === 'poster' || kind === 'slides' ? Math.max(12, Math.round(vw / 96)) : kind === 'bigscreen' ? Math.max(14, Math.round(vw / 120)) : 12
+    // 字太小的下限：简历、单据证书按印刷算（正文 9pt 约 12px），11 起；嵌入式 >320 宽至少 14px；海报/幻灯片与数据大屏按视口换算
+    const tinyMin = kind === 'app' || kind === 'miniprogram' ? 10 : kind === 'tablet' || kind === 'desktop' || kind === 'resume' || kind === 'document' ? 11 : kind === 'embedded' ? (vw <= 320 ? 12 : 14) : kind === 'poster' ? Math.max(18, Math.round(vw / 55)) : kind === 'slides' ? Math.max(15, Math.round(vw / 80)) : kind === 'bigscreen' ? Math.max(14, Math.round(vw / 120)) : 12
     let pool = null
     const poolOf = () => pool || (pool = paintPool()) // 有字不在屏幕里才建
     withProbe(() => { for (const a of atoms) {
@@ -4098,9 +4728,15 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
       for (const s of small) add('tap', s.el, { w: s.w, h: s.h, min: minTap }, Math.min(s.w, s.h) < minTap * 0.6 ? 2 : 1)
     }
 
-    // 6. 图片没加载出来
+    // 6. 图片没加载出来 & 缺失 alt
+    let noAlt = 0
     for (const img of body.querySelectorAll('img')) {
-      if (img.complete && img.naturalWidth === 0 && img.getAttribute('src') && !hiddenChain(img)) add('img', img, { src: img.getAttribute('src').slice(0, 80) }, 2)
+      if (hiddenChain(img)) continue
+      if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) add('img', img, { src: img.getAttribute('src').slice(0, 80) }, 2)
+      else if (noAlt < 3 && img.getAttribute('alt') === null && img.getAttribute('aria-hidden') !== 'true' && img.getAttribute('role') !== 'presentation') {
+        const r = img.getBoundingClientRect()
+        if (r.width >= 32 && r.height >= 32) { add('imgalt', img, { src: (img.getAttribute('src') || '').slice(0, 60) }, 1); noAlt++ }
+      }
     }
 
     // 7. 图片被拉变形：object-fit 是默认的 fill，显示的宽高比和原图差 4% 以上（SVG 自己保持比例，不算）
@@ -4190,6 +4826,10 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     frameCheck(add, kind)
     // 18. 嵌入式屏幕：整屏放不下、板子上画不出来的写法、字体太多
     if (kind === 'embedded') embeddedCheck(add, atoms)
+    // 19. 固定画幅整页不滚与印刷边距（bigscreen / resume / document / poster / slides）
+    if (kind === 'bigscreen' || kind === 'resume' || kind === 'document' || kind === 'poster' || kind === 'slides') pageFitCheck(add, atoms, kind, vw)
+    // 20. 邮件客户端兼容（禁 flex/grid、须用 table 布局）
+    if (kind === 'email') emailCheck(add)
 
     issues.sort((x, y) => y.sev - x.sev)
     const se0 = se()
@@ -4967,7 +5607,12 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     if (!none(cs.textShadow)) out.push('tshadow')
     if (!none(cs.boxShadow)) {
       const n = cs.boxShadow.replace(/\([^)]*\)/g, '').split(',').length
-      if (n > 1 || /\binset\b/.test(cs.boxShadow)) out.push('shadow')
+      const blur = /\b(\d+(?:\.\d+)?)px\s+(?:\d+(?:\.\d+)?px\s+)?(\d+(?:\.\d+)?)px/.exec(cs.boxShadow)
+      const bigBlur = (() => {
+        const nums = [...cs.boxShadow.replace(/\([^)]*\)/g, '').matchAll(/(-?\d+(?:\.\d+)?)px/g)].map((m) => parseFloat(m[1]))
+        return nums.length >= 3 && nums[2] > 20
+      })()
+      if (n > 1 || /\binset\b/.test(cs.boxShadow) || bigBlur) out.push('shadow')
     }
     const bg = cs.backgroundImage || ''
     if (/(radial|conic)-gradient\(/.test(bg)) out.push('grad')
@@ -4983,6 +5628,8 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     if (/^matrix3d/.test(cs.transform || '') || !none(cs.perspective)) out.push('3d')
     if (!none(cs.clipPath)) out.push('clip')
     if (!none(cs.maskImage) || !none(cs.webkitMaskImage)) out.push('mask')
+    if (cs.webkitBackgroundClip === 'text' || cs.backgroundClip === 'text') out.push('textclip')
+    if (parseFloat(cs.webkitTextStrokeWidth) > 0) out.push('tstroke')
     return out
   }
 
@@ -5009,6 +5656,7 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     }
     if (bottom > vh + 2) add('emfit', null, { h: bottom, vh }, 2)
     const all = document.body.getElementsByTagName('*')
+    let badLay = 0
     for (let i = 0, seen = 0; i < all.length && seen < 3000; i++) {
       const el = all[i]
       if (isOurs(el) || el.closest('dsh-design-picker,dsh-design-fx,dsh-design-edit,script,style,noscript,template,head') || inFrame(el)) continue
@@ -5016,17 +5664,71 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
       const cs = getComputedStyle(el)
       if (cs.display === 'none' || cs.display === 'contents') continue
       const fx = emfxOf(cs)
-      if (!fx.length) continue
-      const r = el.getBoundingClientRect()
-      if (r.width < 1 || r.height < 1 || hiddenChain(el)) continue
-      add('emfx', el, { fx }, 1)
+      if (el.tagName === 'VIDEO') fx.push('video')
+      if (fx.length) {
+        const r = el.getBoundingClientRect()
+        if (r.width >= 1 && r.height >= 1 && !hiddenChain(el)) add('emfx', el, { fx }, 1)
+      }
+      if (badLay < 3 && (cs.float !== 'none' || (cs.columnCount && cs.columnCount !== 'auto') || /vertical/.test(cs.writingMode || ''))) {
+        const r = el.getBoundingClientRect()
+        if (r.width >= 1 && r.height >= 1 && !hiddenChain(el)) { add('emfx', el, { fx: ['layout'] }, 1); badLay++ }
+      }
     }
     const fams = new Set()
+    const weights = new Set()
     for (const a of atoms) {
       const f = String(a.cs.fontFamily || '').split(',')[0].replace(/["']/g, '').trim()
       if (f) fams.add(f)
+      const w = parseInt(a.cs.fontWeight, 10)
+      if (w) weights.add(w)
     }
     if (fams.size > 2) add('emfont', null, { n: fams.size, names: [...fams].slice(0, 5).join(' / ') }, 1)
+    if (weights.size > 3) add('emweight', null, { n: weights.size, weights: [...weights].sort((x, y) => x - y).join(' / ') }, 1)
+  }
+
+  /** 固定画幅整页不滚动与纸张边距检查（bigscreen / resume / document / poster / slides） */
+  function pageFitCheck(add, atoms, kind, vw) {
+    const vh = innerHeight
+    const de = document.scrollingElement || document.documentElement
+    let bottom = Math.ceil(de.scrollHeight)
+    const inScroller = (el) => {
+      for (let e = el.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/auto|scroll/.test(getComputedStyle(e).overflowY)) return true
+      return false
+    }
+    for (const a of atoms) {
+      const b = Math.max(...a.rects.map((r) => r.b)) + scrollY
+      if (b > vh + 2 && b > bottom && !inScroller(a.el)) bottom = Math.ceil(b)
+    }
+    if (bottom > vh + 2) add('pagefit', null, { kind, h: bottom, vh }, 2)
+    if (kind === 'resume' || kind === 'document') {
+      const minEdge = 40
+      let worst = null
+      for (const a of atoms) {
+        if (hiddenChain(a.el)) continue
+        for (const r of a.rects) {
+          if (r.r - r.l < 2 || r.b - r.t < 2) continue
+          const d = Math.min(r.l, r.t, vw - r.r, vh - r.b)
+          if (d >= 0 && d < minEdge && (!worst || d < worst.d)) worst = { el: a.el, d: Math.round(d) }
+        }
+      }
+      if (worst) add('margin', worst.el, { px: worst.d, min: 48 }, 1)
+    }
+  }
+
+  /** 邮件客户端兼容检查：禁 flex/grid，须用 <table> 布局 */
+  function emailCheck(add) {
+    const all = document.body.getElementsByTagName('*')
+    let bad = 0
+    for (let i = 0; i < all.length && bad < 3; i++) {
+      const el = all[i]
+      if (isOurs(el) || el.closest('dsh-design-picker,dsh-design-fx,dsh-design-edit,script,style,template') || hiddenChain(el)) continue
+      const d = getComputedStyle(el).display
+      if (d === 'flex' || d === 'inline-flex' || d === 'grid' || d === 'inline-grid') {
+        const r = el.getBoundingClientRect()
+        if (r.width >= 20 && r.height >= 16) { add('emlayout', el, { display: d }, 2); bad++ }
+      }
+    }
+    if (!document.body.querySelector('table')) add('emtable', null, {}, 1)
   }
 
   /** 图表（diagram.css）的结构问题：连线是样式按结构画的，结构写错了线就对不上 */
@@ -5052,6 +5754,18 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     }
     for (const row of document.querySelectorAll('.dg.tr .tr-row')) {
       if (row.children.length > 6 && shown(row)) add('dgmany', row, { n: row.children.length, max: 6, what: 'box' }, 2)
+    }
+    for (const layer of document.querySelectorAll('.dg.ar .ar-mods')) {
+      const n = [...layer.children].filter((x) => !x.classList.contains('dg-link')).length
+      if (n > 8 && shown(layer)) add('dgmany', layer, { n, max: 8, what: 'mod' }, 1)
+    }
+    const arSides = document.querySelectorAll('.dg.ar .ar-side')
+    if (arSides.length > 2) add('dgmany', arSides[2], { n: arSides.length, max: 2, what: 'side' }, 1)
+    for (const li of document.querySelectorAll('.dg.mm ul ul ul ul li')) {
+      if (shown(li)) { add('dgdepth', li, {}, 1); break }
+    }
+    for (const node of document.querySelectorAll('.dg .mm-node, .dg .tr-box, .dg .ar-mod')) {
+      if (shown(node) && getComputedStyle(node).position === 'absolute') { add('dgpos', node, {}, 2); break }
     }
     // 路线图：横条、里程碑落在时间轴外面（网格会多长出几列，表头和竖线就对不上了）
     for (const el of document.querySelectorAll('.dg.rm .rm-bar, .dg.rm .rm-ms')) {
@@ -5365,9 +6079,23 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
   function phoneCheck(add, atoms, vw, kind) {
     const vh = innerHeight
     const tall = vh / vw >= 1.9
+    if (!document.querySelector('meta[name="viewport"]')) add('viewport', null, {}, 1)
     if (tall) {
       const isl = { l: vw / 2 - ISLAND.w / 2, r: vw / 2 + ISLAND.w / 2, t: ISLAND.top, b: ISLAND.top + ISLAND.h }
       zoneCheck(add, atoms, isl, 'island', (o, ow, oh) => oh, {})
+      // 拦截页面自己手画的假灵动岛（顶上正中深色无字圆角胶囊）
+      for (const el of document.body.querySelectorAll('div,span')) {
+        if (isOurs(el) || el.closest('dsh-design-picker,dsh-design-fx,dsh-design-edit') || hiddenChain(el) || ownText(el)) continue
+        const r = el.getBoundingClientRect()
+        if (r.top >= 4 && r.top <= 24 && r.width >= 75 && r.width <= 160 && r.height >= 20 && r.height <= 40 && Math.abs((r.left + r.right) / 2 - vw / 2) <= 12) {
+          const cs = getComputedStyle(el)
+          const bg = rgba(cs.backgroundColor)
+          if (bg && bg[3] > 0.8 && bg[0] < 35 && bg[1] < 35 && bg[2] < 35 && parseFloat(cs.borderTopLeftRadius) >= 10) {
+            add('fakeshell', el, { what: 'island' }, 1)
+            break
+          }
+        }
+      }
     }
     const line = vh - HOMEBAR
     for (const bar of barsAt('bottom', true)) {
@@ -5832,7 +6560,6 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
   // ── 业务标注：编号圆点、选中才描框、点编号回报。内容（annotations.json）由右侧栏发来，全当数据：选择器只进 querySelector，文字只用 textContent ──
   let anMarks = [] // { a, el, node, dot }
   let anSel = ''
-  let anRaf = 0
   let anMo = null
   let anRo = null
   let anReT = 0
@@ -5927,7 +6654,7 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
       m.dot.style.marginTop = mt ? `${mt}px` : ''
     }
   }
-  const queueAnnots = () => { if (!anRaf) anRaf = requestAnimationFrame(() => { anRaf = 0; placeAnnots() }) }
+  const queueAnnots = frameCap(() => { placeAnnots() })
 
   // 同一个元素上的几条：编号往右排开
   function spreadDots() {
@@ -6183,15 +6910,15 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     return big.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0] || mainArea()
   }
   const syncPos = (el) => (el === se() ? { x: scrollX, y: scrollY } : { x: el.scrollLeft, y: el.scrollTop })
+  const flushSlot = frameCap(() => {
+    if (!sync || !sync.slot) return
+    let box = null
+    try { box = slotBoxOf ? slotBoxOf() : null } catch { box = null }
+    post({ type: 'slot', box })
+  })
   function syncSlot() {
-    if (!sync || !sync.slot || sync.raf) return
-    sync.raf = requestAnimationFrame(() => {
-      if (!sync) return
-      sync.raf = 0
-      let box = null
-      try { box = slotBoxOf ? slotBoxOf() : null } catch { box = null }
-      post({ type: 'slot', box })
-    })
+    if (!sync || !sync.slot) return
+    flushSlot()
   }
   function onSyncScroll(e) {
     if (!sync) return
@@ -6242,14 +6969,73 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     // 站外链接不在对比框里跳（外网页面盖进来、旧分数红框还挂着）：拦下，右侧栏报一声
     const a = e.target && e.target.closest ? e.target.closest('a[href], area[href]') : null
     if (!a || a.hasAttribute('download')) return
-    const tg = String(a.getAttribute('target') || '').toLowerCase()
-    if (tg && tg !== '_self') return
+    // 没写 target 的按 <base target> 算（浏览器也这么算）
+    let tg = String(a.getAttribute('target') || '').toLowerCase()
+    if (!a.hasAttribute('target')) {
+      const base = document.querySelector ? document.querySelector('base[target]') : null
+      if (base) tg = String(base.getAttribute('target') || '').toLowerCase()
+    }
+    // _top / _parent 跳的是外面整个 DSH 窗口（对比框里的页面能把 DSH 换掉）：一律不让它跳出去
+    const up = tg === '_top' || tg === '_parent'
+    if (tg && tg !== '_self' && !up) return
+    // 相对地址按 <base href> 算（浏览器也这么算：document.baseURI），不是按页面自己的地址
+    const baseHref = (document && document.baseURI) || location.href
     let u
-    try { u = new URL(a.getAttribute('href'), location.href) } catch { return }
-    if (!/^https?:$/.test(u.protocol) || u.origin === location.origin) return
+    try { u = new URL(a.getAttribute('href'), baseHref) } catch { u = null }
+    if (up) {
+      // javascript: 跳不了别的源的窗口，让页面自己的点击照常跑
+      if (u && u.protocol === 'javascript:') return
+      e.preventDefault()
+      // 同一个站的：留在框里跳（等于 _self，路由照常报）；站外的、别的协议（about:blank、blob: 等）：拦下、报一声
+      if (u && /^https?:$/.test(u.protocol) && u.origin === location.origin) { location.assign(u.href); return }
+      e.stopImmediatePropagation()
+      post({ type: 'blocked', href: u ? u.href.slice(0, 200) : String(a.getAttribute('href') || '').slice(0, 200), why: 'sync' })
+      return
+    }
+    if (!u || !/^https?:$/.test(u.protocol) || u.origin === location.origin) return
     e.preventDefault()
     e.stopImmediatePropagation()
     post({ type: 'blocked', href: u.href.slice(0, 200), why: 'sync' })
+  }
+  // 表单也一样：<form target="_top|_parent">（或按钮 formtarget、继承 <base target>）提交的是外面整个 DSH 窗口，不让它跳出去
+  function onSyncSubmit(e) {
+    if (!sync) return
+    const form = e.target
+    if (!form || typeof form.getAttribute !== 'function') return
+    const by = e.submitter && typeof e.submitter.getAttribute === 'function' ? e.submitter : null
+    // 浏览器算目标的顺序：按钮的 formtarget → 表单的 target → <base target>
+    const where = by && by.hasAttribute('formtarget') ? 'button' : form.hasAttribute('target') ? 'form' : 'base'
+    let tg = where === 'button' ? by.getAttribute('formtarget') : where === 'form' ? form.getAttribute('target') : ''
+    if (where === 'base') {
+      const base = document.querySelector ? document.querySelector('base[target]') : null
+      if (base) tg = base.getAttribute('target')
+    }
+    tg = String(tg || '').toLowerCase()
+    if (tg !== '_top' && tg !== '_parent') return
+    const method = String((by && by.hasAttribute('formmethod') ? by.getAttribute('formmethod') : form.getAttribute('method')) || '').toLowerCase()
+    if (method === 'dialog') return // 只是关对话框，不跳
+    const action = by && by.hasAttribute('formaction') ? by.getAttribute('formaction') : form.getAttribute('action')
+    // 写了 action 的按 <base href> 算（document.baseURI）；没写的提交到页面自己的地址
+    const baseHref = (document && document.baseURI) || location.href
+    let u
+    try { u = new URL(action || location.href, baseHref) } catch { u = null }
+    // javascript: 跳不了别的源的窗口，和链接一样随它
+    if (u && u.protocol === 'javascript:') return
+    if (u && /^https?:$/.test(u.protocol) && u.origin === location.origin) {
+      // 同一个站的：改成在框里提交（等于 _self，页面自己的提交处理照常跑、路由照常报）。浏览器在 submit 事件之后才读目标，事后改回去
+      const el = where === 'button' ? by : form
+      const attr = where === 'button' ? 'formtarget' : 'target'
+      const had = el.hasAttribute(attr) ? el.getAttribute(attr) : null
+      el.setAttribute(attr, '_self')
+      setTimeout(() => {
+        try { if (had === null) el.removeAttribute(attr); else el.setAttribute(attr, had) } catch { /* 页面已经换了 */ }
+      }, 0)
+      return
+    }
+    // 站外的、别的协议：拦下、报一声
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    post({ type: 'blocked', href: u ? u.href.slice(0, 200) : String(action || '').slice(0, 200), why: 'sync' })
   }
   function setSync(on, slot) {
     if (sync) {
@@ -6258,9 +7044,10 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
       removeEventListener('popstate', syncRoute)
       removeEventListener('hashchange', syncRoute)
       for (const ev of ['pointerdown', 'keydown', 'click']) removeEventListener(ev, onSyncGesture, true)
+      removeEventListener('submit', onSyncSubmit, true)
       if (window.navigation && typeof navigation.removeEventListener === 'function') navigation.removeEventListener('navigate', onSyncNavigate)
       if (sync.ro) sync.ro.disconnect()
-      if (sync.raf) cancelAnimationFrame(sync.raf)
+      flushSlot.cancel()
       clearInterval(sync.timer)
       sync = null
     }
@@ -6269,6 +7056,7 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     sync.el = syncArea()
     addEventListener('scroll', onSyncScroll, true)
     for (const ev of ['pointerdown', 'keydown', 'click']) addEventListener(ev, onSyncGesture, true)
+    addEventListener('submit', onSyncSubmit, true)
     if (window.navigation && typeof navigation.addEventListener === 'function') navigation.addEventListener('navigate', onSyncNavigate)
     addEventListener('popstate', syncRoute)
     addEventListener('hashchange', syncRoute)
@@ -6300,11 +7088,11 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     if (!parentWin || e.source !== parentWin || !parentOrigins.includes(e.origin)) return
     const d = e.data
     if (!d || d.dshDesign !== 1) return
-    if (d.lang === 'en' || d.lang === 'zh') uiLang = d.lang
+    if (d.lang === 'en' || d.lang === 'zh' || d.lang === 'ru') uiLang = d.lang === 'zh' ? 'zh' : 'en'
     if (d.type === 'pick') start(d.hint !== false,d.context,d.select === true)
     else if (d.type === 'selAct') selAct(String(d.act || ''))
     else if (d.type === 'cancel') { if (!styleOn) stop(true) }
-    else if (d.type === 'init') { if (d.relay) relay(); historyKeys = d.historyKeys === true; stateNav = typeof d.stateNav === 'string' ? d.stateNav : ''; boot(d.seed || null) }
+    else if (d.type === 'init') { if (d.relay) relay(); historyKeys = d.historyKeys === true; stateNav = typeof d.stateNav === 'string' ? d.stateNav : ''; boot(d.seed || null, d.hash, d.lite === true) }
     else if (d.type === 'files') { relay(); onFiles(String(d.file || ''), Array.isArray(d.files) ? d.files : null) }
     else if (d.type === 'reveal') reveal(d)
     else if (d.type === 'zoom') setK(1 / (Number(d.z) || 1))
@@ -6324,7 +7112,7 @@ background:rgba(20,20,22,.86);color:#e8e8ea;font:12px/18px -apple-system,system-
     else if (d.type === 'annotHit') hitAnnot(Number(d.x), Number(d.y))
     else if (d.type === 'theme') { setDark(d.dark); postTop(); setTimeout(postTop, 400) }
     else if (d.type === 'interaction') interacting = !!d.on
-    else if (d.type === 'demo') demo = !!d.on
+    else if (d.type === 'demo') setDemoMode(!!d.on, !!d.touch)
     else if (d.type === 'edit') setTextEdit(!!d.on, d.hint !== false)
     else if (d.type === 'styleMode') setStyleMode(!!d.on)
     else if (d.type === 'readStyle' && styleOn) {

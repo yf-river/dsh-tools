@@ -11,6 +11,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { createHub, hostOk, injectPicker, resolveInRoot, webOrigins, trustedOrigins } from '../lib/serve.js'
 import { findBrowser, createBrowser } from '../lib/browser.js'
 
@@ -38,12 +39,19 @@ const site = path.join(tmp, 'site')
 fs.mkdirSync(path.join(site, 'css'), { recursive: true })
 fs.writeFileSync(path.join(site, 'index.html'), '<!doctype html><html><head><link rel="stylesheet" href="/css/a.css"></head><body><h1>Hi</h1></body></html>')
 fs.writeFileSync(path.join(site, 'css', 'a.css'), 'h1{color:red}')
+fs.writeFileSync(path.join(site, 'css', 'cached.css'), 'h1{color:red}')
 fs.writeFileSync(path.join(tmp, 'secret.txt'), 'nope')
 fs.symlinkSync(path.join(tmp, 'secret.txt'), path.join(site, 'leak.txt'))
 // 子目录里的 index.html 是指到根外的软链接（访问 /sub/ 会补上 index.html）
 fs.writeFileSync(path.join(tmp, 'secret.html'), '<p>SECRET</p>')
 fs.mkdirSync(path.join(site, 'sub'))
 fs.symlinkSync(path.join(tmp, 'secret.html'), path.join(site, 'sub', 'index.html'))
+for (const rel of ['.env', '.git/config', '.ssh/id_rsa', 'sub/.env']) {
+  const file = path.join(site, rel)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'PRIVATE-FIXTURE')
+}
+fs.symlinkSync(path.join(site, '.env'), path.join(site, 'secret-alias.txt'))
 
 // 纯函数
 check('injectPicker：插在 </body> 前', injectPicker('<body>x</body>').endsWith('<script src="/__dsh_design__/picker.js"></script></body>'))
@@ -72,6 +80,11 @@ check('LVGL 截图以浏览器能显示的 image/bmp 返回', r.status === 200 &
 r = await get(a.origin + '/css/a.css')
 check('文件：根路径资源能拿到、类型对', r.status === 200 && r.body === 'h1{color:red}' && /text\/css/.test(r.headers['content-type']))
 check('文件：别的源拿不走子资源', r.headers['cross-origin-resource-policy'] === 'same-origin')
+for (const url of ['/.env', '/.git/config', '/.ssh/id_rsa', '/sub/.env', '/%2egit%2Fconfig', '/sub%2F%2eenv', '/secret-alias.txt']) {
+  const hidden = await get(a.origin + url)
+  check(`文件：拒绝隐藏文件 ${url}`, [403, 404].includes(hidden.status) && !hidden.body.includes('PRIVATE-FIXTURE'))
+}
+check('文件：正常相对路径仍可访问', (await get(a.origin + '/css/./a.css')).body === 'h1{color:red}')
 r = await get(a.origin + '/%2e%2e/secret.txt')
 check('文件：编码过的 ../ 也跳不出去', r.status !== 200 || !r.body.includes('nope'), r.status)
 r = await get(a.origin + '/leak.txt')
@@ -87,8 +100,153 @@ check('文件：找不到 → 404 提示页', r.status === 404 && r.body.include
 r = await get(a.origin + '/__dsh_design__/picker.js')
 check('文件：选取脚本带上配置（live）', r.status === 200 && r.body.startsWith('window.__DSH_DESIGN__={"live":true,'))
 check('文件：选取脚本只认 DSH 的源（桌面版 dsh-app://app）', r.body.includes('"parents":["dsh-app://app"]'), r.body.slice(0, 120))
+{
+  const pickerUrl = a.origin + '/__dsh_design__/picker.js'
+  const assetUrl = a.origin + '/css/cached.css'
+  const read = fs.readFileSync
+  const readAsync = fs.readFile
+  const pickerPath = path.join('lib', 'picker.js')
+  let pickerReads = 0
+  fs.readFileSync = (file, ...args) => {
+    if (String(file).endsWith(pickerPath)) pickerReads++
+    return read(file, ...args)
+  }
+  fs.readFile = (file, ...args) => {
+    if (String(file).endsWith(pickerPath)) pickerReads++
+    return readAsync(file, ...args)
+  }
+  try {
+    const repeated = await Promise.all(Array.from({ length: 12 }, () => get(pickerUrl)))
+    const conditional = await get(pickerUrl, { headers: { 'If-None-Match': `"other", W/${r.headers.etag}` } })
+    check('文件：12 个 iframe 复用 picker，条件请求返回 304', pickerReads === 0 &&
+      repeated.every((x) => x.headers.etag === r.headers.etag && x.body === r.body) &&
+      conditional.status === 304 && !conditional.body && /private/.test(conditional.headers['cache-control']))
+  } finally {
+    fs.readFileSync = read
+    fs.readFile = readAsync
+  }
+  const css = await get(assetUrl)
+  const tag = css.headers.etag || '"missing"'
+  const same = await get(assetUrl, { method: 'HEAD', headers: { 'If-None-Match': tag.replace(/^W\//, '') } })
+  fs.writeFileSync(path.join(site, 'css', 'cached.css'), 'h1{color:tan}')
+  const changed = await get(assetUrl, { headers: { 'If-None-Match': tag } })
+  check('文件：CSS 未变时 304，等长修改后返回新内容', same.status === 304 && !same.body &&
+    changed.status === 200 && changed.headers.etag !== css.headers.etag && changed.body === 'h1{color:tan}')
+  const html = await get(a.origin + '/index.html', { headers: { 'If-None-Match': '*' } })
+  check('文件：HTML 始终重新渲染，保留 no-store', html.status === 200 && html.headers['cache-control'] === 'no-store' && html.body.includes('picker.js'))
+}
 const again = await hub.open({ kind: 'file', root: site })
 check('同一个目录复用同一个服务器', again.origin === a.origin && hub.size() === 1)
+
+{
+  const large = path.join(site, 'download.bin')
+  fs.writeFileSync(large, '')
+  fs.truncateSync(large, 64 * 1024 * 1024)
+  const createReadStream = fs.createReadStream
+  let stream
+  let fileClosed
+  fs.createReadStream = (file, ...args) => {
+    const opened = createReadStream(file, ...args)
+    if (file === fs.realpathSync(large)) {
+      stream = opened
+      fileClosed = new Promise((resolve) => stream.once('close', () => resolve(true)))
+    }
+    return opened
+  }
+  try {
+    await new Promise((resolve, reject) => {
+      const req = http.get(a.origin + '/download.bin', (res) => {
+        res.on('error', () => {})
+        res.once('data', () => { req.destroy(); resolve() })
+      })
+      req.on('error', reject)
+      req.setTimeout(2000, () => req.destroy(new Error('missing download data')))
+    })
+    let timer
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), 1000) })
+    const closed = await Promise.race([fileClosed, timeout])
+    clearTimeout(timer)
+    check('文件：中止下载后立即关闭文件描述符', closed && stream?.destroyed && stream.fd === null && stream.bytesRead < 64 * 1024 * 1024)
+  } finally {
+    fs.createReadStream = createReadStream
+    stream?.destroy()
+    fs.rmSync(large)
+  }
+}
+
+{
+  const createWatcher = fs.watch
+  let watcher
+  let change
+  let watchesClosed = 0
+  let delivered = 0
+  const watchHub = createHub({ onChange: () => delivered++ })
+  fs.watch = (_root, _opts, callback) => {
+    change = callback
+    watcher = new EventEmitter()
+    watcher.close = () => { watchesClosed++ }
+    return watcher
+  }
+  try {
+    const first = await watchHub.open({ kind: 'file', root: site })
+    change('change', 'before-error.css')
+    watcher.emit('error', new Error('watch failed'))
+    await watchHub.open({ kind: 'file', root: site })
+    change('change', 'before-close.css')
+    watchHub.close(first.key)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    check('监听失败或关闭后，丢弃尚未发送的文件变更批次', delivered === 0 && watchesClosed === 2, `${delivered} changes, ${watchesClosed} closes`)
+  } finally {
+    fs.watch = createWatcher
+    watchHub.closeAll()
+  }
+}
+
+{
+  const createServer = http.createServer
+  const setIntervalReal = globalThis.setInterval
+  let server
+  let heartbeat
+  let response
+  const eventsHub = createHub()
+  http.createServer = (...args) => (server = createServer(...args))
+  globalThis.setInterval = (callback, delay, ...args) => {
+    if (delay === 20000) heartbeat = callback
+    return setIntervalReal(callback, delay, ...args)
+  }
+  try {
+    const preview = await eventsHub.open({ kind: 'file', root: site })
+    server.prependListener('request', (_req, res) => { response = res })
+    const connect = () => new Promise((resolve, reject) => {
+      const req = http.get(preview.origin + '/__dsh_design__/events', (res) => {
+        res.on('error', () => {})
+        res.once('data', () => resolve(req))
+      })
+      req.on('error', reject)
+    })
+    const req = await connect()
+    response.write = () => { throw new Error('broken pipe') }
+    let survived = true
+    try { heartbeat() } catch { survived = false }
+    check('文件：SSE 心跳写入失败时立即移除连接', survived && response.destroyed && eventsHub.listeners() === 0)
+    req.destroy()
+    const connected = await connect()
+    const disconnected = new Promise((resolve) => response.once('close', resolve))
+    connected.destroy()
+    await disconnected
+    check('文件：SSE 客户端关闭后移除连接', eventsHub.listeners() === 0)
+    const stopping = await connect()
+    const stopped = new Promise((resolve) => response.once('close', resolve))
+    eventsHub.close(preview.key)
+    await stopped
+    check('文件：关闭预览时断开 SSE 连接', response.destroyed)
+    stopping.destroy()
+  } finally {
+    eventsHub.closeAll()
+    http.createServer = createServer
+    globalThis.setInterval = setIntervalReal
+  }
+}
 
 // SSE：改文件推 change
 const sse = await new Promise((resolve) => {
@@ -144,10 +302,17 @@ const devSse = { open: 0, closed: 0 }
 const devWs = { open: 0, closed: 0 }
 const BIG = '<html><body>' + 'x'.repeat(9 * 1024 * 1024) + '<p>THE-END</p></body></html>' // 超过 8MB 的 HTML
 const upstreamSeen = []
+let interruptedCss
 const dev = http.createServer((req, res) => {
   upstreamSeen.push({ url: req.url, host: req.headers.host, origin: req.headers.origin, ae: req.headers['accept-encoding'] })
   if (req.url === '/go') { res.writeHead(302, { Location: `http://localhost:${dev.address().port}/there` }); return res.end() }
   if (req.url === '/api') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"ok":1}') }
+  if (req.url === '/restart.css') {
+    interruptedCss = res
+    res.writeHead(200, { 'Content-Type': 'text/css', 'Content-Length': 1024 })
+    res.write('h1{color:')
+    return
+  }
   if (req.url === '/sse') { // 开发服务器的 SSE 热更新：下游断了要跟着断
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
     res.write(': hi\n\n')
@@ -156,6 +321,10 @@ const dev = http.createServer((req, res) => {
     return
   }
   if (req.url === '/big') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(BIG) }
+  // Vite 预构建的依赖、浏览器 / 框架的 .well-known、node_modules/.bin：开发服务器自己的虚拟地址（带点开头的目录）
+  if (req.url.startsWith('/node_modules/.vite/deps/react.js')) { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end('export default "VITE-DEP"') }
+  if (req.url.startsWith('/.well-known/')) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"well":"known"}') }
+  if (req.url.startsWith('/node_modules/.bin/')) { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('BIN') }
   res.writeHead(200, { 'Content-Type': 'text/html', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" })
   res.end('<html><body><div id="app">dev</div></body></html>')
 })
@@ -179,6 +348,45 @@ check('代理：Host / Origin 换成开发服务器自己的', seen.host === `lo
 check('代理：要 HTML 时让上游别压缩', seen.ae === 'identity')
 r = await get(b.origin + '/api')
 check('代理：非 HTML 原样转发、不注入', r.body === '{"ok":1}')
+const beforeHidden = upstreamSeen.length
+check('代理：隐藏路径不会转发给开发服务器', (await get(b.origin + '/%2egit/config')).status === 403 && upstreamSeen.length === beforeHidden)
+// P1 回归：代理不能按本地文件的规矩一刀切拦隐藏目录——/node_modules/.vite/deps/react.js 一 403，所有 Vite React / Vue 项目都打不开
+{
+  const viteDep = await get(b.origin + '/node_modules/.vite/deps/react.js?v=1a2b3c')
+  const wellKnown = await get(b.origin + '/.well-known/appspecific/com.chrome.devtools.json')
+  const bin = await get(b.origin + '/node_modules/.bin/vite')
+  check('代理：Vite 的 /node_modules/.vite/deps/react.js 照常转发 → 200',
+    viteDep.status === 200 && viteDep.body === 'export default "VITE-DEP"' && upstreamSeen.some((x) => x.url === '/node_modules/.vite/deps/react.js?v=1a2b3c'), `${viteDep.status} ${viteDep.body.slice(0, 60)}`)
+  check('代理：/.well-known/… 和 /node_modules/.bin/… 也照常转发 → 200', wellKnown.status === 200 && wellKnown.body === '{"well":"known"}' && bin.status === 200 && bin.body === 'BIN', `${wellKnown.status} ${bin.status}`)
+  // 同一个 hub 里的本地文件预览：隐藏文件照样 403，不跟着放开
+  const envStatic = await get(a.origin + '/.env')
+  const gitStatic = await get(a.origin + '/%2egit/config')
+  check('文件：代理放开带点目录后，本地文件预览的 /.env、/%2egit/config 照样 403', envStatic.status === 403 && gitStatic.status === 403 &&
+    !envStatic.body.includes('PRIVATE-FIXTURE') && !gitStatic.body.includes('PRIVATE-FIXTURE'), `${envStatic.status} ${gitStatic.status}`)
+  // 代理照样拦：原样的 ..（转发的是原始地址，new URL 吃不掉）、编码过的 ..、密钥目录（.env* / .ssh）
+  const raw = (p) => new Promise((resolve, reject) => {
+    const u = new URL(b.origin)
+    const req = http.request({ host: u.hostname, port: u.port, path: p, headers: { host: u.host } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)) })
+    req.on('error', reject)
+    req.end()
+  })
+  const before = upstreamSeen.length
+  const denied = []
+  for (const p of ['/a/../.env', '/node_modules/%2e%2e/%2e%2e/etc/passwd', '/.env', '/.env.local', '/sub/.ssh/id_rsa', '/.git/HEAD']) denied.push(await raw(p))
+  check('代理：原样 / 编码过的 ..、.env*、.ssh、.git → 403，不转给开发服务器', denied.every((st) => st === 403) && upstreamSeen.length === before, JSON.stringify(denied))
+}
+{
+  const aborted = await new Promise((resolve) => {
+    const req = http.get(b.origin + '/restart.css', (res) => {
+      res.on('error', () => {})
+      res.once('data', () => interruptedCss.destroy())
+      res.once('close', () => { clearTimeout(timeout); resolve(!res.complete && res.statusCode === 200) })
+    })
+    const timeout = setTimeout(() => { req.destroy(); interruptedCss?.destroy(); resolve(false) }, 1500)
+    req.on('error', () => { clearTimeout(timeout); resolve(false) })
+  })
+  check('代理：开发服务器中途断开 CSS，浏览器连接随即关闭', aborted)
+}
 r = await get(b.origin + '/go')
 check('代理：跳转地址改回预览服务器', r.status === 302 && r.headers.location === `${b.origin}/there`, r.headers.location)
 r = await get(b.origin + '/__dsh_design__/picker.js')
@@ -272,10 +480,14 @@ check('trustedOrigins：没写端口 → 默认端口 + 任意端口', JSON.stri
 check('trustedOrigins：乱的、不是数组的不认', trustedOrigins(['a/b', 'x y', '', 3]).length === 0 && trustedOrigins(undefined).length === 0)
 check('webOrigins：别的地址只认它自己、乱的不认',JSON.stringify(webOrigins('https://dsh.example.com/x')) === JSON.stringify(['https://dsh.example.com']) && webOrigins('').length === 0 && webOrigins('dsh-app://app').length === 0)
 {
-  const hp = createHub({ parents: () => ['http://127.0.0.1:9999'] })
+  let parents = ['http://127.0.0.1:9999']
+  const hp = createHub({ parents: () => parents })
   const p = await hp.open({ kind: 'file', root: site })
   const js = await get(p.origin + '/__dsh_design__/picker.js')
   check('选取脚本：DSH 网页端的源也带上', js.body.startsWith('window.__DSH_DESIGN__={"live":true,"parents":["dsh-app://app","http://127.0.0.1:9999"]}'), js.body.slice(0, 120))
+  parents = []
+  const updated = await get(p.origin + '/__dsh_design__/picker.js', { headers: { 'If-None-Match': js.headers.etag || '"missing"' } })
+  check('选取脚本：父源配置更新后返回新脚本和 ETag', updated.status === 200 && updated.headers.etag !== js.headers.etag && !updated.body.includes('127.0.0.1:9999'))
   hp.closeAll()
 }
 
@@ -792,6 +1004,80 @@ fs.rmSync(tmp, { recursive: true, force: true })
   await new Promise((r) => setTimeout(r, 600))
   check('目录后建的：再 open 时补上监听，改文件有通知', seen.some((f) => f.endsWith('index.html')), JSON.stringify(seen))
   hw.closeAll()
+}
+
+// Wave 2B：单文件设计 A.html 在同一目录改名成 B.html、在作品库里重新定位（designId 不变）→ 复用的预览服务器马上认 B.html
+{
+  const { createLibrary } = await import('../lib/works.js')
+  const { identifyTarget } = await import('../lib/design-scope.js')
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(tmp, 'rename-')))
+  const a = path.join(folder, 'A.html')
+  const b = path.join(folder, 'B.html')
+  fs.writeFileSync(a, '<!doctype html><p>单文件设计</p>')
+  const library = createLibrary({ dir: path.join(tmp, 'rename-lib') })
+  library.sync({ s: { target: { kind: 'file', root: folder, file: a, scope: 'file', designId: 'file-rename' }, source: 'user', at: Date.now() } })
+  const hr = createHub()
+  try {
+    const first = identifyTarget(library.resolveTarget({ kind: 'file', root: folder, file: a }), { known: 'file-rename' })
+    const p1 = await hr.open(first)
+    const before = await get(`${p1.origin}/A.html`)
+    fs.renameSync(a, b)
+    const moved = library.move(a, b)
+    const second = identifyTarget(library.resolveTarget({ kind: 'file', root: folder, file: b }), { known: moved.designId })
+    const p2 = await hr.open(second)
+    const after = await get(`${p2.origin}/B.html`)
+    const old = await get(`${p2.origin}/A.html`)
+    check('单文件改名 + 重新定位：designId 不变、同一个预览服务器复用', moved.designId === 'file-rename' && second.designId === first.designId && p2.key === p1.key && p2.origin === p1.origin && hr.size() === 1, JSON.stringify({ moved, p1, p2 }))
+    check('单文件改名 + 重新定位：新名字 B.html 马上 200（不再 404 not in design）', before.status === 200 && after.status === 200 && after.body.includes('单文件设计'), `${before.status} ${after.status} ${after.body.slice(0, 80)}`)
+    check('单文件改名 + 重新定位：旧名字 A.html 不再算这份设计里的', old.status === 404, String(old.status))
+  } finally { hr.closeAll() }
+}
+
+// Wave 2B：同一目录的几份设计各开一个服务器（key 不同、watchKey 相同）→ 关掉一个不报「不再监听」，最后一个关了才报，报的是目录 key
+{
+  const watched = []
+  const unwatched = []
+  const hm = createHub({ onWatch: (k) => watched.push(k), onUnwatch: (k) => unwatched.push(k) })
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(tmp, 'shared-')))
+  fs.writeFileSync(path.join(folder, 'one.html'), '<p>1</p>')
+  fs.writeFileSync(path.join(folder, 'two.html'), '<p>2</p>')
+  try {
+    const one = await hm.open({ kind: 'file', root: folder, file: path.join(folder, 'one.html'), scope: 'file', designId: 'file-one' })
+    const two = await hm.open({ kind: 'file', root: folder, file: path.join(folder, 'two.html'), scope: 'file', designId: 'file-two' })
+    const dirKey = `file:${folder}`
+    check('同目录两份设计：两个服务器、都按目录 key 报开始监听', one.key !== two.key && watched.length === 2 && watched.every((k) => k === dirKey), JSON.stringify(watched))
+    hm.close(one.key)
+    check('同目录两份设计：关掉一个，另一个还在听 → 不报不再监听', unwatched.length === 0, JSON.stringify(unwatched))
+    hm.close(two.key)
+    check('同目录两份设计：最后一个关了 → 按目录 key（不是带 |designId 的）报一次不再监听', unwatched.length === 1 && unwatched[0] === dirKey, JSON.stringify(unwatched))
+  } finally { hm.closeAll() }
+}
+
+// HTML 净化缓存：重复请求复用已净化结果（免重复读盘），但每次响应仍发全新 nonce；改动文件立刻失效
+{
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(tmp, 'htmlcache-')))
+  const page = path.join(folder, 'card.html')
+  fs.writeFileSync(page, '<!doctype html><html><head><meta http-equiv="refresh" content="0;url=https://evil.test"></head><body><h1>卡面</h1></body></html>')
+  const hc = createHub({ strict: { html: () => true, root: () => true } })
+  try {
+    const s = await hc.open({ kind: 'file', root: folder })
+    const r1 = await get(s.origin + '/card.html')
+    const n1 = /nonce-([A-Za-z0-9+/=]+)/.exec(r1.headers['content-security-policy'] || '')?.[1]
+    const origRead = fs.readFile
+    let reads = 0
+    fs.readFile = (p, ...args) => {
+      if (String(p) === page) reads++
+      return origRead(p, ...args)
+    }
+    let r2
+    try { r2 = await get(s.origin + '/card.html') } finally { fs.readFile = origRead }
+    const n2 = /nonce-([A-Za-z0-9+/=]+)/.exec(r2.headers['content-security-policy'] || '')?.[1]
+    fs.writeFileSync(page, '<!doctype html><html><body><h1>改后卡面</h1></body></html>')
+    const r3 = await get(s.origin + '/card.html')
+    check('HTML 净化缓存：二次请求免读盘且仍换新 nonce，改文件后立刻读新内容',
+      reads === 0 && !!n1 && !!n2 && n1 !== n2 && r2.headers['cache-control'] === 'no-store' && r2.body.includes('data-dsh-off-http-equiv=') && r3.body.includes('改后卡面'),
+      JSON.stringify({ reads, n1, n2, r3Has: r3.body.includes('改后卡面') }))
+  } finally { hc.closeAll() }
 }
 
 console.log(`\n${pass} 通过，${fail} 失败`)

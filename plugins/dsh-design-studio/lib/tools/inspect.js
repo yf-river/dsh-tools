@@ -8,6 +8,7 @@ import { lintTweaks, lintFonts } from '../tweaks.js'
 import { readAnnotations, lintAnnotations, annotationFindings } from '../annotations.js'
 import { statesOfFile, expandStates, splitStateNames, withState } from '../states.js'
 import { partDrift, formatDrift } from '../drift.js'
+import { lintDesign, formatDesignLint } from '../lint-design.js'
 import { compLine, compNotes } from './preview.js'
 import { designFor, fitted, keepImages, specToJsonSchema, studio, toolSession, withImages } from './shared.js'
 
@@ -34,12 +35,16 @@ export const checkTool = {
   async execute(args, exec, ctx) {
     const id = toolSession(exec, '体检')
     const a = args || {}
-    if (!studio.tracker.snapshot(id).url) return { text: '还没有在预览的页面：先用 preview_page 打开设计文件，再体检。' }
     const design = designFor(id)
     const { snap, kind } = design
+    if (!snap.url) return { text: '还没有在预览的页面：先用 preview_page 打开设计文件，再体检。' }
+    const t = snap.target
+    const root = t?.kind === 'file' ? t.root || path.dirname(t.file) : ''
+    const scope = { root, targetKey: snap.targetKey || '', files: scopeFor(t).pages, kind, singleFile: t?.kind === 'file' && !t.directory }
+    const sameDesign = () => (studio.tracker.snapshot(id).targetKey || '') === scope.targetKey
     const want = sizesFrom(a.sizes, kind)
     const b = studio.browser
-    const anAt = annotationsAt(id) // 开始量时的设计目录和标注：量的过程中换了设计也不串
+    const anAt = annotationsAt(scope.root)
     if (b && b.available()) {
       try {
         // 一页多状态（#30）：写了几个状态的屏，每个状态各量一遍；screens 里写了 order.html?state=paid 的只量那个状态
@@ -62,10 +67,11 @@ export const checkTool = {
           const viewports = devices ? devices.map(s => s.split('x').map(Number)) : configured ? [configured.split('x').map(Number)] : sizes
           return { ...sc, checkKind: type, checkSizes: want.sizes.length ? sizes : viewports }
         })
-        const rows = await measureAll(b, { screens: targets, sizes, kind, dark: !!a.dark, annots: annotsByPage(anAt.ann), locate: (items) => locateRules(studio.tracker.stateOf(id), items) })
+        const rows = await measureAll(b, { screens: targets, sizes, kind, dark: !!a.dark, annots: annotsByPage(anAt.ann), locate: (items) => locateRules(snap, items) })
         if (rows.some((r) => !r.error)) {
           // 同一个会话上次量的结果：这次比一比修好了几个、新出了几个
-          const prev = lastChecks.get(id) || null
+          const checkKey = JSON.stringify([id, scope.targetKey])
+          const prev = lastChecks.get(checkKey) || null
           // 严重问题的局部截图（截不成就不附；附件库用不了的老版本 DSH 不截，清单照样给）
           let crops = []
           if (a.images !== false && ctx && typeof ctx.get === 'function' && ctx.get('attachments')) {
@@ -76,14 +82,19 @@ export const checkTool = {
           let text = formatMeasure(rows, { sizes: [...new Map(targets.flatMap(sc => sc.checkSizes).map(s => [s.join('x'), s])).values()], where: whereOf(snap), missing: pick.missing, more: pick.more, dark: !!a.dark, prev, crops })
           const next = new Map(prev || [])
           for (const [k, v] of issueSnapshot(rows, !!a.dark)) next.set(k, v)
-          lastChecks.delete(id)
-          lastChecks.set(id, next)
+          lastChecks.delete(checkKey)
+          lastChecks.set(checkKey, next)
           while (lastChecks.size > 20) lastChecks.delete(lastChecks.keys().next().value)
           if (want.bad.length) text += `\n认不出的尺寸（没量）：${want.bad.join('、')}，写成 375x667 或 375`
           if (want.more) text += `\n尺寸太多，只量了前 ${MAX_SIZES} 种`
           if (ex.skipped) text += `\n状态太多，有 ${ex.skipped} 个状态没量：screens 写成 order.html?state=状态名 单量那个状态`
           text += stateMisses(pick0.list, stOf, sn.only, '量的是这屏全部状态')
-          text += tweakNotes(id) + fontNotes(id) + annotationNotes(anAt, rows) + driftNotes(id) + compNotes(id) + compLine(id)
+          text += lintNotes(scope, targets) + tweakNotes(scope.root) + fontNotes(scope.root) + annotationNotes(anAt, rows)
+          const current = studio.tracker.snapshot(id)
+          if ((current.targetKey || '') === scope.targetKey) {
+            text += driftNotes(id) + compNotes(id) + compLine(id)
+            if (current.turns === snap.turns) text += roundNote(id, scope.targetKey, snap.turns, rows)
+          }
           return kept && kept.images ? { text, images: kept.images } : { text }
         }
         studio.log(new Error(`check_design 无头浏览器没量成：${rows[0] && rows[0].error}`))
@@ -91,13 +102,16 @@ export const checkTool = {
         studio.log(e)
       }
     }
+    if (!sameDesign()) return { text: '体检期间预览的设计已切换，这次没有完成。请对当前设计重新体检。' }
     // 没有无头浏览器（或者它没量成）：让右侧栏在显示着的页面上量
-    if (!studio.check) return { text: '这台电脑上没找到能用的 Chrome / Edge，「设计工作台」也没开着，量不了。照 ui-design 技能里的「自查」清单自己过一遍。' + compNotes(id) + compLine(id) }
+    if (!studio.check) return { text: '这台电脑上没找到能用的 Chrome / Edge，「设计工作台」也没开着，量不了（可在工作台「更多 → 无头浏览器」配置浏览器路径）。照 ui-design 技能里的「自查」清单自己过一遍。' + compNotes(id) + compLine(id) }
     const r = await studio.check(id)
+    if (!sameDesign()) return { text: '体检期间预览的设计已切换，侧栏结果已作废。请对当前设计重新体检。' }
     const note = want.sizes.length || a.dark ? '（这台电脑上没找到能用的 Chrome / Edge，没法按指定尺寸 / 深色量；下面是右侧栏按它现在显示的尺寸量的）\n' : ''
     if (!r) return { text: '右侧栏「设计工作台」现在没开着，量不了。照 ui-design 技能里的「自查」清单自己过一遍。' + compNotes(id) + compLine(id) }
+    if (r.timedOut) return { text: '右侧栏「设计工作台」开着，但 30 秒内没收到量测结果（可能窗口在后台或页面仍在加载）。切回工作台后重试，或照 ui-design 技能里的「自查」清单自己过一遍。' + compNotes(id) + compLine(id) }
     if (!r.error && !r.measured) return { text: '右侧栏开着，但预览页面没回应，这次没量成（可能还在加载）。过一会儿再调一次，或照 ui-design 技能里的「自查」清单自己过一遍。' + compNotes(id) + compLine(id) }
-    return { text: note + (r.error || r.text) + tweakNotes(id) + fontNotes(id) + annotationNotes(anAt, null) + (r.error ? '' : driftNotes(id)) + compNotes(id) + compLine(id) }
+    return { text: note + (r.error || r.text) + (r.error ? '' : lintNotes(scope)) + tweakNotes(scope.root) + fontNotes(scope.root) + annotationNotes(anAt, null) + (r.error ? '' : driftNotes(id)) + compNotes(id) + compLine(id) }
   },
 }
 
@@ -128,7 +142,6 @@ export const lookTool = {
     const a = args || {}
     if (!studio.tracker.snapshot(id).url) return { text: '还没有在预览的页面：先用 preview_page 打开设计文件，再看。' }
     const b = studio.browser
-    if (!b || !b.available()) return { text: '这台电脑上没找到 Chrome / Edge（无头浏览器截图要用），看不了。用 check_design 拿测量数字，或者让用户看右侧栏。' }
     const design = designFor(id)
     const { snap, kind } = design
     const explicitScreens = Array.isArray(a.screens) && a.screens.length > 0
@@ -137,10 +150,8 @@ export const lookTool = {
     const defaultScreen = !explicitScreens && (snap.screens || []).length > 1
       ? [snap.screens.find((screen) => screen.key === snap.focus || screen.label === snap.focus)?.key || snap.focus].filter(Boolean)
       : sn.names
-    let miss = ''
-    const want = a.size ? sizeOf(a.size, kind) : await fitted(b, design, defaultScreen)
-    if (!want) return { text: `认不出尺寸「${String(a.size).slice(0, 20)}」：写成 375x667，或只写宽度 375。` }
     const at = ['top', 'bottom', 'full'].includes(a.at) ? a.at : 'top'
+    let miss = ''
     const pick = pickScreens(snap, defaultScreen, MAX_SHOTS)
     if (sn.only) { // 看某个状态：那一屏换成带 ?state= 的地址（文件里没写这个状态的照原样截）
       const stOf = statesOfScreen(id)
@@ -152,15 +163,85 @@ export const lookTool = {
       }).slice(0, MAX_SHOTS)
     }
     if (!pick.list.length) return { text: `没找到要截的屏：${pick.missing.join('、')}。现在有：${(snap.screens || []).map((x) => x.key).join('、') || snap.focus}` }
-    const shots = await shootAll(b, { screens: pick.list, size: want, at, selector: a.selector, dark: !!a.dark, kind, max: MAX_SHOTS })
-    const good = shots.filter((s) => s.jpg).slice(0, MAX_SHOTS)
     const omitted = !explicitScreens ? (snap.screens || []).filter((screen) => !pick.list.some((chosen) => chosen.key === screen.key)).map((screen) => screen.key) : []
-    const text = formatShots(shots, { where: whereOf(snap), missing: pick.missing, more: pick.more, kind }) + (omitted.length ? `\n未截屏：${omitted.join('、')}（需要时用 screens 指定）` : '') + miss
-    if (!good.length) return { text }
-    const kept = await keepImages(ctx, id, good, true)
-    if (kept.images) return { text, images: kept.images }
-    return { text: `${text}\n（这个 DSH 版本没法把图直接给你，存成了文件：\n${kept.files.join('\n')}）` }
+
+    let headlessFailed = false
+    if (b && b.available()) {
+      // shootAll 把单页异常转成文字，先在 withPage 边界记下浏览器错误码。
+      const browser = {
+        available: () => true,
+        async withPage(...args) {
+          try { return await b.withPage(...args) } catch (e) {
+            if (isBrowserFailure(e)) headlessFailed = true
+            throw e
+          }
+        },
+      }
+      try {
+        const want = a.size ? sizeOf(a.size, kind) : await fitted(browser, design, defaultScreen)
+        if (!want) return { text: `认不出尺寸「${String(a.size).slice(0, 20)}」：写成 375x667，或只写宽度 375。` }
+        const shots = await shootAll(browser, { screens: pick.list, size: want, at, selector: a.selector, dark: !!a.dark, kind, max: MAX_SHOTS })
+        const good = shots.filter((s) => s.jpg).slice(0, MAX_SHOTS)
+        const text = formatShots(shots, { where: whereOf(snap), missing: pick.missing, more: pick.more, kind }) + (omitted.length ? `\n未截屏：${omitted.join('、')}（需要时用 screens 指定）` : '') + miss
+        if (good.length) {
+          const kept = await keepImages(ctx, id, good, true)
+          if (kept.images) return { text, images: kept.images }
+          return { text: `${text}\n（这个 DSH 版本没法把图直接给你，存成了文件：\n${kept.files.join('\n')}）` }
+        }
+        // 页面自身原因（如选择器找不到、单页超时）直接返回；只有浏览器启动/管道中断才走右侧栏兜底
+        if (!headlessFailed) return { text }
+        studio.log(new Error(`look_design 无头浏览器未截成，尝试右侧栏兜底：${shots[0] && shots[0].error}`))
+      } catch (e) {
+        studio.log(e)
+        if (!isBrowserFailure(e)) return { text: `截图失败：${String(e?.message || e).slice(0, 160)}` }
+        headlessFailed = true
+      }
+    }
+
+    // 无头浏览器不可用（或启动失败）时降级：复用右侧栏已渲染预览抓图（#41）
+    const noBrowserReason = headlessFailed ? '无头浏览器启动或通信失败' : '未找到可用的无头浏览器'
+    if (studio.look) {
+      const fb = await studio.look(id, { screens: pick.list.map((sc) => sc.key), full: at === 'full', dark: !!a.dark, targetKey: snap.targetKey || '' })
+      const shots = Array.isArray(fb?.shots) ? fb.shots : []
+      const good = shots.filter((s) => s.jpg).slice(0, MAX_SHOTS)
+      if (good.length) {
+        const ignored = [a.size ? `size=${a.size}` : '', a.selector ? `selector` : '', a.dark ? 'dark' : '', at === 'bottom' ? 'at=bottom' : ''].filter(Boolean)
+        const head = [
+          `（${noBrowserReason}，已降级复用右侧栏已渲染预览抓图；保真度可能略低于无头浏览器，可在工作台「更多 → 无头浏览器」配置浏览器路径）`,
+          ...(ignored.length ? [`（降级抓图按右侧栏当前视口与浅深色截取，已忽略参数：${ignored.join('、')}）`] : []),
+          ...(whereOf(snap) ? [`当前位置：${whereOf(snap)}`] : []),
+        ]
+        good.forEach((s, i) => {
+          const nm = s.label && s.label !== s.key ? `${s.key}「${s.label}」` : s.key
+          const dim = s.w && s.h ? ` ${s.w}×${s.h}` : ''
+          const area = at !== 'full' ? ' 右侧栏预览' : s.truncated ? ` 整页截图已截断（${s.capturedH} / ${s.actualH} px）` : ' 整页'
+          head.push(`图 ${i + 1}：${nm}${dim}${area}`)
+        })
+        const failed = shots.filter((s) => !s.jpg && s.error).map((s) => `${s.key}（${s.error}）`)
+        const reported = new Set(shots.map((s) => s.key))
+        for (const { key } of pick.list) {
+          if (!reported.has(key) && !reported.has(key.slice(0, 200))) failed.push(`${key}（右侧栏未回传截图）`)
+        }
+        if (failed.length) head.push(`未截成：${failed.join('、')}`)
+        if (pick.missing.length) head.push(`没找到的屏：${pick.missing.join('、')}`)
+        if (omitted.length) head.push(`未截屏：${omitted.join('、')}（需要时用 screens 指定）`)
+        const text = head.join('\n') + miss
+        const kept = await keepImages(ctx, id, good, true)
+        if (kept.images) return { text, images: kept.images }
+        return { text: `${text}\n（这个 DSH 版本没法把图直接给你，存成了文件：\n${kept.files.join('\n')}）` }
+      }
+      const perShotErrs = shots.filter((s) => s.error).map((s) => `${s.key}（${s.error}）`)
+      if (fb && (fb.error || perShotErrs.length)) {
+        const why = fb.error || perShotErrs.join('、')
+        return { text: `${headlessFailed ? '无头浏览器启动失败' : '这台电脑上没找到 Chrome / Edge（无头浏览器截图要用）'}，右侧栏降级抓图也未完成（${why}）。可用 check_design 拿测量数字，或在工作台「更多 → 无头浏览器」配置浏览器路径。` }
+      }
+    }
+    return { text: `${headlessFailed ? '无头浏览器启动或通信失败' : '这台电脑上没找到 Chrome / Edge（无头浏览器截图要用）'}，右侧栏预览也未就绪，看不了。可打开右侧栏「设计工作台」启用预览降级抓图、在「更多 → 无头浏览器」配置浏览器路径，或先用 check_design 拿测量数字。` }
   },
+}
+
+function isBrowserFailure(e) {
+  return e?.code === 'browser-launch' || e?.code === 'browser-transport' || e?.message === 'no-browser'
 }
 
 /** 共用部件各屏写得不一样（#30 第 1 步）：这套设计（本地文件）所有屏比一遍；没有就是 null */
@@ -223,11 +304,10 @@ function sizesFrom(v, kind) {
   return { sizes: out.slice(0, MAX_SIZES), bad, more: Math.max(0, out.length - MAX_SIZES) }
 }
 
-function annotationsAt(id) {
-  if (!(studio.annotations > 0)) return { root: '', ann: null }
+function annotationsAt(root) {
+  if (!(studio.annotations > 0) || !root) return { root: '', ann: null }
   try {
-    const t = studio.tracker.stateOf(id).target
-    if (t && t.kind === 'file') return { root: t.root, ann: readAnnotations(t.root) }
+    return { root, ann: readAnnotations(root) }
   } catch (e) { studio.log(e) }
   return { root: '', ann: null }
 }
@@ -254,21 +334,19 @@ function annotationNotes(at, rows) {
 }
 
 /** 字体库的字体有没有真放进来：check_design 末尾附上 */
-function fontNotes(id) {
+function fontNotes(root) {
   let list = []
   try {
-    const t = studio.tracker.stateOf(id).target
-    if (t && t.kind === 'file' && studio.fonts) list = lintFonts(t.root, studio.fonts.index)
+    if (root && studio.fonts) list = lintFonts(root, studio.fonts.index)
   } catch (e) { studio.log(e) }
   return list.length ? `\n\n字体库：\n${list.map((x) => `- ${x}`).join('\n')}` : ''
 }
 
 /** 调节滑块（tweaks.json）有没有真接上：check_design 末尾附上 */
-function tweakNotes(id) {
+function tweakNotes(root) {
   let list = []
   try {
-    const t = studio.tracker.stateOf(id).target
-    if (t && t.kind === 'file') list = lintTweaks(t.root)
+    if (root) list = lintTweaks(root)
   } catch (e) { studio.log(e) }
   return list.length ? `\n\n调节滑块（tweaks.json）：\n${list.map((x) => `- ${x}`).join('\n')}` : ''
 }
@@ -299,5 +377,35 @@ export function locateRules(st, items) {
   })
 }
 
-/** check_design 每个会话上次量出来的问题（复查时比修好了几个、新出了几个）；只记最近 20 个会话 */
+/** 静态规范与质量检查（外链、占位词、AI 口号、Emoji 图标、tokens 漏引、PII 等）：check_design 末尾附上 */
+function lintNotes(scope, targets) {
+  try {
+    if (!scope.root || !scope.files.length) return ''
+    const wanted = targets && new Set(targets.map((sc) => sc.base || sc.key))
+    const files = Array.isArray(targets) && targets.length
+      ? scope.files.filter((file) => wanted.has(file))
+      : scope.files
+    return formatDesignLint(lintDesign(scope.root, { kind: scope.kind, files, singleFile: scope.singleFile }))
+  } catch (e) {
+    studio.log(e)
+    return ''
+  }
+}
+
+/** 同一设计连续检查超过 3 轮时提醒先收尾交付，避免无休止微调 */
+const checkRounds = new Map()
+function roundNote(id, targetKey, turns = 0, rows) {
+  const k = `${id}|${targetKey}`
+  const prev = checkRounds.get(k)
+  const n = (prev?.turns === turns ? prev.n : 0) + 1
+  checkRounds.delete(k)
+  checkRounds.set(k, { turns, n })
+  while (checkRounds.size > 40) checkRounds.delete(checkRounds.keys().next().value)
+  const hasIssues = Array.isArray(rows) && rows.some((r) => !r.error && (r.issues || []).length > 0)
+  return n >= 4 && hasIssues
+    ? `\n\n提示：本设计已连续检查 ${n} 轮，建议收尾先交用户确认，把尚未解决的少数问题如实列出即可。`
+    : ''
+}
+
+/** check_design 上次量出来的问题（复查时比修好了几个、新出了几个）；只记最近 20 套会话里的设计 */
 const lastChecks = new Map()

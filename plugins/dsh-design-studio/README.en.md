@@ -1,130 +1,174 @@
 <div align="center">
 
-![Design Studio: one sentence gives three directions; pick one, get the full set, click to edit](assets/hero-sm.jpg)
+<img src="icon.svg" width="58" alt="">
 
 # DSH Design Studio
 
-**AI design workbench in the DeepSeek Harness (DSH) right sidebar — 3 directions from one prompt, click or draw to edit, pixel-checked code handoff**
+**An AI design workbench in the DeepSeek Harness sidebar**<br>Explore three directions from one prompt. Refine the one you like and compare the code with your design.
 
 <p>
-  <a href="https://orderg-x.github.io"><img src="https://img.shields.io/badge/Website-orderg--x.github.io-4D6BFE?style=flat-square" alt="Website" /></a>
-  <a href="https://github.com/OrderG-X/dsh-design-studio/releases"><img src="https://img.shields.io/github/v/release/OrderG-X/dsh-design-studio?label=release&color=4D6BFE&style=flat-square" alt="release" /></a>
-  <a href="https://www.npmjs.com/package/dsh-design-studio"><img src="https://img.shields.io/npm/v/dsh-design-studio?color=10B981&style=flat-square" alt="npm" /></a>
-  <a href="https://awesome-dsh-plugin.com"><img src="https://img.shields.io/badge/DSH-plugin-4D6BFE?style=flat-square" alt="DSH plugin" /></a>
-  <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="License: MIT" />
+<a href="https://orderg-x.github.io/"><img alt="Website" src="https://img.shields.io/badge/DSH-Website-4D6BFE?style=flat-square"></a>
+<a href="https://github.com/OrderG-X/dsh-design-studio/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/OrderG-X/dsh-design-studio?label=release&amp;color=4D6BFE&amp;style=flat-square"></a>
+<a href="https://www.npmjs.com/package/dsh-design-studio"><img alt="npm" src="https://img.shields.io/npm/v/dsh-design-studio?color=414956&amp;style=flat-square"></a>
+<a href="https://github.com/OrderG-X/dsh-design-studio/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/OrderG-X/dsh-design-studio?label=stars&amp;color=414956&amp;style=flat-square"></a>
+<a href="package.json"><img alt="DSH 0.1, 0.2, 0.3.x (from 0.3.0-rc.1)" src="https://img.shields.io/badge/DSH-0.1%20%C2%B7%200.2%20%C2%B7%200.3.x-414956?style=flat-square"></a>
+<a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-414956?style=flat-square"></a>
 </p>
 
-<p>
-  <a href="README.md">简体中文</a> ·
-  <b>English</b> ·
-  <a href="https://orderg-x.github.io">Website</a> ·
-  <a href="https://github.com/OrderG-X/dsh-design-studio/blob/main/docs/features.md">Full Features</a> ·
-  <a href="llms.txt">llms.txt</a>
-</p>
+[简体中文](README.md) · **English**<br>
+[Quick start](#start) · [Apps](#featured) · [Code](#handoff) · [Updates](#updates) · [FAQ](#faq) · [Docs](#docs)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workflow-en-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/workflow-en-light.svg">
+  <img width="100%" src="docs/assets/workflow-en-light.svg" alt="Describe a project → pick one of three → click, sketch or tune without tokens → check, build and compare pixel by pixel">
+</picture>
+
+<table><tr>
+<td align="center" width="210"><strong>155</strong><br><sub>Templates</sub></td>
+<td align="center" width="210"><strong>54</strong><br><sub>Styles</sub></td>
+<td align="center" width="210"><strong>14</strong><br><sub>Systems</sub></td>
+<td align="center" width="210"><strong>168</strong><br><sub>Components</sub></td>
+</tr></table>
 
 </div>
 
----
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/hero-sm.jpg">
+  <img width="100%" src="assets/demo.gif" alt="A gym app goes from three home screen concepts to an editable set of screens">
+</picture>
 
-Describe what you want and watch **web pages, mobile apps, WeChat mini programs, desktop windows, tablets, posters, slides, emails, resumes, forms & certificates, dashboards, diagrams & roadmaps, DSH plugin shells, and embedded displays** build screen by screen inside device frames in the DSH right sidebar. Compare three directions, pick your favorite, edit by clicking or sketching directly on the canvas, and export or hand off to production code.
+Recorded in DSH with a scripted replay of AI-generated screens.
 
-| Templates | Style Wall | Components | Icon Library |
-| :---: | :---: | :---: | :---: |
-| **138** (13 kinds) | **50** (incl. HMI) | **157** (incl. HMI & backgrounds) | **1,506** (110 offline built-in) |
+<details>
+<summary><b>See the canvas, six-screen export and gallery screenshots</b></summary>
 
----
-
-## 🎬 Visual Preview
-
-![Demo: one sentence → three directions → pick one for the full set → click to edit](assets/demo.gif)
-
-| All-category Template Library (kept growing, 138 now) | v2.2 New Kinds: Dashboard · Resume · Forms & Certs |
+| Three home screens | Exported showcase |
 | :---: | :---: |
-| ![All-category template library (138 now)](https://raw.githubusercontent.com/OrderG-X/dsh-design-studio/main/assets/market/templates-100.jpg) | ![Dashboard, Resume, Forms & Certificates](https://raw.githubusercontent.com/OrderG-X/dsh-design-studio/main/assets/market/new-kinds.jpg) |
+| ![Three directions on the canvas](assets/hero-sm.jpg) | ![Six-screen export](assets/showcase.jpg) |
+| ![Templates](assets/market/templates-100.jpg) | ![Dashboards, résumés and forms](assets/market/new-kinds.jpg) |
+| ![Style cards](assets/market/styles-46.jpg) | ![Components](assets/market/components-122.jpg) |
 
-| Style Wall (Light & Dark · Try-on, 50 now) | Live Interactive Component Library (157 now) |
-| :---: | :---: |
-| ![Style wall (50 now)](https://raw.githubusercontent.com/OrderG-X/dsh-design-studio/main/assets/market/styles-46.jpg) | ![Interactive component library (157 now)](https://raw.githubusercontent.com/OrderG-X/dsh-design-studio/main/assets/market/components-122.jpg) |
 
-| One-Click Theme Try-on & Prototype Flows | Exported 6-Screen Presentation Showcase |
-| :---: | :---: |
-| ![One-Click Theme Try-on](https://raw.githubusercontent.com/OrderG-X/dsh-design-studio/main/assets/market/try-style.jpg) | ![Exported 6-Screen Showcase](https://raw.githubusercontent.com/OrderG-X/dsh-design-studio/main/assets/showcase.jpg) |
+![Trying on a theme with prototype links](assets/market/try-style.jpg)
 
-> Sample designs shown are AI-generated; gallery collage shots are from an earlier release, with current counts noted above.
+Gallery screenshots show an earlier release. Current totals appear above.
 
----
+</details>
 
-## ⚡ Install & Quick Start
+<a id="start"></a>
 
-### Install (No Restart Needed)
+## Quick start
 
-1. In DSH, open **Plugins → Add plugin**, enter `dsh-design-studio`, and install (or install in one click from the DSH Plugin Market).
-2. Click **Enable now** (plugins start disabled by default).
-3. Start a new session and switch the preset to **Design Mode**.
+1. In DSH, open **Plugins → Add plugin**. Install `dsh-design-studio` and click **Enable now**.
+2. Start a chat in **Design mode** and send the prompt below. In a regular chat, click **Studio** under the input.
+3. Compare the three takes and click **Use this take** to build the other screens. Select an element or press `P` to circle it, then add your request to chat and send it.
 
-- **Requirements**: DSH Desktop or Web on macOS / Windows. Automated **Design Check** uses your installed Chrome or Edge.
-- **Updates & Mirrors**: Automatically falls back to domestic npm mirrors when npm is unreachable. Update in-place from DSH 0.2.2+ Plugins page, or install directly from `https://github.com/OrderG-X/dsh-design-studio/releases/latest/download/dsh-design-studio.tgz`.
+> Design a neighborhood gym app. Show me three home screens that make today’s classes and my next booking easy to spot.
 
-### Three-Step Workflow
+**Local edits cost 0 tokens.** Adjust **Element style** and click **Save** to write to a local design. **Add to chat** prepares a draft for you to send.
 
-1. **Pick a starting point**: Describe your idea in Design Mode, or open **Home → New** / **Library** to pick a template, style, or component and click **Add to chat**.
-2. **Compare 3 directions**: The model clarifies key constraints and renders three distinct directions side by side. Click **✓ Use this** on the winner to generate the complete multi-screen set.
-3. **Click or sketch to refine**: Click any element, draw markup annotations, edit text/styles live, or try on themes — with full undo/redo (`⌘Z / ⇧⌘Z`) and per-property restore.
+<a id="featured"></a>
 
----
+## Featured apps · Pure CSS interactions
 
-## ✨ What's New in v2.6
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/OrderG-X/dsh-design-gallery/main/.github/assets/featured-still.webp">
+  <img width="100%" src="https://raw.githubusercontent.com/OrderG-X/dsh-design-gallery/main/.github/assets/featured.webp" alt="Recordings of MochiLang, Cardfolio, Miwen Vinyl and PaceSlip">
+</picture>
 
-- **Unified Persistent Top Bar & Cohesive Card System**: Replaced the full-screen home overlay and jumping dual top bars with one flat 52px top bar (`[Current Project] | [Home / Library / Mine]`) across 360–1000px viewports; unified rounded card boxes and crisp pill tag chips across Home, Library, and Mine, with direct server-side Buffer fallback for template covers.
-- **3-Step Template Trial Flow & Transparent Save Location**: Removed featured clutter and added a two-level filter popover (light/dark, industry, style) plus adaptive two-row search bar for narrow sidebars; both New Design and template previews clearly show "Save to: this project / default" with per-template custom folders; starting from a template opens immediately in sandboxed trial mode without polluting Home Recent or the chat box, auto-promoting on real edits or one-click Keep.
-- **Typography-Grade StylePanel (27 Properties)**: Rebuilt into 5 collapsible groups (Typography, Color, Spacing, Border & Shadow, Layout & Size) with in-page `<style>` rule write-back, single-row restore, and direct entry from the selection bar.
-- **157 Interactive Components & Growing Gallery**: Added 25 MIT micro-interaction and animated background components (132 → 157, new `bg` category, light/dark support); public gallery now spans **138 templates** (13 kinds) and **11 design guidelines**.
+Search **Library → Templates** by name. Each app has four screens and script-free controls. MochiLang uses animated WebP for the panda’s expressions.
 
-> Full 60-release history: [CHANGELOG.md](CHANGELOG.md) or [GitHub Releases](https://github.com/OrderG-X/dsh-design-studio/releases).
-
----
-
-## 🧩 Core Capabilities
-
-| Area | Highlights |
+| Template source | What to try |
 | :--- | :--- |
-| **Canvas & Multi-Direction** | Three-page studio (Home / Library / Mine); live multi-cursor generation; 3-direction comparison & per-screen variants; open or drag-and-drop existing HTML files, existing projects, or live local dev servers with HMR |
-| **Library & Assets** | **138** templates (13 kinds, incl. embedded HMI & Home Assistant dashboards), **50** try-on styles, **157** interactive components (App, mini program, web, charts, backgrounds, micro-interactions, embedded HMI), **1,506** monochrome icons (110 offline built-in + Tabler/Phosphor pack), **11** design guidelines, **64** AI placeholder images, **18** free commercial fonts; visual zero-token guidelines editor & one-click community submissions |
-| **Editing, Prototyping & Check** | Click/region pick & freehand markup inserted as clean chips (React 18/19, Vue, Svelte source detection); live text/style/page-setting edits with undo/redo; clickable prototypes, per-screen states, `mock.json` reactive mock data & reusable `<c-*>` components; automated checks (overflow, contrast, tap size, notch & WeChat capsule safe areas) |
-| **Export, Share & Code Handoff** | Export PNG showcases, PDF, clickable PPTX (up to 1,000 screens), self-contained interactive HTML demos, temporary online links, and mobile QR live preview; convert designs to **React, Vue, Next.js, Flutter, plain HTML, uni-app, native WeChat Mini Program, LVGL (C), or Qt Quick / QML** with pixel-by-pixel visual comparison |
+| [MochiLang](https://github.com/OrderG-X/dsh-design-gallery/tree/main/templates/orderg-x__mochi-lingo) | A red panda blinks on the streak screen and grins when you finish a lesson. |
+| [Cardfolio](https://github.com/OrderG-X/dsh-design-gallery/tree/main/templates/orderg-x__cardfolio) | Rearrange 16 printed cards across five layouts, from a wallet to a 3D spiral. |
+| [Miwen Vinyl](https://github.com/OrderG-X/dsh-design-gallery/tree/main/templates/orderg-x__miwen-vinyl) | The tonearm lifts, the record changes and the needle drops again. |
+| [PaceSlip](https://github.com/OrderG-X/dsh-design-gallery/tree/main/templates/orderg-x__paceslip) | A receipt prints in ten ticks. Sign it and tear it off. |
 
-> Full tool reference, keyboard shortcuts, and security model: [Full Features](https://github.com/OrderG-X/dsh-design-studio/blob/main/docs/features.md) · Local dev & tests: [Development Guide](https://github.com/OrderG-X/dsh-design-studio/blob/main/docs/development.md) · Third-party notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
----
+The library also offers **1,506 icons** (110 built in), **18 fonts** and **64 AI placeholder images**. Create, edit, duplicate or delete design systems, or extract one from an existing project.
 
-## ❓ FAQ
+<a id="handoff"></a>
+
+## 14 formats plus custom frames · 9 code targets
+
+**Interfaces** · Web, mobile, WeChat mini programs, tablet, desktop, DSH plugins and embedded displays.<br>**Content and data** · Posters, slides, email, résumés, forms and certificates, dashboards and diagrams. Use `framed` for custom shells.
+
+In **Build as code**, choose the target, folder and screens. The model follows `HANDOFF.md` screen by screen and uses `compare_design` to highlight pixel differences.
+
+| Platform | Targets | How to verify |
+| :--- | :--- | :--- |
+| Web | React · Vue · Next.js · HTML | Local page or dev server |
+| Cross-platform | Flutter | Flutter Web preview |
+| Mini programs | uni-app · Native WeChat | Compare H5 for uni-app. Inspect native builds in WeChat DevTools. |
+| Embedded | LVGL (C) · Qt Quick / QML | Local renders, simulator or device screenshots |
+
+**Share a design** · Export PNG, PDF, clickable slides, offline HTML or ZIP, or scan a QR code to try the prototype on a phone.
+
+<a id="updates"></a>
+
+## Release notes
+
+| Version | Changes |
+| :--- | :--- |
+| [v2.10.0](CHANGELOG.md#v2100) | Redesigned empty home with a layered-paper illustration and one primary **New** button, plus a cooler light chrome. Fixes the disabled **Add to chat** button when New design is reopened right away, and clipped Exit, names and tabs in narrow panels. |
+| [v2.9.1](CHANGELOG.md#v291) | Full Russian (`ru`) interface support (1,951 UI keys, 8 `locale/**/ru.json` manifests, Russian chip/history parsing, [#52](https://github.com/OrderG-X/dsh-design-studio/pull/52), thanks [@maxadrom](https://github.com/maxadrom)), with clean English fallback for non-Chinese locales. |
+| [v2.9.0](CHANGELOG.md#v290) | Strong-model one-shot craft upgrade (neutral starter tokens, `techniques.md`, calibrated lint), new `find_components` tool for the 168 built-in components + component design guide, cleaner style matching, and flagship showcase refresh. |
+| [v2.8.13](CHANGELOG.md#v2813) | Detect third-party host CSP (`frame-src`) blocks on local `127.0.0.1` preview frames immediately with an **Open in browser** fallback ([#50](https://github.com/OrderG-X/dsh-design-studio/issues/50)); timeout cards also offer browser open. |
+| [v2.8.12](CHANGELOG.md#v2812) | A stalled local preview now shows a first-frame timeout with a Retry action instead of an endless skeleton. |
+| [v2.8.11](CHANGELOG.md#v2811) | Support DSH 0.3.x from 0.3.0-rc.1 while retaining previous 0.1 and 0.2 support. |
+| [v2.8.10](CHANGELOG.md#v2810) | Fix blank 403 component previews on DSH Desktop ([#48](https://github.com/OrderG-X/dsh-design-studio/pull/48), thanks [@moao96](https://github.com/moao96)), and lock strict `CSP sandbox` isolation in unit and E2E checks. |
+| [v2.8.9](CHANGELOG.md#v289) | Hover for **60 ms** to start loading a live preview locally. Cards in the same batch share a download. The three screens skip full layout measurement. |
+| [v2.8.8](CHANGELOG.md#v288) | Supports **DSH 0.3.0-rc.1**. Preserves unreadable work indexes and rolls back failed imports. |
+| [v2.8.7](CHANGELOG.md#v287) | New regular chats start with the 13 tools and skill off. Turn on **Enable Design Studio in new chats** in Plugins. Design mode stays on. |
+| [v2.8.6](CHANGELOG.md#v286) | Protects snapshots, targets inline edits precisely, checks ZIP screen counts and keeps screenshots visible during remote preview. |
+
+[v2.8.0](CHANGELOG.md#v280) added browser configuration, sidebar capture fallback, a 60 fps cap on continuous drawing and static `lint-design` checks for external links and placeholders.
+
+[Full 79-release history](CHANGELOG.md) · [GitHub Releases](https://github.com/OrderG-X/dsh-design-studio/releases)
+
+## FAQ
 
 <details>
-<summary><b>1. Which design targets and code frameworks are supported?</b></summary>
+<summary><b>Can I open Design Studio in an ordinary browser tab?</b></summary>
 
-14 targets (plus custom `framed` shells): Web, Mobile App, WeChat Mini Program, Desktop App (macOS/Windows), Tablet, Poster, Slides (PPT), Email, Resume (A4), Forms & Certificates, Data Dashboard (1920×1080), Diagrams & Roadmaps (mind map, technical roadmap, architecture diagram), DSH Plugin UI shells, and Embedded Displays. Code handoff supports **React, Vue, Next.js, Flutter, plain HTML, uni-app, native WeChat Mini Program, LVGL (C), and Qt Quick / QML**.
+Yes. The same DSH origin serves a full-page entry at `/dsh-design-studio/app?session=<session id>`, and the link in each multi-desktop pane header opens it. The page loads only the Design Studio client, not the rest of the DSH shell; the standalone page has no host conversation composer, so it uses a floating input bar at the bottom instead: Ask AI, text-edit messages that could not be written back, and multi-element results land in that input first, and are sent to the session only after you add a note and press Send. Designs, canvas, panels, versions, and export keep working.
 </details>
 
 <details>
-<summary><b>2. Does it work offline or behind restricted networks?</b></summary>
+<summary><b>Can I start with an existing project?</b></summary>
 
-Yes. An offline catalog seed ships inside the package, npm mirrors are used automatically as fallback, and an "Offline library" toggle is available in DSH plugin settings.
+Drop local HTML onto the sidebar or use **＋ → Open existing project**. For a running web app, enter the local dev server URL. Send a selection to chat to change the source. Local design edits support undo and version comparison.
+
 </details>
 
 <details>
-<summary><b>3. How do I report issues or submit templates/styles?</b></summary>
+<summary><b>How do I update?</b></summary>
 
-File bugs or feature requests on [GitHub Issues](https://github.com/OrderG-X/dsh-design-studio/issues/new/choose) (include DSH and plugin versions). To contribute templates or styles, use "Submit to market" from any card in **Mine → Designs** or visit [dsh-design-gallery](https://github.com/OrderG-X/dsh-design-gallery).
+Use DSH Desktop or Web on macOS or Windows. Update in Plugins on DSH 0.2.2 or later. Installing the [release archive](https://github.com/OrderG-X/dsh-design-studio/releases/latest/download/dsh-design-studio.tgz) requires manual updates.
+
 </details>
 
 <details>
-<summary><b>4. Can I open Design Studio in an ordinary browser tab?</b></summary>
+<summary><b>Can I capture and check designs without Chrome or Edge?</b></summary>
 
-Yes. The same DSH origin serves a full-page entry at `/dsh-design-studio/app?session=<session id>`, and the link in each multi-desktop pane header opens it. The page loads only the Design Studio client, not the rest of the DSH shell; there is no host conversation composer in the standalone page, so picked elements and draft text are copied to the clipboard, while designs, canvas, panels, versions, and export keep working.
+Set and test a browser path under **More → Headless browser**. If none is available, `look_design` can capture a rendered sidebar preview. Automated checks for overflow, contrast and tap targets still need a browser.
+
 </details>
 
----
+<details>
+<summary><b>Which assets work offline?</b></summary>
 
-## License
 
-MIT © [OrderG-X](https://github.com/OrderG-X)
+The plugin includes 12 templates, 50 style cards and all 168 components. **Design library offline** keeps cached resources available and only controls asset access.
+
+</details>
+
+<a id="docs"></a>
+
+## Docs and community
+
+[Website](https://orderg-x.github.io/) · [Gallery](https://github.com/OrderG-X/dsh-design-gallery) · [All features](docs/features.md) · [Development](docs/development.md) · [Contributing](CONTRIBUTING.md) · [llms.txt](llms.txt)
+
+[Submit a design](https://github.com/OrderG-X/dsh-design-gallery#submit) · [Report an issue](https://github.com/OrderG-X/dsh-design-studio/issues/new/choose) · [MIT](LICENSE) © [OrderG-X](https://github.com/OrderG-X) · [Third-party notices](THIRD_PARTY_NOTICES.md)
