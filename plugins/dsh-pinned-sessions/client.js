@@ -1774,6 +1774,11 @@ window.__ModuleLoader__.load({
 			async archiveSession(sessionId, options = {}) {
 				await this.workspaces.archiveSession(sessionId, options);
 				if (this.mainReference?.sessionId === sessionId) this.clearMain();
+				/* Archiving removes the Session from the Host pin set just like
+				   unpinning does. Its layout entry has to go the same way, otherwise a
+				   later pin within the same mount lands back in the group and slot it
+				   held before instead of starting in the ungrouped bucket. */
+				this.view.forgetPinnedSession(sessionId);
 			}
 			async unarchiveSession(sessionId) {
 				await this.workspaces.unarchiveSession(sessionId);
