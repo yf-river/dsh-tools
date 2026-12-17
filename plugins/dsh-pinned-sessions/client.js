@@ -3377,6 +3377,19 @@ window.__ModuleLoader__.load({
 				if (pruned === before) return;
 				actions.replacePinboardLayout(pruned);
 			}, [pinnedSessionIds, byId, archived, order, groups, members, actions]);
+			/* Pin every visible row's position into the record. Rows the record does
+			   not mention are drawn after the recorded ones in Host pin-set order, and
+			   that order shifts whenever a Session is pinned or unpinned — so such a
+			   row could change place across a reload without the user touching it.
+			   Recording the order the board draws right now makes the record the one
+			   source of truth, and settles once nothing is missing. */
+			react.useEffect(() => {
+				if (pinnedSessionIds.length === 0) return;
+				const recorded = new Set(order);
+				const missing = pinnedSessionIds.filter((id) => !recorded.has(id));
+				if (missing.length === 0) return;
+				actions.replacePinboardLayout({ pinboardOrder: [...order, ...missing] });
+			}, [pinnedSessionIds, order, actions]);
 			const rows = (0, react.useMemo)(() => {
 				const projected = [];
 				for (const sessionId of pinnedSessionIds) {

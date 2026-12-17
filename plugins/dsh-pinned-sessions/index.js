@@ -49,8 +49,15 @@ const MAX_BODY_BYTES = 256 * 1024
  * @property {number} version
  * @property {readonly BoardGroup[]} groups
  * @property {Readonly<Record<string, readonly string[]>>} members Group id -> ordered Session ids; the empty-string key holds ungrouped pins.
- * @property {Readonly<Record<string, number>>} slotMemory Session id -> the board slot it occupied before joining a group.
+ * @property {Readonly<Record<string, BoardSlot>>} slotMemory Session id -> the board slot it occupied before joining a group.
  * @property {boolean} looseCollapsed Whether the ungrouped bucket is folded; absent on records written before it existed.
+ */
+
+/**
+ * Where a Session sat before it was dragged out of a group.
+ * @typedef {object} BoardSlot
+ * @property {string} groupId The group it left.
+ * @property {number} index Its position inside that group.
  */
 
 /** An empty layout, used when the record is absent or unreadable. */
@@ -152,8 +159,16 @@ function readLayout(value) {
   if (isRecord(value.pinboardSlotMemory)) {
     for (const [key, entry] of Object.entries(value.pinboardSlotMemory)) {
       if (key.length > 128) continue
-      if (typeof entry !== 'number' || !Number.isSafeInteger(entry) || entry < 0) continue
-      slotMemory[key] = entry
+      /* The Client records which group a Session left and at what index, so dragging
+         it back returns it to that slot. Validating for a bare number silently
+         dropped every such entry on each round trip, which made a row that left and
+         re-entered its group land at the end instead of where it had been. */
+      if (!isRecord(entry)) continue
+      const groupId = entry.groupId
+      const index = entry.index
+      if (typeof groupId !== 'string' || groupId.length === 0 || groupId.length > 64) continue
+      if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) continue
+      slotMemory[key] = { groupId, index }
     }
   }
   return { version: RECORD_VERSION, pinboardOrder: order, pinboardGroups: groups, pinboardGroupMembers: members, pinboardSlotMemory: slotMemory, looseCollapsed: value.looseCollapsed === true }
