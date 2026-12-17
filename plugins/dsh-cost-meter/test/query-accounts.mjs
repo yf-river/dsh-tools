@@ -15,7 +15,7 @@ import { CLIENT_CONTRIBUTION } from './typert-codecs.mjs'
 const a = 'account-a1', b = 'account-b2'
 const group = selected => ({ selected, accounts: [{ id: a, label: 'Work' }, { id: b, label: 'Personal' }] })
 const queryAccounts = Object.fromEntries(QUERY_ACCOUNT_SOURCES.map(source => [source, group(a)]))
-const config = sanitizeConfig({ queryAccounts })
+const config = sanitizeConfig({ queryAccounts, goQuota: { enabled: true } })
 assert.deepEqual(config.queryAccounts, queryAccounts)
 const withVisibility = sanitizeConfig({ queryAccounts: { 'codingPlans.zai': { ...group(a), displayed: ['default', a] } } })
 const replaceAccounts = { selected: 'default', accounts: [{ id: b, label: 'Personal' }, { id: 'account-c3', label: 'Third' }] }
@@ -40,7 +40,7 @@ assert.equal(queryAccountTarget(config, 'balance@default', secretRefOf).ref, sec
 
 // Execute the actual resolver functions for every supported provider, including AK/SK.
 const source = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
-const names = ['resolveSelectedQueryKey', 'describeSelectedQueryKey', 'resolveCodingPlanKey', 'resolveGoKey', 'normalizeGoKey', 'describePlanKey', 'describeGoKey', 'describeBalanceKey']
+const names = ['quotaDisplayOff', 'resolveSelectedQueryKey', 'describeSelectedQueryKey', 'resolveCodingPlanKey', 'resolveGoKey', 'normalizeGoKey', 'describePlanKey', 'describeGoKey', 'describeBalanceKey']
 const functions = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }).body.filter(n => n.type === 'FunctionDeclaration' && names.includes(n.id.name)).map(n => source.slice(n.start, n.end)).join('\n')
 const values = new Map(), reads = []
 const credentials = {
@@ -223,7 +223,7 @@ try {
   await api.refreshGoQuota()
   const goPair = stateCheck((await api.refreshCodingPlan('go@' + b)).state).goQuota
   assert.equal(goPair.rolling.percent, 11); assert.equal(goPair.accountQuotas[0].windows.rolling.percent, 22)
-  const local = { id: 'local-001', label: 'Qwen 2', provider: 'my-qwen-account', enabled: true, planCredits: 1000, planStart: '' }
+  const local = { id: 'local-001', label: 'Qwen 2', provider: 'my-qwen-account', enabled: true, planCredits: 1000, planStart: dayKey }
   await api.updateConfig({ codingPlans: { qwen: { enabled: true, display: 'both', localAccounts: [local] } } })
   const localResult = await api.refreshCodingPlan('qwen@local-001')
   assert.ok(localResult.ok, localResult.message)

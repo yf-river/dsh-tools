@@ -283,7 +283,8 @@
           ...(Object.hasOwn(v.balance ?? {}, 'clickHintSeen') ? { clickHintSeen: v.balance?.clickHintSeen === true } : {}),
         },
         goQuota: {
-          enabled: v.goQuota?.enabled !== false,
+          enabled: v.goQuota?.enabled === true,
+          useCliLogin: v.goQuota?.useCliLogin === true,
           ...(v.goQuota?.settingsHidden === true ? { settingsHidden: true } : {}),
           ...(typeof v.goQuota?.showInComposer === 'boolean' ? { showInComposer: v.goQuota.showInComposer } : {}),
           display: oneOf(v.goQuota?.display, ['sidebar', 'settings', 'off'], 'both'),
@@ -1391,7 +1392,7 @@
       'tencent-token': ['tencent-token', 'tencent-token-plan', 'tokenhub-token-plan', 'tencent-hy-token-plan', 'tokenhub-hy-token-plan'],
       'baidu-coding': ['baidu-coding-plan', 'qianfan-coding-plan', 'baidu-token-plan', 'qianfan-token-plan', 'baidu-tokenplan', 'qianfan-tokenplan'],
 
-      qwen: ['qwen', 'qwen-tokenplan', 'qianwen-tokenplan', 'qwen-token-plan', 'qianwen-token-plan'],
+      qwen: ['qwen', 'qwen-tokenplan', 'qianwen-tokenplan', 'qwen-token-plan', 'qianwen-token-plan', 'qwen-token-plan-cn'],
       scnet: ['scnet', 'scnet-tokenplan', 'scnet-token-plan'],
       mimo: ['mimo', 'xiaomimimo', 'mimo-token-plan', 'xiaomi-token-plan', 'xiaomi-token-plan-cn', 'xiaomi-token-plan-sgp', 'xiaomi-token-plan-ams'],
       factory: ['factory', 'droid', 'factory-a', 'factory-g', 'factory-o'],
@@ -2335,6 +2336,10 @@
       return only === undefined ? out : out.filter(row => row.index === only)
     }
 
+    function customBalanceKey(index) {
+      return index ? 'customBalance:' + index : 'customBalance'
+    }
+
     function CustomBalanceBox(props) {
       const { state, wide, api, only } = props
       const config = state.config
@@ -2355,7 +2360,7 @@
       const view = customBalanceBoxBody(state, config, t, snapshot, entry, privacy)
       const detail = privacy.hidden ? privacy.tip : [customBalanceDetailText(snapshot, config, t, state, entry), ...clickRefreshTipLines(t, refresh)].join(' · ')
       return el(Tooltip, { portal: true, label: detail, side: 'right', delayMs: 300 },
-        el('div', { 'data-cm-display': 'customBalance', className: 'cm-bbox clickable' + (view.level === 'ok' ? '' : ' ' + view.level) + (wide ? '' : ' rail') + (refresh.busy ? ' busy' : ''), ...clickableRefreshProps(refresh.busy, refresh.run) },
+        el('div', { 'data-cm-display': customBalanceKey(index), className: 'cm-bbox clickable' + (view.level === 'ok' ? '' : ' ' + view.level) + (wide ? '' : ' rail') + (refresh.busy ? ' busy' : ''), ...clickableRefreshProps(refresh.busy, refresh.run) },
           wide ? view.body : el('div', { className: 'cm-bbox-rail cm-num' }, view.rail)))
     }
 
@@ -2379,13 +2384,13 @@
       const label = resolveCustomBalanceLabel(entry ?? config.customBalance ?? {}, resolveLocale(config))
       if (custom.status === 'error') {
         return el(Tooltip, { portal: true, label: [custom.message || t('unknownError'), ...clickRefreshTipLines(t, refresh)].join('; '), side: 'right', delayMs: 300 },
-          el('div', { 'data-cm-display': 'customBalance', className: 'cm-foot clickable' + (wide ? '' : ' cm-foot-rail') + ' cm-bal-err' + (refresh.busy ? ' busy' : ''), ...clickableRefreshProps(refresh.busy, refresh.run) },
+          el('div', { 'data-cm-display': customBalanceKey(index), className: 'cm-foot clickable' + (wide ? '' : ' cm-foot-rail') + ' cm-bal-err' + (refresh.busy ? ' busy' : ''), ...clickableRefreshProps(refresh.busy, refresh.run) },
             wide ? el(Fragment, null, el('span', { className: 'cm-balance-name' }, el('span', { className: 'cm-bal-label', title: label }, label), rechargeLinkEl(t, entry?.dashboardUrl || '', label)), el('span', { className: 'cm-num cm-bal-amt' }, t('queryFailed'))) : '⚠'))
       }
       const amount = privacy.hidden ? '••••' : formatCustomBalanceMoney(custom.remaining, config, custom, entry)
       const detail = privacy.hidden ? privacy.tip : [customBalanceDetailText(custom, config, t, state, entry), ...clickRefreshTipLines(t, refresh)].join(' · ')
       return el(Tooltip, { portal: true, label: detail, side: 'right', delayMs: 300 },
-        el('div', { 'data-cm-display': 'customBalance', className: 'cm-foot clickable' + (wide ? '' : ' cm-foot-rail') + (refresh.busy ? ' busy' : ''), ...clickableRefreshProps(refresh.busy, refresh.run) },
+        el('div', { 'data-cm-display': customBalanceKey(index), className: 'cm-foot clickable' + (wide ? '' : ' cm-foot-rail') + (refresh.busy ? ' busy' : ''), ...clickableRefreshProps(refresh.busy, refresh.run) },
           wide ? el(Fragment, null, el('span', { className: 'cm-balance-name' }, el('span', { className: 'cm-bal-label', title: label }, privacy.label(label)), rechargeLinkEl(t, entry?.dashboardUrl || '', label)), el('span', { className: 'cm-num cm-bal-amt' }, amount)) : el(WalletIcon, { size: 16 })))
     }
 
@@ -2397,7 +2402,7 @@
       const t = makeT(resolveLocale(config))
       const corner = config.corner ?? { enabled: false, goRolling: true, goWeekly: true, goMonthly: true, budget: true }
       const goQuota = state.goQuota
-      const goOk = config?.goQuota?.enabled !== false && goQuota?.status === 'ok'
+      const goOk = config?.goQuota?.enabled === true && goQuota?.status === 'ok'
       const pctOf = win => (win !== null && typeof win?.percent === 'number')
         ? Math.round(Math.max(0, Math.min(100, win.percent)))
         : null
@@ -3181,8 +3186,8 @@
       if (provider === 'qwen' && config?.qwenQuotaUnit !== 'both' && config?.qwenQuotaUnit) {
         const isCredit = key => /credits$/i.test(key) || key === 'addon'
         const entries = Object.entries(windows ?? {})
-        if (config.qwenQuotaUnit === 'percent') windows = Object.fromEntries(entries.filter(([name]) => !isCredit(name)))
-        else if (entries.some(([name]) => isCredit(name))) windows = Object.fromEntries(entries.filter(([name]) => isCredit(name)))
+        const selected = entries.filter(([name]) => isCredit(name) === (config.qwenQuotaUnit === 'credits'))
+        if (selected.length) windows = Object.fromEntries(selected)
       }
       // Older host snapshots include the localized label in the Kimi amount.
       if (provider === 'kimi' && typeof windows?.balance?.text === 'string') {
@@ -3533,7 +3538,7 @@
       }
       // Go chip:主窗口一档(与右下角 chips 的主窗口口径一致)。
       if (quotaInComposer(config.goQuota, strip, 'go')) for (const goQuota of [state.goQuota, ...(state.goQuota?.accountQuotas ?? []).map(row => ({ ...row, ...row.windows }))]) {
-        if (config?.goQuota?.enabled !== false && goQuota?.status === 'ok') {
+        if (config?.goQuota?.enabled === true && goQuota?.status === 'ok') {
           const mainKey = config.goQuota.main === 'weekly' || config.goQuota.main === 'monthly' ? config.goQuota.main : 'rolling'
           const win = mainKey === 'rolling' ? goQuota.rolling : mainKey === 'weekly' ? goQuota.weekly : goQuota.monthly
           if (win !== null && typeof win === 'object' && typeof win.percent === 'number') {
@@ -3880,7 +3885,7 @@
       // 侧栏已从当前会话读取模型。设置预览和没有模型的页面保留完整列表。
       const planId = !preview && config.quotaStrip?.followSession ? sessionPlanIdOf({ next: session }, config) : undefined
       const showPlan = id => planId === undefined || id === planId
-      const goOk = showPlan('go') && (config.goQuota?.enabled !== false)
+      const goOk = showPlan('go') && (config.goQuota?.enabled === true)
         && (config.goQuota?.display === 'sidebar' || config.goQuota?.display === 'both')
         && state.goQuota?.status === 'ok' && state.goQuota?.[goMainKey] !== null
       // Coding Plan 按启用与显示位置展示；尚未查询或失败时保留原因和重试入口。
@@ -3919,7 +3924,7 @@
       else if (showBalance) nodes.push(el(BalanceRowContent, { key: 'balance', state, wide, api: api }))
       // 每条可见余额一个节点;首条 customBalance,其余带下标回查 adapter
       if (showCustomBalanceBar || showCustomBalance) nodes.push(...visibleCustom.map(({ index }) => el(showCustomBalanceBar ? CustomBalanceBox : CustomBalanceRowContent,
-        { key: index === null || index === 0 ? 'customBalance' : 'customBalance:' + index, state, wide, api: api, only: index })))
+        { key: customBalanceKey(index), state, wide, api: api, only: index })))
       const afterBalance = nodes.length
       if (plansOn) nodes.push(...sidebarPlanIds.map(id => state.codingPlans?.[id]?.accountQuotas?.length
         ? el(Fragment, { key: 'plan:' + id }, ...[state.codingPlans[id], ...state.codingPlans[id].accountQuotas]
@@ -3940,7 +3945,11 @@
       if (config.localSavings?.enabled) nodes.push(el(BillingStatistics, { key: 'localSavings', state, wide, load: loadLocalSavings, quiet: true }))
       const order = config.sidebarOrder?.length ? config.sidebarOrder : config.sidebarStyle === 'summary' && !simple ? ['today', 'balance', 'peak'] : []
       if (order.length) {
-        const rank = node => { const index = order.indexOf(node.key); return index < 0 ? 999 : index }
+        const rank = node => {
+          let index = order.indexOf(node.key)
+          if (index < 0 && node.key?.startsWith('customBalance:')) index = order.indexOf('customBalance')
+          return index < 0 ? 999 : index
+        }
         nodes.sort((a, b) => rank(a) - rank(b))
       }
       return el('div', { ref: api?.observeSidebarDocument, 'data-cm-follow-skin': config.followSkinTransparency ? '' : undefined, ...(!preview && !bare ? { 'data-cm-sidebar-card': '' } : {}), ...(simple ? { tabIndex: 0, role: 'region', 'aria-label': t('sidebarSimple') } : {}), className: 'cm-footer-stack' + (config.sidebarTodayBalanceInline ? ' same-line' : '') + (wide ? '' : ' rail') + (compactWide ? ' compact' : '') + (simple ? ' simple' : config.sidebarStyle === 'summary' && wide ? ' summary' : '') + (config.sidebarTextOnly ? ' text-only' : '') }, ...(showIcons ? [el(BillingStatistics, { load: loadSidebarIcons, state: { ...state, config: peakConfig }, preview, nodes, fallback: nodes })] : nodes))

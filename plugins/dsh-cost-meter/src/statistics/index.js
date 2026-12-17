@@ -1223,7 +1223,13 @@ window.__ModuleLoader__.load({
         return { bucket, tokens: rows.reduce((n, r) => n + r.tokens, 0), requests: rows.reduce((n, r) => n + (r.requests ?? 0), 0), cost: rows.reduce((n, r) => n + r.cost, 0), unpriced: rows.some(r => !r.priced) }
       })
       const cost = amount(detail, basis), recorded = amount(detail.recorded, basis)
-      const mismatch = Math.abs(cost - recorded) > Math.max(1e-8, Math.abs(recorded) * 1e-8) || detail.totalCalls !== detail.recorded.calls
+      const costDelta = cost - recorded
+      const amountDiffers = Math.abs(costDelta) > Math.max(1e-8, Math.abs(recorded) * 1e-8)
+      const callsDelta = detail.totalCalls - detail.recorded.calls
+      const mismatch = amountDiffers || callsDelta !== 0
+      const basisLabel = basis === 'total' ? text('API + Plan 等值', 'API + Plan equivalent') : basis === 'plan' ? text('Plan 等值', 'Plan equivalent') : text('API 费用', 'API cost')
+      const signedMoney = value => (value > 0 ? '+' : value < 0 ? '−' : '') + money(Math.abs(value))
+      const signedCalls = value => (value > 0 ? '+' : value < 0 ? '−' : '') + Math.abs(value).toLocaleString()
       const unknown = parts.some(row => row.unpriced)
       const shareLabel = unknown ? text('已知费用占比', 'Known cost share') : text('费用占比', 'Cost share')
       const selectCall = row => setCallPopup(row)
@@ -1277,7 +1283,12 @@ window.__ModuleLoader__.load({
         !overview ? children : view === 'context' ? el('details', { className: 'cm-stat-secondary' }, el('summary', { style: { padding: '8px 0' } }, text('上下文费用参考', 'Context cost reference')), children) : null,
         !overview ? el('div', { className: 'cm-stat-panel-head' }, el('h3', null, overview ? text('已发生费用 · 调用明细', 'Recorded costs · call details') : text('单对话费用明细', 'Conversation cost details')), el('span', { className: 'cm-stat-sub' }, (detail.agents?.length ?? 0) > 1 ? text('包含子代理及其后代', 'Includes subagents and their descendants') : text('本会话自身的调用', 'Own conversation calls'))) : null,
         staleError,
-        !overview && mismatch ? el('p', { className: 'cm-stat-note' }, text('账本与可用明细不同：账本 ', 'Ledger and available details differ: ledger ') + money(recorded) + ' / ' + detail.recorded.calls + text(' 次；明细 ', ' calls; details ') + money(cost) + ' / ' + detail.totalCalls + text(' 次。', ' calls.')) : null,
+        mismatch ? el('p', { className: 'cm-stat-note', 'data-billing-detail-mismatch': true },
+          text('账本记录与可回放明细不同（口径：', 'Recorded ledger and replayable details differ (basis: ') + basisLabel + text('）：账本 ', '): ledger ')
+          + money(recorded) + ' / ' + detail.recorded.calls + text(' 次；可回放明细 ', ' calls; replayable details ') + money(cost) + ' / ' + detail.totalCalls + text(' 次', ' calls')
+          + text('；费用差额（可回放明细 − 账本） ', '; cost difference (replayable details − ledger) ') + (amountDiffers ? signedMoney(costDelta) : money(0))
+          + (callsDelta !== 0 ? text('；调用次数差（可回放明细 − 账本） ', '; call count difference (replayable details − ledger) ') + signedCalls(callsDelta) : '')
+          + text('。', '.')) : null,
         (!overview || view === 'calls') && (detail.agents?.length ?? 0) > 1 ? summaryTable(text('主会话与子代理 · 账本费用', 'Main conversation and subagents · ledger costs'), detail.agents, row => agentName(row.id)) : null,
         !overview ? el('div', { className: 'cm-plan cm-spend' },
           unknown ? el('p', { className: 'cm-plan-sub' }, text('存在未定价调用', 'Some calls are unpriced')) : null,
@@ -1425,6 +1436,21 @@ window.__ModuleLoader__.load({
         open ? el(FeeDialog, { title: text('导出费用记录', 'Export cost records'), text, compact: true, onClose: () => setOpen(false) }, el(ExportForm, { api, query, text, onClose: () => setOpen(false) })) : null)
     }
 
+    function SubagentCostSwitch({ api, enabled, text }) {
+      const [saving, setSaving] = useState(false), [error, setError] = useState('')
+      const toggle = async () => {
+        setSaving(true)
+        setError('')
+        try { await api.saveSubagentCost(!enabled) }
+        catch { setError(text('未能保存，点击重试', 'Could not save. Try again.')) }
+        finally { setSaving(false) }
+      }
+      return el(Fragment, null, button(enabled ? text('已含子代理', 'Subagents included') : text('计入子代理', 'Include subagents'), toggle, {
+        'aria-pressed': enabled, disabled: saving,
+        title: text('同时调整输入框下方的会话费用，已入账金额不变', 'Also updates the composer total. Recorded costs stay unchanged.'),
+      }), error ? errorNotice(error) : null)
+    }
+
     function SessionStatistics({ state, api, sessionId, formatTokens, resolveLocale, contextIntegration }) {
       const text = (zh, en) => (resolveLocale ? resolveLocale(state.config) : state.config.locale) === 'en' ? en : zh
       const [revision, setRevision] = useState(0), preference = useStatisticsBasis(state.config, api, text), { basis } = preference
@@ -1434,7 +1460,9 @@ window.__ModuleLoader__.load({
       return el('div', { className: 'cm-stat cm-stat-session', 'data-session-id': sessionId }, !sheet?.managed && el('style', null, css),
         compressionBillingNotice(text, state.billionContext),
         el(SessionDetail, { key: sessionId + ':' + basis, api, query, revision: refreshKey, money, formatTokens, text, overview: true,
-          actions: el(Fragment, null, el(ExportEntry, { api, query, text }), button(text('刷新', 'Refresh'), () => setRevision(n => n + 1))) },
+          actions: el(Fragment, null,
+            el(SubagentCostSwitch, { api, enabled: state.config.includeSubagentCost === true, text }),
+            el(ExportEntry, { api, query, text }), button(text('刷新', 'Refresh'), () => setRevision(n => n + 1))) },
           el(ContextCosts, { key: sessionId, api, sessionId, revision: refreshKey, money, text, compact: true, expanded: true })),
         el('details', { className: 'cm-session-options' }, el('summary', null, text('显示与联动设置', 'Display and integration settings')),
           el('div', { className: 'cm-stat-controls' }, el('label', null, text('计费口径', 'Cost basis'), el('select', { value: basis, disabled: preference.saving, onChange: event => preference.choose(event.target.value) }, ...[['api', text('API 费用', 'API cost')], ['plan', text('Plan 等值', 'Plan equivalent')], ['total', text('API + Plan 等值', 'API + Plan equivalent')]].map(([value, label]) => el('option', { key: value, value }, label))))),
@@ -1544,6 +1572,11 @@ window.__ModuleLoader__.load({
         return ({ getBillingExport: parseExport, getBillingStatistics: parseStatistics, getSessionBilling: parseDetail, getTurnInspection: parseInspection, getCallInspection: parseCallInspection, getContextCosts: parseContextCosts, getSessionTrajectory: parseTrajectory }[method])(result.value)
       }]))
       api.timeoutMessage = timeoutMessage
+      api.saveSubagentCost = async includeSubagentCost => {
+        const result = await remote.updateConfig({ includeSubagentCost })
+        if (!result?.ok || result.value?.config?.includeSubagentCost !== includeSubagentCost) throw new Error('Session cost setting failed')
+        source?.set?.({ status: 'ready', error: null, state: result.value })
+      }
       api.saveStatisticsBasis = async statisticsBasis => {
         const result = await remote.updateConfig({ statisticsBasis })
         if (!result?.ok || result.value?.config?.statisticsBasis !== statisticsBasis) throw new Error('Cost basis setting failed')

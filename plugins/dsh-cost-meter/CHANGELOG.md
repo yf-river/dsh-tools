@@ -1,6 +1,40 @@
 # Changelog
 
-## [Unreleased]
+## [1.9.119] - 2026-12-17
+
+- DeepSeek 网页搜索费用现在可以从今日费用、月度与累计、预算中分别排除。进入「设置 → 费用 → 价格 → 模型定价」，搜索 `deepseek-official`，在搜索辅助模型、搜索 API、服务端搜索或网页抓取记录下展开「计入统计」。感谢 [@wayiven](https://github.com/Han-1413141/dsh-cost-meter/issues/709) 提供复现步骤、费用明细并定位模型目录过滤问题。
+- Antigravity ACP 额度查询失败或返回过期数据时，缓存最长保留 60 秒，之后再次查询即可重试。正常结果仍按原先设置的刷新间隔更新。感谢 [@Rutarosha](https://github.com/Han-1413141/dsh-cost-meter/pull/708) 提交修复和回归测试。
+- 已验证 `dsh-codex-subscription@3.4.0` 的额度读取、刷新和账号切换。附加模型额度和 Chat Pass 不影响 Codex 五小时及每周额度的显示。接口变化由 `@github-actions[bot]` 在 [#710](https://github.com/Han-1413141/dsh-cost-meter/issues/710) 中报告。
+
+## [1.9.118] - 2026-12-16
+
+- 已验证 [DSH 0.3.0-rc.3](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.3) 的插件加载、会话恢复、团队费用和界面隔离。开发依赖同步至 RC.3 和 Cordis 4.2.1，运行时复用宿主模块。
+- 新安装默认关闭 OpenCode Go 额度查询。使用 OpenCode CLI 登录时，请在「设置 → 费用 → 额度 → OpenCode Go」开启查询，勾选「允许使用 OpenCode CLI 登录信息」并保存。升级后也需要单独勾选。只有当前配置中发现 billion-context 时，插件才会监听代理启动和 HTTP 请求。感谢 [@gengwg](https://github.com/Han-1413141/dsh-cost-meter/issues/706) 报告两项默认行为并提出修改建议。
+- 新增 [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) Standard 定价。每百万 Token 的输入、缓存读取、30 分钟缓存写入、输出分别为 8、0.40、10、40 美元。输入超过 272,000 Token 时，整次请求分别按 16、0.80、20、60 美元计费。升级只补缺失价目，保留手动定价。感谢 [@zqcing678](https://github.com/Han-1413141/dsh-cost-meter/pull/704) 提交定价、迁移和测试。
+- 手动重算可识别 Timeline 模型报告。仅当缺失调用数与账本相符且单价和汇率能确定时补算。会话概览显示账本与明细的差额，重算时可按侧栏名称搜索。感谢 [@zqcing678](https://github.com/Han-1413141/dsh-cost-meter/pull/705) 提供复现、修复和测试。
+- 已验证 `dsh-codex-subscription@3.3.3` 的额度查询、刷新和账号切换。版本变化由 `@github-actions[bot]` 在 [#702](https://github.com/Han-1413141/dsh-cost-meter/issues/702) 中报告。
+
+## [1.9.117] - 2026-12-15
+
+- 插件不再限制 DSH 版本。Windows 一键安装脚本默认查询 npm 当前稳定版，指定 `-Rev` 时才使用 GitHub。新增 Windows 下 DSH 0.3.0-rc.2 的市场安装测试。感谢 [@qys](https://github.com/Han-1413141/dsh-cost-meter/issues/701) 提供 Plugin Hub 1.4.7 在 Web 端的安装命令和错误摘要。
+- 插件市场显示 v1.9.112 时会按旧版要求判断兼容性。国内和全球目录现已收录兼容 DSH 0.3.0-rc.2 的 v1.9.116。新增市场兼容性测试和[安装排障说明](https://github.com/Han-1413141/dsh-cost-meter/blob/v1.9.117/docs/install-troubleshooting.md)。感谢 [@HS-bruce](https://github.com/Han-1413141/dsh-cost-meter/issues/696) 提出适配需求、[@zjiabao](https://github.com/Han-1413141/dsh-cost-meter/issues/696#issuecomment-7720990385) 提醒更新，以及 [@Su-1003](https://github.com/Han-1413141/dsh-cost-meter/issues/696#issuecomment-7726850831) 提供 Windows 11 安装报错和新版兼容声明。
+- 会话费用明细可直接切换「计入子代理」。开启后，正在运行的子代理及其下级费用也计入主会话，保留原有开关设置。感谢 [@zjiabao](https://github.com/Han-1413141/dsh-cost-meter/issues/695) 提出在输入框下方查看合计费用的需求。
+- OpenKodo 额度卡增加美元余额，保留 5 小时、周和月额度。感谢 [@kongxiangyiren](https://github.com/Han-1413141/dsh-cost-meter/pull/697) 提交功能和测试。
+- 千问 Token Plan 本地估算支持选择套餐或手填额度，按订阅起始日计算周期，识别 `qwen-token-plan-cn`。缺少额度、日期或抵扣率时显示提示。旧配置保留原值，请核对套餐和日期。感谢 [@BayMaxBHL](https://github.com/Han-1413141/dsh-cost-meter/issues/698) 反馈额度显示 0% 和重置日期问题。
+- 多条自定义余额可以分别点击、拖动排序和隐藏。感谢 [@Oinling](https://github.com/Han-1413141/dsh-cost-meter/issues/699) 定位到多条余额共用同一个显示标识。
+
+## [1.9.116] - 2026-12-14
+
+- 桌面端和 Web 端检查上下文集成时，只查询 `dsh-context`，同一时间的请求共享查询结果。首次读取账本遇到占用时，界面请求共同异步等待，宿主仍可响应 HTTP 请求。感谢 [@TenviLi](https://github.com/TenviLi) 在 [#691](https://github.com/Han-1413141/dsh-cost-meter/issues/691) 中提供 macOS 上的启停对照和 HTTP 记录。
+- DSH 0.3 拒绝访问 WorkBuddy 本机路由并返回非 JSON 的 401 或 403 时，自动模式继续尝试官方渠道。连接插件返回的业务错误和官方认证失败仍按原意显示。感谢 [@SternChiri](https://github.com/SternChiri) 在 [#692](https://github.com/Han-1413141/dsh-cost-meter/issues/692) 中定位问题，并在 [#693](https://github.com/Han-1413141/dsh-cost-meter/pull/693) 中提交修复和测试。
+- 已验证 `dsh-codex-subscription@3.3.1` 的额度读取和刷新，将该版本加入兼容性测试。版本变化由 `@github-actions[bot]` 在 [#689](https://github.com/Han-1413141/dsh-cost-meter/issues/689) 中报告。
+- 开发依赖升级至 DSH 0.3.0-rc.2 和 Cordis 4.2.0，运行时继续复用宿主模块。感谢 [@Unical-NB](https://github.com/Unical-NB) 在 [#688](https://github.com/Han-1413141/dsh-cost-meter/pull/688) 中更新依赖、锁文件和验证用例。
+
+## [1.9.115] - 2026-12-14
+
+- 修复 DeepSeek 价表切换币种时可能沿用原币种单价的问题。升级时，只有与另一币种内置模板完全一致的官方条目才会自动纠正。保留自定义单价、倍率和时段设置。
+- 修复自动汇率模式下人民币显示沿用美元汇率 1 的问题。保留手动汇率。同步官方价格时识别新版中文页面的工作日高峰时段，拒绝混用美元和人民币的价格数据。
+- 修复对新调用生效，已入账金额保持不变。需要核对旧记录时，请先确认受影响的渠道、模型和时间范围，再按[历史费用说明](https://github.com/Han-1413141/dsh-cost-meter/blob/v1.9.115/docs/model-history-repricing.md)处理。
 
 ## [1.9.114] - 2026-12-14
 

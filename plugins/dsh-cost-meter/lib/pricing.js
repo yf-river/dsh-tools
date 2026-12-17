@@ -2,7 +2,7 @@ import { peakScheduleSettings, validPeakSchedule, withProviderPeakSchedule, conf
 import { priceMultiplierSettings, multipliedTier, cnyPrice, validPriceMultipliers } from './price-multiplier.js'
 import { DECEMBER_PROVIDER_PRICES } from './provider-prices-2026-12-07.js'
 import { NOVEMBER_PROVIDER_PRICES } from './provider-prices-2026-11-25.js'
-import { VERIFIED_PROVIDER_PRICES, PROVIDER_PRICES_BEFORE_2026_12_07, PROVIDER_PRICES_2026_10_03, PROVIDER_PRICES_BEFORE_2026_10_28, PROVIDER_PRICES_BEFORE_2026_11_05, OPENAI_GPT_6_2_PRICES, MINIMAX_M4_PRICES } from './provider-prices.js'
+import { VERIFIED_PROVIDER_PRICES, PROVIDER_PRICES_BEFORE_2026_12_07, PROVIDER_PRICES_2026_10_03, PROVIDER_PRICES_BEFORE_2026_10_28, PROVIDER_PRICES_BEFORE_2026_11_05, OPENAI_GPT_6_2_PRICES, OPENAI_GPT_6_3_PRICES, MINIMAX_M4_PRICES } from './provider-prices.js'
 import { OPENDESIGN_DEFAULT_PRICES } from './opendesign-prices.js'
 import { OPENDESIGN_PROVIDER_IDS } from './opendesign.js'
 import { PLAN_PROVIDER_ALIASES, FORWARDING_PROVIDER_IDS } from './plan-provider-aliases.js'
@@ -427,6 +427,15 @@ export function upgradeOpenAIGpt62Prices(config) {
   }
 }
 
+/** Mount new GPT-6.3 models in persisted OpenAI tables without replacing user entries. */
+export function upgradeOpenAIGpt63Prices(config) {
+  const models = config?.prices?.providers?.openai?.models
+  if (!models || typeof models !== 'object' || Array.isArray(models)) return
+  for (const [id, price] of Object.entries(OPENAI_GPT_6_3_PRICES)) {
+    if (!Object.hasOwn(models, id)) models[id] = structuredClone(price)
+  }
+}
+
 /** Add only newly published routes, keeping manual prices, disabled entries and historical versions. */
 export function upgradeNovemberProviderPrices(config) {
   const providers = config?.prices?.providers
@@ -546,6 +555,7 @@ export function parseOpenRouterModels(json) {
 export const PROVIDER_MODEL_FAMILIES = {
   deepseek: { 'deepseek-flash': 'DeepSeek v4.1', 'deepseek-v4-flash': 'DeepSeek v4', 'deepseek-v4-pro': 'DeepSeek v4', 'deepseek-v4-flash-vision-exp': 'DeepSeek v4', 'deepseek-v4.1-flash': 'DeepSeek v4.1' },
   openai: {
+    'gpt-6.3-astra': 'GPT-6.3',
     'gpt-6.2-sol': 'GPT-6.2', 'gpt-6.2-astra': 'GPT-6.2',
     'gpt-6-astra': 'GPT-6 Astra', 'gpt-6-sol': 'GPT-6', 'gpt-6-luna': 'GPT-6', 'gpt-6.1-sol': 'GPT-6.1',
     'gpt-5.6-sol': 'GPT-5.6', 'gpt-5.6-terra': 'GPT-5.6', 'gpt-5.6-luna': 'GPT-5.6',
@@ -1604,7 +1614,7 @@ export function parsePricingHtml(html) {
   const modelIds = []
   /** metricKey -> { offPeak: number[], peak: number[] }(按模型顺序)。 */
   const tiers = {}
-  let sawCny = false
+  let currency
   const metricOf = cell => {
     const text = (cell ?? '').trim()
     const upper = text.toUpperCase()
@@ -1644,14 +1654,22 @@ export function parsePricingHtml(html) {
       const label = /^PEAK$/i.test(tierText) || tierText === '高峰时段' ? 'peak' : 'offPeak'
       const moneys = row.slice(tierIdx + 1, tierIdx + 1 + modelIds.length).map(cellMoney)
       if (moneys.some(v => v === null)) continue
-      if (moneys.some(v => v.currency === 'CNY')) sawCny = true
+      // The entire table shares one unit. A single CNY cell must never
+      // relabel dollar-denominated rows or a second model in the same row.
+      for (const money of moneys) {
+        currency ??= money.currency
+        if (money.currency !== currency) {
+          const error = new Error('DeepSeek 官方价表混用了人民币和美元，请稍后重新同步')
+          error.code = 'ERR_MIXED_PRICE_CURRENCY'
+          throw error
+        }
+      }
       const prices = moneys.map(v => v.value)
       if (tiers[metric] === undefined) tiers[metric] = { offPeak: [], peak: [] }
       tiers[metric][label] = prices
     }
   }
 
-  const currency = sawCny ? 'CNY' : 'USD'
   const models = {}
   for (let k = 0; k < modelIds.length; k += 1) {
     const id = modelIds[k].toLowerCase()
@@ -1717,7 +1735,10 @@ export function parsePricingHtml(html) {
   // 防止页面无终止括号时惰性匹配吞掉全文导致时间对解析失败。
   // 冒号与空白均可省略:官方页改版(如「北京时间9:00」紧凑排版)不再静默
   // 解析失败——失败会导致 peakWindows 缺失并沿用上一次同步的旧窗口。
-  const winZh = winEn === null ? /高峰时段为北京时间[:：]?\s*([^（(]{0,80})/.exec(plain) : null
+  const winZh = winEn === null
+    ? /高峰时段为北京时间[:：]?\s*([^（(。；]{0,80})/.exec(plain)
+      ?? /北京时间\s*周一至周五\s*(?:[（(][^）)]{0,40}[）)])?\s*([\d:\s、,，—–-]{1,80})为高峰时段/.exec(plain)
+    : null
   const win = winEn ?? winZh
   if (win !== null) {
     const pairs = win[1].match(/\d{1,2}:\d{2}/g) ?? []

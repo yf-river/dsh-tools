@@ -2,7 +2,6 @@ import { installStepBilling } from './session-step-billing.js'
 import { installTokenMeterUsageAnchor } from './token-meter-usage-anchor.js'
 import { registerCostMeterTypert } from './register-typert.js'
 import { traeAccountQuotas } from './trae-quota.js'
-import { installBillionAuto } from './billion-context-auto.js'
 import { currencyLedger } from './currency-view.js'
 import { officialPriceSyncTable } from './official-price-sync.js'
 /**
@@ -41,7 +40,7 @@ import { createExchangeRateRefresh } from './exchange-rate-refresh.js'
 import { displayUsd, fxRatesOf } from './exchange-rates.js'
 import { createLlmStreamBilling } from './billing-stream.js'
 import { contextActivity } from './context-activity.js'
-import { installBillionContextBilling, syncBillionContextBilling, billionContextBillingStatus } from './billion-context-billing.js'
+import { installBillionContextBilling, syncBillionHooks, syncBillionContextBilling, billionContextBillingStatus } from './billion-context-billing.js'
 import { installNativeSearchBilling, nativeSearchReconcile, isNativeSearchUsageEvent } from './native-search-billing.js'
 import { requestFeeCostCny } from './web-request-pricing.js'
 import { OFFICIAL_PRICING_URL, OFFICIAL_PRICING_URL_ZH, LEGACY_BASE_BOUNDARY, FLASH_PRICE_EFFECTIVE_AT, parsePricingHtml, repairDefaultPeakPrice, upgradeDeepSeekPriceTable, mountMissingDeepSeekFlashModels, costOf, providerPriceEntryFor, buildPriceCatalog, usdFromCost, isWrapperProviderId, wrapperUpstreamProvider, responseModelOfEvent, resolveResponseModelFallback } from './pricing.js'
@@ -140,7 +139,7 @@ const SERVER_MESSAGES = {
     balanceQueryFailed: '余额查询失败:{message}',
     reconcileWarn: '对账提示:自本次对账起点以来,本地账本及外部来源费用 {cost} 与官方余额变动 {delta} 偏差较大,请核对价格表或近期账单',
     reconcileGrantedRelease: '对账提示:官方余额减少 {delta} 全部来自赠送余额桶(充值余额未变),同期本地账本及外部来源费用仅 {cost},该差额更可能是赠送余额到期/回收而非消费。已重置本次对账基准;如确有官方渠道消费未入账,请核对近期账单',
-    goQuotaKeyMissing: '未找到可用的 OpenCode Go API Key。请检查模型设置中 https://opencode.ai/inference/go 路由的凭据，或在 设置→费用→额度→OpenCode Go 中填写 Key、配置 OPENCODE_GO_API_KEY、运行 opencode auth login；没有订阅可关闭「启用」。',
+    goQuotaKeyMissing: '未找到可用的 OpenCode Go API Key。请检查模型设置中 https://opencode.ai/inference/go 路由的凭据，或在 设置→费用→额度→OpenCode Go 中填写 Key、配置 OPENCODE_GO_API_KEY，或登录 OpenCode 后勾选「允许使用 OpenCode CLI 登录信息」。',
     goQuotaNetwork: '未能连接 OpenCode Go 额度接口，请稍后刷新。',
     goQuotaRateLimit: 'OpenCode Go 额度接口暂时限流（HTTP 429），请稍后刷新。',
     goQuotaHttp: 'OpenCode Go 额度接口 HTTP {code}',
@@ -269,7 +268,7 @@ const SERVER_MESSAGES = {
     balanceQueryFailed: 'Balance query failed: {message}',
     reconcileWarn: 'Reconciliation notice: local and external usage cost since the current baseline ({cost}) deviates significantly from the official balance change ({delta}); please check the price table or recent bills',
     reconcileGrantedRelease: 'Reconciliation notice: the official balance decrease ({delta}) came entirely from the granted-balance bucket with the top-up balance unchanged, while local and external usage since the baseline is only {cost}. That difference is more likely granted balance expiring or being reclaimed than consumption, so the reconciliation baseline was reset; check recent bills if official-channel usage may be missing.',
-    goQuotaKeyMissing: 'No usable OpenCode Go API key found. Check the credential for your https://opencode.ai/inference/go route in Models, save a key in Settings → Cost → Quotas → OpenCode Go, set OPENCODE_GO_API_KEY, or run opencode auth login; otherwise turn off Enable.',
+    goQuotaKeyMissing: 'No usable OpenCode Go API key found. Check the credential for your https://opencode.ai/inference/go route in Models, save a key in Settings → Cost → Quotas → OpenCode Go, set OPENCODE_GO_API_KEY, or sign in to OpenCode and select “Allow OpenCode CLI login data”.',
     goQuotaNetwork: 'Could not reach the OpenCode Go quota service. Refresh to try again.',
     goQuotaRateLimit: 'The OpenCode Go quota endpoint is rate-limiting requests (HTTP 429). Try again later.',
     goQuotaHttp: 'OpenCode Go quota API returned HTTP {code}',
@@ -950,7 +949,9 @@ function emptyGoQuota() {
 }
 
 /** 从 opencode auth.json 自动发现 opencode-go 的 API Key(与 opencode CLI 共用登录态)。 */
-function findGoKeyInAuthJson() {
+function findGoKeyInAuthJson(config) {
+  const settings = config?.goQuota
+  if (settings?.enabled !== true || settings.useCliLogin !== true || quotaDisplayOff(settings)) return null
   const keyOf = data => {
     const auth = data?.['opencode-go']
     return auth?.type === undefined || auth.type === 'api' ? normalizeGoKey(auth?.key) : null
@@ -1056,7 +1057,8 @@ async function describeSelectedQueryKey(credentials, config, target) {
   } catch { return fallback }
 }
 
-async function resolveGoKey(ctx, config) {
+async function resolveGoKey(ctx, config, signal) {
+  if (config?.goQuota?.enabled !== true || quotaDisplayOff(config.goQuota)) return null
   if (selectedQueryAccount(config, 'goQuota') !== 'default') return normalizeGoKey(await resolveSelectedQueryKey(ctx, config, 'goQuota'))
   const credentials = ctx.get('credentials')
   for (const name of goRoutes(ctx, true).refs) {
@@ -1072,7 +1074,8 @@ async function resolveGoKey(ctx, config) {
     const value = normalizeGoKey(process.env[name])
     if (value !== null) return value
   }
-  const discovered = findGoKeyInAuthJson()
+  if (signal?.aborted) return null
+  const discovered = findGoKeyInAuthJson(config)
   if (discovered !== null) return discovered
   return normalizeGoKey(config?.goQuota?.apiKey)
 }
@@ -1098,7 +1101,7 @@ function normalizeGoWindow(raw) {
  * @param locale - 消息语言(zh/en)。
  */
 async function queryGoQuota(ctx, config, locale, signal) {
-  const key = await resolveGoKey(ctx, config)
+  const key = await resolveGoKey(ctx, config, signal)
   if (key === null) {
     const error = new Error(tmsg(locale, 'goQuotaKeyMissing'))
     error.soft = true // 未登录/未配置 Key 属预期场景,面板以中性提示展示
@@ -1888,7 +1891,7 @@ async function describeGoKey(ctx, config, routes = goRoutes(ctx)) {
     if (String(process.env[name] ?? '').trim()) return { keyRef: name, keyConfigured: true, keySource: 'env' }
   }
   // 自动发现路径(opencode auth.json)也是「已配置」,但不暴露来源文件细节。
-  if (findGoKeyInAuthJson() !== null) return { keyConfigured: true, keySource: 'auto' }
+  if (findGoKeyInAuthJson(config) !== null) return { keyConfigured: true, keySource: 'auto' }
   return legacy ? { keyConfigured: true, keySource: 'legacy' } : fallback
 }
 
@@ -2142,7 +2145,7 @@ function createService(ctx, ledger, openRouterPrices, openDesignPrices, codexSub
   ctx.effect(() => () => superGrok.dispose(), 'cost-meter: SuperGrok OAuth and billing')
 
   const balanceConfig = () => ledger.config?.balance ?? { display: 'both', refreshMinutes: 5 }
-  const goQuotaConfig = () => ledger.config?.goQuota ?? { enabled: true, display: 'both', refreshMinutes: 15, apiKey: '' }
+  const goQuotaConfig = () => ledger.config?.goQuota ?? { enabled: false, display: 'both', refreshMinutes: 15, apiKey: '' }
   const codingPlanConfigOf = id => ({
     enabled: false,
     display: 'settings',
@@ -2365,7 +2368,7 @@ function createService(ctx, ledger, openRouterPrices, openDesignPrices, codexSub
   const ensureGoQuota = async (force = false) => {
     if (!active) return
     const config = goQuotaConfig()
-    if (config.enabled === false || quotaDisplayOff(config)) {
+    if (config.enabled !== true || quotaDisplayOff(config)) {
       goQuotaCache.controller?.abort()
       goQuotaCache = { fetchedAt: Date.now(), value: emptyGoQuota() }
       return
@@ -2378,7 +2381,7 @@ function createService(ctx, ledger, openRouterPrices, openDesignPrices, codexSub
       // force 链式等待:等上一个任务结束后由本调用继续走新建流程,
       // 保证手动强制刷新不被在途任务吞掉(否则返回的是即将过期的旧数据)。
       await prev.catch(() => {})
-      if (!active || goQuotaConfig().enabled === false || quotaDisplayOff(goQuotaConfig())) return
+      if (!active || goQuotaConfig().enabled !== true || quotaDisplayOff(goQuotaConfig())) return
       if (goQuotaCache.inFlight === prev) break // 上一个任务结束后由本调用继续走新建流程
     }
     const controller = new AbortController()
@@ -2621,7 +2624,7 @@ function createService(ctx, ledger, openRouterPrices, openDesignPrices, codexSub
         const account = plan.localAccounts.find(row => row.id === accountId)
         const calculate = id === 'qwen' ? qwenTokenPlanWindows : scnetTokenPlanWindows
         const entry = { ...plan, planStart: account.planStart, planCredits: account.planCredits }
-        const result = calculate(ledger.days, entry, Date.now(), undefined, provider => provider === account.provider)
+        const result = calculate(ledger.days, entry, Date.now(), undefined, provider => provider === account.provider, localeOf(config, ctx))
         if (current() && result) cache.value = { status: 'ok', windows: result.windows, fetchedAt: Date.now(),
           message: localeOf(config, ctx) === 'en' ? 'Estimated from this provider’s local ledger.' : '按此账号绑定渠道的本地账本估算。' }
         return
@@ -2727,7 +2730,7 @@ function createService(ctx, ledger, openRouterPrices, openDesignPrices, codexSub
       const enabledPlans = enabledPlanSetOf(ledger.config)
       const result = qwenTokenPlanWindows(ledger.days ?? {}, config, Date.now(),
         (provider, model) => billingClassOf(provider, model, ledger.config.planBilling, enabledPlans, ledger.config.prices) === 'plan',
-        (provider, model) => !(config.localAccounts ?? []).some(row => row.provider === provider) && planProviderIdOf(provider, ledger.config.planBilling, model) === 'qwen')
+        (provider, model) => !(config.localAccounts ?? []).some(row => row.provider === provider) && planProviderIdOf(provider, ledger.config.planBilling, model) === 'qwen', locale)
       cache.fetchedAt = Date.now()
       cache.value = result === null
         ? { ...emptyCodingPlan(), message: tmsg(locale, 'qwenPlanCreditsInvalid') }
@@ -2957,8 +2960,15 @@ function createService(ctx, ledger, openRouterPrices, openDesignPrices, codexSub
       gatewayQuotaCaches[id] = cache
     }
     const interval = Math.max(1, Number(source.refreshMinutes) || 15) * 60_000
-    if (!force && Date.now() - cache.fetchedAt < interval && (source.type === 'agy-link'
-      || source.type === 'antigravity-acp' || source.type === 'supergrok' || gatewayCacheHasLkg(cache, source))) return cache.value
+    const acp = source.type === 'antigravity-acp'
+    // Transient ACP failures/stale reads should recover within a short cooldown
+    // instead of pinning the error for the full refreshMinutes interval, while still
+    // throttling UI polling so missing CLI or signed-out hosts do not spawn loops.
+    const cacheTtl = acp && !gatewayValueIsLastGood(cache.value)
+      ? Math.min(interval, 60_000)
+      : interval
+    if (!force && Date.now() - cache.fetchedAt < cacheTtl && (source.type === 'agy-link'
+      || acp || source.type === 'supergrok' || gatewayCacheHasLkg(cache, source))) return cache.value
     if (cache.inFlight !== undefined) {
       const current = cache.inFlight
       if (!force) {
@@ -2973,7 +2983,6 @@ function createService(ctx, ledger, openRouterPrices, openDesignPrices, codexSub
     }
     const controller = new AbortController()
     const signal = controller.signal
-    const acp = source.type === 'antigravity-acp'
     const query = source.type === 'agy-link'
       ? queryAgyLinkQuota({ ...emptyGatewayForSource(source), attemptedAt: Date.now() },
         { hostOrigin: customBalanceHostOrigin(ctx), force, locale: localeOf(ledger.config, ctx), signal })
@@ -3216,6 +3225,7 @@ function createService(ctx, ledger, openRouterPrices, openDesignPrices, codexSub
         throw new Error(tmsg(locale, 'configRejected', { errors: errors.join(locale === 'zh' ? ';' : '; ') }))
       }
       ledger.config = config
+      if (before.billionContextEnabled !== config.billionContextEnabled) syncBillionHooks(ledger)
       if (before.queryAccounts !== config.queryAccounts) commandCodeAuth.prune()
       if (patch?.commandCodeProvider !== undefined || Object.hasOwn(patch?.queryAccounts ?? {}, 'codingPlans.commandcode')) {
         commandCodeProvider.settingsChanged()
@@ -3433,7 +3443,7 @@ function createService(ctx, ledger, openRouterPrices, openDesignPrices, codexSub
 
     async refreshGoQuota() {
       const locale = localeOf(ledger.config, ctx)
-      if (goQuotaConfig().enabled === false) {
+      if (goQuotaConfig().enabled !== true) {
         return { ok: false, message: tmsg(locale, 'goQuotaDisabled') }
       }
       if (quotaDisplayOff(goQuotaConfig())) {
@@ -4667,17 +4677,22 @@ export async function runStartupImports(ledger, sessionsRoot, sessionSource = nu
  * @param ctx - 宿主插件上下文。
  */
 export function apply(ctx) {
-  const release = installBillionAuto()
-  try { return applyCore(ctx) }
-  finally { release() } // The configured bridge owns the observer after startup.
+  return applyCore(ctx)
 }
 
-export function applyCore(ctx, startup) {
+export function applyCore(ctx, startup, tryOpen = false) {
+  // Do not register effects until the lock is acquired. A GUI request may
+  // retry startup asynchronously while a different host writes its ledger.
+  let ledger
+  try { ledger = Ledger.open(tryOpen ? 0 : undefined) }
+  catch (error) {
+    if (tryOpen && error?.code === 'EBUSY') return null
+    throw error
+  }
   installTokenMeterUsageAnchor(ctx)
   if (Config && ctx.fiber) ctx.inject(['settings'], scope => {
     scope.effect(() => scope.settings.configure?.({ auto: false }, ctx.fiber), 'cost-meter: use the custom settings page')
   })
-  const ledger = Ledger.open()
   // 会话存储记录源(T3):JSONL 模式仍枚举会话文件,SQLite(session-rdb)模式改走
   // 数据库;创建本身是惰性的(首次回填/导入/修复时才真正探测)。
   const sessionLifetime = new AbortController()

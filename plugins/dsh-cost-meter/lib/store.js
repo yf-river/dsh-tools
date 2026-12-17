@@ -23,7 +23,7 @@ import { startLedgerWrite } from './ledger-writer.js'
 import { hasRequestUserInfo, withoutRequestUserInfo } from './balance-request-url.js'
 import { withLedgerLock, readLedger, writeLedger, readLedgerConfigBackup, writeLedgerConfigBackup, applyAccount, mergeLedger, mergeRuntimeConfig, cleanUsageCursors, cleanWriteReceipts, cloneLedgerSnapshot } from './ledger-persistence.js'
 import { normalizePricingHistory, advancePricingHistory, bindPricingHistory, pricingConfigAt } from './billing-history.js'
-import { priceCurrencyPatchError } from './official-price-sync.js'
+import { priceCurrencyPatchError, repairOfficialPriceCurrency } from './official-price-sync.js'
 import { join } from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import {
@@ -38,6 +38,7 @@ import {
   upgradeProviderPriceCatalog20261028,
   upgradeProviderPriceCatalog20261105,
   upgradeOpenAIGpt62Prices,
+  upgradeOpenAIGpt63Prices,
   upgradeNovemberProviderPrices,
   upgradeMiniMaxM4Prices,
   upgradeDecemberProviderPrices,
@@ -292,7 +293,7 @@ export function defaultConfig() {
       // SCNet Token Plan 无 API 额度端点:按官方 Credits 抵扣表本地估算(issue #26)。
       // planCredits=月度 Credits 额度;planStart=订阅起始日(空 = 自然月)。
       scnet: { enabled: false, display: 'settings', refreshMinutes: 15, apiKey: '', planCredits: 240000, planStart: '' },
-      qwen: { enabled: false, display: 'settings', refreshMinutes: 15, apiKey: '', quotaSource: 'local', planCredits: 500000, planStart: '', rates: {} },
+      qwen: { enabled: false, display: 'settings', refreshMinutes: 15, apiKey: '', quotaSource: 'local', planCredits: 0, planStart: '', rates: {} },
       // 火山方舟 Volcano Ark Coding Plan(issue #60):管控面 AK/SK+HMAC,三窗口(5h/weekly/monthly)
       volcengine: { enabled: false, display: 'settings', refreshMinutes: 15, apiKey: '', accessKeyId: '', secretAccessKey: '' },
       // 火山方舟 Agent Plan(issue #660):与 Coding Plan 同账号、共用 AK/SK,只读 GetAFPUsage,故无独立凭据字段。
@@ -312,10 +313,11 @@ export function defaultConfig() {
       clickHintSeen: false, // 更新后提醒:余额图框点击刷新的引导是否已处理(issue #37)
     },
     goQuota: {
-      enabled: true, // 启用 OpenCode Go 订阅额度读取与显示(像预算开关一样的总开关)
+      enabled: false,
+      useCliLogin: false, // 旧版会保存默认开启的额度卡，不能据此推断已同意读取 OpenCode 登录数据。
       display: 'both', // OpenCode Go 订阅额度显示位置:sidebar | settings | both | off
       refreshMinutes: 15, // 额度自动刷新间隔(分钟)
-      apiKey: '', // 可选:自定义 API Key;空 = 自动发现(DSH 凭据库 OPENCODE_GO_API_KEY → 环境变量 → opencode auth.json)
+      apiKey: '', // 可选:自定义 API Key;留空时查宿主凭据和环境变量，另经授权后可使用 OpenCode 登录数据
       main: 'rolling', // 图框主档位:rolling(滚动5小时) | weekly(本周) | monthly(本月)
       detail: true, // Go 图框详细信息:其余两档行 + 重置时间行
     },
@@ -1355,7 +1357,7 @@ export function applyConfigPatch(current, rawPatch) {
     if (id === 'qwen') {
       entry.quotaSource = ['cli', 'bailian', 'aliyun-ak'].includes(entry.quotaSource) ? entry.quotaSource : 'local'
       const credits = Number(entry.planCredits)
-      entry.planCredits = Number.isFinite(credits) && credits > 0 ? credits : 500000
+      entry.planCredits = Number.isFinite(credits) && credits > 0 ? credits : 0
       entry.planStart = typeof entry.planStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.planStart) ? entry.planStart : ''
       const rates = entry.rates !== null && typeof entry.rates === 'object' && !Array.isArray(entry.rates) ? entry.rates : {}
       const cleaned = {}
@@ -1650,6 +1652,7 @@ export function applyConfigPatch(current, rawPatch) {
     errors.push(vmsg(locale, 'goQuota'))
   } else {
     if (typeof goQuota.enabled !== 'boolean') errors.push(vmsg(locale, 'goQuotaEnabled'))
+    if (goQuota.useCliLogin !== undefined && typeof goQuota.useCliLogin !== 'boolean') errors.push(vmsg(locale, 'goQuota'))
     if (goQuota.showInComposer !== undefined && typeof goQuota.showInComposer !== 'boolean') errors.push(vmsg(locale, 'quotaComposer'))
     if (!['sidebar', 'settings', 'both', 'off'].includes(goQuota.display)) errors.push(vmsg(locale, 'goQuotaDisplay'))
     const refreshMinutes = Number(goQuota.refreshMinutes)
@@ -1777,6 +1780,9 @@ export function applyConfigPatch(current, rawPatch) {
     }
   }
   if (errors.length > 0) return { config: current, errors }
+  if (patch.currency || patch.exchangeRate !== undefined || patch.exchangeRateAuto !== undefined) {
+    restoreAutoCnyRate(candidate)
+  }
   candidate.customBalance = normalizeOpenAiCreditEntry(candidate.customBalance)
   if (candidate.customBalances?.some(entry => entry.adapter === 'openai-credits')) {
     candidate.customBalances = candidate.customBalances.map(normalizeOpenAiCreditEntry)
@@ -1997,6 +2003,7 @@ export function sanitizeConfig(raw) {
   const goQuota = out.goQuota
   if (goQuota.settingsHidden !== true) delete goQuota.settingsHidden
   goQuota.enabled = goQuota.enabled === true
+  goQuota.useCliLogin = goQuota.useCliLogin === true
   if (typeof goQuota.showInComposer !== 'boolean') delete goQuota.showInComposer
   goQuota.display = oneOf(goQuota.display, ['sidebar', 'settings', 'both', 'off'], 'both')
   goQuota.refreshMinutes = Math.min(1440, Math.max(1, Math.floor(Number(goQuota.refreshMinutes) || 15)))
@@ -2190,7 +2197,7 @@ export function sanitizeConfig(raw) {
       if (id === 'qwen') {
         plans[id].quotaSource = ['cli', 'bailian', 'aliyun-ak'].includes(entry.quotaSource) ? entry.quotaSource : 'local'
         const credits = Number(entry.planCredits)
-        plans[id].planCredits = Number.isFinite(credits) && credits > 0 ? credits : 500000
+        plans[id].planCredits = Number.isFinite(credits) && credits > 0 ? credits : 0
         plans[id].planStart = typeof entry.planStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.planStart) ? entry.planStart : ''
         const rates = entry.rates !== null && typeof entry.rates === 'object' && !Array.isArray(entry.rates) ? entry.rates : {}
         const cleaned = {}
@@ -2438,6 +2445,17 @@ export function stripSecrets(cfg) {
   return out
 }
 
+// A stale USD display rate must not overwrite an automatic CNY quote.
+// Explicitly manual rates, including 1, stay intact.
+function restoreAutoCnyRate(config) {
+  if (config.currency !== 'CNY' || config.exchangeRateAuto !== true || config.exchangeRate !== 1) return
+  const cached = config.fxRates?.CNY
+  config.exchangeRate = Number.isFinite(cached) && cached > 0 && cached !== 1 && cached < 1e6
+    ? cached : defaultFxRates().CNY
+  config.exchangeRateCheckedAt = 0
+  config.exchangeRateDate = ''
+}
+
 /**
  * 一次性配置迁移(账本根 migrations 标记,已应用过的不再重跑,因此不会覆盖用户后续的显式选择)。
  * 只处理「旧版本无对应配置项、行为与新版本语义不符」的场景;迁移在 sanitizeConfig 之前对原始配置执行。
@@ -2452,6 +2470,14 @@ const CONFIG_MIGRATIONS = [
   { id: 'provider-catalog-2026-11-25', apply: upgradeNovemberProviderPrices },
   { id: 'minimax-m4-prices-2026-12-07', apply: upgradeMiniMaxM4Prices },
   { id: 'provider-catalog-2026-12-07', apply: upgradeDecemberProviderPrices },
+  { id: 'openai-gpt-6.3-prices-2026-12-16', apply: upgradeOpenAIGpt63Prices },
+  {
+    id: 'deepseek-official-currency-v1',
+    apply(cfg) {
+      repairOfficialPriceCurrency(cfg)
+      restoreAutoCnyRate(cfg)
+    },
+  },
   {
     id: 'v1.5.26-coding-plan-sidebar-display',
     // v1.5.26 前 coding plan 无显示位置 UI:MiniMax 启用即在侧边栏展示卡片,而 schema 恒把 display
@@ -2558,10 +2584,10 @@ export class Ledger {
   }
 
   /** 在 $DSH_HOME 下创建/加载账本。 */
-  static open() {
+  static open(timeoutMs) {
     const root = join(resolveDshHome(), 'storages', 'cost-meter')
     const path = join(root, 'ledger.json')
-    return withLedgerLock(path, () => Ledger.load(path))
+    return withLedgerLock(path, () => Ledger.load(path), timeoutMs)
   }
 
   static load(path) {
@@ -2616,6 +2642,8 @@ export class Ledger {
           if (parsed.days !== null && typeof parsed.days === 'object' && !Array.isArray(parsed.days)) {
             // 旧账本可能含 reasoning: null 等非法数值:清洗后再入内存,并触发回写覆盖。
             days = sanitizeDays(parsed.days)
+            // Rows predating frozen amounts keep the display rate in use before migration.
+            if (savedConfig.exchangeRate !== config.exchangeRate) freezeLegacyAmounts(days, savedConfig)
           }
           // 余额差对账参考点(形状不对则丢弃,重新打基准)。
           const ref = parsed.balanceRef
