@@ -17,6 +17,7 @@ import {
 } from 'node:http'
 import { createServer as createHttpsServer, type Server as HttpsServer, type ServerOptions } from 'node:https'
 import { connect, type AddressInfo, type Socket } from 'node:net'
+import { describeClient } from './client-platform.js'
 import { isIP } from './ip.js'
 import { TASK_ANNOUNCEMENT_LIMITS } from './task-events.js'
 import { Transform, type TransformCallback } from 'node:stream'
@@ -25,7 +26,11 @@ import { promisify } from 'node:util'
 import { createGzip, gzip } from 'node:zlib'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import Bonjour from 'bonjour-service'
-import * as QRCode from 'qrcode'
+// A default import, not `import * as`: DSH loads plugins as `vm.SourceTextModule`,
+// where a CommonJS package exposes only its default export. `qrcode` re-exports
+// its implementation (`module.exports = require('./server')`), so the named
+// exports are not visible there and `QRCode.toString` would be undefined.
+import QRCode from 'qrcode'
 import {
   AccessController,
   AccessError,
@@ -54,7 +59,9 @@ export type { UpstreamAuthEntry } from './upstream-auth-log.js'
 import { ClientModulePreferenceStore, parseExcludedClientModules, type ClientModuleEntry, type ClientModulePreferenceView } from './client-module-preferences.js'
 import { renderClientModuleRecoveryPage } from './client-module-recovery.js'
 import { ensureMobileCompatibility, ensureMobileGatewayMarker, MOBILE_COMPAT_PATH, mobileCompatibilityRevision, mobileCompatibilityRevisionPath } from './mobile-compat-bootstrap.js'
+import { ensureMobileViewport, MOBILE_VIEWPORT_CONTENT } from './mobile-viewport.js'
 import { LEGACY_CUSTOM_ASSET_LIMIT } from './extension-limits.js'
+import { MOBILE_CLIENT_GRAPH_PATH, MOBILE_DOCUMENT_VIEW_HEADER } from './mobile-graph-follower.js'
 import { matchesIfNoneMatch, weakenEntityTag } from './http-cache.js'
 import { createMobileGraphEventTransform } from './mobile-graph-events.js'
 import {
@@ -89,7 +96,7 @@ import {
   MINIMUM_ANDROID_APP_VERSION,
   MOBILE_METADATA_VERSION,
 } from './version.js'
-import { addressAllowed, isLoopbackAddress, type ParsedCidr, RequestTrustPolicy } from './network.js'
+import { addressAllowed, isLoopbackAddress, resolveAuthority, type ParsedCidr, RequestTrustPolicy } from './network.js'
 import type { DeviceStore } from './storage.js'
 import { createWorkspaceDirectory, listComputerImages, listWorkspaceDirectories, readComputerImage } from './computer-images.js'
 import {
@@ -112,6 +119,7 @@ import { resolveBrowserUiLocale } from './browser-ui-locale.js'
 import { mobilePushAsset } from './mobile-push/assets.js'
 import { isPushInstallationId } from './mobile-push/installation-id.js'
 import type { PushConfig, PushEnrollment, PushMutationGuard, PushOwner, PushPreferences, PushRegistration, PushTarget } from './mobile-push/contracts.js'
+import { isPushLocale, MOBILE_PUSH_WORKER_SCRIPT } from './mobile-push/contracts.js'
 import type { PushGatewayService } from './mobile-push/gateway.js'
 
 type GatewayServer = HttpServer | HttpsServer
@@ -147,9 +155,12 @@ type OwnedStaticAsset = {
   readonly fallback?: string | undefined
   /** Content-addressed path: serve `immutable`, and only while the body still matches. */
   readonly digest?: string | undefined
+  /** Largest body this route serves; defaults to the customization asset cap. */
+  readonly limit?: number | undefined
 }
+const MOBILE_GRAPH_FOLLOWER_ID = '@deepseek-ai/dsh-client-hmr'
+const MOBILE_GRAPH_FOLLOWER_PATH = `${AUTH_PREFIX}/mobile-graph-follower.js`
 const MOBILE_BOOT_BATCH_PREFIX = `${AUTH_PREFIX}/mobile-boot/`
-const MOBILE_DOCUMENT_VIEW_HEADER = 'x-dsh-mobile-view'
 const CATALOG_CACHE_MARKER = 'x-dsh-mobile-catalog'
 /** Eligible catalog envelopes are small fixed-shape JSON; larger declared bodies keep the streaming path. */
 const CATALOG_CANDIDATE_BODY_LIMIT = 64 * 1024
@@ -198,7 +209,7 @@ function parsePushEnrollment(value: Record<string, unknown>): PushEnrollment {
   const keys = ['installationId', 'subscription', 'locale', 'preferences', 'keyFingerprint', 'ownerGeneration', 'registrationGeneration']
   if (!exactKeys(value, keys) || !isRecord(value.subscription) || !exactKeys(value.subscription, ['endpoint', 'keys'])
     || !isRecord(value.subscription.keys) || !exactKeys(value.subscription.keys, ['p256dh', 'auth'])
-    || (value.locale !== 'en' && value.locale !== 'zh-CN' && value.locale !== 'it')
+    || !isPushLocale(value.locale)
     || typeof value.keyFingerprint !== 'string' || value.keyFingerprint.length === 0 || value.keyFingerprint.length > 128) {
     throw new HttpError(400, 'bad_request')
   }
@@ -219,10 +230,12 @@ function safePushFailure(error: unknown): HttpError {
   if (error instanceof HttpError) return error
   const message = error instanceof Error ? error.message : ''
   if (message.includes('stale push mutation generation')) return new HttpError(409, 'stale_generation')
+  if (message === 'push_subscription_retired') return new HttpError(409, 'push_subscription_retired')
   if (message.includes('conflict') || message.includes('already owned')) return new HttpError(409, 'push_conflict')
   if (message === 'push_unauthorized') return new HttpError(401, 'authentication_failed')
   if (message === 'push_test_rate_limited') return new HttpError(429, 'rate_limited')
   if (message === 'push_test_unavailable') return new HttpError(503, 'push_unavailable')
+  if (message === 'push_provider_unsupported') return new HttpError(400, 'push_provider_unsupported')
   if (message === 'push_subscription_invalid' || message === 'push_endpoint_invalid' || message.startsWith('invalid subscription')) {
     return new HttpError(400, 'bad_request')
   }
@@ -231,7 +244,8 @@ function safePushFailure(error: unknown): HttpError {
   return new HttpError(500, 'internal_error')
 }
 const MAX_MOBILE_BOOT_BATCH_BYTES = 32 * 1024 * 1024
-const MAX_MOBILE_BOOT_ENTRY_BYTES = 8 * 1024 * 1024
+/** Largest single boot entry, served alone or inside a Mobile-owned batch. */
+export const MAX_MOBILE_BOOT_ENTRY_BYTES = 8 * 1024 * 1024
 /**
  * Target source-byte size for merged batches. A module larger than this target
  * remains whole, subject to the separate per-entry and assembly limits. Excess
@@ -469,23 +483,6 @@ const MOBILE_GATEWAY_REACHABILITY_BOOTSTRAP = `(()=>{
     view.addEventListener('pagehide',()=>{disposed=true;++epoch;clearRetry();activeController?.abort()},true);
   }
 })();`
-const PAIR_PAGE = `<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Pair DSH mobile access</title>
-<main>
-  <h1>Pair this device</h1>
-  <form id="pair-form">
-    <label>Pairing code <input id="pair-token" autocomplete="one-time-code" required></label>
-    <label>Device name <input id="device-label" maxlength="64" autocomplete="off"></label>
-    <button type="submit">Pair</button>
-    <output id="pair-status"></output>
-  </form>
-</main>
-<script src="/mobile-access/pair.js" defer></script>
-</html>
-`
 
 interface BootGraphEntry {
   id: string
@@ -523,6 +520,7 @@ interface RewrittenMobileIndex {
 }
 
 interface MobileBootGraphPlan {
+  readonly modernGraphFollower?: boolean
   readonly parsed: { rev: string; entries: BootGraphEntry[]; batches?: BootGraphBatch[] }
   readonly entries: BootGraphEntry[]
   readonly batches?: BootGraphBatch[]
@@ -567,23 +565,6 @@ interface MobileBootBatchAssembly {
 }
 
 const gzipBuffer = promisify(gzip)
-
-function ensureMobileViewport(html: string): string {
-  const viewport = /<meta\b(?=[^>]*\bname\s*=\s*["']viewport["'])[^>]*>/iu
-  const match = viewport.exec(html)
-  if (match === null) {
-    const head = /<head\b[^>]*>/iu.exec(html)
-    if (head?.index === undefined) return html
-    const position = head.index + head[0].length
-    return `${html.slice(0, position)}<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${html.slice(position)}`
-  }
-  if (/\bviewport-fit\s*=\s*cover\b/iu.test(match[0])) return html
-  const content = /\bcontent\s*=\s*(["'])(.*?)\1/iu
-  const next = content.test(match[0])
-    ? match[0].replace(content, (_whole, quote: string, value: string) => `content=${quote}${value},viewport-fit=cover${quote}`)
-    : match[0].replace(/\s*\/?>$/u, ' content="width=device-width,initial-scale=1,viewport-fit=cover">')
-  return `${html.slice(0, match.index)}${next}${html.slice(match.index + match[0].length)}`
-}
 
 function orderAuthenticatedSettings(entries: BootGraphEntry[], slotsProvider: string): boolean {
   const mobile = entries.filter(entry => entry !== null && typeof entry === 'object' && entry.id === MOBILE_CLIENT_MODULE)
@@ -774,6 +755,14 @@ function parseMobileBootGraph(source: string, excludedClientModules: readonly st
   if (dependencyProfile === undefined) throw new Error('upstream DSH layout module has unsupported dependencies')
   layout[0].url = MOBILE_LAYOUT_PATH
   layout[0].rev = `dsh-mobile-layout-${DSH_MOBILE_VERSION}`
+  const follower = entries.find(entry => entry?.id === MOBILE_GRAPH_FOLLOWER_ID)
+  const modernGraphFollower = Array.isArray(follower?.inject) && [
+    '@deepseek-ai/dsh-api-gateway', '@deepseek-ai/dsh-api-remote-access', '@deepseek-ai/dsh-client-modules',
+  ].every(id => follower.inject!.includes(id))
+  if (modernGraphFollower && follower !== undefined) {
+    follower.url = MOBILE_GRAPH_FOLLOWER_PATH
+    follower.rev = `dsh-mobile-graph-${DSH_MOBILE_VERSION}`
+  }
   const parsedBatches = parsed.batches
   if (parsedBatches === undefined) {
     if (excludedClientModules.length > 0) {
@@ -823,6 +812,7 @@ function parseMobileBootGraph(source: string, excludedClientModules: readonly st
   // guaranteed to sit in the layout batch. A batch left out here keeps the
   // stock `maxMessages:500` literal, so a phone opening a long session would
   // request a multi-megabyte first snapshot over the remote tunnel.
+  const affectedBatchUrls = new Set(originalApplicationBatches.map(batch => batch.url))
   const rewrittenBatchEntries = batches
     .filter(batch => batch === layoutBatch || batch.phase === 'application')
     .map(batch => ({
@@ -847,6 +837,7 @@ function parseMobileBootGraph(source: string, excludedClientModules: readonly st
     planEntries,
     originalApplicationBatches,
     rewrittenBatchEntries,
+    modernGraphFollower,
   })
 }
 
@@ -916,7 +907,7 @@ export function limitMobileBootBatches(splits: readonly SplitMobileBootBatch[]):
         return [row]
       }
       return plan.entries.map((entry): BootGraphBatch => {
-        if (upstreamPluginBundleUrl(entry.url, upstreamOrigin) === undefined) {
+        if (entry.url !== MOBILE_GRAPH_FOLLOWER_PATH && upstreamPluginBundleUrl(entry.url, upstreamOrigin) === undefined) {
           throw new Error('upstream DSH mobile boot has no valid module URL for an overflow batch')
         }
         return { phase: 'application', url: entry.url, rev: entry.rev, entries: [entry.id] }
@@ -1054,7 +1045,13 @@ function rewriteMobileIndexWithBatch(
   const plan = parseMobileBootPlan(html, options.excludedClientModules)
   const projected = projectMobileBootGraph(plan, options)
   const transportBootstrap = projected.graphTransport ? mobileAuthenticatedTransportBootstrap(options.viewId) : ''
-  const replacement = `${MOBILE_GATEWAY_REACHABILITY_BOOTSTRAP}${transportBootstrap}${MOBILE_DEFERRED_API_BOOTSTRAP}${mobileCsrfFetchBootstrap(options.csrfCookie ?? CSRF_COOKIE)}window.__DSH_MOBILE_FRONTEND__="dedicated";${plan.assignment}${JSON.stringify(plan.parsed)};`
+  const graphView = plan.modernGraphFollower === true && options.viewId !== undefined
+    ? `window.__DSH_MOBILE_GRAPH_VIEW__=${JSON.stringify(options.viewId)};` : ''
+  // The boot manifest and its markers are pure assignments that cannot throw, so they go
+  // first: the transport bootstrap throws when another plugin already owns the transport
+  // (#460: dsh-lan-guard), and anything after a throw never runs. Previously the manifest
+  // came last, so that throw also suppressed __DSH_BOOT__ and left a blank failure page.
+  const replacement = `window.__DSH_MOBILE_FRONTEND__="dedicated";${plan.assignment}${JSON.stringify(plan.parsed)};${graphView}${MOBILE_GATEWAY_REACHABILITY_BOOTSTRAP}${transportBootstrap}${MOBILE_DEFERRED_API_BOOTSTRAP}${mobileCsrfFetchBootstrap(options.csrfCookie ?? CSRF_COOKIE)}`
   const rewritten = `${html.slice(0, plan.replaceStart)}${replacement}${html.slice(plan.replaceEnd)}`
   return Object.freeze({
     html: replaceDedicatedMobilePushLinks(ensureMobileGatewayMarker(ensureMobileViewport(ensureMobileCompatibility(rewriteMobileApplicationPreloads(rewritten, projected.preloadReplacements), options.compatPath)))),
@@ -1554,6 +1551,111 @@ function extensionContentType(path: string): string {
   return type ?? 'application/octet-stream'
 }
 
+/**
+ * What a refused bind most likely means, in terms the reader can act on.
+ *
+ * A bind failure is something the person can act on, but the errno names neither the
+ * address nor the setting that moves it. Returns `undefined` for a code this cannot
+ * explain, so the caller rethrows the original failure unchanged.
+ *
+ * `EACCES` is not the same advice as on a privileged port: the LAN gateway listens on
+ * 3443, already above 1023, so telling the reader to choose a higher port named
+ * something already true. On Windows a high port needs no privileges at all — Hyper-V,
+ * WSL and Docker reserve ranges for their own NAT — so the message names the command
+ * that lists those ranges instead.
+ */
+export function bindFailureHint(
+  code: string | undefined,
+  address: string,
+  platform: string = process.platform,
+): string | undefined {
+  if (code === 'EADDRINUSE') {
+    // Naming the command keeps the reader from having to know it: this is the port a
+    // second DSH, or one that did not exit, is most likely holding. The trailing space
+    // keeps findstr from matching `:34430` when the port is 3443. `lsof` may be absent
+    // on a minimal Linux host, so `ss` is offered too.
+    const port = address.slice(address.lastIndexOf(':') + 1)
+    const finder = platform === 'win32'
+      ? `netstat -ano | findstr ":${port} "`
+      : `lsof -nP -iTCP:${port} -sTCP:LISTEN (or ss -ltnp 'sport = :${port}')`
+    return `Another process is already listening on ${address}. `
+      + 'This is usually a second DSH instance, or a previous one that did not exit. '
+      + `Find it with \`${finder}\` and stop it. If it has to keep running, move local network `
+      + 'access to another interface in the Mobile panel (Change network), because the gateway '
+      + 'port itself is fixed.'
+  }
+  if (code === 'EADDRNOTAVAIL') {
+    // The address cannot be bound on this machine. The usual cause is that the interface that owned it
+    // changed, but the errno does not distinguish that from: an interface that is down, IPv6 being disabled,
+    // the address still being tentative during duplicate-address detection, or an address the person typed
+    // that was never assigned here. 100.64.0.0/10 is worth naming because it is RFC 6598 shared space --
+    // Tailscale, but also carrier CGNAT and other overlays -- and it is the range that most often appears and
+    // then disappears. Nothing is listening and no range is reserved, so neither the port finder nor the
+    // reserved-range advice applies.
+    return `The address ${address} is not available on this machine, so nothing could listen on it. `
+      + 'The network interface may have changed: a VPN disconnected, Wi-Fi moved to another network, '
+      + 'or the address was renewed -- or the interface is down, IPv6 is disabled, or the address was '
+      + 'never assigned here. Check the interface, then pick the network again in the Mobile panel '
+      + '(Change network).'
+  }
+  // macOS reports EPERM for a privileged port where Linux reports EACCES; both mean the
+  // same thing to the reader.
+  if (code === 'EACCES' || code === 'EPERM') {
+    // The gateway's port is fixed at 3443, already above 1023, so a threshold was never
+    // the answer. On Windows a high port needs no privileges at all.
+    const remedy = 'The gateway port itself is fixed, so move local network access to another '
+      + 'interface in the Mobile panel (Change network).'
+    if (platform === 'win32') {
+      return `The system refused this bind on ${address}. Windows may have reserved that range `
+        + 'of ports for Hyper-V, WSL, Docker or a service it reinstalled, and a bind inside one '
+        + 'is refused like this. List the ranges with '
+        + '`netsh interface ipv4 show excludedportrange protocol=tcp`; a range it does not list '
+        + 'can still be reserved, and a security product can refuse the bind as well. '
+        + remedy
+    }
+    if (platform === 'darwin') {
+      // No reserved-range concept exists here, and the Linux sysctl named below is absent,
+      // so pointing a Mac reader at either would send them to a command that errors out.
+      return `The system refused this bind on ${address}. macOS has no reserved-range setting: `
+        + 'a port below 1024 needs root and nothing else refuses a high port this way. Run with '
+        + `the permission the port needs, or move local network access to another interface in `
+        + 'the Mobile panel (Change network).'
+    }
+    return `The system refused this bind on ${address}. A port below the `
+      + '`net.ipv4.ip_unprivileged_port_start` threshold needs privileges, and raising that '
+      + 'threshold makes a high port need them too — read it with '
+      + '`sysctl net.ipv4.ip_unprivileged_port_start`. A security policy can refuse the bind as '
+      + 'well, and under WSL the Windows host holds the reserved ranges: list those with '
+      + '`netsh interface ipv4 show excludedportrange protocol=tcp`. '
+      + remedy
+  }
+  return undefined
+}
+
+/**
+ * Attach a readable explanation to the failure that caused it.
+ *
+ * The failure itself is reused rather than wrapped. Cordis's logger expands `cause` and
+ * logs it before the error that carries it, so a wrapper built with `{ cause }` reached
+ * the logger twice — once as the native `listen EACCES` failure, once as the wrapper —
+ * and since their messages differ the duplicate filter treated them as unrelated: one
+ * refused bind opened two Sentry issues, with 54 and 35 events. Reusing the failure means
+ * there is no `cause` to expand, and it also keeps the stack pointing at the call that
+ * failed instead of at this function.
+ *
+ * Adding a `cause` back to this object would restore the duplicate.
+ *
+ * `code` is only written when there is one: reusing the failure means an absent code
+ * would otherwise erase the one it already carries, and callers read it to tell a taken
+ * port from an unreachable address.
+ */
+export function explainBindFailure(failure: unknown, message: string, code?: string): Error {
+  const error = failure instanceof Error ? failure : new Error(String(failure))
+  if (code !== undefined) Object.assign(error, { code })
+  error.message = message
+  return error
+}
+
 /** Authenticated TLS edge in front of the ordinary loopback-only DSH Web server. */
 export class MobileAccessGateway {
   readonly access: AccessController
@@ -1717,9 +1819,11 @@ export class MobileAccessGateway {
     this.probeFailureLimiter = new BoundedRateLimiter(probeLimit, config.rateLimitWindowMs, config.maxRateLimitKeys)
     this.probeDeviceLimiter = new BoundedRateLimiter(probeLimit, config.rateLimitWindowMs, config.maxDevices)
     this.removePushDeviceListener = this.access.onDevicesRemoved(ids => {
-      const invalidate = this.pushGateway?.invalidateDevices
+      const pushGateway = this.pushGateway
+      const invalidate = pushGateway?.invalidateDevices
       if (invalidate === undefined) return
-      const mutation = Promise.resolve().then(() => invalidate(config.stateFile, ids))
+      // A class-based service implementation needs its receiver to purge the device's references.
+      const mutation = Promise.resolve().then(() => invalidate.call(pushGateway, config.stateFile, ids))
         .catch(() => { process.emitWarning('Unable to remove revoked device notification state', { code: 'DSH_MOBILE_PUSH_REVOKE_FAILED' }) })
       this.pushDeviceRevocations.add(mutation)
       void mutation.finally(() => this.pushDeviceRevocations.delete(mutation))
@@ -1793,8 +1897,9 @@ export class MobileAccessGateway {
       this.server = server
       server.maxHeadersCount = 64
       server.maxConnections = this.config.maxConnections
-      server.headersTimeout = 10_000
-      server.requestTimeout = this.config.upstreamTimeoutMs
+      server.requestTimeout = this.config.requestReceiveTimeoutMs
+      // Node expects the header budget not to exceed the whole-request deadline.
+      server.headersTimeout = Math.min(10_000, server.requestTimeout)
       server.keepAliveTimeout = 5_000
       server.on('connection', (socket: Socket) => {
         if (this.connectedSockets.size >= this.config.maxConnections) {
@@ -1860,6 +1965,15 @@ export class MobileAccessGateway {
       this.extensionChangeTimer.unref()
     } catch (error) {
       await this.closeFailedStart()
+      const code = error instanceof Error && 'code' in error
+        ? (error as NodeJS.ErrnoException).code
+        : undefined
+      const address = `${this.config.listenHost}:${String(this.config.listenPort)}`
+      // The code has to survive the explanation: callers read it to tell a taken port
+      // from an unreachable address, and it is what makes their own error codes
+      // specific rather than generic.
+      const hint = bindFailureHint(code, address)
+      if (hint !== undefined) throw explainBindFailure(error, hint, code)
       throw error
     }
   }
@@ -2034,6 +2148,27 @@ export class MobileAccessGateway {
     })
   }
 
+  /**
+   * The loopback origin this gateway additionally accepts, when the administrator enabled
+   * a local tunnel. It must be one of the declared extra authorities, not merely a loopback
+   * origin that happens to be in the policy: a gateway that only listens on 127.0.0.1 has a
+   * loopback origin without any tunnel, and advertising it as one would be misleading.
+   */
+  loopbackOrigin(): string | undefined {
+    const port = this.listenerPort
+    if (this.policy === undefined || port === undefined) return undefined
+    const extras = this.config.additionalAuthorities
+    if (extras.length === 0) return undefined
+    const declared = new Set(extras.map(spec => resolveAuthority(spec, port).toLowerCase()))
+    for (const origin of this.policy.origins) {
+      const url = new URL(origin)
+      if (!declared.has(url.host.toLowerCase())) continue
+      if (!isLoopbackAddress(url.hostname.replace(/^\[|\]$/gu, ''))) continue
+      return origin
+    }
+    return undefined
+  }
+
   /** Actual bound address, available after start and safe for loopback status output. */
   address(): { host: string; port: number; origin: string } {
     if (this.listenerPort === undefined || this.policy === undefined) throw new Error('gateway is not listening')
@@ -2146,7 +2281,14 @@ export class MobileAccessGateway {
     if (typeof body.token !== 'string' || (body.label !== undefined && typeof body.label !== 'string')) {
       throw new HttpError(400, 'bad_request')
     }
-    const result = await this.access.pair(request.socket.remoteAddress ?? 'unknown', body.token, body.label as string | undefined)
+    // A phone sends no name of its own, only this header, so the record would otherwise be
+    // nameless and indistinguishable from the next device.
+    const result = await this.access.pair(
+      request.socket.remoteAddress ?? 'unknown',
+      body.token,
+      body.label as string | undefined,
+      describeClient(request.headers['user-agent']),
+    )
     const now = Date.now()
     this.setSessionCookies(response, result, now)
     const sessionCookies = response.getHeader('Set-Cookie') as string[]
@@ -2219,6 +2361,7 @@ export class MobileAccessGateway {
       request.socket.remoteAddress ?? 'unknown',
       body.token,
       body.label as string | undefined,
+      describeClient(request.headers['user-agent']),
     )
     sendJson(response, 201, {
       instanceId: this.nativeResponseInstanceId(result),
@@ -2405,14 +2548,17 @@ export class MobileAccessGateway {
     if (request.method === 'TRACE' || request.method === 'CONNECT') throw new HttpError(405, 'method_not_allowed')
 
     if (target.search === '' && (request.method === 'GET' || request.method === 'HEAD')) {
-      const asset = await mobilePushAsset(target.decodedPathname)
+      // Browser script registration must never succeed through a URL alias of
+      // this worker. Its unmodified URL gives it the default directory scope.
+      const assetPath = target.decodedPathname === MOBILE_PUSH_WORKER_SCRIPT ? target.raw : target.decodedPathname
+      const asset = await mobilePushAsset(assetPath)
       if (asset !== undefined) {
         const body = Buffer.from(asset.body)
         setSecurityHeaders(response, this.tlsEnabled)
         response.writeHead(200, {
           'Content-Type': asset.contentType,
           'Content-Length': body.byteLength,
-          'Cache-Control': 'public, max-age=3600',
+          'Cache-Control': assetPath === MOBILE_PUSH_WORKER_SCRIPT ? 'no-cache' : 'public, max-age=3600',
         })
         if (request.method === 'HEAD') response.end(); else response.end(body)
         return
@@ -2461,7 +2607,10 @@ export class MobileAccessGateway {
       const locale = resolveBrowserUiLocale(request.headers.cookie, typeof languageHeader === 'string' ? languageHeader : undefined)
       setSecurityHeaders(response, this.tlsEnabled)
       response.setHeader('Vary', 'Accept-Language, Cookie')
-      const body = target.decodedPathname.endsWith('.js') ? renderPairScript(locale) : renderPairPage(locale)
+      const userAgent = request.headers['user-agent']
+      const body = target.decodedPathname.endsWith('.js')
+        ? renderPairScript(locale)
+        : renderPairPage(locale, describeClient(userAgent))
       response.writeHead(200, {
         'Content-Type': target.decodedPathname.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8',
         'Content-Length': Buffer.byteLength(body),
@@ -2513,6 +2662,7 @@ export class MobileAccessGateway {
     const workspaceDirectories = (request.method === 'GET' || request.method === 'POST')
       && target.decodedPathname === `${AUTH_PREFIX}/workspace-directories`
     const clientModules = target.decodedPathname === `${AUTH_PREFIX}/client-modules`
+    const clientGraph = target.decodedPathname === MOBILE_CLIENT_GRAPH_PATH
     const backgroundEvents = target.decodedPathname === BACKGROUND_EVENT_PATH
     const mobilePushRoute = [MOBILE_PUSH_CONFIG_PATH, MOBILE_PUSH_SUBSCRIPTION_PATH, MOBILE_PUSH_PREFERENCES_PATH,
       MOBILE_PUSH_DISABLE_PATH, MOBILE_PUSH_TEST_PATH, MOBILE_PUSH_RESOLVE_PATH].includes(target.decodedPathname)
@@ -2538,6 +2688,14 @@ export class MobileAccessGateway {
                 contentType: 'text/javascript; charset=utf-8',
                 fallback: undefined,
               }
+            : target.decodedPathname === MOBILE_GRAPH_FOLLOWER_PATH
+              ? {
+                  file: this.config.mobileGraphFollowerFile,
+                  contentType: 'text/javascript; charset=utf-8',
+                  fallback: undefined,
+                  // A boot entry, not user customization: the same per-entry cap as inside a batch.
+                  limit: MAX_MOBILE_BOOT_ENTRY_BYTES,
+                }
             : target.decodedPathname === MOBILE_COMPAT_PATH
               ? {
                   file: this.config.mobileCompatibilityFile,
@@ -2553,7 +2711,7 @@ export class MobileAccessGateway {
                     digest: requestedCompatRevision,
                   }
       : undefined
-    if (customAsset === undefined && requestedMobileBootBatch === undefined && !computerImages && !computerImage && !workspaceDirectories && !clientModules && !backgroundEvents && !mobilePushRoute
+    if (customAsset === undefined && requestedMobileBootBatch === undefined && !computerImages && !computerImage && !workspaceDirectories && !clientModules && !clientGraph && !backgroundEvents && !mobilePushRoute
       && extensionTarget(target.decodedPathname) === undefined
       && (target.decodedPathname === AUTH_PREFIX || target.decodedPathname.startsWith(`${AUTH_PREFIX}/`))) {
       throw new HttpError(404, 'not_found')
@@ -2606,6 +2764,13 @@ export class MobileAccessGateway {
         throw new HttpError(request.method === 'GET' ? 400 : 405, request.method === 'GET' ? 'bad_request' : 'method_not_allowed')
       }
       this.openBackgroundEventStream(request, response, authorization)
+      return
+    }
+    if (clientGraph) {
+      if (request.method !== 'GET') throw new HttpError(405, 'method_not_allowed')
+      if (target.search !== '') throw new HttpError(400, 'bad_request')
+      if (documentView === undefined) throw new HttpError(409, 'mobile_document_view_invalid')
+      await this.serveMobileClientGraph(documentView, response, authorization)
       return
     }
     if (clientModules) {
@@ -2667,7 +2832,7 @@ export class MobileAccessGateway {
           if (customAsset.fallback === undefined) throw new HttpError(503, 'mobile_frontend_unavailable')
           body = Buffer.from(customAsset.fallback)
         }
-        if (body.byteLength > LEGACY_CUSTOM_ASSET_LIMIT) throw new HttpError(413, 'payload_too_large')
+        if (body.byteLength > (customAsset.limit ?? LEGACY_CUSTOM_ASSET_LIMIT)) throw new HttpError(413, 'payload_too_large')
         operation.signal.throwIfAborted()
         // Owned assets are the per-load scripts and styles the gateway serves itself
         // (`compat.js`, `mobile-layout.js`, custom CSS/JS). They carry `no-cache`, so a
@@ -3002,21 +3167,9 @@ export class MobileAccessGateway {
     await pipeline(result.body, new ByteLimitTransform(4 * 1024 * 1024), response)
   }
 
-  /**
-   * Resolve the launch-token entry URL.
-   *
-   * `webserver/entry-url` listeners activate concurrently with this plugin, so a value captured
-   * during activation can predate them; a provider defers the announcement to first use.
-   */
-  private resolveUpstreamAuthenticatedUrl(): string | undefined {
-    return typeof this.upstreamAuthenticatedUrl === 'function'
-      ? this.upstreamAuthenticatedUrl()
-      : this.upstreamAuthenticatedUrl
-  }
-
   /** Exchange DSH's process-local launch token for an authority-bound cookie kept inside this gateway. */
   private async upstreamCookieHeader(): Promise<string | undefined> {
-    if (this.resolveUpstreamAuthenticatedUrl() === undefined) return undefined
+    if (this.upstreamAuthenticatedUrl === undefined) return undefined
     if (this.upstreamCookie !== undefined
       && this.upstreamCookieExpiresAt > Date.now() + UPSTREAM_AUTH_REFRESH_MARGIN_MS) {
       return this.upstreamCookie
@@ -3038,7 +3191,8 @@ export class MobileAccessGateway {
     let status: number | undefined
     let timedOut = false
     try {
-      const authenticatedUrl = this.resolveUpstreamAuthenticatedUrl()
+      const source = this.upstreamAuthenticatedUrl
+      const authenticatedUrl = typeof source === 'function' ? source() : source
       if (authenticatedUrl === undefined) throw new HttpError(502, 'upstream_unavailable')
       let target: URL
       try {
@@ -3556,9 +3710,10 @@ export class MobileAccessGateway {
 
   private requireMobileDocumentView(id: string, authorization: SessionAuthorization, request: IncomingMessage): MobileDocumentView {
     const view = /^[a-f0-9]{32}$/u.test(id) ? this.mobileDocumentViews.get(id) : undefined
+    const pathname = parseRequestTarget(request.url).decodedPathname
     if (view === undefined || view.expiresAt <= Date.now() || view.sessionKey !== authorization.sessionKey
       || view.deviceId !== authorization.deviceId || request.method !== 'GET'
-      || parseRequestTarget(request.url).decodedPathname !== '/plugins/events'
+      || (pathname !== '/plugins/events' && pathname !== MOBILE_CLIENT_GRAPH_PATH)
       || request.headers['transfer-encoding'] !== undefined
       || (request.headers['content-length'] !== undefined && Number(request.headers['content-length']) !== 0)) {
       throw new HttpError(409, 'mobile_document_view_invalid')
@@ -3578,15 +3733,41 @@ export class MobileAccessGateway {
     if (frame.type !== 'graph' || frame.graph === null || typeof frame.graph !== 'object' || Array.isArray(frame.graph)) {
       throw new HttpError(502, 'upstream_unavailable')
     }
-    const plan = parseMobileBootGraph(JSON.stringify(frame.graph), view.excludedClientModules)
+    return { ...frame, graph: await this.projectMobileDocumentGraph(view,
+      parseMobileBootGraph(JSON.stringify(frame.graph), view.excludedClientModules), signal) }
+  }
+
+  /** Refresh only a live dedicated document, never a client-supplied graph. */
+  private async serveMobileClientGraph(view: MobileDocumentView, response: ServerResponse, authorization: SessionAuthorization): Promise<void> {
+    const operation = this.allocateRequest(authorization, response, {})
+    const abort = (): void => { operation.abort() }
+    response.once('close', abort)
+    try {
+      const { html } = await this.fetchAuthenticatedUpstreamIndex(operation.signal)
+      const plan = parseMobileBootPlan(html, view.excludedClientModules)
+      const graph = await this.projectMobileDocumentGraph(view, plan, operation.signal)
+      sendJson(response, 200, graph, this.tlsEnabled)
+    } catch (error) {
+      if (operation.signal.aborted) return
+      if (error instanceof HttpError) throw error
+      throw new HttpError(502, 'upstream_unavailable')
+    } finally {
+      response.removeListener('close', abort)
+      operation.release()
+    }
+  }
+
+  private async projectMobileDocumentGraph(view: MobileDocumentView, plan: MobileBootGraphPlan, signal: AbortSignal): Promise<unknown> {
     const options = plan.rewrittenBatchEntries === undefined ? {}
       : await this.resolveMobileBootSizes(plan.rewrittenBatchEntries.flatMap(batch => batch.entries), signal)
     const projected = projectMobileBootGraph(plan, options)
     if (!projected.graphTransport) throw new HttpError(502, 'upstream_unavailable')
     signal.throwIfAborted()
-    if (this.mobileDocumentViews.get(view.id) !== view) throw new HttpError(409, 'mobile_document_view_invalid')
+    if (this.mobileDocumentViews.get(view.id) !== view || view.expiresAt <= Date.now()) {
+      throw new HttpError(409, 'mobile_document_view_invalid')
+    }
     for (const batch of projected.batches) this.rememberMobileBootBatch(batch)
-    return { ...frame, graph: plan.parsed }
+    return plan.parsed
   }
 
   private rememberMobileBootBatch(plan: MobileBootBatchPlan): void {
@@ -3613,7 +3794,7 @@ export class MobileAccessGateway {
   ): Promise<{ sizes: Map<string, number>; passThrough: Set<string> }> {
     const sizes = new Map<string, number>()
     const passThrough = new Set<string>()
-    const candidates = planEntries.filter(entry => entry.id !== MOBILE_LAYOUT_MODULE
+    const candidates = planEntries.filter(entry => entry.id !== MOBILE_LAYOUT_MODULE && entry.url !== MOBILE_GRAPH_FOLLOWER_PATH
       && upstreamPluginBundleUrl(entry.url, this.config.upstreamOrigin) !== undefined)
     let cursor = 0
     const worker = async (): Promise<void> => {
@@ -3812,6 +3993,8 @@ export class MobileAccessGateway {
         const entry = plan.entries[index]!
         bodies[index] = entry.id === MOBILE_LAYOUT_MODULE
           ? await readFile(this.config.mobileLayoutFile, { signal })
+          : entry.url === MOBILE_GRAPH_FOLLOWER_PATH
+            ? await readFile(this.config.mobileGraphFollowerFile, { signal })
           : rewriteMobileHistoryPage(await this.readUpstreamClientBundleWithRetry(entry.url, signal))
         if (bodies[index]!.byteLength > MAX_MOBILE_BOOT_ENTRY_BYTES) throw new HttpError(502, 'upstream_unavailable')
       }
@@ -4791,10 +4974,11 @@ export class MobileAccessGateway {
     }
   }
 
-  /** Loopback-only DSH WebServer route for opening pairing and managing devices. */
+  /** DSH management route; only the authenticated outer route supplies explicit management networks. */
   localAdminRoute(
     prefix: string = LOCAL_ADMIN_PREFIX,
     authenticateDesktop?: (request: IncomingMessage) => boolean,
+    adminAllowedCidrs: readonly ParsedCidr[] = [],
   ): WebRoute {
     return {
       kind: 'prefix',
@@ -4803,7 +4987,7 @@ export class MobileAccessGateway {
         try {
           const target = parseRequestTarget(request.url)
           const mutation = request.method === 'POST'
-          assertLocalAdminTrust(request, mutation, () => authenticateDesktop?.(request) === true, this.config.adminAllowedCidrs, this.config.adminAllowedHosts)
+          assertLocalAdminTrust(request, mutation, () => authenticateDesktop?.(request) === true, adminAllowedCidrs, this.config.adminAllowedHosts)
           if (target.search !== '') throw new HttpError(400, 'bad_request')
           if (request.method === 'GET' && target.decodedPathname === `${prefix}/status`) {
             sendJson(response, 200, {
@@ -4836,18 +5020,29 @@ export class MobileAccessGateway {
               : `instance=${this.config.instanceId}&token=${opened.token}`
             const pairUrl = `${this.address().origin}/mobile-access/pair#${fragment}`
             const appPairUrl = pairUrl
+            // A locally tunnelled phone binds the same port on its own loopback, so the
+            // one-time pairing fragment is valid there too; without the opt-in this is
+            // undefined and no loopback address is ever advertised.
+            const loopbackOrigin = this.loopbackOrigin()
             // The QR code is an enhancement; a failed render must not waste an opened window.
+            // The reason is logged, though: an empty string here reaches the panel as
+            // "no QR code", which looks like a rendering defect with no cause.
             let qrSvg = ''
             try {
               qrSvg = await QRCode.toString(appPairUrl, { type: 'svg', margin: 1 })
-            } catch {
-              // keep qrSvg empty
+            } catch (error) {
+              process.emitWarning(`DSH Mobile could not render the pairing QR code: ${String(error)}`, {
+                code: 'DSH_MOBILE_PAIRING_QR_FAILED',
+              })
             }
             sendJson(response, 201, {
               ...opened,
               appKey,
               pairUrl,
               appPairUrl,
+              ...(loopbackOrigin === undefined
+                ? {}
+                : { loopbackPairUrl: `${loopbackOrigin}/mobile-access/pair#${fragment}` }),
               qrSvg,
             }, false)
             return

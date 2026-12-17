@@ -7,8 +7,20 @@ import { gunzip } from 'node:zlib'
 
 export const QUESTION_FIXES_PACKAGE = 'dsh-mobile-question-fixes'
 
+/** The deadline for a command that installs one package. */
+const PACKAGING_TIMEOUT_MS = 300_000
+
+/**
+ * The deadline for a command that installs a profile's worth of packages.
+ *
+ * The profile install resolves and adds 84 packages; a registry reset makes pnpm
+ * retry with a ten-second backoff, and one such reset pushed the install past
+ * three minutes and got it killed by the deadline.
+ */
+const PROFILE_INSTALL_TIMEOUT_MS = 900_000
+
 /** Run one owned packaging command and await its exit, including on timeout. */
-export async function runPackagingCommand(command, args, cwd, overrides = {}) {
+export async function runPackagingCommand(command, args, cwd, overrides = {}, timeoutMs = PACKAGING_TIMEOUT_MS) {
   const environment = { ...process.env, NODE_OPTIONS: '', NODE_PATH: '' }
   for (const name of Object.keys(environment)) {
     if (/(?:KEY|SECRET|TOKEN|PASSWORD)/iu.test(name)) delete environment[name]
@@ -18,19 +30,28 @@ export async function runPackagingCommand(command, args, cwd, overrides = {}) {
     cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: environment,
   })
+  const started = performance.now()
+  const timing = { firstOutputMs: null, lastOutputMs: null, exit: null }
+  const observeOutput = () => {
+    const elapsedMs = Math.round(performance.now() - started)
+    timing.firstOutputMs ??= elapsedMs
+    timing.lastOutputMs = elapsedMs
+  }
   let stdout = ''
   let stderr = ''
   let timedOut = false
-  child.stdout.setEncoding('utf8').on('data', chunk => { stdout = `${stdout}${chunk}`.slice(-40_000) })
-  child.stderr.setEncoding('utf8').on('data', chunk => { stderr = `${stderr}${chunk}`.slice(-40_000) })
-  const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, 180_000)
+  child.stdout.setEncoding('utf8').on('data', chunk => { observeOutput(); stdout = `${stdout}${chunk}`.slice(-40_000) })
+  child.stderr.setEncoding('utf8').on('data', chunk => { observeOutput(); stderr = `${stderr}${chunk}`.slice(-40_000) })
+  child.once('exit', (code, signal) => { timing.exit = { code, signal, elapsedMs: Math.round(performance.now() - started) } })
+  const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, timeoutMs)
   try {
     const result = await new Promise((fulfill, reject) => {
       child.once('error', reject)
       child.once('close', (code, signal) => { fulfill({ code, signal }) })
     })
     if (timedOut || result.code !== 0 || result.signal !== null) {
-      throw new Error(`Packaging command failed (${JSON.stringify({ ...result, timedOut })}): ${command}\n${stdout}\n${stderr}`)
+      const elapsedMs = Math.round(performance.now() - started)
+      throw new Error(`Packaging command failed (${JSON.stringify({ ...result, timedOut, elapsedMs, timeoutMs, ...timing })}): ${command}\n${stdout}\n${stderr}`)
     }
     return stdout
   } finally { clearTimeout(timer) }
@@ -84,7 +105,7 @@ export async function packedManifest(tarball) {
 /** Install through DSH's actual pnpm invocation in the owned profile. */
 export async function installPackedBundle(tarball, profile, { dshBin }) {
   await runPackagingCommand(process.execPath, [dshBin, 'plugin', '--profile', 'web', 'add', resolve(tarball), '--ignore-scripts'], profile,
-    { DSH_HOME: dirname(dirname(profile)), DSH_TELEMETRY_DISABLED: '1' })
+    { DSH_HOME: dirname(dirname(profile)), DSH_TELEMETRY_DISABLED: '1' }, PROFILE_INSTALL_TIMEOUT_MS)
 }
 
 function contained(directory, file) {

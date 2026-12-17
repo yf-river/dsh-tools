@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto'
-import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
-import { parseJsonText } from './json-file.js'
+import { lstat, mkdir, readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { restrictPrivateFile } from './private-file.js'
+import { parseJsonText } from './json-file.js'
+import { writePrivateStateDurably } from './durable-state.js'
+import type { StoreReporter } from './storage.js'
 
 /** Versioned durable preference for the resident mobile-access runtime. */
 export interface MobileAccessControlState {
@@ -111,16 +113,21 @@ export function parseMobileAccessControlState(value: unknown): MobileAccessContr
     throw new Error('mobile-access control state must be an object')
   }
   const record = value as Record<string, unknown>
-  if (record.version !== 1 || typeof record.enabled !== 'boolean'
-    || Reflect.ownKeys(record).some(key => key !== 'version' && key !== 'enabled')) {
-    throw new Error('mobile-access control state has an unsupported format')
+  if (record.version !== 1) throw new Error('mobile-access control state has an unsupported format (version)')
+  if (typeof record.enabled !== 'boolean') throw new Error('mobile-access control state has an unsupported format (enabled)')
+  if (Reflect.ownKeys(record).some(key => key !== 'version' && key !== 'enabled')) {
+    throw new Error('mobile-access control state has an unsupported format (unexpected fields)')
   }
   return Object.freeze({ version: 1, enabled: record.enabled })
 }
 
 /** Atomic JSON store whose absent-file state comes from the installation-time default. */
 export class JsonMobileAccessControlStore implements MobileAccessControlStore {
-  constructor(private readonly file: string, private readonly initiallyEnabled: boolean) {}
+  constructor(
+    private readonly file: string,
+    private readonly initiallyEnabled: boolean,
+    private readonly reporter?: StoreReporter,
+  ) {}
 
   /** Disable an existing preference, returning the state only after private-file preparation completes. */
   async disableIfPresent(): Promise<MobileAccessControlState> {
@@ -152,11 +159,54 @@ export class JsonMobileAccessControlStore implements MobileAccessControlStore {
       throw new Error('mobile-access control state must be a regular file no larger than 4 KiB')
     }
     await restrictPrivateFile(this.file)
+    // Reading is separated from parsing on purpose, for the same reason as the device store: a read error
+    // may be an antivirus scan or a backup agent holding the file for a moment, and quarantining on that
+    // would move a healthy file aside and overturn a decision the person had already made.
+    let raw: Buffer
+    try {
+      raw = await readFile(this.file)
+    } catch (error) {
+      throw new Error('mobile-access control state could not be read', { cause: error })
+    }
     let parsed: unknown
     try {
-      parsed = parseJsonText(await readFile(this.file, 'utf8')) as unknown
+      // A BOM is not valid JSON, but a Windows editor adds one when a person
+      // saves this file by hand. Strip it before parsing rather than refusing to
+      // start over a character the user cannot see.
+      parsed = parseJsonText(raw.toString('utf8')) as unknown
     } catch (error) {
-      throw new Error('mobile-access control state is not valid JSON', { cause: error })
+      // Same reasoning as the device store: this file gates whether the mobile runtime starts at all, so
+      // refusing here would leave the plugin unable to activate with no in-app recovery. Fall back and keep
+      // the damaged file for inspection.
+      //
+      // The fallback is the strict direction, not the configured default. "Never configured" and
+      // "configured once and then damaged" are different situations, and the second one means the person
+      // had made a decision that a corrupt file must not overturn — falling back to `initiallyEnabled`
+      // would let a damaged file turn mobile access on, or off, against the user's own choice.
+      // Keep the original in place until the disabled preference replaces it atomically.
+      // Otherwise a failed save or a concurrent load can see ENOENT and enable the gateway
+      // via initiallyEnabled. Preserve the bytes even when they are not valid UTF-8.
+      const quarantined = `${this.file}.corrupt-${randomBytes(6).toString('hex')}`
+      try {
+        await writePrivateStateDurably(quarantined, raw, restrictPrivateFile)
+      } catch (quarantineError) {
+        throw new Error('mobile-access control state is not valid JSON and could not be quarantined', {
+          cause: new AggregateError([error, quarantineError], 'control state quarantine failed'),
+        })
+      }
+      const detail = 'mobile-access control state was not valid JSON and has been copied to %s; mobile access stays off until it is turned on again'
+      process.emitWarning(detail.replace('%s', quarantined), { code: 'DSH_MOBILE_CONTROL_STATE_CORRUPT' })
+      // The Node warning goes to stderr, which the plugin's own log never sees; the reporter is what
+      // actually reaches the person reading dsh-mobile.log.
+      this.reporter?.warn(detail, quarantined)
+      // Write back the disabled preference so later loads don't quarantine the same damage again.
+      const fallback: MobileAccessControlState = Object.freeze({ version: 1, enabled: false })
+      try {
+        await this.save(fallback)
+      } catch (writeError) {
+        this.reporter?.warn('%s', `the quarantined control state could not be rewritten: ${String(writeError)}`)
+      }
+      return fallback
     }
     return parseMobileAccessControlState(parsed)
   }
@@ -173,23 +223,9 @@ export class JsonMobileAccessControlStore implements MobileAccessControlStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
-    const temporary = join(directory, `.${basename(this.file)}.${randomBytes(12).toString('hex')}.tmp`)
-    try {
-      await writeFile(temporary, `${JSON.stringify(validated)}\n`, {
-        encoding: 'utf8',
-        flag: 'wx',
-        mode: 0o600,
-      })
-      await restrictPrivateFile(temporary)
-      await rename(temporary, this.file)
-    } catch (error) {
-      try {
-        await rm(temporary, { force: true })
-      } catch (cleanupError) {
-        throw new AggregateError([error, cleanupError], 'control state write and temporary cleanup both failed')
-      }
-      throw error
-    }
+    // Durable write: the temporary file is restricted and flushed before the rename publishes it, so an
+    // unclean shutdown cannot leave a zero-filled state file behind. See `writePrivateStateDurably`.
+    await writePrivateStateDurably(this.file, `${JSON.stringify(validated)}\n`, restrictPrivateFile)
   }
 }
 

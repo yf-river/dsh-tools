@@ -10,10 +10,15 @@ const client = await readFile(resolve(mobileRoot, 'lib/client.js'), 'utf8')
 const icon = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="currentColor"/></svg>'
 const usage = '用量 123,456,789 token · 缓存命中 99.9%'
 const counts = '123,456 轮 · 987,654 步 · 1234.56 tok/s'
-const button = (id, text) => `<span class="StatsPills_fixture_anchor"><button id="${id}" class="StatsPills_fixture_pill" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="${text}">${icon}<span class="StatsPills_fixture_label">${text}</span></button></span>`
-const stats = mode => mode === 'detailed' ? `${button('time-pill', counts)}${button('usage-pill', usage)}`
-  : mode === 'compact' ? `<span class="StatsPills_fixture_pill">${icon}1234.56 tok/s</span><span class="StatsPills_fixture_pill">${icon}缓存命中 99.9%</span>`
-    : `<span class="StatsPills_fixture_anchor"><span class="StatsPills_fixture_pill">${icon}<span class="StatsPills_fixture_label">${counts}</span></span></span>${button('usage-pill', usage)}`
+const button = (id, text) => `<span class="StatsPills_fixture_anchor" data-composer-stat="${id === 'time-pill' ? 'activity' : 'usage'}"><button id="${id}" class="StatsPills_fixture_pill" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="${text}">${icon}<span class="StatsPills_fixture_label">${text}</span></button></span>`
+// Upstream marks each pill's own anchor with `data-composer-stat` (singular) and marks no
+// container; the sheet's rules are written against that shape.
+const stats = mode => mode === 'detailed'
+  ? `${button('time-pill', counts)}${button('usage-pill', usage)}`
+  : mode === 'compact'
+    ? `<span class="StatsPills_fixture_anchor" data-composer-stat="activity"><span class="StatsPills_fixture_pill">${icon}1234.56 tok/s</span></span>`
+      + `<span class="StatsPills_fixture_anchor" data-composer-stat="usage"><span class="StatsPills_fixture_pill">${icon}缓存命中 99.9%</span></span>`
+    : `<span class="StatsPills_fixture_anchor" data-composer-stat="activity"><span class="StatsPills_fixture_pill">${icon}<span class="StatsPills_fixture_label">${counts}</span></span></span>${button('usage-pill', usage)}`
 const extras = {
   none: '',
   full: '<div id="extra" class="Community_fixture_root" style="width:100%;flex:none">Community cost meter · $12.34</div>',
@@ -35,7 +40,6 @@ const fixtureStyles = `
   .InputBar_fixture_root{display:flex;flex-direction:column;align-items:center;padding:0 8px 4px}
   [data-composer-card]{width:100%;height:40px}.InputBar_fixture_dock{display:flex;align-items:center;justify-content:center;gap:12px;max-width:100%;padding-top:4px}
   [data-slot="conversation.composer.dock"]{display:contents}
-  .StatsPills_fixture_root{display:flex;justify-content:center;gap:12px;min-width:0;max-width:100%;font-size:12px;line-height:20px}
   .StatsPills_fixture_anchor{display:inline-flex;min-width:0}
   .StatsPills_fixture_pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:1px 8px;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;line-height:inherit;white-space:nowrap}
   .StatsPills_fixture_pill svg{width:14px;height:14px;flex:none}
@@ -48,14 +52,14 @@ const fixtureStyles = `
 
 // Accessibility text enlargement overrides the app's compact px font in this
 // fixture; the same rule also applies to the stock desktop comparison.
-const enlargedTextStyles = '.large-text [data-composer-stats],.large-text [data-composer-stats] [class*="_pill"]{font-size:15px!important;line-height:24px!important}.large-text .ContextMeter_fixture_trigger{font-size:19.5px;line-height:30px}'
+const enlargedTextStyles = '.large-text [data-composer-stat],.large-text [data-composer-stat] [class*="_pill"]{font-size:15px!important;line-height:24px!important}.large-text .ContextMeter_fixture_trigger{font-size:19.5px;line-height:30px}'
 
 const fixture = (mode, extra, theme, large) => `<!doctype html><html class="dsh-native-mobile-active${large ? ' large-text' : ''}" data-theme="${theme}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${fixtureStyles}</style></head><body><main data-dsh-mobile-center>
   <div class="ChatView_fixture_column" data-dsh-mobile-message-column><div id="turn-title" class="ChatView_fixture_flowItem">Folded turn</div>
   ${Array.from({ length: 18 }, (_, index) => `<div id="step-${index}" class="ChatView_fixture_flowItem" hidden="until-found"><div class="step-body">Process ${index}</div></div>`).join('')}
   <div class="ChatView_fixture_flowItem"></div><div class="ChatView_fixture_flowItem"><div data-slot="conversation.chat.node"></div></div>
   <div id="reply" class="ChatView_fixture_flowItem">Assistant response</div></div>
-  <div class="InputBar_fixture_root"><div data-composer-card></div><div id="dock" class="InputBar_fixture_dock"><div data-slot="conversation.composer.dock"><div class="StatsPills_fixture_root" data-composer-stats>${stats(mode)}</div>${extras[extra]}</div><div id="context-ring" class="ContextMeter_fixture_root"><button class="ContextMeter_fixture_trigger" type="button" aria-haspopup="dialog" aria-label="Context usage">${icon}99.9%</button></div></div></div>
+  <div class="InputBar_fixture_root"><div data-composer-card></div><div id="dock" class="InputBar_fixture_dock"><div data-slot="conversation.composer.dock">${stats(mode)}${extras[extra]}</div><div id="context-ring" class="ContextMeter_fixture_root"><button class="ContextMeter_fixture_trigger" type="button" aria-haspopup="dialog" aria-label="Context usage">${icon}99.9%</button></div></div></div>
   </main></body></html>`
 
 const browser = await chromium.launch({ headless: true })
@@ -74,7 +78,10 @@ try {
       }) } }
     })
     await page.addScriptTag({ content: client })
-    nativeStyles = await page.evaluate(() => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    nativeStyles = await page.evaluate(async () => {
+      // Exercise the built observer, not a fixture with the expected markers already set.
+      document.body.innerHTML = '<main class="dshm-main"><header id="page-bar">Plugins</header></main>'
       const cleanup = []
       try {
         window.mobileClient.apply({
@@ -84,6 +91,107 @@ try {
         })
         const style = document.querySelector('style[data-plugin="dsh-mobile"]')
         if (style === null || !style.textContent.includes('data-dsh-mobile-message-column')) throw new Error('Built client did not install the native stylesheet')
+        const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        await frame()
+        const bar = document.getElementById('page-bar')
+        if (!bar.hasAttribute('data-dsh-mobile-header') || getComputedStyle(bar).paddingLeft !== '42px') {
+          throw new Error('stock page header did not reserve the drawer button')
+        }
+        // Schedule's detail pane may be the only header. React can also reuse a prior header.
+        const scroll = document.createElement('div')
+        scroll.className = 'TaskDetail_fixture_detailScroll'
+        scroll.setAttribute('role', 'tabpanel')
+        bar.parentElement.append(scroll)
+        bar.className = 'TaskDetail_fixture_detailHeader'
+        scroll.append(bar)
+        await frame()
+        if (bar.hasAttribute('data-dsh-mobile-header') || getComputedStyle(bar).paddingLeft === '42px') {
+          throw new Error('schedule detail inherited the page-header geometry (#496)')
+        }
+        const pageHeader = document.createElement('header')
+        scroll.parentElement.append(pageHeader)
+        await frame()
+        if (!pageHeader.hasAttribute('data-dsh-mobile-header') || bar.hasAttribute('data-dsh-mobile-header')) {
+          throw new Error('nested detail hid the subsequent page header')
+        }
+        // A plugin page can share a suffix with the stock detail header.
+        scroll.remove()
+        pageHeader.className = 'Plugin_fixture_detailHeader'
+        pageHeader.insertAdjacentHTML('afterend', '<article><header>Local heading</header></article>')
+        document.body.insertAdjacentHTML('beforeend', `
+          <section role="dialog" id="legacy" style="display:flex">
+            <nav class="SettingsRoot_a1_nav"><div class="SettingsRoot_a1_navList" style="display:flex;flex-direction:column"></div></nav>
+            <div class="SettingsRoot_a1_content"><header class="SettingsRoot_a1_header"></header><div class="SettingsRoot_a1_options"></div></div>
+          </section>
+          <section role="dialog" id="grid" style="display:grid" data-shortcut-modal="settings">
+            <div class="b2_navTitle"></div><nav class="b2_nav"></nav>
+            <header class="b2_header"></header><div class="b2_options"></div>
+          </section>
+          <section role="dialog" id="plugin">
+            <div class="c3_navTitle"></div><nav class="c3_nav"></nav>
+            <header class="c3_header"></header><div class="c3_options"></div>
+          </section>`)
+        await frame()
+        if (!pageHeader.hasAttribute('data-dsh-mobile-header') || document.querySelector('article header[data-dsh-mobile-header]')) {
+          throw new Error('plugin page header selection lost its scope (#496)')
+        }
+        const legacy = document.getElementById('legacy')
+        const grid = document.getElementById('grid')
+        if (legacy.dataset.dshMobileSettings !== 'true' || getComputedStyle(legacy).flexDirection !== 'column'
+          || getComputedStyle(legacy.querySelector('[data-dsh-mobile-settings-list]')).flexDirection !== 'row'
+          || !legacy.querySelector('[data-dsh-mobile-settings-options]')) {
+          throw new Error('legacy settings no longer stack navigation above content (#496)')
+        }
+        if (grid.dataset.dshMobileSettings !== 'grid' || getComputedStyle(grid).display !== 'grid'
+          || !grid.querySelector('header[data-dsh-mobile-settings-header]')
+          || grid.querySelector('[data-dsh-mobile-settings-nav], [data-dsh-mobile-settings-options]')
+          || document.querySelector('#plugin[data-dsh-mobile-settings], #plugin [data-dsh-mobile-settings-header]')) {
+          throw new Error('settings markers leaked between layouts or into a plugin dialog (#496)')
+        }
+        // DSH 0.3.0-rc.1 scoped-slots renders one transparent anchor per list entry.
+        // The same Mobile stylesheet must serve older hosts without those anchors.
+        const seats = document.createElement('section')
+        seats.setAttribute('data-dsh-mobile-center', '')
+        seats.innerHTML = `
+          <div data-dsh-mobile-composer-row><div data-dsh-mobile-composer-tools>
+            <div data-slot="conversation.input.left" style="display:contents">
+              <span id="tool" style="display:inline-flex;width:30px"><button>Tool</button></span>
+              <span id="switch" style="display:inline-flex;width:30px"><button role="switch">Toggle</button></span>
+              <div role="dialog" style="width:30px"><button>Dialog</button></div>
+            </div>
+          </div></div>
+          <div class="InputBar_fixture_dock"><div data-slot="conversation.composer.dock" style="display:contents">
+            <span data-composer-stat="usage">Stat</span><div id="meter" style="margin-bottom:-8px">Meter</div>
+          </div></div>
+          <div data-slot="settings.general.item" style="display:contents">
+            <div class="Font_fixture_row"><div class="f_control"><div class="f_stepper"><span class="f_arrows"></span></div></div></div>
+            <div class="Theme_fixture_row">Theme</div><div data-mobile-font-setting>Mobile font</div>
+          </div>`
+        document.body.append(seats)
+        const css = selector => getComputedStyle(seats.querySelector(selector))
+        const checkSeats = shape => {
+          if (css('#tool').minWidth !== '44px' || css('#switch').minWidth === '44px' || css('[role="dialog"]').minWidth === '44px'
+            || css('#meter').flexBasis !== '100%' || css('#meter').marginBottom !== '0px'
+            || css('[data-composer-stat]').flexBasis === '100%' || css('.Font_fixture_row').display !== 'none'
+            || css('.Theme_fixture_row').display === 'none' || css('[data-mobile-font-setting]').display === 'none') {
+            throw new Error(`Mobile list-slot geometry or isolation failed: ${shape}`)
+          }
+        }
+        checkSeats('direct')
+        for (const slot of seats.querySelectorAll('[data-slot]')) {
+          for (const child of [...slot.children]) {
+            const anchor = document.createElement('div')
+            anchor.dataset.slotItem = ''
+            anchor.dataset.plugin = 'fixture'
+            anchor.style.display = 'contents'
+            child.replaceWith(anchor)
+            anchor.append(child)
+          }
+        }
+        checkSeats('anchored')
+        if ([...seats.querySelectorAll('[data-slot-item]')].some(anchor => getComputedStyle(anchor).display !== 'contents')) {
+          throw new Error('Mobile turned a list anchor into a layout box')
+        }
         return style.textContent
       } finally { cleanup.reverse().forEach(dispose => dispose()) }
     })
@@ -91,7 +199,7 @@ try {
 
   // Match stock row semantics: a passive pinned marker plus a pin/unpin action.
   // Desktop swaps them on hover; mobile keeps actions visible without hover.
-  for (const width of [393, 720, 900]) {
+  for (const width of [393, 768, 900]) {
     for (const native of [true, false]) {
       const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: true })
       try {
@@ -103,16 +211,16 @@ try {
           .Rows_fixture_sessionRow:hover .Rows_fixture_rowActions{display:inline-flex}
           .Rows_fixture_sessionRow:hover .Rows_fixture_pinIndicator{display:none}
         </style></head><body>
-          <aside data-dsh-mobile-sidebar data-open="true"><div data-dsh-mobile-sidebar-root><div class="Rows_fixture_sessionRow" id="pinned-row">
+          <aside data-dsh-mobile-sidebar data-open="true"><div data-dsh-mobile-sidebar-root><div class="Rows_fixture_sessionRow" id="pinned-row" role="treeitem" aria-selected="false">
             <span>Pinned session</span><span id="pin-marker" class="Rows_fixture_pinIndicator" aria-label="Pinned">${icon}</span>
             <span class="Rows_fixture_rowActions"><button id="unpin" aria-label="Unpin session">${icon}</button></span>
-          </div><div class="Rows_fixture_sessionRow" id="unpinned-row"><span>Other session</span>
+          </div><div class="Rows_fixture_sessionRow" id="unpinned-row" role="treeitem" aria-selected="false"><span>Other session</span>
             <span class="Rows_fixture_rowActions"><button id="pin" aria-label="Pin session">${icon}</button></span>
           </div></div></aside>
           <div class="Rows_fixture_sessionRow"><span id="outside-marker" class="Rows_fixture_pinIndicator">${icon}</span></div>
         </body></html>`)
         await page.addStyleTag({ content: nativeStyles })
-        const mobile = native && width <= 720
+        const mobile = native && width <= 768
         const display = selector => page.locator(selector).evaluate(node => getComputedStyle(node).display)
         assert.equal(await display('#pin-marker'), mobile ? 'none' : 'flex', `${width}/${native}: passive pinned marker`)
         assert.equal(await display('#outside-marker'), 'flex', `${width}/${native}: unrelated row changed`)
@@ -143,7 +251,7 @@ try {
 
   for (const viewport of [
     { width: 320, height: 844 }, { width: 375, height: 812 }, { width: 393, height: 844 },
-    { width: 720, height: 900 }, { width: 900, height: 720 }, { width: 844, height: 393 },
+    { width: 768, height: 900 }, { width: 900, height: 768 }, { width: 844, height: 393 },
   ]) {
     for (const theme of ['light', 'dark']) {
       for (const large of [false, true]) {
@@ -163,14 +271,14 @@ try {
                   const css = getComputedStyle(node)
                   return { x, y, width, height, bottom, right, order: css.order, wrap: css.flexWrap, fontSize: css.fontSize }
                 }
-                return { dock: rect('#dock'), stats: rect('[data-composer-stats]'), ring: rect('#context-ring'), extra: rect('#extra'),
+                return { dock: rect('#dock'), stats: rect('[data-composer-stat]'), ring: rect('#context-ring'), extra: rect('#extra'),
                   gap: document.querySelector('#reply').getBoundingClientRect().top - document.querySelector('#turn-title').getBoundingClientRect().bottom }
               })
               const stock = await geometry()
               await page.addStyleTag({ content: nativeStyles })
               if (large) await page.addStyleTag({ content: enlargedTextStyles })
               const result = await geometry()
-              if (viewport.width > 720) {
+              if (viewport.width > 768) {
                 assert.deepEqual(result, stock, `${name}: native styles changed desktop layout`)
                 cases++
                 continue
@@ -185,7 +293,7 @@ try {
                 assert(result.extra.y >= Math.max(result.stats.bottom, result.ring.bottom) - 1, `${name}: extra dock entry overlaps the core row`)
                 assert(result.extra.width <= result.dock.width + 1, `${name}: extra dock entry exceeds dock width`)
               }
-              const statics = await page.locator('[data-composer-stats] span[class*="_pill"]').evaluateAll(elements => elements.map(element => {
+              const statics = await page.locator('[data-composer-stat] span[class*="_pill"]').evaluateAll(elements => elements.map(element => {
                 const box = element.getBoundingClientRect()
                 const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
                 const textBoxes = []
@@ -203,7 +311,7 @@ try {
                 assert(value.contained && value.scrollWidth <= value.width + 1, `${name}: static statistic text is outside its visible box: ${JSON.stringify(value)}`)
               }
               await page.evaluate(() => {
-                for (const button of document.querySelectorAll('[data-composer-stats] button')) {
+                for (const button of document.querySelectorAll('[data-composer-stat] button')) {
                   button.addEventListener('click', () => {
                     const dialog = document.createElement('div')
                     dialog.id = 'stat-dialog'; dialog.setAttribute('role', 'dialog'); dialog.textContent = button.getAttribute('aria-label')
@@ -211,7 +319,7 @@ try {
                   }, { once: true })
                 }
               })
-              for (const pill of await page.locator('[data-composer-stats] button').all()) {
+              for (const pill of await page.locator('[data-composer-stat] button').all()) {
                 const label = await pill.getAttribute('aria-label')
                 assert(label !== null && label.length > 12, `${name}: interactive statistic lost its complete accessible label`)
                 await pill.click()
@@ -232,8 +340,8 @@ try {
   // the plugin's own class: a stock item's classes, an unrelated control and the
   // surrounding menu keep their own styling.
   for (const viewport of [
-    { width: 390, height: 844 }, { width: 719, height: 900 }, { width: 720, height: 900 },
-    { width: 721, height: 900 }, { width: 1200, height: 900 },
+    { width: 390, height: 844 }, { width: 767, height: 900 }, { width: 768, height: 900 },
+    { width: 769, height: 900 }, { width: 1200, height: 900 },
   ]) {
     for (const theme of ['light', 'dark']) {
       const context = await browser.newContext({ viewport, colorScheme: theme, reducedMotion: 'reduce' })

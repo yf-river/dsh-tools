@@ -2,7 +2,17 @@ import type { ZodType } from 'zod'
 
 export type PushCategory = 'question' | 'plan' | 'approval' | 'response' | 'goal' | 'failure' | 'test'
 export type PushPreferences = Readonly<Record<Exclude<PushCategory, 'test'>, boolean>>
-export type PushLocale = 'en' | 'zh-CN' | 'it'
+export type PushProvider = 'apple' | 'fcm'
+/** The locales the push pipeline ships. One source of truth for the type and the guard. */
+export const PUSH_LOCALES = ['en', 'zh-CN', 'it', 'ja', 'ko', 'es', 'fr', 'de'] as const
+export type PushLocale = typeof PUSH_LOCALES[number]
+
+const PUSH_LOCALE_SET: ReadonlySet<string> = new Set(PUSH_LOCALES)
+
+export function isPushLocale(value: unknown): value is PushLocale {
+  return typeof value === 'string' && PUSH_LOCALE_SET.has(value)
+}
+
 export interface VapidKeys { readonly publicKey: string; readonly privateKey: string }
 export interface PushMutationGuard { readonly ownerGeneration: number; readonly registrationGeneration: number }
 export interface PushSource {
@@ -33,6 +43,16 @@ export interface PushRegistration extends PushRecipientKey {
   readonly keyFingerprint: string
   readonly enabled: boolean
   readonly health: 'ready' | 'suspended' | 'repair-required'
+}
+/**
+ * A Chrome (FCM) subscription the push provider retired with 404/410. It is kept beside the
+ * version-1 snapshot, never inside it, so every earlier build still loads that file. The same
+ * owner may not enroll the subscription again until a Repair removes it.
+ */
+export interface PushRetiredSubscription extends PushRecipientKey {
+  /** sha256 hex of `JSON.stringify([canonicalEndpoint, keys.p256dh, keys.auth])`. */
+  readonly fingerprint: string
+  readonly retiredAt: number
 }
 export interface PushIntent {
   readonly id: string
@@ -87,6 +107,10 @@ export interface PushConfig {
   readonly available: boolean
   readonly publicKey?: string
   readonly keyFingerprint?: string
+  /** Reconciliation only: present for the requesting owner's FCM registration. */
+  readonly subscriptionFingerprint?: string
+  /** The requesting owner's retired Chrome subscriptions (same device and origin), at most 4; absent when there are none. */
+  readonly retiredSubscriptionFingerprints?: readonly string[]
   readonly installationId: string
   readonly ownerGeneration: number
   readonly registrationGeneration: number
@@ -106,6 +130,8 @@ export const MAX_ATTEMPTS = 3
 export const ATTEMPT_TIMEOUT_MS = 10_000
 export const MAX_PUSH_BODY_BYTES = 16_384
 export const MAX_PAYLOAD_BYTES = 3_072
+export const MOBILE_PUSH_WORKER_SCOPE = '/mobile-access/push/worker/'
+export const MOBILE_PUSH_WORKER_SCRIPT = `${MOBILE_PUSH_WORKER_SCOPE}sw.js`
 
 export interface PublicInboxLike {
   readonly nextTurn?: readonly unknown[]

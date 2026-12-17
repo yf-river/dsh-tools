@@ -6,15 +6,19 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   stat,
   writeFile,
 } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { assertManagedParents, ensureManagedDirectory, removeManagedPaths, removeManagedTree, replaceManagedDirectory } from './managed-files.js'
-import { downloadPinnedArtifact } from './component-download.js'
+import { downloadPinnedArtifact, COMPONENT_TOTAL_BUDGET_MS } from './component-download.js'
+import { windowsSystemTool } from './windows-msi-extract.js'
 
 const FRP_VERSION = '0.70.1'
+/** How long the stream may deliver nothing before the attempt is abandoned. */
+const IDLE_TIMEOUT_MS = 120_000
 const MAX_ARCHIVE_ENTRIES = 128
 const MAX_ARCHIVE_LIST_BYTES = 256 * 1024
 
@@ -85,11 +89,23 @@ export interface FrpComponentStatus {
   readonly errorCode?: string
 }
 
+/** What a caller may add to an install. */
+export interface FrpInstallOptions {
+  /** Aborting this stops the install, as closing the panel used to by accident. */
+  readonly signal?: AbortSignal
+  /** Reports bytes received so far, for a progress indicator. */
+  readonly onProgress?: (received: number, total: number, attempt?: number) => void
+}
+
 interface FrpComponentManagerOptions {
   readonly stateDirectory: string
   readonly platform?: NodeJS.Platform
   readonly arch?: string
-  readonly fetchArtifact?: (artifact: FrpArtifact, signal: AbortSignal) => Promise<Uint8Array>
+  readonly fetchArtifact?: (
+    artifact: FrpArtifact,
+    signal: AbortSignal,
+    onProgress?: (received: number, total: number, attempt?: number) => void,
+  ) => Promise<Uint8Array>
   readonly extractArtifact?: (archive: string, destination: string, executableName: string) => Promise<void>
   readonly inspectExecutable?: (executable: string) => Promise<string>
 }
@@ -154,30 +170,122 @@ export function selectFrpExecutableEntry(entries: readonly string[], executableN
   return executableEntry
 }
 
+/** Errors a security product or a permission layer produces when it refuses a file outright. */
+export function isRefusal(error: unknown): boolean {
+  const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined
+  // `UNKNOWN` is what Windows reports when Defender refuses a file, and `EBUSY` is what it reports when the
+  // scanner is holding it — those mean the same thing on every platform this ships to.
+  if (code === 'UNKNOWN' || code === 'EBUSY') return true
+  // `EACCES`/`EPERM` are ordinary permission errors on POSIX: a file this process just wrote into its own
+  // staging directory, unreadable because of an inherited ACL, is not an antivirus decision, and reporting it as
+  // one sends the person to change security software that is not involved. On Windows the same codes come from
+  // the ACL a security product installs, so there they do mean a refusal.
+  return process.platform === 'win32' && (code === 'EACCES' || code === 'EPERM')
+}
+
+// bsdtar exits 1 for a rejected archive and GNU tar exits 2 on fatal errors.
+const ARCHIVE_EXIT_CODES = new Set(['1', '2'])
+
+/** A missing or interrupted tool gives no evidence about the archive. */
+export function classifyArchiveFailure(exitCode: string, refused: boolean, stage: 'list' | 'extract' = 'list'): string | undefined {
+  if (!ARCHIVE_EXIT_CODES.has(exitCode)) return undefined
+  if (refused) return 'frp_archive_blocked'
+  return stage === 'list' ? 'frp_archive_unreadable' : 'frp_archive_extract_failed'
+}
+
+/**
+ * Whether something outside this process refuses to read the file.
+ *
+ * Proven by reading, not by opening: an antivirus that permits `CreateFile` and refuses `ReadFile` would pass
+ * an open-only probe, and the person would be back to the opaque `tar.exe: Failed to open`. Four bytes are
+ * enough to prove a read works; the archive is tens of megabytes, its header is not.
+ *
+ * Only refusal codes count. `ENOENT` and genuine I/O faults are not evidence of an antivirus decision, and
+ * reporting them as one sends the person to add an exclusion that cannot change anything.
+ */
+export async function archiveIsRefused(file: string): Promise<boolean> {
+  let handle: Awaited<ReturnType<typeof open>>
+  try {
+    handle = await open(file, 'r')
+  } catch (error) {
+    return isRefusal(error)
+  }
+  try {
+    await handle.read(Buffer.alloc(4), 0, 4, 0)
+    return false
+  } catch (error) {
+    return isRefusal(error)
+  } finally {
+    // Closing cannot decide the answer: a failed close says nothing about whether the read was refused. Left in
+    // the same `try` it would report a successfully read file as unreadable.
+    await handle.close().catch(() => undefined)
+  }
+}
+
+/** Keep the process result for diagnostics without logging the command, private paths or stderr. */
+function commandResult(error: unknown): string {
+  if (error !== null && typeof error === 'object') {
+    const code = 'code' in error ? error.code : undefined
+    if (typeof code === 'number' && Number.isSafeInteger(code)) return String(code)
+    if (typeof code === 'string' && /^(?:\d{1,10}|UNKNOWN|E[A-Z0-9_]{1,63})$/u.test(code)) return code
+    if ('signal' in error && typeof error.signal === 'string' && /^SIG[A-Z0-9]{1,16}$/u.test(error.signal)) return error.signal
+  }
+  return 'unknown'
+}
+
+async function runFrpTar(archive: string, member?: { directory: string; entry: string }): Promise<string> {
+  try {
+    // A PATH-selected GNU tar on Windows can interpret the drive letter as a remote hostname.
+    const tar = process.platform === 'win32' ? windowsSystemTool('tar.exe') : 'tar'
+    return await runCapture(tar, member === undefined
+      ? ['-tf', archive]
+      : ['-xf', archive, '-C', member.directory, member.entry])
+  } catch (error) {
+    const stage = member === undefined ? 'list' : 'extract'
+    const result = commandResult(error)
+    const refused = ARCHIVE_EXIT_CODES.has(result) && await archiveIsRefused(archive)
+    const code = classifyArchiveFailure(result, refused, stage) ?? 'frp_archive_tool_failed'
+    // The component logger prints the direct cause first. Keep the classification visible there.
+    throw new Error(code, { cause: new Error(`${code} (tar ${stage}, ${result})`) })
+  }
+}
+
 async function defaultExtractArtifact(archive: string, destination: string, executableName: string): Promise<void> {
-  const tar = process.platform === 'win32' ? 'tar.exe' : 'tar'
-  const listing = await runCapture(tar, ['-tf', archive])
+  const listing = await runFrpTar(archive)
   const entries = listing.split(/\r?\n/u).filter(entry => entry.length > 0)
   const executableEntry = selectFrpExecutableEntry(entries, executableName)
   const unpacked = join(destination, 'archive')
   await mkdir(unpacked, { recursive: true, mode: 0o700 })
-  await runCapture(tar, ['-xf', archive, '-C', unpacked, executableEntry])
+  await runFrpTar(archive, { directory: unpacked, entry: executableEntry })
   const extracted = join(unpacked, ...validatedArchiveEntry(executableEntry))
   if (!await regularFile(extracted)) throw new Error('frp_archive_executable_invalid')
   await copyFile(extracted, join(destination, executableName))
 }
 
-async function defaultFetchArtifact(artifact: FrpArtifact, signal: AbortSignal): Promise<Uint8Array> {
+async function defaultFetchArtifact(
+  artifact: FrpArtifact,
+  signal: AbortSignal,
+  onProgress?: (received: number, total: number, attempt?: number) => void,
+): Promise<Uint8Array> {
   return downloadPinnedArtifact({
     url: artifact.downloadUrl,
     expectedBytes: artifact.downloadBytes,
     errorPrefix: 'frp',
+    idleTimeoutMs: IDLE_TIMEOUT_MS,
     signal,
+    ...(onProgress === undefined ? {} : { onProgress }),
   })
 }
 
 async function defaultInspectExecutable(executable: string): Promise<string> {
-  return (await runCapture(executable, ['--version'])).trim()
+  try {
+    return (await runCapture(executable, ['--version'])).trim()
+  } catch (error) {
+    const result = commandResult(error)
+    const code = ['UNKNOWN', 'ENOENT', 'EACCES', 'EPERM', 'ENOEXEC'].includes(result)
+      ? 'frp_component_launch_failed' : 'frp_component_verify_failed'
+    throw new Error(code, { cause: new Error(`${code} (frpc version, ${result})`) })
+  }
 }
 
 /** Owns the optional official frpc binary inside the DSH Mobile state directory. */
@@ -189,7 +297,11 @@ export class FrpComponentManager {
   private readonly stagingRoot: string
   private readonly stateDirectory: string
   private readonly artifact: FrpArtifact | undefined
-  private readonly fetchArtifact: (artifact: FrpArtifact, signal: AbortSignal) => Promise<Uint8Array>
+  private readonly fetchArtifact: (
+    artifact: FrpArtifact,
+    signal: AbortSignal,
+    onProgress?: (received: number, total: number, attempt?: number) => void,
+  ) => Promise<Uint8Array>
   private readonly extractArtifact: (archive: string, destination: string, executableName: string) => Promise<void>
   private readonly inspectExecutable: (executable: string) => Promise<string>
   private installed = false
@@ -253,7 +365,7 @@ export class FrpComponentManager {
   }
 
   /** Download, verify, and extract only frpc after explicit confirmation. */
-  install(): Promise<FrpComponentStatus> {
+  install(options: FrpInstallOptions = {}): Promise<FrpComponentStatus> {
     return this.enqueue(async () => {
       const artifact = this.artifact
       if (artifact === undefined) throw new Error('frp_component_unsupported')
@@ -262,10 +374,32 @@ export class FrpComponentManager {
       const staging = await mkdtemp(join(this.stagingRoot, 'install-'))
       try {
         const controller = new AbortController()
-        const timeout = setTimeout(() => { controller.abort() }, 120_000)
+        const timeout = setTimeout(() => { controller.abort() }, COMPONENT_TOTAL_BUDGET_MS)
         timeout.unref()
+        let stoppedByCaller = false
+        // A named handler: addEventListener returns void, so there is no handle
+        // to keep and the removal below has to name it.
+        const stop = (): void => {
+          stoppedByCaller = true
+          controller.abort()
+        }
+        options.signal?.addEventListener('abort', stop)
+        // A signal aborted before this point never fires a listener added now.
+        if (options.signal?.aborted === true) stop()
         let bytes: Uint8Array
-        try { bytes = await this.fetchArtifact(artifact, controller.signal) } finally { clearTimeout(timeout) }
+        try {
+          bytes = await this.fetchArtifact(artifact, controller.signal, options.onProgress)
+        } catch (error) {
+          // Three outcomes, three codes, as in the other managers: a caller that
+          // asked to stop, a transfer that hit its own deadline, and a network
+          // failure that is neither.
+          if (stoppedByCaller) throw new Error('frp_download_cancelled', { cause: error })
+          if (controller.signal.aborted) throw new Error('frp_download_timeout', { cause: error })
+          throw error
+        } finally {
+          clearTimeout(timeout)
+          options.signal?.removeEventListener('abort', stop)
+        }
         if (bytes.byteLength !== artifact.downloadBytes) throw new Error('frp_download_size_mismatch')
         if (sha256(bytes) !== artifact.downloadSha256) throw new Error('frp_download_hash_mismatch')
         const archive = join(staging, artifact.archiveName)
@@ -293,7 +427,17 @@ export class FrpComponentManager {
         this.installedBytes = (await stat(this.executable)).size
         this.errorCode = undefined
       } finally {
-        await removeManagedTree(this.stateDirectory, staging, 'frp')
+        // The antivirus that blocks the archive can also hold the staging directory, so this removal can fail.
+        // Thrown from a `finally` it would replace `frp_archive_blocked` with a bare `EPERM` and leave the
+        // person with a worse message and 13 MB behind — the same case `cleanupCpolarInstallStaging` handles.
+        try {
+          await removeManagedTree(this.stateDirectory, staging, 'frp')
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error)
+          process.emitWarning(`FRP staging directory remains at ${staging}; cleanup failed: ${reason}`, {
+            code: 'DSH_MOBILE_COMPONENT_CLEANUP_FAILED',
+          })
+        }
       }
     })
   }

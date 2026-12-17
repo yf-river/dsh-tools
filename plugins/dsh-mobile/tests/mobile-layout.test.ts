@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { createElement, type ComponentType } from 'react'
+// @ts-expect-error - react-dom/server ships no types here; verified at runtime
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { parseMobileBootPlan, rewriteMobileIndex, splitMobileBootBatch } from '../src/gateway.js'
 import { CSRF_COOKIE, CSRF_HEADER } from '../src/http-security.js'
@@ -18,11 +21,26 @@ import {
   isSessionRowNavigation,
   isSidebarRightControl,
   isWideViewportLayout,
+  resolveSidebarWidth,
+  SIDEBAR_MAX_WIDTH_PX,
+  SIDEBAR_MIN_WIDTH_PX,
+  SIDEBAR_WIDTH_STORAGE_KEY,
   resolveComposerImePolicy,
   resolveDeviceShortSide,
   resolveMobileLayoutLanguage,
   resolveMobileRightbarLayout,
 } from '../src/mobile-layout.js'
+
+// The dedicated frame is client-only. Let the static render read the real
+// client snapshot for hooks that do not provide an SSR snapshot.
+vi.mock('react', async importOriginal => {
+  const react = await importOriginal<typeof import('react')>()
+  return {
+    ...react,
+    useSyncExternalStore: <T>(subscribe: (listener: () => void) => () => void, getSnapshot: () => T, getServerSnapshot = getSnapshot): T =>
+      react.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot),
+  }
+})
 
 function index(entries: unknown[]): string {
   return `<!doctype html><html><head><script>window.__DSH_BOOT__ = ${JSON.stringify({ rev: 'stock', entries })};</script></head><body></body></html>`
@@ -77,6 +95,147 @@ function stubClientGlobals(viewport = { wide: false }): () => void {
   }
 }
 
+type MarkerSessions = {
+  readonly current?: string
+  readonly byId: Readonly<Record<string, {
+    readonly blank?: boolean
+    readonly id?: string
+    readonly retainedBy?: Readonly<Record<string, number>>
+  }>>
+}
+
+/** Render the actual registered Mobile root without requiring a browser or DSH server. */
+function renderSessionMarkers(snapshots: readonly MarkerSessions[]): (string | undefined)[] {
+  return renderSessionRoot(snapshots).map(root => root.marker)
+}
+
+/** What one rendered Mobile root exposes: its marker and the seats it asked for. */
+type RenderedSessionRoot = { readonly marker: string | undefined; readonly seats: readonly string[] }
+
+/**
+ * Render the registered Mobile root and report both the published marker and the slots the
+ * layout requested. The details seat is requested only while a Session is active, so it shows
+ * whether the layout recognized one.
+ */
+function renderSessionRoot(snapshots: readonly MarkerSessions[]): RenderedSessionRoot[] {
+  const restore = stubClientGlobals()
+  const cleanups: Array<() => void> = []
+  type RootProps = {
+    renderSlot: (name: string) => null
+    useSessions: <T>(selector: (state: MarkerSessions) => T) => T
+  }
+  let Root: ComponentType<RootProps> | undefined
+  try {
+    applyMobileLayout({
+      effect: (effect: () => void | (() => void)) => {
+        const cleanup = effect()
+        if (typeof cleanup === 'function') cleanups.push(cleanup)
+      },
+      get: () => undefined,
+      on: () => () => {},
+      reflect: { provide: () => () => {} },
+      slots: {
+        register: (options: { name: string }, component: ComponentType<RootProps>) => {
+          if (options.name === 'root') Root = component
+          return () => {}
+        },
+        entries: () => [],
+        subscribe: () => () => {},
+      },
+      theme: { getTheme: () => ({ active: { colorScheme: 'light', tokens: {} } }) },
+    } as never)
+    const Layout = Root
+    if (Layout === undefined) throw new Error('Mobile layout did not register its root')
+    return snapshots.map(state => {
+      const seats: string[] = []
+      const markup = renderToStaticMarkup(createElement(Layout, {
+        renderSlot: (name: string) => {
+          seats.push(name)
+          return null
+        },
+        useSessions: selector => selector(state),
+      })) as string
+      const main = /<main\b[^>]*>/u.exec(markup)?.[0]
+      if (main === undefined) throw new Error('Mobile layout did not render its main element')
+      return { marker: /\bdata-dsh-mobile-session="([^"]*)"/u.exec(main)?.[1], seats }
+    })
+  } finally {
+    for (const cleanup of cleanups.reverse()) cleanup()
+    restore()
+  }
+}
+
+function retainedSession(id: string, retainedBy: Readonly<Record<string, number>>, blank = false) {
+  return { id, retainedBy, blank, displayTitle: id, running: false, updatedAt: 0 }
+}
+
+describe('dedicated mobile layout session marker', () => {
+  it('renders the exact main-view Session for each selection without a legacy current field', () => {
+    expect(renderSessionMarkers([
+      { byId: { a: retainedSession('a', { mainView: 1 }), b: retainedSession('b', {}) } },
+      { byId: { a: retainedSession('a', { recentViews: 1 }), b: retainedSession('b', { mainView: 2 }) } },
+    ])).toEqual(['a', 'b'])
+  })
+
+  it('does not fall back to legacy current when the list projects main-view ownership', () => {
+    const a = retainedSession('a', { recentViews: 1 })
+    expect(renderSessionMarkers([
+      { current: 'a', byId: { a, b: retainedSession('b', { mainView: 1 }) } },
+      { current: 'a', byId: { a, b: retainedSession('b', {}) } },
+      { current: 'a', byId: { a, b: retainedSession('b', { mainView: 1 }, true) } },
+    ])).toEqual(['b', undefined, undefined])
+  })
+
+  it.each([false, true])('omits the marker while distinct Sessions hold main-view references (one blank: %s)', blank => {
+    expect(renderSessionMarkers([{
+      byId: {
+        b: retainedSession('b', { mainView: 1 }, blank),
+        a: retainedSession('a', { mainView: 1 }),
+      },
+    }])).toEqual([undefined])
+  })
+
+  it('preserves legacy current only for a known nonblank Session', () => {
+    const byId = { a: { blank: false }, b: { blank: true }, c: {} }
+    expect(renderSessionMarkers([
+      { current: 'a', byId }, { current: 'b', byId }, { current: 'c', byId },
+      { current: 'missing', byId }, { byId },
+    ])).toEqual(['a', undefined, undefined, undefined, undefined])
+  })
+})
+
+describe('dedicated mobile layout active Session', () => {
+  // DSH dropped the `current` field in 0.1.6-alpha.2, so every reader that still asked for
+  // it found no Session on all supported releases: the details seat was never requested and
+  // prefetch and reading mode stayed off.
+  it('recognizes the main-view owner without a legacy current field', () => {
+    const roots = renderSessionRoot([
+      { byId: { a: retainedSession('a', { mainView: 1 }), b: retainedSession('b', {}) } },
+      { byId: { a: retainedSession('a', { recentViews: 1 }), b: retainedSession('b', { mainView: 2 }) } },
+    ])
+    expect(roots.map(root => root.seats.includes('details'))).toEqual([true, true])
+  })
+
+  it('requests no details seat while no Session owns the main view', () => {
+    const roots = renderSessionRoot([
+      { byId: { a: retainedSession('a', { recentViews: 1 }) } },
+      { byId: { a: retainedSession('a', { mainView: 1 }, true) } },
+      { byId: {} },
+    ])
+    expect(roots.map(root => root.seats.includes('details'))).toEqual([false, false, false])
+  })
+
+  it('requests no details seat while two Sessions hold the main view', () => {
+    const roots = renderSessionRoot([{
+      byId: {
+        a: retainedSession('a', { mainView: 1 }),
+        b: retainedSession('b', { mainView: 1 }),
+      },
+    }])
+    expect(roots[0]?.seats.includes('details')).toBe(false)
+  })
+})
+
 interface BootEntry {
   id: string
   url: string
@@ -113,10 +272,41 @@ function remoteSettingsEntries(): BootEntry[] {
   ]
 }
 
+/**
+ * Extract the boot manifest JSON text from rewritten test HTML.
+ *
+ * The manifest is our own JSON.stringify output, so the first balanced closing
+ * brace ends it; later bootstrap code must not leak into the parsed payload.
+ * This stays valid no matter where the boot assignment sits in the script,
+ * which matters since the transport guard may throw after it (#460).
+ */
+function extractBootManifestJson(html: string): string {
+  const start = /(?:window\.__DSH_BOOT__|globalThis\["__DSH_BOOT__"\])\s*=\s*/u.exec(html)
+  if (start?.index === undefined) throw new Error('missing test boot manifest')
+  const text = html.slice(start.index + start[0].length)
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') inString = true
+    else if (char === '{') depth++
+    else if (char === '}') {
+      depth--
+      if (depth === 0) return text.slice(0, index + 1)
+    }
+  }
+  throw new Error('missing test boot manifest')
+}
+
 function bootEntries(html: string): BootEntry[] {
-  const match = /(?:window\.__DSH_BOOT__|globalThis\["__DSH_BOOT__"\])\s*=\s*(\{.*\});<\/script>/u.exec(html)
-  if (match?.[1] === undefined) throw new Error('missing test boot manifest')
-  return (JSON.parse(match[1]) as { entries: BootEntry[] }).entries
+  return (JSON.parse(extractBootManifestJson(html)) as { entries: BootEntry[] }).entries
 }
 
 interface TransportHooks {
@@ -234,12 +424,15 @@ describe('dedicated mobile layout boot', () => {
     expect(output).toContain('window.__DSH_MOBILE_FRONTEND__="dedicated"')
     expect(output).toContain('window.fetch=(input,init)=>')
     expect(output).toContain('x-dsh-mobile-csrf')
-    expect(output.indexOf('window.fetch=(input,init)=>')).toBeLessThan(output.indexOf('window.__DSH_BOOT__'))
+    // The boot manifest is assigned before the transport guard, so a conflicting
+    // transport (#460) can no longer suppress it; the CSRF wrapper follows.
+    expect(output.indexOf('window.__DSH_BOOT__')).toBeLessThan(output.indexOf('window.fetch=(input,init)=>'))
     expect(output).toContain('"url":"/mobile-access/mobile-layout.js"')
     expect(output).toContain('"inject":["@deepseek-ai/dsh-client-runtime","@deepseek-ai/dsh-client-ui-theme"]')
     expect(output).toContain('"url":"/conversation.js"')
     expect(output).not.toContain('"url":"/layout.js"')
     expect(output).toContain('viewport-fit=cover')
+    expect(output).toContain('interactive-widget=resizes-content')
     expect(output).not.toContain('__DSH_TRANSPORT__')
   })
 
@@ -378,7 +571,7 @@ describe('dedicated mobile layout boot', () => {
     expect(reverse.rows).toEqual(forward.rows)
   })
 
-  it.each([false, true])('installs authenticated HTTP transport before the alpha.2 boot manifest (reverse roster: %s)', reverse => {
+  it.each([false, true])('assigns the alpha.2 boot manifest before the authenticated HTTP transport guard (reverse roster: %s)', reverse => {
     const entries = remoteSettingsEntries()
     if (reverse) entries.reverse()
     const output = rewriteMobileIndex(currentIndex(entries))
@@ -388,7 +581,7 @@ describe('dedicated mobile layout boot', () => {
       '@deepseek-ai/dsh-typert-registry', connectionModule, 'dsh-mobile',
     ])
     expect(rewritten.find(entry => entry.id === settingsModule)?.inject).toEqual([remotesModule, 'dsh-mobile'])
-    expect(output.indexOf('window.__DSH_TRANSPORT__=')).toBeLessThan(output.indexOf('globalThis["__DSH_BOOT__"]'))
+    expect(output.indexOf('globalThis["__DSH_BOOT__"]')).toBeLessThan(output.indexOf('window.__DSH_TRANSPORT__='))
     const bootstrap = bootstrapPage(output)
     bootstrap.run()
     expect(bootstrap.page.__DSH_TRANSPORT__?.ownsHost).toBe(true)
@@ -433,8 +626,10 @@ describe('dedicated mobile layout boot', () => {
     expect(bootstrap.page.__DSH_TRANSPORT__).toBe(existing)
     expect(existing.ownsHost).toBe(false)
     expect(bootstrap.page.fetch).toBe(bootstrap.nativeFetch)
-    expect(bootstrap.page.__DSH_BOOT__).toBeUndefined()
-    expect(bootstrap.page.__DSH_MOBILE_FRONTEND__).toBeUndefined()
+    // The manifest and its markers are assigned before the guard runs, so a
+    // conflicting transport (#460) leaves a bootable page instead of a blank one.
+    expect(bootstrap.page.__DSH_BOOT__).toBeDefined()
+    expect(bootstrap.page.__DSH_MOBILE_FRONTEND__).toBe('dedicated')
   })
 
   it('keeps the gateway reachable when the OS only loses public internet', async () => {
@@ -573,12 +768,15 @@ describe('dedicated mobile layout boot', () => {
     expect(resolveMobileLayoutLanguage('it-IT', ['en-US'])).toBe('it')
     expect(resolveMobileLayoutLanguage('zh-CN', ['it-IT', 'en-US'])).toBe('zh')
     expect(resolveMobileLayoutLanguage('', ['en-GB'])).toBe('en')
-    expect(resolveMobileLayoutLanguage('', ['fr-FR'])).toBe('en')
+    // An unsupported language still falls back; `fr` is supported now.
+    expect(resolveMobileLayoutLanguage('', ['pt-BR'])).toBe('en')
     expect(MOBILE_LAYOUT_MESSAGES.it).toEqual({
       closePanels: 'Chiudi pannelli',
       workspaceNavigation: 'Navigazione area di lavoro e sessioni',
       backToConversation: 'Torna alla conversazione',
       composerRestore: 'Mostra il campo di scrittura',
+      resizeSidebar: 'Ridimensiona la barra laterale',
+      resizeRightbar: 'Ridimensiona il pannello laterale',
     })
     expect(MOBILE_LAYOUT_MESSAGES.en.closePanels).toBe('Close panels')
     expect(MOBILE_LAYOUT_MESSAGES.en.backToConversation).toBe('Back to conversation')
@@ -636,6 +834,50 @@ describe('dedicated mobile layout boot', () => {
     expect(isWideViewportLayout(900, 599)).toBe(false)
   })
 
+  it('gives the whole main area to the conversation on a wide viewport', () => {
+    // 0.8.10 capped this column at 720px and centred it. On a 1904px window that
+    // left ~560px of empty space on each side and the column read as fixed
+    // (#465), so the wide band hands the conversation its full share again.
+    expect(MOBILE_LAYOUT_STYLES).not.toContain('--dshm-content-column-gutter')
+    expect(MOBILE_LAYOUT_STYLES).not.toContain('data-dshm-content-column')
+    expect(MOBILE_LAYOUT_STYLES).not.toContain('max-width:768px')
+    // No rule may cap the conversation slot inside the owned shell.
+    expect(MOBILE_LAYOUT_STYLES).not.toMatch(/\.dshm-mainContent\{[^}]*max-width/u)
+  })
+
+  it('lets a wide window drag the docked sidebar to a sane width', () => {
+    // A wide band used to keep one fixed 340px sidebar, so the conversation
+    // could not be given more room (#465).
+    expect(resolveSidebarWidth(340)).toBe(340)
+    expect(resolveSidebarWidth(420)).toBe(420)
+    // Both ends are clamped, and a missing or unusable value keeps the default.
+    expect(resolveSidebarWidth(SIDEBAR_MIN_WIDTH_PX - 1)).toBe(SIDEBAR_MIN_WIDTH_PX)
+    expect(resolveSidebarWidth(SIDEBAR_MAX_WIDTH_PX + 1)).toBe(SIDEBAR_MAX_WIDTH_PX)
+    expect(resolveSidebarWidth(null)).toBe(340)
+    expect(resolveSidebarWidth(Number.NaN)).toBe(340)
+    expect(resolveSidebarWidth(Number.POSITIVE_INFINITY)).toBe(340)
+    // Fractions are rounded so the persisted value stays an integer.
+    expect(resolveSidebarWidth(300.6)).toBe(301)
+    expect(SIDEBAR_WIDTH_STORAGE_KEY).toBe('dsh-mobile.sidebarWidth')
+    // The shell publishes the width as a variable the stylesheet follows, and
+    // only the wide band renders the handle.
+    expect(MOBILE_LAYOUT_STYLES).toContain('--dshm-sidebar-width')
+    expect(MOBILE_LAYOUT_STYLES).toContain('.dshm-sidebarResize')
+    expect(MOBILE_LAYOUT_STYLES).toContain(`.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-drawer[data-open=true]>.dshm-sidebarResize{display:block`)
+  })
+
+  it('never animates the drawer width, which would reflow the sidebar every frame', () => {
+    // Opening the drawer used to transition `width`. That reflows the whole
+    // sidebar subtree (a virtualized session list plus workspace rows) on every
+    // frame, which is the sluggish opening users reported since 0.1.0. The width
+    // snaps and the motion comes from the content slide and the shadow.
+    expect(MOBILE_LAYOUT_STYLES).not.toMatch(/\.dshm-drawer\{[^}]*transition:[^;}]*width/u)
+    expect(MOBILE_LAYOUT_STYLES).not.toMatch(/\.dshm-drawer\{[^}]*will-change:\s*width/u)
+    expect(MOBILE_LAYOUT_STYLES).not.toMatch(/\.dshm-main\{[^}]*transition:[^;}]*margin-right/u)
+    // The child slide still owns the motion, and it is transform-only.
+    expect(MOBILE_LAYOUT_STYLES).toContain('@keyframes dshm-drawer-slide-open{from{transform:translateX(-6px)}to{transform:translateX(0)}}')
+  })
+
   it('publishes the wide band as a shell attribute instead of a media query', () => {
     // Media queries cannot read `screen`, so the stylesheet follows the marker
     // the JS decision writes on the shell. An absent marker is the narrow default.
@@ -648,7 +890,7 @@ describe('dedicated mobile layout boot', () => {
     // The folded-rail offset is the narrow band plus its pre-existing width floor,
     // gated on the drawer's own folded state so a render path that publishes only
     // `data-open` still keeps the conversation clear of the fixed rail.
-    expect(MOBILE_LAYOUT_STYLES).toContain(`@media(min-width:721px){.dshm-shell:not([${WIDE_LAYOUT_ATTRIBUTE}="1"]):has(.dshm-drawer[data-open=false]`)
+    expect(MOBILE_LAYOUT_STYLES).toContain(`@media(min-width:769px){.dshm-shell:not([${WIDE_LAYOUT_ATTRIBUTE}="1"]):has(.dshm-drawer[data-open=false]`)
     // No viewport-height media query may decide the band: that is what flipped a
     // docked tablet when its keyboard opened.
     expect(MOBILE_LAYOUT_STYLES).not.toContain('min-height:600px')
@@ -658,7 +900,7 @@ describe('dedicated mobile layout boot', () => {
     // (`innerWidth` plus `screen`) might disagree with. The queries that remain
     // are width-only rules with no JS counterpart.
     const preludes = [...MOBILE_LAYOUT_STYLES.matchAll(/@media([^{]+)\{/gu)].map(match => (match[1] ?? '').trim())
-    expect(preludes).toEqual(['(min-width:721px)', '(max-width:420px)', '(max-width:600px)',
+    expect(preludes).toEqual(['(min-width:769px)', '(max-width:420px)', '(max-width:600px)',
       '(prefers-reduced-motion:reduce)', '(pointer:coarse)'])
     for (const prelude of preludes) {
       expect(prelude).not.toContain(`${WIDE_LAYOUT_MIN_WIDTH_PX}px`)
@@ -733,15 +975,16 @@ describe('dedicated mobile layout boot', () => {
     [375, false, false, false, false, false, 375],
     [375, false, false, true, false, false, 375],
     [755, false, false, true, false, false, 755],
-    [756, false, false, true, false, true, 300],
-    [899, false, false, true, false, true, 405],
+    [756, false, false, true, false, false, 756],
+    [899, false, false, true, false, false, 899],
     [899, false, true, true, false, false, 899],
     [900, true, true, true, false, false, 460],
     [900, true, false, true, false, true, 405],
     // A landscape phone keeps the full-width overlay even with the sidebar open.
     [932, false, true, true, false, false, 932],
-    // Closed drawer + requested track docks exactly like the 899px narrow band.
-    [932, false, false, true, false, true, 419],
+    // Closed drawer on a narrow viewport still overlays: only the wide shell
+    // declares the third column a docked panel needs.
+    [932, false, false, true, false, false, 932],
     [1039, true, true, true, false, false, 460],
     [1040, true, true, true, false, true, 300],
     [1200, true, true, true, false, true, 460],
@@ -762,7 +1005,9 @@ describe('dedicated mobile layout boot', () => {
 
   it('reserves only the resolved native rightbar track', () => {
     expect(MOBILE_LAYOUT_STYLES).toContain('margin-right:0;')
-    expect(MOBILE_LAYOUT_STYLES).toContain('.dshm-shell[data-rightbar-docked=true] .dshm-main{margin-right:var(--dshm-rightbar-width)}')
+    // The docked panel owns a grid column, so the conversation really gives the room
+    // up; a margin on a grid item cannot shrink it inside its track.
+    expect(MOBILE_LAYOUT_STYLES).toContain('.dshm-shell[data-rightbar-docked=true] .dshm-main{margin-right:0}')
     expect(MOBILE_LAYOUT_STYLES).not.toContain('--dsh-sidebar-width')
     expect(MOBILE_LAYOUT_STYLES).not.toContain('data-dsh-sidebar-dragging')
   })
@@ -787,10 +1032,10 @@ describe('dedicated mobile layout boot', () => {
   it('uses the full phone viewport for the right panel without changing wide docking', () => {
     expect(MOBILE_LAYOUT_STYLES).toContain(`.dshm-shell:not([${WIDE_LAYOUT_ATTRIBUTE}="1"]) .dshm-details{width:100%;max-width:100%;box-shadow:none}`)
     expect(MOBILE_LAYOUT_STYLES).toContain(`.dshm-shell:not([${WIDE_LAYOUT_ATTRIBUTE}="1"]) .dshm-details [data-sidebar-right-toggle],.dshm-shell:not([${WIDE_LAYOUT_ATTRIBUTE}="1"]) .dshm-details [data-sidebar-right-mode]{min-width:48px;min-height:48px}`)
-    expect(MOBILE_LAYOUT_STYLES).toContain('.dshm-shell[data-rightbar-docked=true] .dshm-details{position:absolute;width:var(--dshm-rightbar-width)')
+    expect(MOBILE_LAYOUT_STYLES).toContain('.dshm-shell[data-rightbar-docked=true] .dshm-details{position:relative;grid-area:1/3')
     const source = readFileSync(new URL('../src/mobile-layout.ts', import.meta.url), 'utf8')
     expect(source).toContain('const scrimOpen = !rightbarFullWidth && isMobileScrimOpen(')
-    expect(source).toContain("rightbarFullWidth ? { inert: '', 'aria-hidden': true } : {}")
+    expect(source).toContain("rightbarFullWidth ? { inert: 'true', 'aria-hidden': true } : {}")
   })
 
   it('draws a theme-aware docked separator without changing geometry or hit targets', () => {
@@ -803,16 +1048,43 @@ describe('dedicated mobile layout boot', () => {
     expect(MOBILE_LAYOUT_STYLES).toContain('.dshm-shell[data-rightbar-fullscreen=true] .dshm-details{inset:0;width:100vw;max-width:100vw;box-shadow:none}')
     const source = readFileSync(new URL('../src/mobile-layout.ts', import.meta.url), 'utf8')
     expect(source).toContain('const rightbarFullscreen = state.detailsOpen && state.rightbarFullscreen')
-    expect(source).toContain("'data-rightbar-fullscreen': rightbarFullscreen")
     // A fullscreen panel covers the conversation: it must not stay tabbable or
     // need a scrim behind it, exactly like the phone overlay already behaves.
     expect(source).toContain('const rightbarFullWidth = state.detailsOpen && !rightbarDocked && (!wideViewport || rightbarFullscreen)')
   })
 
+  it('passes inert as a non-empty string, the only value both React majors accept', () => {
+    // `inert` is the one attribute here with no single React-safe form:
+    //  - React 18 does not know the attribute, so a boolean falls into its
+    //    "unknown attribute + boolean => remove" path and the panel stays focusable;
+    //  - React 19 knows it as a boolean attribute and treats an empty string as
+    //    false, removing it again.
+    // A non-empty string survives both: React 18 passes it straight to
+    // setAttribute, and React 19 only strips booleans and null.
+    const source = readFileSync(new URL('../src/mobile-layout.ts', import.meta.url), 'utf8')
+    const usages = [...source.matchAll(/inert:\s*([^,}\n]+)/gu)]
+    expect(usages.length).toBeGreaterThanOrEqual(3)
+    for (const [, value] of usages) {
+      expect(value?.trim(), 'inert must be a non-empty string literal').toBe("'true'")
+    }
+  })
+
+  it('writes explicit right-panel marker values and omits inactive fullscreen', () => {
+    // Dock and open styles match string values. The fullscreen marker also serves
+    // presence-based selectors written for the stock AppFrame.
+    const source = readFileSync(new URL('../src/mobile-layout.ts', import.meta.url), 'utf8')
+    const assignments = [...source.matchAll(/['"](data-open|data-rightbar-docked)['"]\s*:\s*([^,\n]+)/gu)]
+    expect(assignments.length).toBeGreaterThanOrEqual(4)
+    for (const [, marker, value] of assignments) {
+      expect(value, `${marker} must be coerced to a string`).toMatch(/\?\s*'true'\s*:\s*'false'$/u)
+    }
+    expect(source).toContain("'data-rightbar-fullscreen': rightbarFullscreen ? 'true' : undefined")
+  })
+
   it('suppresses the fixed whale toggle only while the right modal is open', () => {
     const source = readFileSync(new URL('../src/mobile-layout.ts', import.meta.url), 'utf8')
     expect(source).toContain("'data-right-modal': state.detailsOpen && !rightbarDocked")
-    expect(source).toContain("state.detailsOpen && !rightbarDocked ? { inert: '', 'aria-hidden': true } : {}")
+    expect(source).toContain("state.detailsOpen && !rightbarDocked ? { inert: 'true', 'aria-hidden': true } : {}")
     expect(MOBILE_LAYOUT_STYLES).toContain('.dshm-drawer[data-right-modal=true]{display:none!important}')
   })
 
@@ -821,7 +1093,43 @@ describe('dedicated mobile layout boot', () => {
     expect(MOBILE_LAYOUT_STYLES).toContain(`.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"]{grid-template-columns:auto minmax(0,1fr)}`)
     expect(MOBILE_LAYOUT_STYLES).toContain(`.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-main{grid-area:1/2;z-index:1}`)
     expect(MOBILE_LAYOUT_STYLES).toContain(`.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-drawer{position:static`)
-    expect(MOBILE_LAYOUT_STYLES).toContain(`.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-drawer[data-open=true]{width:340px`)
+    expect(MOBILE_LAYOUT_STYLES).toContain(`.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-drawer[data-open=true]{width:var(--dshm-sidebar-width,340px)`)
+  })
+
+  it('keeps a resting drawer free of transforms so stock fixed panels stay viewport-anchored', () => {
+    // Issue #413: the sidebar's Cordis plugin panel is a stock `position:fixed`
+    // surface whose own comment says fixed positioning exists so the sidebar's
+    // overflow clip cannot cut it. A resting transform on the drawer's child made
+    // that child the containing block for fixed descendants, so the open drawer
+    // clipped the panel and the collapsed drawer left it floating over the page.
+    // The slide must come from a keyframe animation instead, which ends without
+    // leaving a transform behind.
+    const drawerChild = /\.dshm-drawer>\*\{([^}]*)\}/u.exec(MOBILE_LAYOUT_STYLES)?.[1]
+    expect(drawerChild).toBeDefined()
+    expect(drawerChild).not.toContain('transform')
+    expect(MOBILE_LAYOUT_STYLES).toContain(
+      '@keyframes dshm-drawer-slide-open{from{transform:translateX(-6px)}to{transform:translateX(0)}}',
+    )
+    expect(MOBILE_LAYOUT_STYLES).toContain(
+      '@keyframes dshm-drawer-slide-closed{from{transform:translateX(0)}to{transform:translateX(-6px)}}',
+    )
+    // A stock fixed surface inside the sidebar gets phone containment: viewport
+    // width instead of the 420px desktop box, above our drawer/details layers but
+    // below the stock floating slot layer (300), with a scrollable height cap.
+    const selector = `.dshm-shell:not([${WIDE_LAYOUT_ATTRIBUTE}="1"]) [data-cordis-panel]`
+    const start = MOBILE_LAYOUT_STYLES.indexOf(selector)
+    expect(start).toBeGreaterThan(-1)
+    const rule = MOBILE_LAYOUT_STYLES.slice(start, MOBILE_LAYOUT_STYLES.indexOf('}', start))
+    expect(rule).toContain('position:fixed!important')
+    expect(rule).toContain('inset:auto 8px max(8px,env(safe-area-inset-bottom)) 8px!important')
+    expect(rule).toContain('max-width:min(420px,calc(100vw - 16px))!important')
+    expect(rule).toContain('max-height:min(60vh,calc(100dvh - 96px))!important')
+    expect(rule).toContain('overflow-y:auto!important')
+    const zIndex = Number(/z-index:(\d+)/u.exec(rule)?.[1])
+    expect(zIndex).toBeGreaterThan(80)
+    expect(zIndex).toBeLessThan(300)
+    // Reduced motion keeps the resting state transform-free by dropping the slide.
+    expect(MOBILE_LAYOUT_STYLES).toContain('.dshm-drawer>*{animation:none!important}')
   })
 
   it('lets the wide conversation column outrank the static rail without passing the scrim', () => {
@@ -893,7 +1201,11 @@ describe('dedicated mobile layout boot', () => {
 
   it('projects the current session title into the browser tab like the stock layout', () => {
     const source = readFileSync(new URL('../src/mobile-layout.ts', import.meta.url), 'utf8')
-    expect(source).toContain('session.byId[session.current]?.title')
+    // The stock layout reads the main-view owner, not the field DSH removed in
+    // 0.1.6-alpha.2, so the title follows the Session the user is looking at.
+    expect(source).toContain('const id = selectMainViewSessionId(session)')
+    expect(source).toContain('session.byId[id]?.title')
+    expect(source).not.toContain('session.byId[session.current]?.title')
     expect(source).toContain('document.title = `${sessionTitle} — ${productTitle}`')
     expect(source).toContain('return () => { document.title = productTitle }')
   })
@@ -1325,9 +1637,7 @@ function exclusionIndex(extra: BootEntry[] = [], separate: string[] = []): strin
 }
 
 function parsedBoot(html: string): { rev: string; entries: BootEntry[]; batches: { phase: string; url: string; entries: string[] }[] } {
-  const text = /globalThis\["__DSH_BOOT__"\] = (\{.*\});<\/script>/u.exec(html)?.[1]
-  if (text === undefined) throw new Error('missing boot graph')
-  return JSON.parse(text) as { rev: string; entries: BootEntry[]; batches: { phase: string; url: string; entries: string[] }[] }
+  return JSON.parse(extractBootManifestJson(html)) as { rev: string; entries: BootEntry[]; batches: { phase: string; url: string; entries: string[] }[] }
 }
 
 describe('optional mobile client module exclusion', () => {
@@ -1598,16 +1908,18 @@ it('keeps plugin panel controls tappable on coarse pointers, with an opt-out', (
 })
 
 it('excludes plugin card open-buttons from the touch floor; their overlay owns the hit area', () => {
-  // DSH renders each plugin card's title as a `cardTitle cardOpen` button whose
-  // ::after overlay already covers the whole card, so the 44px floor only
-  // inflated the title box and pushed the description away from it.
-  // Fragment scope (DSH 0.2.x): `_cardOpen` exists only in the plugin-manager;
-  // `_cardTitle` also lands on plan-preview / onboarding `<span>`s and a
-  // plugin-inventory `<strong>`, which are not buttons, so the floor's
-  // `:is(button,[role="button"],select,input…)` never matched them anyway.
+  // DSH renders a plugin card's title as a button whose ::after overlay already
+  // covers the whole card, so the 44px floor only inflates the title box and pushes
+  // the description away from it. `cardOpen` is that button's identity: the plugin
+  // manager renders `cardTitle cardOpen`, but the marketplace card renders `cardOpen`
+  // alone, so requiring both classes exempted only half of them. `cardTitle` on its
+  // own lands on `<span>`s and a `<strong>`, which the floor never matched anyway.
   expect(MOBILE_LAYOUT_STYLES).toContain(
-    ':not([role="switch"],[role="checkbox"],[role="radio"],[role="slider"],button[class*="_cardTitle"][class*="_cardOpen"],[data-dsh-adapt="off"],[data-dsh-adapt="off"] *)'
+    ':not([role="switch"],[role="checkbox"],[role="radio"],[role="slider"],button[class*="_cardOpen"],[data-dsh-adapt="off"],[data-dsh-adapt="off"] *)'
   )
+  // The two-class spelling exempted only the plugin manager; the marketplace card
+  // renders `cardOpen` alone, so half of what this rule describes stayed inflated.
+  expect(MOBILE_LAYOUT_STYLES).not.toContain('button[class*="_cardTitle"][class*="_cardOpen"]')
 })
 
 it('drops the conversation rail inset from headers inside an open plugin panel', () => {

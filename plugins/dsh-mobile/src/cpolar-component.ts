@@ -11,7 +11,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { downloadPinnedArtifact } from './component-download.js'
+import { downloadPinnedArtifact, COMPONENT_TOTAL_BUDGET_MS } from './component-download.js'
 import { restrictPrivateFile } from './private-file.js'
 import { cpolarWindowsExtractionStep, cpolarWindowsSystemTool, extractWindowsMsiArchive, extractWindowsMsiBinary } from './windows-msi-extract.js'
 import { assertManagedParents, ensureManagedDirectory, removeManagedPaths, removeManagedTree, renameManagedPath, writeManagedPrivateFile } from './managed-files.js'
@@ -31,6 +31,8 @@ interface CpolarArtifact {
   readonly archiveKind: 'msi-zip' | 'tar.gz'
 }
 
+/** How long the stream may deliver nothing before the attempt is abandoned. */
+const IDLE_TIMEOUT_MS = 120_000
 const CPOLAR_VERSION = '3.3.18'
 
 const releases = [
@@ -60,6 +62,30 @@ const releases = [
   },
   {
     version: CPOLAR_VERSION,
+    platform: 'darwin',
+    arch: 'x64',
+    downloadUrl: `https://www.cpolar.com/static/downloads/releases/${CPOLAR_VERSION}/cpolar-stable-darwin-amd64.tar.gz`,
+    downloadBytes: 7_520_764,
+    downloadSha256: '66b4f20558de0de6fe9c2c9c0495aecb71dcbbf73ed830021a3adc0a89120b0c',
+    executableName: 'cpolar',
+    executableBytes: 19_379_664,
+    executableSha256: '64889b816d82b98953d88bcce4e9056791d291ca7b07db819f4c5f1ee3f9a32d',
+    archiveKind: 'tar.gz',
+  },
+  {
+    version: CPOLAR_VERSION,
+    platform: 'darwin',
+    arch: 'arm64',
+    downloadUrl: `https://www.cpolar.com/static/downloads/releases/${CPOLAR_VERSION}/cpolar-stable-darwin-arm64.tar.gz`,
+    downloadBytes: 7_224_329,
+    downloadSha256: '08a5f5e708b01576efa453419d0844cbe7fd8ffd4cd9d515edc654defffd19b9',
+    executableName: 'cpolar',
+    executableBytes: 19_764_592,
+    executableSha256: '77bb1442b74840e071fd9ac66436a47869ef9b385216a075687f5d5cac6d41d3',
+    archiveKind: 'tar.gz',
+  },
+  {
+    version: CPOLAR_VERSION,
     platform: 'linux',
     arch: 'arm64',
     downloadUrl: `https://www.cpolar.com/static/downloads/releases/${CPOLAR_VERSION}/cpolar-stable-linux-arm64.tar.gz`,
@@ -85,7 +111,7 @@ export const CPOLAR_COMPONENT_RELEASES: Readonly<Record<string, CpolarArtifact>>
 export const CPOLAR_COMPONENT_RELEASE = CPOLAR_COMPONENT_RELEASES['win32-x64'] as CpolarArtifact
 
 const DOWNLOAD_PAGE = 'https://www.cpolar.com/download'
-const SIGNUP_URL = 'https://dashboard.cpolar.com/signup'
+const SIGNUP_URL = 'https://i.cpolar.com/m/6WmV'
 const DASHBOARD_URL = 'https://dashboard.cpolar.com/auth'
 const TERMS_URL = 'https://www.cpolar.com/tos'
 
@@ -106,11 +132,23 @@ export interface CpolarComponentStatus {
   readonly errorCode?: string
 }
 
+/** What a caller may add to an install. */
+export interface CpolarInstallOptions {
+  /** Aborting this stops the install, as closing the panel used to by accident. */
+  readonly signal?: AbortSignal
+  /** Reports bytes received so far, for a progress indicator. */
+  readonly onProgress?: (received: number, total: number, attempt?: number) => void
+}
+
 interface CpolarComponentManagerOptions {
   readonly stateDirectory: string
   readonly platform?: NodeJS.Platform
   readonly arch?: string
-  readonly fetchArtifact?: (url: string, signal: AbortSignal) => Promise<Uint8Array>
+  readonly fetchArtifact?: (
+    url: string,
+    signal: AbortSignal,
+    onProgress?: (received: number, total: number, attempt?: number) => void,
+  ) => Promise<Uint8Array>
   readonly extractArtifact?: (archive: string, destination: string) => Promise<void>
 }
 
@@ -259,12 +297,17 @@ async function defaultFetchArtifact(
   url: string,
   signal: AbortSignal,
   expectedBytes: number,
+  onProgress?: (received: number, total: number, attempt?: number) => void,
 ): Promise<Uint8Array> {
   return downloadPinnedArtifact({
     url,
     expectedBytes,
     errorPrefix: 'cpolar',
+    idleTimeoutMs: IDLE_TIMEOUT_MS,
     signal,
+    // Spread: the option is a function, so an explicit undefined is a different
+    // type under exactOptionalPropertyTypes.
+    ...(onProgress === undefined ? {} : { onProgress }),
   })
 }
 
@@ -314,7 +357,11 @@ export class CpolarComponentManager {
   private readonly platform: NodeJS.Platform
   private readonly arch: string
   private readonly release: CpolarArtifact | undefined
-  private readonly fetchArtifact: (url: string, signal: AbortSignal) => Promise<Uint8Array>
+  private readonly fetchArtifact: (
+    url: string,
+    signal: AbortSignal,
+    onProgress?: (received: number, total: number, attempt?: number) => void,
+  ) => Promise<Uint8Array>
   private readonly extractArtifact: (archive: string, destination: string) => Promise<void>
   private installed = false
   private configured = false
@@ -340,7 +387,8 @@ export class CpolarComponentManager {
     }
     const release = this.release
     this.fetchArtifact = options.fetchArtifact
-      ?? ((url, signal) => defaultFetchArtifact(url, signal, release?.downloadBytes ?? 0))
+      ?? ((url: string, signal: AbortSignal, onProgress?: (received: number, total: number) => void) =>
+        defaultFetchArtifact(url, signal, release?.downloadBytes ?? 0, onProgress))
     this.extractArtifact = options.extractArtifact
       ?? ((archive, destination) => {
         if (release === undefined) throw new Error('cpolar_component_unsupported')
@@ -394,7 +442,7 @@ export class CpolarComponentManager {
   }
 
   /** Download and verify cpolar, reading archive data without running installer actions. */
-  install(): Promise<CpolarComponentStatus> {
+  install(options: CpolarInstallOptions = {}): Promise<CpolarComponentStatus> {
     return this.enqueue(async () => {
       const release = this.release
       if (release === undefined) throw new Error('cpolar_component_unsupported')
@@ -406,15 +454,34 @@ export class CpolarComponentManager {
       let installFailed = false
       try {
         const controller = new AbortController()
-        const timeout = setTimeout(() => { controller.abort() }, 120_000)
+        const timeout = setTimeout(() => { controller.abort() }, COMPONENT_TOTAL_BUDGET_MS)
         timeout.unref()
+        // A caller that asked to stop should read as stopped, not as a timeout.
+        let stoppedByCaller = false
+        // A named handler: addEventListener returns void, so there is no handle
+        // to keep and the removal below has to name it.
+        const stop = (): void => {
+          stoppedByCaller = true
+          controller.abort()
+        }
+        options.signal?.addEventListener('abort', stop)
+        // A signal aborted before this point never fires a listener added now.
+        if (options.signal?.aborted === true) stop()
         let bytes: Uint8Array
         try {
-          bytes = await installStep('cpolar_download_failed', () => this.fetchArtifact(release.downloadUrl, controller.signal))
+          bytes = await installStep('cpolar_download_failed', () => this.fetchArtifact(
+            release.downloadUrl,
+            controller.signal,
+            options.onProgress,
+          ))
         } catch (error) {
+          if (stoppedByCaller) throw new Error('cpolar_download_cancelled', { cause: error })
           if (controller.signal.aborted) throw new Error('cpolar_download_timeout', { cause: error })
           throw error
-        } finally { clearTimeout(timeout) }
+        } finally {
+          clearTimeout(timeout)
+          options.signal?.removeEventListener('abort', stop)
+        }
         const digest = createHash('sha256').update(bytes).digest('hex')
         if (digest !== release.downloadSha256) throw new Error('cpolar_download_hash_mismatch')
         const archive = join(staging, release.archiveKind === 'tar.gz' ? 'cpolar.tar.gz' : 'cpolar.zip')

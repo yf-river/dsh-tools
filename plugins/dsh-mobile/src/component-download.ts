@@ -24,6 +24,21 @@ export interface PinnedDownloadRequest {
   readonly signal: AbortSignal
   /** Hosts a single redirect hop may target; defaults to the GitHub release asset hosts. */
   readonly redirectHosts?: readonly string[]
+  /**
+   * Reports how much has arrived, for a progress indicator.
+   *
+   * Called after every chunk rather than on a timer: the transfer is the longest
+   * part of an install, and a page that cannot show it looks hung.
+   */
+  readonly onProgress?: (received: number, total: number, attempt?: number) => void
+  /**
+   * How long the stream may deliver nothing before the attempt is abandoned.
+   *
+   * A fixed total budget turns a slow link into a failure; what actually needs
+   * detecting is a transfer that has stopped. Omit to keep the attempt bounded
+   * only by `signal`.
+   */
+  readonly idleTimeoutMs?: number
 }
 
 /** Release an unused body without replacing a download or validation failure. */
@@ -53,6 +68,25 @@ async function followValidatedRedirect(response: Response, request: PinnedDownlo
   return fetch(target, { redirect: 'error', signal: request.signal })
 }
 
+/**
+ * How long a transfer may deliver nothing before the attempt is abandoned.
+ *
+ * Silence, not total time: every received chunk re-arms the deadline, so a slow link that
+ * keeps delivering is never failed for being slow. Component managers pass this rather than
+ * a total budget for that reason.
+ */
+export const COMPONENT_IDLE_TIMEOUT_MS = 120_000
+
+/**
+ * The ceiling on one install, as a backstop only.
+ *
+ * The idle deadline is what decides that a transfer has stopped. This exists so a path that
+ * never settles cannot hold the install queue forever, and it is deliberately far above any
+ * real transfer: as a judgement of speed it failed 55 MB and 83 MB downloads that were
+ * simply slow, which is what the reported timeouts were.
+ */
+export const COMPONENT_TOTAL_BUDGET_MS = 4 * 60 * 60 * 1000
+
 /** Attempts per install. A 55 MB transfer through a TUN proxy can reset mid-stream: the first
  * real run in the development environment failed after 1.5 MB and succeeded on the next attempt,
  * which is exactly the confusing "nothing happened" the user saw. */
@@ -71,12 +105,88 @@ function delay(ms: number): Promise<void> {
   return new Promise(resolve => { setTimeout(resolve, ms) })
 }
 
-async function attemptDownload(request: PinnedDownloadRequest): Promise<Uint8Array> {
-  const first = await fetch(request.url, { redirect: 'manual', signal: request.signal })
+async function attemptDownload(request: PinnedDownloadRequest, attempt: number): Promise<Uint8Array> {
+  // A pending read never settles when the peer goes silent, so the idle deadline
+  // has to tear the request down rather than cancel the reader. This controller
+  // carries both the caller's cancellation and that deadline.
+  const transfer = new AbortController()
+  // The caller's reason is the fact: a component closing under a download says
+  // `*_component_closed`, while a deadline says nothing. Dropping it here made the two
+  // indistinguishable to the catch that has to name the failure.
+  const forwardAbort = (): void => { transfer.abort(request.signal.reason) }
+  request.signal.addEventListener('abort', forwardAbort)
+  try {
+    return await transferWithIdleDeadline(request, attempt, transfer)
+  } finally {
+    request.signal.removeEventListener('abort', forwardAbort)
+  }
+}
+
+/**
+ * Wait for `pending`, but abandon it when the idle window passes with nothing happening.
+ *
+ * `onTimeout` is deliberately not just "abort": aborting settles the request, not this
+ * wait, and a caller that raced only against abort would see the timer win while the
+ * request's rejection went nowhere.
+ *
+ * @param pending - the request to wait for; it must honour the transfer signal.
+ * @param prefix - the component's error-code prefix, for the stable timeout code.
+ */
+async function withinIdleWindow<T>(
+  pending: Promise<T>,
+  request: PinnedDownloadRequest,
+  transfer: AbortController,
+  prefix: string,
+): Promise<T> {
+  // Even a losing request must not surface as an unhandled rejection.
+  const settled = pending.catch((error: unknown) => {
+    throw error
+  })
+  const window = request.idleTimeoutMs
+  if (window === undefined) return await settled
+  let timer: NodeJS.Timeout | undefined
+  const stall = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      transfer.abort()
+      reject(new Error(`${prefix}_download_timeout`))
+    }, window)
+    timer.unref()
+  })
+  try {
+    return await Promise.race([settled, stall])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+    // If the stall won, the request is still in flight; attaching a handler keeps its
+    // rejection from being reported as unhandled.
+    void settled.catch(() => {})
+  }
+}
+
+async function transferWithIdleDeadline(
+  request: PinnedDownloadRequest,
+  attempt: number,
+  transfer: AbortController,
+): Promise<Uint8Array> {
+  const first = await withinIdleWindow(
+    fetch(request.url, { redirect: 'manual', signal: transfer.signal }),
+    request,
+    transfer,
+    request.errorPrefix,
+  )
   const redirected = first.status >= 300 && first.status < 400
-  const response = redirected ? await followValidatedRedirect(first, request) : first
+  // The redirect hop is a second request with the same exposure: a host that accepts the
+  // connection and then says nothing leaves this one waiting just as long.
+  const response = redirected
+    ? await withinIdleWindow(
+      followValidatedRedirect(first, { ...request, signal: transfer.signal }),
+      request,
+      transfer,
+      request.errorPrefix,
+    )
+    : first
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let ended = false
+  let idleTimer: NodeJS.Timeout | undefined
   try {
     if (!response.ok) throw new Error(`${request.errorPrefix}_download_http_${String(response.status)}`)
     const contentLength = response.headers.get('content-length')
@@ -87,18 +197,41 @@ async function attemptDownload(request: PinnedDownloadRequest): Promise<Uint8Arr
     const bytes = new Uint8Array(request.expectedBytes)
     reader = response.body.getReader()
     let received = 0
+    // Silence, not total time: every chunk re-arms this, so a slow link that keeps
+    // delivering is not failed for being slow.
+    let rejectIdle: ((error: Error) => void) | undefined
+    const armIdle = (reject: (error: Error) => void): void => {
+      const window = request.idleTimeoutMs
+      if (window === undefined) return
+      if (idleTimer !== undefined) clearTimeout(idleTimer)
+      // The read is raced against this rejection below: aborting the transfer alone
+      // does not settle a read whose peer stopped writing.
+      rejectIdle = reject
+      idleTimer = setTimeout(() => {
+        transfer.abort()
+        reject(new Error(`${request.errorPrefix}_download_timeout`))
+      }, window)
+      idleTimer.unref()
+    }
     while (true) {
-      const chunk = await reader.read()
+      // A fresh deadline per read: each chunk that arrives cancels the previous
+      // timer and re-arms it, so the bound is on silence, not total time.
+      const idle = new Promise<never>((_resolve, reject) => { armIdle(reject) })
+      const chunk = request.idleTimeoutMs === undefined
+        ? await reader.read()
+        : await Promise.race([reader.read(), idle])
       if (chunk.done) { ended = true; break }
       if (chunk.value.byteLength > bytes.byteLength - received) {
         throw new Error(`${request.errorPrefix}_download_size_mismatch`)
       }
       bytes.set(chunk.value, received)
       received += chunk.value.byteLength
+      request.onProgress?.(received, request.expectedBytes, attempt)
     }
     if (received !== request.expectedBytes) throw new Error(`${request.errorPrefix}_download_size_mismatch`)
     return bytes
   } finally {
+    if (idleTimer !== undefined) clearTimeout(idleTimer)
     if (reader === undefined) await discardBody(response.body)
     else {
       try { if (!ended) await discardBody(reader) } finally { reader.releaseLock() }
@@ -117,7 +250,7 @@ export async function downloadPinnedArtifact(request: PinnedDownloadRequest): Pr
   let lastError: unknown
   for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
     try {
-      return await attemptDownload(request)
+      return await attemptDownload(request, attempt)
     } catch (error) {
       lastError = error
       if (attempt === DOWNLOAD_ATTEMPTS || !isRetryable(error)) throw error

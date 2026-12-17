@@ -21,7 +21,7 @@ export function shouldNudgeReconnect(visibility: string, connection: MobileConne
   return visibility === 'visible' && connection !== 'connected'
 }
 
-/** A persistent, known disconnection can request one native renewal. */
+/** A persistent, known disconnection can request native renewal. */
 export function shouldRenewSession(connection: MobileConnectionState, downForMs: number): boolean {
   return isDisconnected(connection) && downForMs >= 5000
 }
@@ -58,14 +58,20 @@ interface RecoveryPage extends EventTarget {
   readonly __DSH_MOBILE_NATIVE__?: MobileRecoveryBridge
 }
 
+const TRANSIENT_RENEWAL_BACKOFF_MS = 2_000
+// DSH owns transport backoff. Repeated foreground signals must not keep resetting it.
+const RESUME_NUDGE_COOLDOWN_MS = 2_000
+
 /**
- * Own resume nudges and one native renewal per continuous disconnection.
+ * Own resume nudges and native renewal, with one follow-up after a transient
+ * native failure during a continuous disconnection.
  * @param getConnection - Resolve the current service to reject a replaced owner.
  * @param page - The document's window and advertised native adapter.
  * @param document - The mounted document; page replacement withdraws its work.
  * @param onRejected - receives the rejection signal, so a caller that observes a
  * 401 can ask this same owner for one renewal instead of starting its own.
  * @param onRenewed - refresh read-only customization after confirmed Cookie installation.
+ * @param onReconnected - revalidate customization after a visible transport recovery.
  * @returns An awaited disposer, or nothing when no public connection is present.
  */
 export function installMobileConnectionRecovery(
@@ -74,6 +80,7 @@ export function installMobileConnectionRecovery(
   document: Document,
   onRejected?: (rejected: (status: number) => void, retry: () => boolean) => void,
   onRenewed?: () => void,
+  onReconnected?: () => void,
 ): (() => Promise<void>) | undefined {
   const connection = getConnection()
   const state = connection?.state
@@ -82,8 +89,11 @@ export function installMobileConnectionRecovery(
   let disposed = false
   let generation = 0
   let currentState = state.getSnapshot()
+  let hasConnected = currentState === 'connected'
+  let reconnectRequestedAt: number | undefined
   let downSince = isDisconnected(currentState) ? Date.now() : undefined
   let attempted = false
+  let retryAfter: number | undefined
   let credentialsRejected = false
   // A rejected gateway request is the only signal that arrives when the live
   // transport still reports `connected` but the Session is gone (issue #298).
@@ -97,10 +107,19 @@ export function installMobileConnectionRecovery(
     && page.location.origin === origin && getConnection() === connection && connection.state === state
   const cancelPending = (): void => {
     generation += 1
+    retryAfter = undefined
     pendingAbort?.abort(new DOMException('mobile recovery owner ended', 'AbortError'))
   }
   const updateState = (): void => {
     const next = state.getSnapshot()
+    // A released Connection loop can report undefined before its replacement
+    // connects. Revalidate after that gap without treating it as an auth outage.
+    const reconnected = next === 'connected' && currentState !== 'connected'
+      && (hasConnected || isDisconnected(currentState))
+    if (next === 'connected') {
+      hasConnected = true
+      reconnectRequestedAt = undefined
+    }
     if (!isDisconnected(next)) {
       downSince = undefined
       // A transport that *became* connected again clears the rejection evidence,
@@ -119,6 +138,7 @@ export function installMobileConnectionRecovery(
       attempted = false
     }
     currentState = next
+    if (reconnected && document.visibilityState === 'visible' && current()) onReconnected?.()
   }
   const updateBridge = (): void => {
     const next = page.__DSH_MOBILE_NATIVE__
@@ -127,7 +147,7 @@ export function installMobileConnectionRecovery(
     bridge = next
     attempted = false
   }
-  const renew = (): boolean => {
+  const renew = (manual = false): boolean => {
     if (!current()) { void dispose(); return false }
     updateState()
     updateBridge()
@@ -140,9 +160,15 @@ export function installMobileConnectionRecovery(
     //
     const downLongEnough = downSince !== undefined && shouldRenewSession(currentState, now - downSince)
     const rejectionPending = rejectedSince !== undefined
-    if (document.visibilityState !== 'visible' || adapter === undefined || pending !== undefined || attempted || credentialsRejected
-      || (!downLongEnough && !rejectionPending)) return false
+    // The existing interval (or foreground event) can spend this one follow-up
+    // only while the same transport is still down, never for an auth-only failure.
+    const followUpDue = downLongEnough && retryAfter !== undefined && now >= retryAfter
+    if (document.visibilityState !== 'visible' || adapter === undefined || pending !== undefined || credentialsRejected
+      || (attempted && !manual && !followUpDue) || (!downLongEnough && !rejectionPending)) return false
+    const isFollowUp = !manual && attempted
+    const canScheduleFollowUp = !manual && !attempted && downLongEnough
     attempted = true
+    retryAfter = undefined
     const owner = generation
     const abort = new AbortController()
     pendingAbort = abort
@@ -151,19 +177,37 @@ export function installMobileConnectionRecovery(
     // precisely the one where the transport still looks connected.
     const owns = (): boolean => current() && !abort.signal.aborted && generation === owner
       && page.__DSH_MOBILE_NATIVE__ === adapter
+    let invokingRenewal = false
     const task = Promise.resolve().then(async () => {
       if (!owns()) return
       const capabilities = await adapter.capabilities()
       if (!owns() || !capabilities.includes('auth.renew')) return
+      if (isFollowUp) {
+        if (!isDisconnected(state.getSnapshot())) return
+        if (document.visibilityState !== 'visible') {
+          // Capability discovery can finish after the page went to the background.
+          retryAfter = now
+          return
+        }
+      }
+      invokingRenewal = true
       const result = await adapter.invoke('auth.renew', {}, { signal: abort.signal })
+      invokingRenewal = false
       if (!owns() || typeof result !== 'object' || result === null
         || !('renewed' in result) || result.renewed !== true) return
       rejectedSince = undefined
+      // Always use the fresh cookie, but don't let the next foreground
+      // notification immediately abort this connection generation.
+      reconnectRequestedAt = Date.now()
       connection.reconnect?.()
       if (current()) onRenewed?.()
     }).catch((error: unknown) => {
       if (!owns() || typeof error !== 'object' || error === null || !('code' in error)) return
-      credentialsRejected = error.code === 'device_revoked' || error.code === 'device_expired' || error.code === 'authentication_failed'
+      const code = error.code
+      credentialsRejected = code === 'device_revoked' || code === 'device_expired' || code === 'authentication_failed'
+      if (invokingRenewal && canScheduleFollowUp && code === 'transient' && isDisconnected(state.getSnapshot())) {
+        retryAfter = Date.now() + TRANSIENT_RENEWAL_BACKOFF_MS
+      }
     }).finally(() => {
       if (pending !== task) return
       pending = undefined
@@ -178,8 +222,7 @@ export function installMobileConnectionRecovery(
     updateBridge()
     if (!current() || pending !== undefined || credentialsRejected || bridge === undefined
       || (rejectedSince === undefined && downSince === undefined)) return false
-    attempted = false
-    return renew()
+    return renew(true)
   }
   /**
    * Record a rejected authenticated request and try the same single renewal.
@@ -204,7 +247,12 @@ export function installMobileConnectionRecovery(
     if (!current()) { void dispose(); return }
     updateState()
     updateBridge()
-    if (shouldNudgeReconnect(document.visibilityState, currentState)) connection.reconnect?.()
+    const now = Date.now()
+    if (shouldNudgeReconnect(document.visibilityState, currentState)
+      && (reconnectRequestedAt === undefined || now < reconnectRequestedAt || now - reconnectRequestedAt >= RESUME_NUDGE_COOLDOWN_MS)) {
+      reconnectRequestedAt = now
+      connection.reconnect?.()
+    }
     renew()
   }
   const stopState = state.subscribe(updateState)

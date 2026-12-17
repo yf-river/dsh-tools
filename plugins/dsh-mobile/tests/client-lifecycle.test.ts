@@ -67,6 +67,7 @@ class BackNode extends EventTarget {
   parentElement: BackNode | null = null
   readonly children: BackNode[] = []
   readonly attributes = new Map<string, string>()
+  readonly classList = new Set<string>()
   readonly dataset: Record<string, string> = {}
   clicks = 0
   onClick?: () => void
@@ -127,6 +128,9 @@ class BackDocument extends EventTarget {
     if (selector.includes('dsh-mobile-composer-model-trigger')) {
       return all.filter(node => node.getAttribute('data-dsh-mobile-composer-model-trigger') !== null
         && node.getAttribute('aria-expanded') === 'true')
+    }
+    if (selector.includes('dsh-mobile-viewer-file-menu')) {
+      return all.filter(node => node.tagName === 'DIALOG' && node.classList.has('dsh-mobile-viewer-file-menu') && node.getAttribute('open') !== null)
     }
     return all.filter(node => (node.getAttribute('role') === 'dialog' && node.getAttribute('aria-modal') === 'true')
       || node.getAttribute('role') === 'menu'
@@ -600,6 +604,30 @@ describe('mobile native Back before layout navigation', () => {
     } finally { stop(); view.removeEventListener('dsh-mobile:native-back', later, true) }
   })
 
+  it('routes Back to an open viewer file menu before later layout listeners', () => {
+    const view = new BackWindow()
+    const page = new BackDocument()
+    const dialog = new BackNode('DIALOG')
+    dialog.classList.add('dsh-mobile-viewer-file-menu')
+    dialog.setAttribute('open', '')
+    page.body.append(dialog)
+    const cancelled = vi.fn((event: Event) => { event.preventDefault(); dialog.remove() })
+    dialog.addEventListener('cancel', cancelled)
+    const blocked = vi.fn()
+    const stop = installMobileNativeBack(view as never, page as never, blocked)
+    const layoutBack = vi.fn()
+    view.addEventListener('dsh-mobile:native-back', layoutBack)
+    const event = backEvent()
+    try {
+      view.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+      expect(cancelled).toHaveBeenCalledOnce()
+      expect(dialog.isConnected).toBe(false)
+      expect(layoutBack).not.toHaveBeenCalled()
+      expect(blocked).not.toHaveBeenCalled()
+    } finally { stop(); view.removeEventListener('dsh-mobile:native-back', layoutBack) }
+  })
+
   it('closes only visible page and overlay surfaces in visual order', () => {
     const view = new BackWindow()
     const page = new BackDocument()
@@ -898,6 +926,9 @@ describe('mobile-control localization', () => {
   it('uses raw Host controller codes to render specific actions in every locale', async () => {
     const failures = [
       { provider: 'tailscale', code: 'funnel_permission_required', key: 'funnelPermission' },
+      // A bound listener without an issued certificate is its own failure: the panel
+      // must not claim readiness, and the action has to name the certificate.
+      { provider: 'tailscale', code: 'funnel_certificate_failed', key: 'funnelCertificate' },
       { provider: 'frp', code: 'frp_component_missing', key: 'frpMissing' },
       { provider: 'tailscale', code: 'sidecar_exited', key: 'controlChannelFailed' },
     ] as const
@@ -1112,15 +1143,17 @@ describe('mobile-control localization', () => {
   it('follows the DSH document language before the browser fallback', () => {
     expect(selectMobileControlLocale('it-IT', ['en-US'])).toBe('it')
     expect(selectMobileControlLocale('', ['zh-Hant', 'en-US'])).toBe('zh')
-    expect(selectMobileControlLocale('de-DE', ['fr-FR'])).toBe('en')
+    // `de` and `fr` are supported now; use languages that genuinely are not.
+    expect(selectMobileControlLocale('nl-NL', ['sv-SE'])).toBe('en')
     expect(selectMobileControlLocale('en-US', ['it-IT'])).toBe('en')
     expect(selectMobileControlLocale('zh-CN', ['it-IT'])).toBe('zh')
   })
 
-  it('keeps Italian, English, and Chinese catalogs in parity including v0.3 diagnostics', () => {
+  it('keeps every catalog in parity including v0.3 diagnostics', () => {
     const englishKeys = Object.keys(MOBILE_CONTROL_MESSAGES.en).sort()
-    expect(Object.keys(MOBILE_CONTROL_MESSAGES.it).sort()).toEqual(englishKeys)
-    expect(Object.keys(MOBILE_CONTROL_MESSAGES.zh).sort()).toEqual(englishKeys)
+    for (const locale of ['it', 'zh', 'ja', 'ko', 'es', 'fr', 'de'] as const) {
+      expect(Object.keys(MOBILE_CONTROL_MESSAGES[locale]).sort()).toEqual(englishKeys)
+    }
     expect(MOBILE_CONTROL_MESSAGES.it).toMatchObject({
       mobileAccess: 'Accesso mobile',
       diagnostics: 'Diagnostica',
@@ -1240,7 +1273,15 @@ describe('mobile-control localization', () => {
     // available in CI, so the set the plugin may use is recorded here: adding a token is
     // then a deliberate edit rather than a silent typo.
     const allowed = new Set([
-      '--dsw-radius-panel', '--dsw-font-family',
+      // The footer seat uses the host's 12px control radius (sidebar rail controls,
+      // settings entry) so the seat and its neighbours share one corner.
+      '--dsw-radius-md', '--dsw-radius-panel', '--dsw-font-family',
+      // Modal backdrop + panel elevation (ui-theme design-platform.css, Modal.module.css):
+      // the centered panel reuses the host's settings-style scrim and prominent shadow.
+      '--dsw-alias-bg-mask-1', '--dsw-mask-blur', '--dsw-elevation-prominent',
+      // Host focus ring colour chain (ui-theme/src/styles/focus.css): defined only
+      // when the input modality is not pointer; the fallback names the business colour.
+      '--dsw-focus-ring-color',
       '--dsw-font-markdown-base', '--dsw-font-markdown-code-block',
       '--dsw-alias-bg-base', '--dsw-alias-bg-layer-1', '--dsw-alias-bg-layer-2', '--dsw-alias-bg-layer-3',
       '--dsw-alias-bg-module-platform',

@@ -1,3 +1,6 @@
+import { viewerMenu, type ViewerServices } from './mobile-viewer-file-menu.js'
+import { bindViewerNativeHandoff, type ViewerNativeBridge } from './mobile-viewer-native-share.js'
+import { bindViewerNativeSave, type ViewerNativeSaveBridge } from './mobile-viewer-native-save.js'
 /**
  * Viewport below which the injected chrome becomes an overlay drawer: the
  * sidebar slides in as a sheet, the right panel as a drawer, and the scrim dims
@@ -7,14 +10,22 @@
  */
 import { installTaskCompletionWatcher, type TaskNotifyKind } from './task-notify.js'
 import { MOBILE_COMPOSER_TOOLBAR_STYLES } from './mobile-composer-toolbar.js'
+import { MOBILE_STATS_DISCLOSURE_STYLES } from './mobile-stats-disclosure.js'
 import { pickBrowserFiles } from './browser-file-picker.js'
 import { installMobileSidebarScrollMemory } from './mobile-sidebar-scroll.js'
 import { WIDE_LAYOUT_ATTRIBUTE } from './mobile-layout-attributes.js'
+import { installMobilePathCopy, PATH_COPY_TOUCH_QUERY } from './mobile-path-copy.js'
 
-export const NATIVE_MOBILE_OVERLAY_QUERY = '(max-width:720px)'
+export const NATIVE_MOBILE_OVERLAY_QUERY = '(max-width:768px)'
 
 /** Mobile feature and compatibility rules applied to DSH React surfaces. */
 export const NATIVE_MOBILE_STYLES = `
+.dsh-mobile-viewer-file-menu { --dsh-mobile-menu-safe-top:env(safe-area-inset-top,0px); --dsh-mobile-menu-safe-right:env(safe-area-inset-right,0px); --dsh-mobile-menu-safe-bottom:env(safe-area-inset-bottom,0px); --dsh-mobile-menu-safe-left:env(safe-area-inset-left,0px); position:fixed; inset:auto; margin:0; box-sizing:border-box; max-width:none; overflow:auto; padding:.5em; border:1px solid var(--dsw-alias-border-l2,GrayText); border-radius:12px; color:var(--dsw-alias-label-primary,CanvasText); background:var(--dsw-alias-bg-base,Canvas); }
+.dsh-mobile-viewer-file-menu::backdrop { background:transparent; }
+.dsh-mobile-viewer-file-menu > div { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; overflow-wrap:anywhere; }
+.dsh-mobile-viewer-file-menu button { min-width:44px; min-height:44px; padding:.4em .8em; font:inherit; color:inherit; overflow-wrap:anywhere; }
+.dsh-mobile-viewer-file-menu [role=status]:empty { display:none; }
+
 /* The surface appends chrome to <body> on every non-loopback page load, but
    every rule that gives that chrome a box lives inside the overlay query
    below. Outside the query the scrim kept the UA button box: an empty,
@@ -23,6 +34,12 @@ export const NATIVE_MOBILE_STYLES = `
    the query restores the fixed scrim, and its more specific [hidden] rule
    keeps winning there. */
  .dsh-native-mobile-backdrop,.dsh-mobile-branch-toast,.dsh-mobile-media-toast { display:none; }
+ /* The path-copy toast confirms a clipboard write whose gate is the touch
+    predicate, not viewport width, so its box lives outside the overlay query:
+    a landscape phone or tablet copy must stay visible. The bottom slot keeps
+    it clear of the branch and media toasts' shared top-center position. */
+ .dsh-mobile-path-toast { display:none; }
+ .dsh-mobile-path-toast[data-visible="true"] { display:block; position:fixed; z-index:330; left:50%; transform:translateX(-50%); bottom:max(12px,env(safe-area-inset-bottom)); max-width:calc(100vw - 32px); box-sizing:border-box; padding:7px 14px; border:1px solid rgb(15 23 42 / 10%); border-radius:999px; background:rgb(15 23 42 / 92%); color:#fff; font-size:13px; line-height:20px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
  /* The content-font preference may exceed Safari's focused-editable minimum.
     The html-level class exists on every non-desktop mobile page, so it also
     covers body-level portals (model picker search) the center column never
@@ -35,6 +52,7 @@ export const NATIVE_MOBILE_STYLES = `
     行本身没有定位时，那个 checkbox 的包含块会变成设置面板（上游把面板设成 position:relative + overflow:hidden），
     于是它落在内容偏移处（最后一行在 2027px），面板 scrollHeight 超过 100dvh，聚焦 checkbox 时浏览器把面板滚到底，
     而 overflow:hidden 让滚轮和触摸都无法滚回来——DOM 完好、控制台无错，页面却是空白。 */
+
  .dsh-mobile-settings_row { position:relative; display:flex; align-items:center; gap:8px; padding:16px 0; border-bottom:0.5px solid var(--dsw-alias-border-l2); }
  .dsh-mobile-settings_rowText { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; padding-right:48px; }
  .dsh-mobile-settings_title { color:var(--dsw-alias-label-primary); font-size:14px; font-weight:400; line-height:22px; }
@@ -73,7 +91,10 @@ export const NATIVE_MOBILE_STYLES = `
  .dsh-mobile-push-categoryName { flex:1 1 auto; min-width:0; color:var(--dsw-alias-label-primary,#171a21); font-size:14px; line-height:20px; font-weight:400; overflow-wrap:anywhere; }
  html.dsh-native-mobile-active [data-dsh-mobile-settings-header] { box-sizing:border-box !important; height:56px !important; min-height:56px !important; padding:4px 12px !important; }
  html.dsh-native-mobile-active [data-dsh-mobile-settings-header] [class*="_close"] { box-sizing:border-box !important; flex:none !important; width:48px !important; min-width:48px !important; height:48px !important; min-height:48px !important; }
- /* The mobile row replaces the Host-backed font control, not the theme selector. */
+ /* 0.3.0-rc.1 adds a display:contents anchor per list item. Style the
+    immediate rendered row in either shape, not arbitrary nested controls.
+    The mobile row replaces the Host-backed font control, not the theme selector. */
+ html.dsh-native-mobile-active [data-slot="settings.general.item"]:has([data-mobile-font-setting]) > [data-slot-item][data-plugin] > :not([data-mobile-font-setting])[class*="_row"]:has([class*="_control"] > [class*="_stepper"] > [class*="_arrows"]),
  html.dsh-native-mobile-active [data-slot="settings.general.item"]:has([data-mobile-font-setting]) > :not([data-mobile-font-setting])[class*="_row"]:has([class*="_control"] > [class*="_stepper"] > [class*="_arrows"]) { display:none !important; }
 /* The injected attachment actions exist on every viewport, not only under the
    narrow overlay: a tablet shows the same Add menu, and with no native item to
@@ -99,12 +120,15 @@ export const NATIVE_MOBILE_STYLES = `
   html.dsh-native-mobile-active [data-dsh-mobile-sidebar] [class*="_searchResultRow"][class*="_selected"] { background:transparent !important; outline:0 !important; box-shadow:none !important; }
   /* Sidebar row menus are hover-only on desktop. Touch has no hover, so keep
      the ellipsis action visible and give it a reliable hit target. */
-  html.dsh-native-mobile-active [data-dsh-mobile-sidebar] [class*="_rowActions"] { display:inline-flex !important; align-items:center !important; gap:8px !important; }
+  /* Every sidebar row (session, workspace, search result) is a treeitem and shares
+     these actions; the Cordis panel mounted in the sidebar footer is not, so the role
+     keeps its own row styling. Narrowing to one row type dropped the other two. */
+  html.dsh-native-mobile-active [data-dsh-mobile-sidebar] [role="treeitem"] [class*="_rowActions"] { display:inline-flex !important; align-items:center !important; gap:8px !important; }
   html.dsh-native-mobile-active [data-dsh-mobile-sidebar] [class*="_sessionRow"] [class*="_time"] { display:none !important; }
   /* The always-visible pin action already conveys pinned state. Desktop only
      hides this passive marker on hover; touch rows must hide it throughout. */
   html.dsh-native-mobile-active [data-dsh-mobile-sidebar] [class*="_sessionRow"] [class*="_pinIndicator"] { display:none !important; }
-  html.dsh-native-mobile-active [data-dsh-mobile-sidebar] [class*="_rowActions"] button { box-sizing:border-box !important; width:32px !important; min-width:32px !important; height:32px !important; min-height:32px !important; }
+  html.dsh-native-mobile-active [data-dsh-mobile-sidebar] [role="treeitem"] [class*="_rowActions"] button { box-sizing:border-box !important; width:32px !important; min-width:32px !important; height:32px !important; min-height:32px !important; }
   [data-dsh-mobile-frame] { grid-template-columns:0 minmax(0,1fr) 0 !important; width:100% !important; height:100dvh !important; overflow:hidden !important; }
   /* The stock frame owns layout, not a tap target. Restore only its content
      columns; the stock shell-overlay retains its own descendant hit policy. */
@@ -116,29 +140,128 @@ export const NATIVE_MOBILE_STYLES = `
   [data-dsh-mobile-center] { grid-column:2 !important; width:100vw !important; min-width:0 !important; }
   [data-dsh-mobile-center] > * { min-width:0 !important; }
   [data-dsh-mobile-header] { box-sizing:border-box !important; width:calc(100% - 16px) !important; margin:0 8px !important; min-width:0; padding-top:max(4px,env(safe-area-inset-top)) !important; padding-right:8px !important; padding-left:42px !important; }
-  [data-dsh-mobile-header] :is([class*="_titleRow"],[class*="_headerLeading"]) { touch-action:pan-y; }
-  [data-dsh-mobile-header] [class*="_titleRow"] { box-sizing:border-box !important; display:flex !important; align-items:center !important; min-width:0; min-height:32px !important; height:32px !important; gap:6px !important; padding:0 6px !important; }
-  [data-dsh-mobile-header] [class*="_titleCluster"] { min-width:0; }
-  [data-dsh-mobile-header] [class*="_crumbs"] { min-width:0; overflow:hidden; }
-  [data-dsh-mobile-header] [class*="_crumb"] { max-width:46vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  /* Nested header actions (including the Jobs menu) must paint outside the row. */
-  [data-dsh-mobile-header] [class*="_headerActions"] { flex:none; min-width:max-content; overflow:visible; }
-  [data-dsh-mobile-header] [class*="_headerUtilities"] { gap:2px !important; }
-  [data-dsh-mobile-header] [class*="_sessionLogButton"] { width:40px; min-width:40px; padding:0 !important; overflow:hidden; color:transparent; font-size:0 !important; }
-  [data-dsh-mobile-header] [class*="_sessionLogButton"] > * { display:none !important; }
-  [data-dsh-mobile-header] [class*="_sessionLogButton"]::after { color:var(--dsw-alias-label-primary, #171a21); content:"Log"; font-size:11px; font-weight:600; }
-  html[data-dsh-mobile-language="zh"] [data-dsh-mobile-header] [class*="_sessionLogButton"]::after { content:"日志"; }
-  /* min-height 而非 height：行内同时写固定 height 时它胜出，第二行标签被裁掉且
-     无法滚到。只留 min-height 让单行情形逐字节不变，同时容得下第二行。 */
-  [data-dsh-mobile-header] [class*="_tabs"] { box-sizing:border-box !important; width:max-content !important; max-width:calc(100% - 58px) !important; min-height:28px !important; margin-top:0 !important; padding-left:6px !important; padding-right:6px !important; overflow-x:auto; scrollbar-width:none; }
-  /* 内层标签列表锁成单行并横向滚动：上游允许换行，再由表头高度裁掉溢出，
-     能滚的列表才保证每个标签都点得到。 */
-  [data-dsh-mobile-header] [class*="_viewTabs"] { flex-wrap:nowrap !important; overflow-x:auto !important; scrollbar-width:none; }
-  [data-dsh-mobile-header] [class*="_viewTabs"]::-webkit-scrollbar { display:none; }
-  [data-dsh-mobile-header] [class*="_tab"] { padding-bottom:5px !important; }
-  [data-dsh-mobile-header] [class*="_tabs"]::-webkit-scrollbar { display:none; }
+  [data-dsh-mobile-session-header] :is([class*="_titleRow"],[class*="_headerLeading"]) { touch-action:pan-y; }
+  [data-dsh-mobile-session-header] [class*="_titleRow"] { box-sizing:border-box !important; display:flex !important; align-items:center !important; min-width:0; min-height:32px !important; height:32px !important; gap:6px !important; padding:0 6px !important; }
+  [data-dsh-mobile-session-header] [class*="_titleCluster"] { min-width:0; }
+  [data-dsh-mobile-session-header] [class*="_crumbs"] { min-width:0; overflow:hidden; }
+  [data-dsh-mobile-session-header] [class*="_crumb"] { max-width:46vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  [data-dsh-mobile-session-header] [class*="_headerActions"] { flex:none; min-width:max-content; }
+  [data-dsh-mobile-session-header] [class*="_headerUtilities"] { gap:2px !important; }
+  /* Session tabs only: a stock page header reuses these class names, and matching
+     them there shrank the plugin manager's own tab strip (#495). Keep the row
+     definite-width: ConversationSession.tsx slices views from
+     Math.floor((row.clientWidth - 48) / 120); max-content feeds that estimate
+     back into itself and freezes at one view (#497). The mobile zoom rule below
+     increases only the measured coordinate width, retaining its visual box.
+
+     WORKAROUND, NOT A FIX. The upstream budget assumes every view is 120px wide; a two-character Chinese
+     label is about 26px, so the estimate is roughly four and a half times the real width and the row
+     admits far fewer views than it has room for. The zoom property is the only CSS that makes clientWidth
+     report a larger layout width while getBoundingClientRect still reports the visual one, so the
+     upstream expression produces the right count without changing the pixels a person sees.
+
+     When upstream measures real label widths — the fix requested in #507 and in the upstream discussions
+     #11191 and #12966 — this whole zoom block must be deleted. Left in place it would then over-report:
+     clientWidth would be the enlarged one and the row would try to show more tabs than fit. The upstream
+     repository has issues disabled, so a Discussion is the channel.
+
+     Keep the zoom on the measured row and cancel it at both child boxes. In iPhone Safari the
+     row scaled while its text stayed unscaled (#524), so increasing the font by 1/zoom turned
+     13px into 23.6px. The controls now use ordinary pixels even when text ignores zoom. */
+  [data-dsh-mobile-session-header] [class*="_tabs"] { box-sizing:border-box !important; width:100% !important; min-height:28px !important; margin-top:0 !important; padding-left:6px !important; padding-right:6px !important; overflow-x:auto; scrollbar-width:none; }
+  /* Keep the tabs on one line and reachable: upstream lets the list wrap and then the
+     header clips the extra line, while a horizontally scrollable list keeps every
+     tab reachable. */
+  [data-dsh-mobile-session-header] [class*="_viewTabs"] { flex-wrap:nowrap !important; overflow-x:auto !important; scrollbar-width:none; }
+  [data-dsh-mobile-session-header] [class*="_viewTabs"]::-webkit-scrollbar { display:none; }
+  [data-dsh-mobile-session-header] [class*="_viewTabs"] > [role="tab"] { padding-bottom:5px !important; }
+  [data-dsh-mobile-session-header] [class*="_tabs"]::-webkit-scrollbar { display:none; }
+  /* Retain the native mobile row height and let More follow the intrinsic-width tab list. */
+  @media (max-width: 768px) {
+    @supports (zoom: 0.55) and selector(:has(> [data-conversation-tabs])) {
+      [data-dsh-mobile-session-header] [class*="_tabs"]:has(> [data-conversation-tabs]) {
+        --dsh-mobile-session-tab-zoom: 0.55;
+        --dsh-mobile-session-tab-unit: calc(1 / var(--dsh-mobile-session-tab-zoom));
+        --dsh-mobile-session-tab-content-offset: -6px;
+        zoom: var(--dsh-mobile-session-tab-zoom);
+        align-items: center !important;
+        justify-content: flex-start !important;
+        flex-wrap: nowrap !important;
+        min-height: calc(28px * var(--dsh-mobile-session-tab-unit)) !important;
+        padding: 0 calc(6px * var(--dsh-mobile-session-tab-unit)) !important;
+        column-gap: calc(6px * var(--dsh-mobile-session-tab-unit)) !important;
+      }
+      [data-dsh-mobile-session-header] [class*="_tabs"] > [data-conversation-tabs],
+      [data-dsh-mobile-session-header] [class*="_tabs"] > [data-conversation-tabs] + [class*="_viewsMoreAnchor"] {
+        zoom: var(--dsh-mobile-session-tab-unit);
+      }
+      [data-dsh-mobile-session-header] [data-conversation-tabs] {
+        flex: 0 1 auto !important;
+        width: max-content !important;
+        min-width: 0 !important;
+        min-height: 28px !important;
+        gap: 10px !important;
+        overflow: visible !important;
+      }
+      [data-dsh-mobile-session-header] [data-conversation-tabs] > [role="tab"] {
+        --dsh-tab-hit-inline: 5px;
+        box-sizing: border-box !important;
+        flex: 0 1 auto !important;
+        min-width: 44px !important;
+        min-height: 28px !important;
+        margin: 0 !important;
+        padding: 0 var(--dsh-tab-hit-inline) !important;
+        font-size: 13px !important;
+        line-height: 16px !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        white-space: nowrap !important;
+      }
+      [data-dsh-mobile-session-header] [data-conversation-tabs] > [role="tab"] [class*="_tabLabel"] {
+        /* Keep the host's label cap and ellipsize only when the row runs out of room. */
+        min-width: 0 !important;
+        /* Match the original mobile text at the top of the strip. */
+        padding-bottom: 0 !important;
+        position: relative;
+        inset-block-start: var(--dsh-mobile-session-tab-content-offset);
+      }
+      [data-dsh-mobile-session-header] [data-conversation-tabs] + [class*="_viewsMoreAnchor"] {
+        display: flex !important;
+        align-items: center !important;
+        flex: none !important;
+        margin-inline-start: 0 !important;
+      }
+      [data-dsh-mobile-session-header] [data-conversation-tabs] + [class*="_viewsMoreAnchor"] button[aria-haspopup="menu"] {
+        box-sizing: border-box !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 28px !important;
+        height: 28px !important;
+        min-width: 0 !important;
+        min-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      [data-dsh-mobile-session-header] [data-conversation-tabs] + [class*="_viewsMoreAnchor"] button[aria-haspopup="menu"] > svg {
+        width: 13px !important;
+        height: 13px !important;
+        position: relative;
+        inset-block-start: var(--dsh-mobile-session-tab-content-offset);
+      }
+    }
+  }
+
   [data-dsh-mobile-sidebar] { position:fixed !important; z-index:240 !important; inset:0 auto 0 0 !important; width:0 !important; overflow:visible !important; }
-  [data-dsh-mobile-sidebar-root] { position:fixed !important; z-index:241 !important; inset:max(env(safe-area-inset-top),0px) auto 0 0 !important; height:auto !important; transition:width 180ms var(--dsh-mobile-motion-ease),box-shadow 180ms ease !important; }
+  /* The width is not transitioned: animating it reflows the entire sidebar
+     subtree — a virtualized session list plus workspace rows — on every frame,
+     which is the sluggish opening users report. The width snaps and the shadow
+     still eases, so the motion is preserved without the layout cost. */
+  [data-dsh-mobile-sidebar-root] { position:fixed !important; z-index:241 !important; inset:max(env(safe-area-inset-top),0px) auto 0 0 !important; height:auto !important; transition:box-shadow 180ms ease !important; font-size:var(--dsh-content-font-size,14px) !important; }
+  /* Row titles carry their own size so they survive the brand block's larger type; they
+     have to follow the same preference or the list stays fixed while the rest scales. */
+  [data-dsh-mobile-sidebar-root] :is([role="treeitem"], [class*="_sessionRow"]) { font-size:inherit !important; }
   [data-dsh-mobile-sidebar][data-open="true"] [data-dsh-mobile-sidebar-root] { width:min(88vw,340px) !important; padding-top:0 !important; box-shadow:18px 0 46px rgb(15 23 42 / 18%); }
   /* Extra panel/footer seats may exceed a short drawer. Keep a bounded
      workspace scrollport and let the drawer scroll to the remaining seats. */
@@ -156,13 +279,24 @@ export const NATIVE_MOBILE_STYLES = `
    [data-dsh-mobile-sidebar]:has([data-dsh-mobile-settings]) { width:100vw !important; inset:0 !important; }
    [data-dsh-mobile-sidebar]:has([data-dsh-mobile-settings]) > * { width:100vw !important; overflow:visible !important; }
    [data-dsh-mobile-toggle] { width:44px !important; height:44px !important; min-width:44px !important; min-height:44px !important; }
-  [data-dsh-mobile-sidebar][data-open="false"] [data-dsh-mobile-toggle] > svg[class*="_railFish"] { transform:translateY(-4px) !important; }
+  /* The collapsed rail's mark lives on a wrapper span (upstream
+     SidebarRoot.tsx railMark, built class ..._railMark) around the brand svg,
+     not on the svg itself: since 0.1.1-rc.2 the railFish class is gone, so the
+     old direct-child svg selector matched nothing. */
+  [data-dsh-mobile-sidebar][data-open="false"] [data-dsh-mobile-toggle] > span[class*="_railMark"] { transform:translateY(-4px) !important; }
   .dsh-native-mobile-backdrop { display:block; position:fixed; z-index:235; inset:env(safe-area-inset-top) 0 0; border:0; background:rgb(15 23 42 / 32%); }
   .dsh-native-mobile-backdrop:not([hidden]) { animation:dsh-mobile-fade-in var(--dsh-mobile-motion-duration) ease-out; }
   .dsh-native-mobile-backdrop[hidden] { display:none; }
-  [data-dsh-mobile-details] { position:fixed !important; z-index:250 !important; inset:0 0 0 auto !important; width:min(94vw,460px) !important; max-width:none !important; transform:translateX(100%); transition:transform var(--dsh-mobile-motion-duration) var(--dsh-mobile-motion-ease); background:var(--dsw-alias-bg-layer-1, #fff); box-shadow:-18px 0 46px rgb(15 23 42 / 18%); }
-  [data-dsh-mobile-details][data-open="true"] { transform:translateX(0); }
+  /* The right panel is no longer the plugin's drawer. Upstream 0.2.x renders it
+     as the frame's rightbarCol track whose occupant (ui-sidebar-right) draws
+     and slides itself, and it derives fullscreen below 768px on its own
+     (SidebarRight.tsx autoFullscreen). The stock detailsCol this takeover used
+     was renamed in 0.1.5-rc.2, so data-dsh-mobile-details was never set and
+     these rules matched nothing; re-pointing them at the track would fight
+     upstream's own presentation. Only the drag handle stays plugin-owned. */
   [data-dsh-mobile-handle] { display:none !important; }
+  /* Legacy two-column SettingsRoot (through DSH 0.2.1-rc.5): the four-seat grid
+     receives only the shared header marker, never these nav/content markers. */
   [data-dsh-mobile-settings="true"] { flex-direction:column !important; width:100vw !important; height:100dvh !important; max-width:none !important; border-radius:0 !important; animation:dsh-mobile-panel-in var(--dsh-mobile-motion-duration) var(--dsh-mobile-motion-ease); }
   [data-dsh-mobile-settings-nav] { flex:none !important; width:100% !important; padding:max(14px,env(safe-area-inset-top)) 12px 8px !important; gap:10px !important; border-bottom:1px solid var(--dsw-alias-border-l2,#e8ebef); }
   [data-dsh-mobile-settings-nav] [class*="_navTitle"] { padding:0 8px !important; font-size:18px !important; line-height:28px !important; }
@@ -173,6 +307,7 @@ export const NATIVE_MOBILE_STYLES = `
   [data-dsh-mobile-settings-content] { flex:1 1 auto !important; width:100% !important; min-height:0 !important; }
    [data-dsh-mobile-settings-options] { box-sizing:border-box !important; width:100% !important; padding:4px 16px max(24px,env(safe-area-inset-bottom)) !important; overflow-x:hidden !important; }
    [data-dsh-mobile-settings-options] > * { width:100% !important; min-width:0 !important; }
+   [data-dsh-mobile-settings-options] [data-slot="settings.general.item"] > [data-slot-item][data-plugin] > [class*="_row"],
    [data-dsh-mobile-settings-options] [data-slot="settings.general.item"] > [class*="_row"] { flex-direction:column !important; align-items:stretch !important; gap:12px !important; }
   [data-dsh-mobile-settings-options] [data-slot="settings.general.item"] [class*="_rowText"] { width:100% !important; padding-right:0 !important; }
   [data-dsh-mobile-settings-options] [data-slot="settings.general.item"] [class*="_selector"] { box-sizing:border-box !important; align-self:flex-start !important; justify-content:space-between !important; min-width:0 !important; min-height:48px !important; max-width:100% !important; }
@@ -237,43 +372,54 @@ export const NATIVE_MOBILE_STYLES = `
   [data-dsh-mobile-center] [data-composer-card] ~ * [class*="_root"]:has(> [class*="_trigger"][aria-haspopup="dialog"]) { width:auto !important; max-width:none !important; flex:0 0 auto !important; }
   /* Slot entries participate in this flex layout through display:contents.
      Keep core statistics and the meter together; extra entries use their own
-     rows instead of taking the statistics' remaining width on phones. */
-  [data-dsh-mobile-center] [class*="_dock"]:has([data-composer-stats]) { display:flex !important; flex-wrap:wrap !important; justify-content:flex-start !important; align-items:center !important; column-gap:12px !important; row-gap:2px !important; width:100% !important; max-width:100% !important; }
+     rows instead of taking the statistics' remaining width on phones.
+     DSH marks the statistics two ways: 0.2.1-alpha.2 and later put data-composer-stat on each
+     pill's anchor, while earlier supported versions put data-composer-stats on the container holding
+     them. Both are written as one :is() union so neither shape loses this layout. */
+  [data-dsh-mobile-center] [class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) { display:flex !important; flex-wrap:wrap !important; justify-content:flex-start !important; align-items:center !important; column-gap:12px !important; row-gap:2px !important; width:100% !important; max-width:100% !important; }
   /* Dock row gaps replace the single-row metadata's negative margin. */
-  [data-dsh-mobile-center] [class*="_dock"]:has([data-composer-stats]) > *,
-  [data-dsh-mobile-center] [class*="_dock"]:has([data-composer-stats]) [data-slot="conversation.composer.dock"] > * { margin-bottom:0 !important; }
-  [data-dsh-mobile-center] [class*="_dock"]:has([data-composer-stats]) [data-slot="conversation.composer.dock"] > :not([data-composer-stats]) { flex:0 1 100% !important; min-width:0 !important; max-width:100% !important; }
-  [data-dsh-mobile-center] [class*="_dock"]:has([data-composer-stats]) [data-composer-stats] { order:-2 !important; }
-  [data-dsh-mobile-center] [class*="_dock"]:has([data-composer-stats]) > [class*="_root"]:has(> [class*="_trigger"][aria-haspopup="dialog"]) { order:-1 !important; }
+  [data-dsh-mobile-center] [class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) > *,
+  [data-dsh-mobile-center] [class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) [data-slot="conversation.composer.dock"] > [data-slot-item][data-plugin] > *,
+  [data-dsh-mobile-center] [class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) [data-slot="conversation.composer.dock"] > * { margin-bottom:0 !important; }
+  [data-dsh-mobile-center] [class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) [data-slot="conversation.composer.dock"] > [data-slot-item][data-plugin] > :not([data-composer-stat]):not([data-composer-stats]),
+  [data-dsh-mobile-center] [class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) [data-slot="conversation.composer.dock"] > :not([data-composer-stat]):not([data-composer-stats]) { flex:0 1 100% !important; min-width:0 !important; max-width:100% !important; }
+  [data-dsh-mobile-center] [class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) :is([data-composer-stat],[data-composer-stats]) { order:-2 !important; }
+  [data-dsh-mobile-center] [class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) > [class*="_root"]:has(> [class*="_trigger"][aria-haspopup="dialog"]) { order:-1 !important; }
   /* Interactive pills expose complete values in their labels and dialogs.
-     Static compact or untimed pills have no disclosure, so they may wrap. */
-  [data-dsh-mobile-center] [data-composer-card] ~ * [class*="_root"][data-composer-stats] { box-sizing:border-box !important; width:auto !important; max-width:none !important; flex:1 1 0 !important; flex-wrap:nowrap !important; justify-content:flex-start !important; overflow:hidden !important; row-gap:2px !important; }
-  [data-dsh-mobile-center] [data-composer-stats] > * { min-width:0 !important; }
-  [data-dsh-mobile-center] [data-composer-stats] [class*="_pill"] { display:block !important; min-width:0 !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; }
-  [data-dsh-mobile-center] [data-composer-stats] [class*="_pill"] svg { display:inline-block !important; vertical-align:-2px !important; margin-right:6px !important; }
-  [data-dsh-mobile-center] [data-composer-stats]:has(span[class*="_pill"]) { flex-wrap:wrap !important; overflow:visible !important; }
-  [data-dsh-mobile-center] [data-composer-stats] span[class*="_pill"] { flex:0 1 auto !important; max-width:100% !important; white-space:normal !important; overflow:visible !important; overflow-wrap:anywhere !important; text-overflow:clip !important; }
-  /* Message runtime details are inline on desktop. Give the clock/runtime
-     label its own wrapping row on narrow screens so TTFT and throughput do
-     not push the action buttons or clip at the viewport edge. */
-  [data-dsh-mobile-center] [class*="_actions"]:has(> [class*="_timeStart"]),
-  [data-dsh-mobile-center] [class*="_actions"]:has(> [class*="_timeEnd"]) { box-sizing:border-box !important; width:100% !important; flex-wrap:wrap !important; justify-content:flex-end !important; height:auto !important; min-height:28px !important; row-gap:2px !important; }
-  [data-dsh-mobile-center] [class*="_timeStart"],
-  [data-dsh-mobile-center] [class*="_timeEnd"] { box-sizing:border-box !important; flex:1 1 100% !important; order:2 !important; min-width:0 !important; max-width:100% !important; padding:0 !important; line-height:20px !important; text-align:center !important; white-space:normal !important; overflow-wrap:anywhere !important; }
-  [data-dsh-mobile-center] [class*="_timeStart"] { box-sizing:border-box !important; flex:1 1 100% !important; order:2 !important; min-width:0 !important; max-width:100% !important; padding:0 !important; line-height:20px !important; text-align:center !important; white-space:normal !important; overflow-wrap:anywhere !important; }
-  [data-dsh-mobile-center] [class*="_timeStart"] [class*="_runTimeDot"],
-  [data-dsh-mobile-center] [class*="_timeEnd"] [class*="_runTimeDot"] { margin:0 6px !important; }
+     Static compact or untimed pills have no disclosure, so they may wrap.
+The pill anchor carries data-composer-stat (singular) from 0.2.1-alpha.2 on; earlier versions mark the container with the plural.
+     StatsPills.css anchor (formerly named "_root"; it is "_anchor" upstream),
+     so identify it by that attribute alone rather than a stale class fragment. */
+  [data-dsh-mobile-center] [data-composer-card] ~ * :is([data-composer-stat],[data-composer-stats]) { box-sizing:border-box !important; width:auto !important; max-width:none !important; flex:1 1 0 !important; flex-wrap:nowrap !important; justify-content:flex-start !important; overflow:hidden !important; row-gap:2px !important; }
+  [data-dsh-mobile-center] :is([data-composer-stat],[data-composer-stats]) > * { min-width:0 !important; }
+  [data-dsh-mobile-center] :is([data-composer-stat],[data-composer-stats]) [class*="_pill"] { display:block !important; min-width:0 !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; }
+  [data-dsh-mobile-center] :is([data-composer-stat],[data-composer-stats]) [class*="_pill"] svg { display:inline-block !important; vertical-align:-2px !important; margin-right:6px !important; }
+  [data-dsh-mobile-center] :is([data-composer-stat],[data-composer-stats]):has(span[class*="_pill"]) { flex-wrap:wrap !important; overflow:visible !important; }
+  [data-dsh-mobile-center] :is([data-composer-stat],[data-composer-stats]) span[class*="_pill"] { flex:0 1 auto !important; max-width:100% !important; white-space:normal !important; overflow:visible !important; overflow-wrap:anywhere !important; text-overflow:clip !important; }
+  /* Message runtime labels stay inline, as DSH renders them. The earlier rule here
+     widened any actions row holding a _timeStart/_timeEnd child; DSH renders the
+     user message's clock (data-clock="start") as a direct child of that row, so the
+     rule widened the USER row, and a plugin that turns the row into a reversed flex
+     line collapsed the user bubble to a sliver (#441). The assistant's label is not
+     a direct child either (it sits in _endInfo), so that half never matched. DSH's
+     own actions row already keeps both labels on one line at 320-393px, so no
+     replacement rule is needed. */
   /* Keep the context meter's legend rows as readable label/value pairs.
      Generic mobile flex rules can otherwise place the rows side by side and
-     break Chinese labels in the middle of a word. */
-  [data-dsh-mobile-center] [role="dialog"][aria-label*="上下文"],
-  [data-dsh-mobile-center] [role="dialog"][aria-label*="Context"] { width:min(264px,calc(100vw - 32px)) !important; min-width:0 !important; max-width:calc(100vw - 32px) !important; }
-  [data-dsh-mobile-center] [role="dialog"][aria-label*="上下文"] [class*="_rows"],
-  [data-dsh-mobile-center] [role="dialog"][aria-label*="Context"] [class*="_rows"] { display:block !important; }
-  [data-dsh-mobile-center] [role="dialog"][aria-label*="上下文"] [class*="_rows"] > [class*="_row"],
-  [data-dsh-mobile-center] [role="dialog"][aria-label*="Context"] [class*="_rows"] > [class*="_row"] { display:flex !important; align-items:center !important; justify-content:space-between !important; width:100% !important; min-width:0 !important; white-space:nowrap !important; }
-  [data-dsh-mobile-center] [role="dialog"][aria-label*="上下文"] :is(dt,dd),
-  [data-dsh-mobile-center] [role="dialog"][aria-label*="Context"] :is(dt,dd) { white-space:nowrap !important; word-break:keep-all !important; }
+     break Chinese labels in the middle of a word.
+     The panel is createPortal(..., document.body) (ContextMeter.tsx), so it is
+     NOT a descendant of [data-dsh-mobile-center]: the old ancestor prefix made
+     every rule below unreachable. It is identified by the bar strip it always
+     renders as a direct child (ContextMeter.tsx css.bar, built class
+     ..._bar), not by its accessible name: aria-label is the localized
+     context.used string and upstream ships eight locales whose text shares no
+     substring (en "of context used", ja "コンテキスト使用量",
+     de "des verwendeten Kontexts", ru "используемого контекста", ...), so the
+     old two-language match left six locales unstyled (#496). */
+  html.dsh-native-mobile-active [role="dialog"]:has(> [class$="_bar"]) { width:min(264px,calc(100vw - 32px)) !important; min-width:0 !important; max-width:calc(100vw - 32px) !important; }
+  html.dsh-native-mobile-active [role="dialog"]:has(> [class$="_bar"]) [class*="_rows"] { display:block !important; }
+  html.dsh-native-mobile-active [role="dialog"]:has(> [class$="_bar"]) [class*="_rows"] > [class*="_row"] { display:flex !important; align-items:center !important; justify-content:space-between !important; width:100% !important; min-width:0 !important; white-space:nowrap !important; }
+  html.dsh-native-mobile-active [role="dialog"]:has(> [class$="_bar"]) :is(dt,dd) { white-space:nowrap !important; word-break:keep-all !important; }
   .dsh-mobile-branch-toast,.dsh-mobile-media-toast { display:block; position:fixed; z-index:330; top:max(12px,env(safe-area-inset-top)); left:50%; max-width:calc(100vw - 32px); box-sizing:border-box; padding:7px 14px; border:1px solid rgb(15 23 42 / 10%); border-radius:999px; background:rgb(15 23 42 / 92%); color:#fff; font-size:13px; line-height:20px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:0; pointer-events:none; transform:translate(-50%,-8px); transition:opacity 160ms ease,transform 160ms ease; }
   .dsh-mobile-branch-toast[data-visible="true"],.dsh-mobile-media-toast[data-visible="true"] { opacity:1; transform:translate(-50%,0); }
   [data-dsh-mobile-center] [class*="_composer"] { padding-left:8px !important; padding-right:8px !important; padding-bottom:max(8px,env(safe-area-inset-bottom)) !important; }
@@ -283,11 +429,11 @@ export const NATIVE_MOBILE_STYLES = `
   [data-dsh-mobile-center] [class*="_root"]:has(> [class*="_card"] textarea) { box-sizing:border-box !important; width:100% !important; padding:0 0 8px !important; }
   [data-dsh-mobile-center] [class*="_root"]:has(> [class*="_card"] textarea) > [class=""]:last-child { display:none !important; }
 }
-@media (max-width:720px) and (max-height:500px) {
+@media (max-width:768px) and (max-height:500px) {
   /* An open software keyboard leaves less room for the focused draft. */
   html.dsh-native-mobile-active [data-dsh-mobile-center] [data-composer-card] > [data-input-scroll] { max-height:72px !important; overflow-y:auto !important; }
 }
-@media (max-width:720px) and (max-height:400px) {
+@media (max-width:768px) and (max-height:400px) {
   [data-dsh-mobile-center] [data-composer-card] { gap:8px !important; }
   html.dsh-native-mobile-active [data-dsh-mobile-center] [data-composer-card] > [data-input-scroll] { max-height:48px !important; }
 }
@@ -299,12 +445,12 @@ export const NATIVE_MOBILE_STYLES = `
   [data-dsh-mobile-message-column] [data-context-fields] > * { grid-template-columns:1fr !important; }
 }
 @media (prefers-reduced-motion:reduce) {
-  [data-dsh-mobile-sidebar-root],[data-dsh-mobile-details] { transition:none !important; }
+  [data-dsh-mobile-sidebar-root] { transition:none !important; }
   .dsh-native-mobile-backdrop:not([hidden]),[data-dsh-mobile-settings],
   [data-dsh-mobile-settings-content][data-dsh-mobile-view-transition="true"],
   [data-dsh-mobile-view][data-dsh-mobile-view-transition="true"] { animation:none !important; }
 }
-` + MOBILE_COMPOSER_TOOLBAR_STYLES
+` + MOBILE_COMPOSER_TOOLBAR_STYLES + MOBILE_STATS_DISCLOSURE_STYLES
 
 function classToken(element: Element, suffix: string): boolean {
   return Array.from(element.classList).some(value => value.endsWith(suffix))
@@ -312,6 +458,60 @@ function classToken(element: Element, suffix: string): boolean {
 
 function firstByClassSuffix(root: ParentNode, suffix: string): HTMLElement | undefined {
   return Array.from(root.querySelectorAll<HTMLElement>('[class]')).find(element => classToken(element, suffix))
+}
+
+/*
+ * Upstream stamps every product-icon svg with `data-icon`
+ * (ui-primitives `icons/index.tsx`: `data-icon={iconSymbolId(glyph, weight)}`,
+ * and `iconSymbolId` returns `dsw-icon-<glyph>-<weight>`). Those ids are
+ * locale-free, unlike the `aria-label` copy on the buttons that carry them, so
+ * the two lookups below anchor on the glyph instead of on translated text.
+ */
+const BRANCH_ACTION_ICON = 'svg[data-icon="dsw-icon-branch-outline-regular"]'
+const MODEL_TRIGGER_ICON = 'svg[data-icon="dsw-icon-data-outline-regular"]'
+
+/**
+ * Whether a click landed on the message branch action.
+ *
+ * `MessageIconActions.tsx` renders copy and branch as sibling `_action` buttons
+ * inside one `_actions` row, and only the branch one carries the branch glyph.
+ * Requiring that row keeps the same glyph elsewhere (the workspace menu's fork
+ * entry, the workflow tool row) from opening the branch toast.
+ * @param button - the clicked button, if the click was inside one.
+ * @returns whether it is the branch action.
+ */
+export function isBranchActionButton(button: Element | null): boolean {
+  if (button === null || !classToken(button, '_action')) return false
+  const row = button.parentElement
+  if (row === null || !classToken(row, '_actions')) return false
+  if (button.querySelector(BRANCH_ACTION_ICON) !== null) return true
+  // Builds before the glyph marker existed (0.2.0-rc.2 has no `data-icon` anywhere) expose only the
+  // localized label, so keep matching it there rather than losing the action entirely.
+  const label = button.getAttribute('aria-label') ?? ''
+  return label.includes('分支') || label.includes('Branch') || label.includes('branch')
+}
+
+/**
+ * The composer's model-selection trigger, or undefined when it is not mounted.
+ *
+ * `ModelSelect.tsx` always renders its `data-outline` glyph inside the trigger
+ * button, in the selected and the unselected state alike. The retired
+ * aria-label prefix match missed the unselected state even in Chinese (its
+ * label starts with 请) and knew three of upstream's eight locales.
+ * @param root - the composer's trailing control group.
+ * @returns the trigger button.
+ */
+export function modelSelectionTrigger(root: ParentNode): HTMLButtonElement | undefined {
+  const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('button'))
+  const marked = buttons.find(button => button.querySelector(MODEL_TRIGGER_ICON) !== null)
+  if (marked !== undefined) return marked
+  // 0.2.0-rc.2 carries no `data-icon`, so fall back to the label prefix the older builds use.
+  return buttons.find(button => {
+    const label = button.getAttribute('aria-label') ?? ''
+    // `includes`, not a prefix: upstream's unselected label is 请选择模型, so a prefix test missed
+  // exactly the state older builds are most likely to be in.
+  return label.includes('选择模型') || label.includes('Select model')
+  })
 }
 
 /**
@@ -387,6 +587,55 @@ export function mediaActionClassName(nativeItem: Pick<Element, 'className'> | un
   const nativeClass = nativeItem?.className
   const trimmed = typeof nativeClass === 'string' ? nativeClass.trim() : ''
   return trimmed === '' ? 'dsh-mobile-media-action' : trimmed
+}
+
+/**
+ * Whether this header belongs to a conversation.
+ *
+ * Three answers, strongest first. The slot wrapper is the layout's own contract, and
+ * `conversation.header` is resident outside the optional-Session content, so it still
+ * holds if a plugin replaces the occupant. `data-conversation-header-leading` is
+ * rendered whenever the conversation header exists, which covers a blank session, the
+ * hero screen and a profile with one view. The tab strip is the last resort for a DSH
+ * that predates both — it only exists when there is more than one view to switch
+ * between, so it is a fallback rather than a definition.
+ */
+export function isConversationHeaderNode(
+  header: { querySelector(selector: string): unknown, closest(selector: string): unknown } | undefined,
+): boolean {
+  if (header === undefined) return false
+  return header.closest('[data-slot="conversation.header"]') !== null
+    || header.querySelector('[data-conversation-header-leading]') !== null
+    || header.querySelector('[data-conversation-tabs]') !== null
+}
+
+/**
+ * Set or clear the header markers for one pass of the shell.
+ *
+ * `data-dsh-mobile-header` marks the page bar, not a header inside a detail card. The
+ * session-tab rules must not use it: a main panel such as the plugin manager has its
+ * own `header` there, with its own `_tabs` SegmentedTabs, and a rule scoped to the
+ * plain marker shrank that page's tab strip (issue #495). `isConversationHeader` comes
+ * from `isConversationHeaderNode`, so the tab rules reach the conversation's header and
+ * nothing else.
+ *
+ * Kept as one function so a test can drive the transition on a single element: a page
+ * switch can reuse the header, and asserting the clearing as source text let it move
+ * into a branch that never runs without any test failing.
+ */
+export function applyHeaderMarkers(
+  header: { setAttribute(name: string, value: string): void, removeAttribute(name: string): void } | undefined,
+  state: { readonly nativeDrawer: boolean, readonly isConversationHeader: boolean },
+): void {
+  if (header === undefined) return
+  if (state.nativeDrawer) {
+    header.removeAttribute('data-dsh-mobile-header')
+    header.removeAttribute('data-dsh-mobile-session-header')
+    return
+  }
+  header.setAttribute('data-dsh-mobile-header', 'true')
+  if (state.isConversationHeader) header.setAttribute('data-dsh-mobile-session-header', 'true')
+  else header.removeAttribute('data-dsh-mobile-session-header')
 }
 
 /** Mark every mounted settings dialog so its mobile layout does not depend on the conversation shell. */
@@ -508,7 +757,7 @@ export function createHeaderStripPanController(options: {
   }
 }
 
-export type NativeMobileLanguage = 'it' | 'en' | 'zh'
+export type NativeMobileLanguage = 'it' | 'en' | 'zh' | 'ja' | 'ko' | 'es' | 'fr' | 'de'
 
 interface FileDropTarget { dispatchEvent(event: Event): boolean }
 
@@ -581,16 +830,6 @@ export function dispatchComposerImageDrop(target: FileDropTarget, files: readonl
   return true
 }
 
-/** Apply the resolved locale independently from the document's possibly different lang attribute. */
-export function applyNativeMobileLanguageMarker(root: Pick<HTMLElement, 'dataset'>, language: NativeMobileLanguage): () => void {
-  const previous = root.dataset.dshMobileLanguage
-  root.dataset.dshMobileLanguage = language
-  return () => {
-    if (root.dataset.dshMobileLanguage !== language) return
-    if (previous === undefined) delete root.dataset.dshMobileLanguage
-    else root.dataset.dshMobileLanguage = previous
-  }
-}
 
 /** Resolve the supported language used by native-mobile controls. */
 export function resolveNativeMobileLanguage(
@@ -599,7 +838,7 @@ export function resolveNativeMobileLanguage(
 ): NativeMobileLanguage {
   return [documentLanguage, ...browserLanguages]
     .map(value => value.trim().toLowerCase().split(/[-_]/u)[0])
-    .find((value): value is NativeMobileLanguage => value === 'it' || value === 'en' || value === 'zh') ?? 'en'
+    .find((value): value is NativeMobileLanguage => value === 'it' || value === 'en' || value === 'zh' || value === 'ja' || value === 'ko' || value === 'es' || value === 'fr' || value === 'de') ?? 'en'
 }
 
 /** Whether a user-driven scroll moved upward into the automatic history-loading zone. */
@@ -955,6 +1194,7 @@ export function stockMainPanelOpen(value: unknown): boolean {
 }
 
 interface NativeMobileBackServices {
+  getViewerServices?(): ViewerServices | undefined
   getLayout(): unknown
   getSidebarRight(): unknown
 }
@@ -1295,8 +1535,24 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
   document.documentElement.classList.add('dsh-native-mobile-active')
   const browserLanguages = navigator.languages.length > 0 ? navigator.languages : [navigator.language]
   const language = resolveNativeMobileLanguage(document.documentElement.lang, browserLanguages)
-  const restoreLanguageMarker = applyNativeMobileLanguageMarker(document.documentElement, language)
-  const label = (italian: string, english: string, chinese: string): string => language === 'it' ? italian : language === 'zh' ? chinese : english
+  const label = (
+    italian: string,
+    english: string,
+    chinese: string,
+    japanese?: string,
+    korean?: string,
+    spanish?: string,
+    french?: string,
+    german?: string,
+  ): string =>
+    language === 'it' ? italian
+      : language === 'zh' ? chinese
+        : language === 'ja' ? (japanese ?? english)
+          : language === 'ko' ? (korean ?? english)
+            : language === 'es' ? (spanish ?? english)
+              : language === 'fr' ? (french ?? english)
+                : language === 'de' ? (german ?? english)
+                  : english
   const mediaIcon = (): SVGSVGElement => {
     const namespace = 'http://www.w3.org/2000/svg'
     const icon = document.createElementNS(namespace, 'svg')
@@ -1410,7 +1666,7 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
   backdrop.className = 'dsh-native-mobile-backdrop'
   backdrop.lang = language
   backdrop.hidden = true
-  backdrop.setAttribute('aria-label', label('Chiudi navigazione area di lavoro', 'Close workspace navigation', '关闭工作区导航'))
+  backdrop.setAttribute('aria-label', label('Chiudi navigazione area di lavoro', 'Close workspace navigation', '关闭工作区导航', 'ワークスペースのナビゲーションを閉じる', '워크스페이스 탐색 닫기', 'Cerrar la navegación del espacio de trabajo', 'Fermer la navigation de l’espace de travail', 'Arbeitsbereichsnavigation schließen'))
   document.body.append(backdrop)
   const branchToast = document.createElement('div')
   branchToast.className = 'dsh-mobile-branch-toast'
@@ -1424,9 +1680,9 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
   mediaToast.setAttribute('role', 'status')
   mediaToast.setAttribute('aria-live', 'polite')
   document.body.append(mediaToast)
-  const cameraButton = createMediaAction(label('Scatta foto', 'Take photo', '拍照'))
+  const cameraButton = createMediaAction(label('Scatta foto', 'Take photo', '拍照', '写真を撮影', '사진 촬영', 'Tomar foto', 'Prendre une photo', 'Foto aufnehmen'))
   cameraButton.disabled = true
-  const galleryButton = createMediaAction(label('Galleria', 'Gallery', '相册'), 'gallery')
+  const galleryButton = createMediaAction(label('Galleria', 'Gallery', '相册', 'ギャラリー', '갤러리', 'Galería', 'Galerie', 'Galerie'), 'gallery')
   galleryButton.disabled = true
   let galleryBusy = false
   let branchToastTimer = 0
@@ -1440,6 +1696,34 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
       mediaToastTimer = 0
     }, 2200)
   }
+  // The App WebView cannot use Web Share and often injects __DSH_MOBILE_NATIVE__ after mount.
+  const nativeHandoff = bindViewerNativeHandoff(
+    () => window.__DSH_MOBILE_NATIVE__ as ViewerNativeBridge | undefined,
+    window,
+  )
+  // Saving is negotiated separately from sharing: an older App never advertises `files.save`, so
+  // its menu keeps copy/share and never shows a row that could only answer `unsupported`.
+  const nativeSave = bindViewerNativeSave(
+    () => window.__DSH_MOBILE_NATIVE__ as ViewerNativeSaveBridge | undefined,
+    window,
+  )
+  const menu = viewerMenu(() => backServices.getViewerServices?.(), {
+    copy: label('Copia percorso', 'Copy Path', '复制路径', 'パスをコピー', '경로 복사', 'Copiar ruta', 'Copier le chemin', 'Pfad kopieren'), share: label('Condividi file…', 'Share File…', '分享文件…', 'ファイルを共有…', '파일 공유…', 'Compartir archivo…', 'Partager le fichier…', 'Datei teilen…'),
+    save: label('Salva in…', 'Save to…', '保存到…', '保存先を選択…', '저장 위치 선택…', 'Guardar en…', 'Enregistrer dans…', 'Speichern unter…'),
+    ready: label('Pronto: tocca per condividere', 'Ready to share — tap to share', '文件已就绪，轻点分享', '準備完了：タップして共有', '준비됨: 탭하여 공유', 'Listo para compartir: toca para compartir', 'Prêt à partager — appuyez pour partager', 'Bereit zum Teilen – zum Teilen tippen'),
+    reading: label('Preparazione del file…', 'Preparing file…', '正在准备文件…', 'ファイルを準備しています…', '파일을 준비하는 중…', 'Preparando el archivo…', 'Préparation du fichier…', 'Datei wird vorbereitet…'), sharing: label('Condivisione…', 'Sharing…', '正在分享…', '共有しています…', '공유하는 중…', 'Compartiendo…', 'Partage…', 'Wird geteilt…'),
+    failed: label('Impossibile condividere il file.', 'Could not share this file.', '无法分享此文件。', 'このファイルを共有できませんでした。', '이 파일을 공유할 수 없습니다.', 'No se pudo compartir este archivo.', 'Impossible de partager ce fichier.', 'Diese Datei konnte nicht geteilt werden.'),
+    size: label('Dimensione sconosciuta o superiore a 8 MiB.', 'Size unknown or larger than 8 MiB.', '文件大小未知或超过 8 MiB。', 'サイズが不明か、8 MiB を超えています。', '크기를 알 수 없거나 8 MiB를 초과합니다.', 'Tamaño desconocido o superior a 8 MiB.', 'Taille inconnue ou supérieure à 8 MiB.', 'Größe unbekannt oder größer als 8 MiB.'),
+  }, nativeHandoff, nativeSave)
+  const disposePathCopy = installMobilePathCopy({
+    openMenu: menu.open,
+    document,
+    isTouchPrimary: () => window.matchMedia(PATH_COPY_TOUCH_QUERY).matches,
+    labels: {
+      copied: label('Copiato: {path}', 'Copied: {path}', '已复制：{path}', 'コピーしました：{path}', '복사됨: {path}', 'Copiado: {path}', 'Copié : {path}', 'Kopiert: {path}'),
+      failed: label('Impossibile copiare il percorso.', 'Could not copy the path.', '无法复制路径。', 'パスをコピーできませんでした。', '경로를 복사할 수 없습니다.', 'No se pudo copiar la ruta.', 'Impossible de copier le chemin.', 'Der Pfad konnte nicht kopiert werden.'),
+    },
+  })
   let mediaRequestGeneration = 0
   let disposed = false
   let boundComposer: Element | null = null
@@ -1497,20 +1781,20 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
   }
   const deliverImages = (files: readonly File[], context: ReturnType<typeof mediaRequestContext>): void => {
     if (files.length === 0 || !mediaRequestIsCurrent(context)) return
-    if (!dispatchComposerImageDrop(document, files)) showMediaToast(label('Allegati immagine non disponibili', 'Image attachments are unavailable', '图片附件不可用'))
+    if (!dispatchComposerImageDrop(document, files)) showMediaToast(label('Allegati immagine non disponibili', 'Image attachments are unavailable', '图片附件不可用', '画像の添付は利用できません', '이미지 첨부를 사용할 수 없습니다', 'Los archivos adjuntos de imagen no están disponibles', 'Les pièces jointes image ne sont pas disponibles', 'Bildanhänge sind nicht verfügbar'))
   }
   const launchBrowserCamera = (context: ReturnType<typeof mediaRequestContext>): void => {
     void pickBrowserFiles({ accept: 'image/*', capture: 'environment', signal: mediaPickerAbortController.signal }).then(files => {
       if (files !== undefined) deliverImages(files, context)
     }).catch((_error: unknown) => {
-      if (mediaRequestIsCurrent(context)) showMediaToast(label('Impossibile aggiungere la foto', 'Could not attach the photo', '无法附加照片'))
+      if (mediaRequestIsCurrent(context)) showMediaToast(label('Impossibile aggiungere la foto', 'Could not attach the photo', '无法附加照片', '写真を添付できませんでした', '사진을 첨부할 수 없습니다', 'No se pudo adjuntar la foto', 'Impossible de joindre la photo', 'Das Foto konnte nicht angehängt werden'))
     })
   }
   const dismissCommandMenu = (): void => {
     const trigger = boundComposer?.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"][aria-expanded="true"]')
     trigger?.click()
   }
-  const addGroupLabel = label('Aggiungi', 'Add', '添加')
+  const addGroupLabel = label('Aggiungi', 'Add', '添加', '追加', '추가', 'Añadir', 'Ajouter', 'Hinzufügen')
   const placeCameraAction = (commandMenu: HTMLElement): boolean => {
     const sectionTitle = Array.from(commandMenu.querySelectorAll<HTMLElement>('[role="listbox"] [role="presentation"]'))
       .find(candidate => !candidate.hasAttribute('data-source') && candidate.textContent?.trim() === addGroupLabel)
@@ -1565,7 +1849,7 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
     if (cameraButton.title !== title) cameraButton.title = title
     const galleryDisabled = disabled || galleryBusy
     if (galleryButton.disabled !== galleryDisabled) galleryButton.disabled = galleryDisabled
-    const galleryTitle = disabled ? title : label('Scegli immagini da allegare', 'Choose images to attach', '选择图片并附加到当前消息')
+    const galleryTitle = disabled ? title : label('Scegli immagini da allegare', 'Choose images to attach', '选择图片并附加到当前消息', '添付する画像を選択', '첨부할 이미지 선택', 'Elegir imágenes para adjuntar', 'Choisir des images à joindre', 'Bilder zum Anhängen auswählen')
     if (galleryButton.title !== galleryTitle) galleryButton.title = galleryTitle
   }
   const quietMediaPointer = (event: PointerEvent): void => {
@@ -1576,7 +1860,7 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
   }
   const takePhoto = (): void => {
     if (!canAcceptComposerDrop()) {
-      setCameraActionDisabled(true, label('Allegati immagine non disponibili', 'Image attachments are unavailable', '图片附件不可用'))
+      setCameraActionDisabled(true, label('Allegati immagine non disponibili', 'Image attachments are unavailable', '图片附件不可用', '画像の添付は利用できません', '이미지 첨부를 사용할 수 없습니다', 'Los archivos adjuntos de imagen no están disponibles', 'Les pièces jointes image ne sont pas disponibles', 'Bildanhänge sind nicht verfügbar'))
       dismissCommandMenu()
       return
     }
@@ -1590,20 +1874,20 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
     void Promise.resolve().then(() => bridge.invoke('camera.capture', {})).then(value => {
       if (!mediaRequestIsCurrent(context)) return
       if (value instanceof File) deliverImages([value], context)
-      else showMediaToast(label('La foto scattata non è utilizzabile', 'The captured photo is unavailable', '所拍照片不可用'))
+      else showMediaToast(label('La foto scattata non è utilizzabile', 'The captured photo is unavailable', '所拍照片不可用', '撮影した写真は利用できません', '촬영한 사진을 사용할 수 없습니다', 'La foto capturada no está disponible', 'La photo capturée n’est pas disponible', 'Das aufgenommene Foto ist nicht verfügbar'))
     }).catch((error: unknown) => {
       if (!mediaRequestIsCurrent(context)) return
       const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
       if (code === 'cancelled') return
       showMediaToast(code === 'payload_too_large'
-        ? label('La foto supera il limite di 8 MiB', 'The photo exceeds the 8 MiB limit', '照片超过 8 MiB 限制')
-        : label('Impossibile aggiungere la foto', 'Could not attach the photo', '无法附加照片'))
+        ? label('La foto supera il limite di 8 MiB', 'The photo exceeds the 8 MiB limit', '照片超过 8 MiB 限制', '写真が 8 MiB の上限を超えています', '사진이 8 MiB 제한을 초과합니다', 'La foto supera el límite de 8 MiB', 'La photo dépasse la limite de 8 MiB', 'Das Foto überschreitet das Limit von 8 MiB')
+        : label('Impossibile aggiungere la foto', 'Could not attach the photo', '无法附加照片', '写真を添付できませんでした', '사진을 첨부할 수 없습니다', 'No se pudo adjuntar la foto', 'Impossible de joindre la photo', 'Das Foto konnte nicht angehängt werden'))
     })
   }
   const chooseGallery = (): void => {
     if (disposed || galleryBusy || galleryButton.disabled || boundComposer?.closest('.dshm-main') == null) return
     if (!canAcceptComposerDrop()) {
-      setCameraActionDisabled(true, label('Allegati immagine non disponibili', 'Image attachments are unavailable', '图片附件不可用'))
+      setCameraActionDisabled(true, label('Allegati immagine non disponibili', 'Image attachments are unavailable', '图片附件不可用', '画像の添付は利用できません', '이미지 첨부를 사용할 수 없습니다', 'Los archivos adjuntos de imagen no están disponibles', 'Les pièces jointes image ne sont pas disponibles', 'Bildanhänge sind nicht verfügbar'))
       dismissCommandMenu()
       return
     }
@@ -1615,7 +1899,7 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
     void pickBrowserFiles({ accept: 'image/*', multiple: true, signal: mediaPickerAbortController.signal }).then(files => {
       if (files !== undefined) deliverImages(files, context)
     }).catch((_error: unknown) => {
-      if (mediaRequestIsCurrent(context)) showMediaToast(label('Impossibile aggiungere le immagini', 'Could not attach the images', '无法附加图片'))
+      if (mediaRequestIsCurrent(context)) showMediaToast(label('Impossibile aggiungere le immagini', 'Could not attach the images', '无法附加图片', '画像を添付できませんでした', '이미지를 첨부할 수 없습니다', 'No se pudieron adjuntar las imágenes', 'Impossible de joindre les images', 'Die Bilder konnten nicht angehängt werden'))
     }).finally(() => {
       galleryBusy = false
       galleryButton.removeAttribute('aria-busy')
@@ -1629,7 +1913,7 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
   const showBranchToast = (): void => {
     const header = document.querySelector<HTMLElement>('[data-dsh-mobile-header]')
     const title = header === null ? undefined : header.querySelector<HTMLElement>('[class*="_crumbCurrent"]')?.textContent?.trim()
-    const prefix = label('Ramo corrente', 'Current branch', '当前分支')
+    const prefix = label('Ramo corrente', 'Current branch', '当前分支', '現在のブランチ', '현재 브랜치', 'Rama actual', 'Branche actuelle', 'Aktueller Branch')
     branchToast.textContent = title === undefined ? prefix : `${prefix}: ${title}`
     branchToast.dataset.visible = 'true'
     if (branchToastTimer !== 0) window.clearTimeout(branchToastTimer)
@@ -1640,8 +1924,9 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
   }
   const onBranchClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return
-    const branch = event.target.closest<HTMLButtonElement>('button[aria-label*="分支"],button[aria-label*="Branch"],button[aria-label*="branch"],button[aria-label*="Ramo"],button[aria-label*="ramo"]')
-    if (branch === null || branch.hasAttribute('disabled') || branch.getAttribute('aria-disabled') === 'true') return
+    const branch = event.target.closest<HTMLButtonElement>('button')
+    if (branch === null || !isBranchActionButton(branch)) return
+    if (branch.hasAttribute('disabled') || branch.getAttribute('aria-disabled') === 'true') return
     window.setTimeout(showBranchToast, 80)
   }
   // The title row's popovers must travel with their triggers, so pan with a transform
@@ -1672,6 +1957,9 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
   })
   const syncPanHeader = (header: HTMLElement | undefined): void => {
     if (header !== stripHeader) {
+      // React can retain the same node when a page bar becomes a detail heading.
+      stripHeader?.removeAttribute('data-dsh-mobile-header')
+      stripHeader?.removeAttribute('data-dsh-mobile-session-header')
       pan.dispose()
       stripHeader = header
     }
@@ -1687,7 +1975,7 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
     if (!overlayQuery.matches) return
     if (!(event.target instanceof Element)) return
     if (event.target.closest('[data-dsh-mobile-header]') !== stripHeader) return
-    if (event.target.closest('[data-dsh-mobile-header] [class*="_titleRow"],[data-dsh-mobile-header] [class*="_headerLeading"]') === null) return
+    if (event.target.closest('[data-dsh-mobile-session-header] [class*="_titleRow"],[data-dsh-mobile-session-header] [class*="_headerLeading"]') === null) return
     if (stripRange() === 0) return
     const touch = event.touches[0]
     if (touch === undefined) return
@@ -1714,7 +2002,8 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
   const onStripFocus = (event: FocusEvent): void => {
     if (!(event.target instanceof HTMLElement)) return
     const header = event.target.closest<HTMLElement>('[data-dsh-mobile-header]')
-    if (header === null || header !== stripHeader || stripRange() === 0 || event.target.closest('[class*="_titleRow"],[class*="_headerLeading"]') === null) return
+    if (header === null || header !== stripHeader || stripRange() === 0
+      || event.target.closest('[data-dsh-mobile-session-header] [class*="_titleRow"],[data-dsh-mobile-session-header] [class*="_headerLeading"]') === null) return
     const focused = event.target.getBoundingClientRect()
     const visible = header.getBoundingClientRect()
     pan.reveal(focused.left, focused.right, visible.left + 42, visible.right - 8)
@@ -1877,8 +2166,7 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
       sidebar?.removeAttribute('data-dsh-mobile-sidebar')
       sidebarRoot?.removeAttribute('data-dsh-mobile-sidebar-root')
       toggle?.removeAttribute('data-dsh-mobile-toggle')
-      for (const node of frame!.querySelectorAll('[data-dsh-mobile-details],[data-dsh-mobile-handle]')) {
-        node.removeAttribute('data-dsh-mobile-details')
+      for (const node of frame!.querySelectorAll('[data-dsh-mobile-handle]')) {
         node.removeAttribute('data-dsh-mobile-handle')
       }
       sidebarRoot = undefined
@@ -1889,7 +2177,6 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
       ? document.querySelector<HTMLElement>('.dshm-drawer') ?? undefined
       : firstByClassSuffix(frame, '_sidebarCol')
     const center = frame === undefined ? dedicatedCenter : firstByClassSuffix(frame, '_centerCol')
-    const details = frame === undefined || nativeDrawer ? undefined : firstByClassSuffix(frame, '_detailsCol')
     const handle = frame === undefined || nativeDrawer ? undefined : firstByClassSuffix(frame, '_handle')
     markNativeMobileSettings(document)
     if (center === undefined) {
@@ -1898,7 +2185,7 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
       bindHistoryScroller(undefined, null)
       bindHistoryLoader(undefined)
       syncMediaBinding(null)
-      setCameraActionDisabled(true, label('Apri prima una sessione', 'Open a session first', '请先打开会话'))
+      setCameraActionDisabled(true, label('Apri prima una sessione', 'Open a session first', '请先打开会话', '先にセッションを開いてください', '먼저 세션을 열어 주십시오', 'Abrir primero una sesión', 'Ouvrir d’abord une session', 'Zuerst eine Sitzung öffnen'))
       cameraButton.remove()
       galleryButton.remove()
       return
@@ -1906,20 +2193,26 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
     if (center !== undefined) {
       if (nativeDrawer) center.removeAttribute('data-dsh-mobile-center')
       else center.dataset.dshMobileCenter = 'true'
-      const header = center.querySelector<HTMLElement>('header') ?? undefined
-      if (nativeDrawer) header?.removeAttribute('data-dsh-mobile-header')
-      else header?.setAttribute('data-dsh-mobile-header', 'true')
+      // Schedule's TaskDetail renders a card header inside its own scrolling panel
+      // (#496). It isn't the page bar, even when it is the first or only header.
+      const header = Array.from(center.querySelectorAll<HTMLElement>('header')).find(candidate =>
+        !classToken(candidate, '_detailHeader') || candidate.closest('[role="tabpanel"], [class*="_detailScroll"]') === null)
+      const conversation = center.querySelector<HTMLElement>('[data-conversation-scroll]')
+      // Both setting and clearing happen in one place: a page switch can reuse this
+      // header element, and a stale marker would re-apply the session-tab rules to a
+      // stock page.
+      applyHeaderMarkers(header, { nativeDrawer, isConversationHeader: isConversationHeaderNode(header) })
       syncPanHeader(nativeDrawer ? undefined : header)
       viewArea = firstByClassSuffix(center, '_viewArea')
       if (nativeDrawer) viewArea?.removeAttribute('data-dsh-mobile-view')
       else if (viewArea !== undefined) viewArea.dataset.dshMobileView = 'true'
-      const conversation = center.querySelector<HTMLElement>('[data-conversation-scroll]')
       // The transcript is the one region that must keep the shell current while
       // it streams: the history loader and message column are resolved from it.
       // Observing this container instead of the whole body keeps a reply from
       // scheduling a full pass, while still catching the row that appears once
       // the loader hands over.
       observeConversation(conversation ?? undefined)
+
       // Resolved before the binder call: the history gate's session identity is
       // read from this pass's composer, not the media binding's later capture.
       const composerCard = center.querySelector<HTMLElement>('[data-composer-card]')
@@ -1959,7 +2252,7 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
       if (!(composerRow instanceof HTMLElement)) {
         syncComposerEnterNewline(null)
         syncMediaBinding(null)
-        setCameraActionDisabled(true, label('Apri prima una sessione', 'Open a session first', '请先打开会话'))
+        setCameraActionDisabled(true, label('Apri prima una sessione', 'Open a session first', '请先打开会话', '先にセッションを開いてください', '먼저 세션을 열어 주십시오', 'Abrir primero una sesión', 'Ouvrir d’abord une session', 'Zuerst eine Sitzung öffnen'))
         cameraButton.remove()
         galleryButton.remove()
       }
@@ -1981,12 +2274,12 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
           const attachmentBlocked = !canAcceptComposerDrop()
           const mediaDisabled = conversation === null || currentSessionOrigin().sessionId === null || composerBusy || attachmentBlocked
           const mediaTitle = composerBusy
-            ? label('Attendi il completamento della risposta', 'Wait for the response to finish', '请等待回复完成')
+            ? label('Attendi il completamento della risposta', 'Wait for the response to finish', '请等待回复完成', '応答が完了するまでお待ちください', '응답이 완료될 때까지 기다려 주십시오', 'Esperar a que termine la respuesta', 'Attendre la fin de la réponse', 'Warten, bis die Antwort fertig ist')
             : attachmentBlocked
-              ? label('Allegati immagine non disponibili', 'Image attachments are unavailable', '图片附件不可用')
+              ? label('Allegati immagine non disponibili', 'Image attachments are unavailable', '图片附件不可用', '画像の添付は利用できません', '이미지 첨부를 사용할 수 없습니다', 'Los archivos adjuntos de imagen no están disponibles', 'Les pièces jointes image ne sont pas disponibles', 'Bildanhänge sind nicht verfügbar')
               : mediaDisabled
-                ? label('Apri prima una sessione', 'Open a session first', '请先打开会话')
-                : label('Scatta una foto e allegala', 'Take a photo and attach it', '拍照并附加到当前消息')
+                ? label('Apri prima una sessione', 'Open a session first', '请先打开会话', '先にセッションを開いてください', '먼저 세션을 열어 주십시오', 'Abrir primero una sesión', 'Ouvrir d’abord une session', 'Zuerst eine Sitzung öffnen')
+                : label('Scatta una foto e allegala', 'Take a photo and attach it', '拍照并附加到当前消息', '写真を撮影して添付', '사진을 촬영하여 첨부', 'Tomar una foto y adjuntarla', 'Prendre une photo et la joindre', 'Ein Foto aufnehmen und anhängen')
           setCameraActionDisabled(mediaDisabled, mediaTitle)
           const commandMenu = composerCard?.querySelector<HTMLElement>('[data-trigger-menu]') ?? null
           if (commandMenu !== null) placeCameraAction(commandMenu)
@@ -1994,8 +2287,8 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
         } else syncComposerEnterNewline(null)
         if (composerTrailing !== undefined && composerTrailing !== composerTools) {
           composerTrailing.dataset.dshMobileComposerTrailing = 'true'
-          const modelTrigger = composerTrailing.querySelector<HTMLButtonElement>('button[aria-label^="选择模型"],button[aria-label^="Select model"],button[aria-label^="Seleziona modello"]')
-          if (modelTrigger !== null) {
+          const modelTrigger = modelSelectionTrigger(composerTrailing)
+          if (modelTrigger !== undefined) {
             const controls = modelTrigger.closest<HTMLElement>('[class*="_standardControls"]')
             if (controls !== null) controls.dataset.dshMobileComposerControls = 'true'
             modelTrigger.dataset.dshMobileComposerModelTrigger = 'true'
@@ -2006,11 +2299,6 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
       }
     }
     if (handle !== undefined) handle.dataset.dshMobileHandle = 'true'
-    if (details !== undefined) {
-      details.dataset.dshMobileDetails = 'true'
-      const lastColumn = frame?.style.gridTemplateColumns.trim().split(/\s+/).at(-1)
-      details.dataset.open = String(lastColumn !== undefined && lastColumn !== '0px' && lastColumn !== '0')
-    }
     if (sidebar === undefined) { sidebarScrollMemory.sync(); return }
     sidebar.dataset.dshMobileSidebar = 'true'
     toggle = firstByClassSuffix(sidebar, '_toggle') as HTMLButtonElement | undefined
@@ -2106,24 +2394,24 @@ export function installNativeMobileSurface(backServices: NativeMobileBackService
     completionFallback: false,
     label: (kind: TaskNotifyKind, sessionLabel: string) => kind === 'done'
       ? {
-          title: label('Attività completata', 'Task finished', '任务已完成'),
+          title: label('Attività completata', 'Task finished', '任务已完成', 'タスク完了', '작업 완료', 'Tarea completada', 'Tâche terminée', 'Aufgabe abgeschlossen'),
           body: sessionLabel === ''
-            ? label('Il tuo task DSH è terminato', 'Your DSH task finished', '你的 DSH 任务已完成')
-            : label(`Il tuo task DSH è terminato: ${sessionLabel}`, `Your DSH task finished: ${sessionLabel}`, `你的 DSH 任务已完成：${sessionLabel}`),
+            ? label('Il tuo task DSH è terminato', 'Your DSH task finished', '你的 DSH 任务已完成', 'DSH タスクが完了しました', 'DSH 작업이 완료되었습니다', 'Tu tarea de DSH ha terminado', 'Votre tâche DSH est terminée', 'Deine DSH-Aufgabe ist abgeschlossen')
+            : label(`Il tuo task DSH è terminato: ${sessionLabel}`, `Your DSH task finished: ${sessionLabel}`, `你的 DSH 任务已完成：${sessionLabel}`, `DSH タスクが完了しました：${sessionLabel}`, `DSH 작업이 완료되었습니다: ${sessionLabel}`, `Tu tarea de DSH ha terminado: ${sessionLabel}`, `Votre tâche DSH est terminée : ${sessionLabel}`, `Deine DSH-Aufgabe ist abgeschlossen: ${sessionLabel}`),
         }
       : {
-          title: label('È richiesto un input', 'Input needed', '需要你确认'),
-          body: label('DSH attende una tua scelta', 'DSH waits for your choice', 'DSH 等待你的选择'),
+          title: label('È richiesto un input', 'Input needed', '需要你确认', '入力が必要です', '입력이 필요합니다', 'Se requiere una entrada', 'Une saisie est requise', 'Eingabe erforderlich'),
+          body: label('DSH attende una tua scelta', 'DSH waits for your choice', 'DSH 等待你的选择', 'DSH が選択を待っています', 'DSH가 선택을 기다리고 있습니다', 'DSH espera tu elección', 'DSH attend votre choix', 'DSH wartet auf Ihre Auswahl'),
         },
   })
   return () => {
     disposed = true
     stopStockBack()
     sidebarScrollMemory.dispose()
+    menu.dispose(); nativeHandoff.dispose(); nativeSave.dispose(); disposePathCopy()
     disposeTaskWatcher()
     mediaRequestGeneration += 1
     mediaPickerAbortController.abort()
-    restoreLanguageMarker()
     disposeEnterBinding?.()
     disposeBrowserComposerSoftEnter()
     observer.disconnect()

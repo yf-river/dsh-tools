@@ -157,12 +157,113 @@ describe('mobile-access control state', () => {
       .resolves.toEqual({ version: 1, enabled: false })
   })
 
-  it('rejects malformed or extended durable state', async () => {
+  it('accepts a control file an editor saved with a byte-order mark', async () => {
+    // `save` never writes a BOM, but this file is small, documented and meant to be
+    // editable, and a Windows editor adds one on save. JSON.parse rejects it, which
+    // took the whole store down over an invisible character. One report arrived
+    // exactly that way: `Unexpected token '\\ufeff'` from this load.
+    const file = await controlFile()
+    // Create the directory the way the store does; controlFile() only names it.
+    await new JsonMobileAccessControlStore(file, false).save({ version: 1, enabled: true })
+    await writeFile(file, '\uFEFF{"version":1,"enabled":false}\n')
+    await expect(new JsonMobileAccessControlStore(file, false).load())
+      .resolves.toEqual({ version: 1, enabled: false })
+    // The BOM is tolerated, not ignored wholesale: real junk is still not parsed. But it is quarantined
+    // and the store falls back to "off", because this file gates whether the whole mobile runtime starts —
+    // refusing here would leave the plugin unable to activate at all.
+    await writeFile(file, '\uFEFFnot json')
+    const warnings: Array<{ code?: string; message: string }> = []
+    const capture = (warning: Error & { code?: string }): void => { warnings.push(warning) }
+    process.on('warning', capture)
+    try {
+      await expect(new JsonMobileAccessControlStore(file, false).load())
+        .resolves.toEqual({ version: 1, enabled: false })
+      // `process.emitWarning` delivers on a later tick.
+      await new Promise(resolve => { setImmediate(resolve) })
+    } finally {
+      process.off('warning', capture)
+    }
+    expect(warnings.some(warning => warning.code === 'DSH_MOBILE_CONTROL_STATE_CORRUPT')).toBe(true)
+    // The damaged file is kept beside the original rather than discarded.
+    const { readdir } = await import('node:fs/promises')
+    const { basename, dirname } = await import('node:path')
+    const siblings = await readdir(dirname(file))
+    expect(siblings.some(name => name.startsWith(`${basename(file)}.corrupt-`))).toBe(true)
+  })
+
+  it('falls back to off when damaged, not to the configured default', async () => {
+    // `initiallyEnabled` describes a file that was never written. A file that existed and then became
+    // unreadable is a different case: the person had made a decision, and honouring the default instead
+    // would let a damaged file turn mobile access on against that decision — a fail-open path.
+    const file = await controlFile()
+    await new JsonMobileAccessControlStore(file, true).save({ version: 1, enabled: false })
+    await writeFile(file, '\uFEFFnot json')
+    await expect(new JsonMobileAccessControlStore(file, true).load())
+      .resolves.toEqual({ version: 1, enabled: false })
+  })
+
+  it('answers the same on a second load of a quarantined file', async () => {
+    // Activation loads the control state twice. Quarantining renames the file away, so without writing the
+    // fallback back the second load found no file, took the ENOENT branch and returned `initiallyEnabled` —
+    // a different answer for the same state. With `initiallyEnabled: true` that was actively worse than the
+    // damage: activation then decided LAN setup was required and failed.
+    const file = await controlFile()
+    const store = new JsonMobileAccessControlStore(file, true)
+    await store.save({ version: 1, enabled: true })
+    await writeFile(file, '\uFEFFnot json')
+
+    await expect(store.load()).resolves.toEqual({ version: 1, enabled: false })
+    // The same store, loading again: the answer must not change.
+    await expect(store.load()).resolves.toEqual({ version: 1, enabled: false })
+    // And a fresh store over the rewritten file agrees, which is what the next start sees.
+    await expect(new JsonMobileAccessControlStore(file, true).load())
+      .resolves.toEqual({ version: 1, enabled: false })
+  })
+
+  it('keeps access off on restart when rewriting the damaged preference fails', async () => {
+    const file = await controlFile()
+    const warn = vi.fn()
+    const store = new JsonMobileAccessControlStore(file, true, { warn })
+    await store.save({ version: 1, enabled: false })
+    const damaged = Buffer.from([0xff, 0xfe, 0, 0x7b])
+    await writeFile(file, damaged)
+    vi.spyOn(store, 'save').mockRejectedValueOnce(new Error('fixture write failure'))
+
+    await expect(store.load()).resolves.toEqual({ version: 1, enabled: false })
+    expect(warn).toHaveBeenCalledWith('%s', expect.stringContaining('fixture write failure'))
+    await expect(new JsonMobileAccessControlStore(file, true).load()).resolves.toEqual({ version: 1, enabled: false })
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ version: 1, enabled: false })
+    const copies = (await readdir(dirname(file))).filter(name => name.startsWith('control.json.corrupt-'))
+    expect(copies.length).toBeGreaterThan(0)
+    for (const copy of copies) expect(await readFile(join(dirname(file), copy))).toEqual(damaged)
+  })
+
+  it('leaves a damaged preference untouched when the private backup cannot be prepared', async () => {
+    const file = await controlFile()
+    const store = new JsonMobileAccessControlStore(file, true)
+    await store.save({ version: 1, enabled: false })
+    await writeFile(file, 'broken')
+    const restrict = privateFiles.restrictPrivateFile
+    vi.spyOn(privateFiles, 'restrictPrivateFile').mockImplementation(async path => {
+      if (path.includes('.corrupt-')) throw new Error('fixture backup ACL failure')
+      await restrict(path)
+    })
+    await expect(store.load()).rejects.toThrow('could not be quarantined')
+    expect(await readFile(file, 'utf8')).toBe('broken')
+    expect(await readdir(dirname(file))).toEqual(['control.json'])
+  })
+
+  it.each([
+    ['{"version":2,"enabled":true}', 'version'],
+    ['{"version":1,"enabled":"off"}', 'enabled'],
+    ['{"version":1,"enabled":false,"extra":true}', 'unexpected fields'],
+  ])('preserves unsupported but valid JSON without resetting the preference (%s)', async (body, reason) => {
     const file = await controlFile()
     const store = new JsonMobileAccessControlStore(file, false)
     await store.save({ version: 1, enabled: false })
-    await writeFile(file, '{"version":1,"enabled":false,"extra":true}\n')
-    await expect(new JsonMobileAccessControlStore(file, false).load()).rejects.toThrow(/unsupported format/)
+    await writeFile(file, body)
+    await expect(new JsonMobileAccessControlStore(file, true).load()).rejects.toThrow(`unsupported format (${reason})`)
+    expect(await readFile(file, 'utf8')).toBe(body)
   })
 
   it('persists disabled state when an absent provider would otherwise start by default', async () => {

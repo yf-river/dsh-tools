@@ -123,6 +123,16 @@ if (!conversationSources.some(source => source.includes('data-conversation-scrol
   throw new Error('DSH conversation no longer exposes data-conversation-scroll')
 }
 
+// The Mobile shell decides whether a header belongs to a conversation from these two
+// markers, and keys its session-only header rules on that decision. A rename upstream
+// would not fail anything here otherwise: those rules would just stop matching, which
+// is the silent kind of breakage #496 tracks.
+for (const marker of ['data-conversation-header-leading', 'data-conversation-tabs']) {
+  if (!conversationSources.some(source => source.includes(marker))) {
+    throw new Error(`DSH conversation no longer exposes ${marker}`)
+  }
+}
+
 const composerSources = await Promise.all((await sourceFilesUnder('packages/client/ui-conversation/src/client'))
   .map(path => readFile(path, 'utf8')))
 for (const marker of ['data-composer-card', 'data-input-scroll', 'aria-haspopup="listbox"']) {
@@ -131,6 +141,50 @@ for (const marker of ['data-composer-card', 'data-input-scroll', 'aria-haspopup=
 const triggerMenu = await text('packages/client/ui-input-trigger/src/client/MenuView.tsx')
 if (!triggerMenu.includes('data-trigger-menu=""')) {
   throw new Error('DSH command menu no longer exposes data-trigger-menu')
+}
+
+// The preview-path copy affordance resolves the tapped node with closest(), so the
+// marker has to stay on the PathLabel element that renders the path as its title.
+// Both bindings are therefore asserted on one element, not as separate file strings.
+// The whole block only applies to a source tree that has the preview header: older
+// checkouts predate it, and the mobile bundle has no path-copy surface there.
+const previewFrameSource = await optionalText('packages/client/ui-sidebar-documentpreview/src/client/PreviewFrame.tsx')
+if (previewFrameSource !== undefined) {
+  if (!/<PathLabel\b(?=[^>]*\bdata-textpreview-path\b)[^>]*>/u.test(previewFrameSource)) {
+    throw new Error('DSH preview header no longer passes data-textpreview-path to PathLabel')
+  }
+  const deliverablesSources = await Promise.all((await sourceFilesUnder('packages/client/ui-deliverables/src/client'))
+    .map(path => readFile(path, 'utf8')))
+  if (!deliverablesSources.some(source => source.includes('data-changes-review'))) {
+    throw new Error('DSH deliverables contract changed: missing data-changes-review')
+  }
+  // The rc.1 client entry moved PathLabel under src/client. Check the
+  // implementation used by PreviewFrame, not a stale copy at the old path.
+  const pathLabelSource = await text(previewFrameSource.includes('@deepseek-ai/dsh-client-ui-primitives/client')
+    ? 'packages/client/ui-primitives/src/client/PathLabel.tsx'
+    : 'packages/client/ui-primitives/src/PathLabel.tsx')
+  if (!/<span\b(?=[^>]*\btitle=\{path\})(?=[^>]*\bdata-path-label\b)[^>]*>/u.test(pathLabelSource)) {
+    throw new Error('DSH PathLabel no longer binds its title to the displayed path')
+  }
+  // The preview body reads through the workspace-files Remote, so a rename on
+  // either side silently breaks every preview without touching the header. The
+  // mobile smoke proves the runtime half; these strings keep the contract visible
+  // before a real device run.
+  const previewManifest = await json('packages/client/ui-sidebar-documentpreview/package.json')
+  const previewInject = previewManifest.dsh?.client?.inject
+  if (!Array.isArray(previewInject) || !previewInject.includes('@deepseek-ai/dsh-api-workspace-files')) {
+    throw new Error('DSH document preview no longer depends on the workspace-files Remote')
+  }
+  const workspaceFilesSource = await text('packages/api/workspace-files/src/index.ts')
+  for (const declaration of ["super(ctx, 'workspaceFiles')", 'async read(', 'async readBytes(', 'async stat(']) {
+    if (!workspaceFilesSource.includes(declaration)) {
+      throw new Error(`DSH workspace-files Remote contract changed: missing ${declaration}`)
+    }
+  }
+  const gatewayClientSource = await text('packages/api/gateway/src/client/index.ts')
+  if (!gatewayClientSource.includes("connection.rpc.call('/api', endpoint, { args: prepared.args }, prepared.signal)")) {
+    throw new Error('DSH Gateway client no longer posts unary Remote calls as { args } over /api')
+  }
 }
 
 const connectionSource = await text('packages/client/connection/src/client/index.ts')
@@ -186,7 +240,25 @@ if (directSettingsTrust && !remoteSettingsTrust && !hostSettingsMirror) {
   }
   const rendererManifest = await json('packages/client/ui-renderer/package.json')
   const rendererInject = rendererManifest.dsh?.client?.inject
-  if (rendererInject !== undefined && (!Array.isArray(rendererInject) || rendererInject.length !== 0)) {
+  // The renderer now gets document styles from ctx.modules. That service can
+  // precede Connection and Remote only when it comes from the boot Loader.
+  const usesModules = Array.isArray(rendererInject) && rendererInject.length === 1
+    && rendererInject[0] === '@deepseek-ai/dsh-client-modules'
+  if (usesModules) {
+    const modules = await optionalJson('packages/client/modules/package.json')
+    const client = modules?.dsh?.client
+    if (modules?.name !== rendererInject[0] || modules.version !== root.version
+      || client?.platform !== 'web' || client.immediately !== true
+      || !Array.isArray(client.inject) || client.inject.length !== 0) {
+      throw new Error('DSH client modules bootstrap dependency changed')
+    }
+    const source = await optionalText('packages/client/modules/src/client/index.ts')
+    if (!source?.includes("export const inject = ['loader']")
+      || !source.includes('const modules = loader.internal')
+      || !source.includes("ctx.reflect.provide('modules', modules)")) {
+      throw new Error('DSH client modules bootstrap service changed')
+    }
+  } else if (rendererInject !== undefined && (!Array.isArray(rendererInject) || rendererInject.length !== 0)) {
     throw new Error('DSH UI renderer gained dependencies; authenticated trust ordering must be reviewed')
   }
   const rendererSource = await text('packages/client/ui-renderer/src/client/index.ts')
@@ -194,7 +266,10 @@ if (directSettingsTrust && !remoteSettingsTrust && !hostSettingsMirror) {
   const gatewaySource = await text('packages/api/gateway/src/client/index.ts')
   for (const [source, label, declarations] of [
     [settingsSource, 'settings Remote trust', ["export const inject = ['remote', 'remote.settings']"]],
-    [rendererSource, 'UI renderer trust ordering', ['export const inject: string[] = []', 'new SlotRegistry(ctx)']],
+    [rendererSource, 'UI renderer trust ordering', [
+      usesModules ? "export const inject: string[] = ['modules']" : 'export const inject: string[] = []',
+      'new SlotRegistry(ctx)',
+    ]],
     [remotesSource, 'Remote assembly', ["export const inject = ['remote']", 'ctx.remote.$mount(contribution)']],
     [gatewaySource, 'API Gateway Host facts', [
       "export const inject = ['typert', 'connection']",

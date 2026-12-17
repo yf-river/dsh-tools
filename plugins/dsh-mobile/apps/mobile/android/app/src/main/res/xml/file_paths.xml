@@ -3,4 +3,12 @@
     <cache-path
         name="native_camera"
         path="native-camera/" />
+    <!-- Verified update APKs staged here before the package installer reads them. -->
+    <cache-path
+        name="updates"
+        path="updates/" />
+    <!-- Viewer file shares: one opaque directory per transfer under filesDir/viewer-share/. -->
+    <files-path
+        name="viewer_share"
+        path="viewer-share/" />
 </paths>

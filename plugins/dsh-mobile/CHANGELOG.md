@@ -2,10 +2,1058 @@
 
 Notable changes are recorded here. GitHub Releases provide the downloadable packages and generated commit notes.
 
+## 0.9.17 - 2026-12-14
+
+### Plugin
+
+- On the npm Web build of DSH `0.3.0-rc.1`, use the selected directory picker backend rather than the list of installed components. Phones retain an in-page folder picker when the computer uses a native dialog, and keep the upstream folder creation flow on browse hosts.
+- On the same Web release candidate, restore connection diagnostics for the signed-in desktop owner. Keep the mobile composer controls, extra dock rows and font setting aligned when list entries have individual wrappers.
+- Keep the schedule task detail header out of the page toolbar layout and retain legacy settings selectors for older hosts ([#496](https://github.com/saya-ch/dsh-mobile/issues/496)).
+- During an outage, coalesce foreground reconnect requests for two seconds, including right after the App renews its connection. This avoids interrupting a fresh connection attempt and leaves transport backoff to DSH. Reported by @longqingzhao in [#500](https://github.com/saya-ch/dsh-mobile/issues/500).
+- If another listener takes cpolar's reserved loopback port before the gateway binds, stop the owned child and retry once with a new port reservation. A second collision reports that the port is unavailable. This covers one failure mode from [#493](https://github.com/saya-ch/dsh-mobile/issues/493).
+- Default an omitted first-run LAN switch to off without overriding a saved choice. Explain overlapping Mobile service registrations and keep the original owner intact.
+- Keep device activity times consistent after a clock correction. Preserve damaged control files until a disabled preference is safely written, and allow a concurrent installation to finish writing its ID.
+- Explain Cloudflared and FRP download errors in the control panel and distinguish FRP archive, extraction and executable verification failures.
+- Release unused HTTP responses during update checks and error reporting. Reduce repeated port and firewall reports while keeping uncaught errors separate. When DSH cannot load the embedded question-card module, report whether its entry exists in the installed plugin.
+
+## 0.9.16 - 2026-12-12
+
+### Plugin
+
+- **Session tabs no longer enlarge the font to compensate for zoom.** On iPhone, Safari could shrink each tab's box while
+  leaving its enlarged text at 23.6px, reducing even “Chat” to “C…”. The row still gives DSH room
+  to show plugin views. The tab list and More button now cancel the row's zoom together, keeping
+  labels at 13px and letting longer names use the available space before shortening them.
+  Reported by @EnochxynL in [#524](https://github.com/saya-ch/dsh-mobile/issues/524).
+
+- **A revoked device's notification references are purged even when the push service is a class.** The
+  gateway detached `invalidateDevices` from its service before calling it, so an implementation that reads
+  its own delivery field failed and only logged a warning. The shipped facade never read that field, so no
+  user-visible failure was observed; the call now stays bound to its service. Thanks @chintoleung for
+  [#522](https://github.com/saya-ch/dsh-mobile/pull/522).
+
+- **The dedicated Mobile layout recognizes the Session DSH actually reports.** The layout read the Session
+  catalog's `current` field, which DSH replaced with a per-Session `retainedBy.mainView` reference count in
+  `0.1.6-alpha.2`. Every version this repository tests therefore looked like "no Session is active": the
+  `data-dsh-mobile-session` marker was absent, session prefetch (#291) never switched, reading mode (#194)
+  never engaged and the tab title never showed a Session name. The main-view owner is now resolved once and
+  shared by the marker, the active Session, the streaming flag and the title; a catalog that publishes no
+  retention at all is older than the rename and keeps the legacy field. Thanks @chintoleung for
+  [#523](https://github.com/saya-ch/dsh-mobile/pull/523).
+
+## Android 0.8.9 - 2026-12-12
+
+- **Back at the root moves the App's task to the background.** Reopening the App can now
+  reuse the live WebView, scroll position and draft. Page controls, WebView history and setup
+  navigation still take priority. Android can reclaim a background task. If this Activity is
+  inside another app's task or the system refuses the move, Back still finishes the Activity.
+  Suggested by @vrobec79-a11y in [#525](https://github.com/saya-ch/dsh-mobile/issues/525).
+
+- **Anonymous crash reports redact more local paths and request URLs.** The App keeps the R8
+  mapping identifier needed to decode stack traces while reducing recognized local paths in debug images to file
+  names. The Sentry Android core dependency moves from 8.66.0 to 8.67.0.
+
+- **A task notification no longer keeps pulling the App back to the Session it named.** The tap hands the
+  Session route to `MainActivity` as an Intent extra, and the Activity re-read that extra on every
+  `onCreate`. Rotation and keyboard changes never recreate it, but a system dark-mode switch, a font-size or
+  display-size change and a system language change do, because `configChanges` does not list them: after any
+  of those the App reloaded at the Session the notification had named, however far the user had moved on.
+  A recreation no longer reads that extra; it restores the route it has not opened yet, and nothing once it
+  has, while a new tap still arrives through `onNewIntent`. The restored route is validated again on the way
+  out of the saved state, so a damaged or edited restore cannot point the App at another origin. The page
+  still reloads on those configuration changes, as it already did; what changes is the address it lands on.
+
+## 0.9.15 - 2026-12-10
+
+### Plugin
+
+- Fix blank conversations and the missing composer in the dedicated Mobile layout with
+  `dsh-plugin-wallpaper-engine` 1.5.2. The right-sidebar fullscreen marker now appears only during fullscreen.
+  Thanks @novscorhw for [#520](https://github.com/saya-ch/dsh-mobile/pull/520).
+
+- **The fullscreen marker is now presence-based, not value-based.** `data-rightbar-fullscreen` is
+  present only while the right sidebar is fullscreen; it no longer toggles between `"true"` and
+  `"false"`. Skins matching `[data-rightbar-fullscreen="false"]` must migrate to
+  `:not([data-rightbar-fullscreen])` or another presence selector.
+
+- Update the `ws` runtime dependency from 8.22.0 to 8.23.1.
+
+## 0.9.14 - 2026-12-08
+
+### Plugin
+
+- **A LAN gateway that cannot bind now says why, in words.** The two failures that happen there -- the address
+  is not usable, or port 3443 is taken -- reached the panel as `Request failed: Error: listen_port_in_use`,
+  because the response carries only the code and no handler resolved it to text. Both now have a sentence in all
+  eight languages; the port one names 3443 so it matches what the person sees in `netstat`, and both point at the
+  Mobile panel. `listen_port_in_use` was the most frequent failure in the error tracker, at 256 occurrences when
+  this was written, so this was the common case rather than an edge.
+
+  The address case does not assert a single cause: `EADDRNOTAVAIL` also covers an interface that is down, IPv6
+  being disabled, and an address that was never assigned here -- not only one that changed.
+
+- **A component whose binary exists but cannot be executed is reported, not thrown.** `spawn` throws
+  synchronously in that case (Windows reports `UNKNOWN`), which happened before the `error` listener was attached
+  in the funnel, cloudflared and cpolar controllers, so the failure escaped as an uncaught exception and the
+  panel never learned why the channel did not start. All three now report their launch error instead. This is
+  the same defect fixed in the update path in 0.9.13.
+
+- **The archive-failure classification is now a function a test can call.** It lived inside a private extraction
+  helper that every test bypassed, so restoring `throw error`, accepting only one tar exit code, or falling back
+  to an open-only probe each left the suite green. It is now `classifyArchiveFailure`, and the new cases fail when
+  any of those three is reverted. No behaviour change: the classification itself shipped in 0.9.13.
+
+- **`web-push` is updated to 4.0.0.** Its default export was removed, so the import changed with it. The request
+  it generates was compared against 3.6.7 for the same subscription, payload and options: the same header names,
+  the same body length with the payload decrypting back identically, and the same VAPID JWT header, audience and
+  subject (`exp` differs only by the clock).
+
+## 0.9.13 - 2026-12-07
+
+### Plugin
+
+- **A component that the antivirus blocks now says so, instead of looking like a broken download.** Windows
+  Defender classifies the official FRP release as `PUA:Win32/FRProxy` and refuses to read it. The installer
+  verified the archive against its pin and then could not read the file it had just written, and the only
+  symptom was `tar.exe: Error opening archive: Failed to open 'frp.zip'` — which reads like a corrupt archive
+  or a broken `tar`, and is neither. The failure is now classified: `frp_archive_blocked` when the file is
+  refused, `frp_archive_unreadable` when it can be read but is not an archive, with the tool's own message kept
+  as the cause. The panel shows actionable text in all eight languages, and both self-hosted FRP guides gained a
+  section on confirming the block and the two exclusions that let the install through.
+
+  The probe reads four bytes rather than only opening the file, so an antivirus that permits `CreateFile` and
+  refuses `ReadFile` is also caught. Only refusal codes count as a block: a missing file or a real I/O fault is
+  not evidence of an antivirus decision, and reporting it as one would send someone to add an exclusion that
+  cannot change anything.
+
+- **An update that cannot start reports that, instead of throwing out of the flow.** `spawn cmd ENOENT` reached
+  Sentry as an uncaught exception, from the plugin-update path. `spawn` can throw synchronously instead of
+  emitting `error` on the child, and a throw there skipped the listener `childCompletion` installs, so the
+  failure escaped the update flow as raw spawn text. Converting that alone was not enough, because an injected
+  `start` can throw the same way at the call site; both now report `plugin_update_failed` with the underlying
+  error.
+
+- **A connection service that is momentarily invisible no longer loses the diagnostics or fails a cookie
+  refresh.** `connection diagnostics failed: cannot get property "connection" without inject` came from reading
+  `ctx.connection` as a plain property: Cordis's context proxy throws when the service is not currently visible,
+  where `ctx.reflect.get(name)` returns `undefined`. Neither reader runs during activation — the diagnostics
+  route is a request callback, and `upstreamAuthenticatedUrl` runs while resolving a cookie for a new upstream
+  session — so a transient state was being treated as a failure. A throw from the first lost the whole
+  diagnostics payload over one unreadable service; a throw from the second turned a cookie refresh into an
+  error.
+
+### Documentation
+
+- The README acknowledges the sponsor of the project's self-hosted FRP test server.
+
+## 0.9.12 - 2026-12-06
+
+### Plugin
+
+- **A named cloudflared tunnel can now register on a network that needs a proxy.** The connector was launched
+  with `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` stripped from its environment, so a computer
+  that reaches the Cloudflare edge only through a proxy could never establish the tunnel — while the same
+  binary and the same token worked when run by hand from a shell that had them. Those variables are now
+  inherited. A host without them behaves exactly as before, because there is nothing to inherit.
+
+  Related, and the reason this was hard to explain: in named mode the agent read cloudflared's output only
+  for the registration line and discarded everything else, so a connector that could not reach the edge
+  failed with a bare timeout and left nothing in `dsh-mobile.log`. The tail of its output is now kept and
+  reported when a start times out, which is what turns "the process is there but has no network connection"
+  into an actual reason. Reported by @sgwyhwt in
+  [#509](https://github.com/saya-ch/dsh-mobile/issues/509).
+
+- **The session header can show more of the views a plugin registers.** The header decides how many views
+  fit by estimating every one of them at 120px — about four and a half times a two-character Chinese label —
+  so a narrow screen admitted far fewer views than it had room for, and a view registered through
+  `conversation.view` was the first to be pushed into the overflow menu. The row now measures wider than it
+  looks, which is the only way to change that count without changing the pixels: the tab row keeps its
+  width and its 28px height, the labels keep their size, and the More button follows the last visible tab.
+
+  This is a workaround, not a fix, and it says so in the code. The estimate lives in the host's
+  `ui-conversation`; when the host measures real label widths instead, this must be removed, because left in
+  place it would then over-report and the row would try to show more tabs than fit. It also rests on a
+  Chromium behaviour rather than a guarantee — `clientWidth` reporting the unzoomed layout width under `zoom`
+  — so on an engine that reported the visual width the workaround would simply have no effect, leaving the
+  header as it was rather than breaking it.
+
+  Contributed by @NekogamiJam in
+  [#508](https://github.com/saya-ch/dsh-mobile/pull/508).
+
+- **A damaged state file no longer stops the plugin from starting.** Every route, every channel and the
+  settings panel start from the device store, and the endpoint that could reset it is served by the gateway
+  whose startup reads that store — so a `devices.json` that was not valid JSON made the whole plugin fail to
+  activate, and left no way to recover from inside it. Rather than refusing to start, a device state that
+  reads but does not parse is now moved aside as `devices.json.corrupt-<random>` and kept for inspection,
+  and the store starts with no devices paired. That is fail-closed, not fail-open: the file holds token
+  digests, so an empty list matches no token and grants no access, and pairing again needs a fresh window
+  opened from the desktop.
+
+  Only a file that was read and then failed to parse is quarantined. A file that could not be read at all —
+  an antivirus scan or a backup agent holding it for a moment — is reported as a read failure and left in
+  place, because treating that as corruption would move a healthy state file aside and lose every pairing in
+  it. The control file that decides whether the mobile runtime starts at all is quarantined the same way and
+  falls back to **off**, not to the configured default: a file that existed once means the person made a
+  decision, and a damaged file must not overturn it in either direction.
+
+  The remote-channel choice and the origin upstream mode are handled the same way, falling back respectively
+  to the configured default provider and to `external`: those files only record a choice, so recovering from
+  one grants nothing by itself. The fallback is written back before it is returned, so loading twice — which
+  activation does — cannot answer differently the second time, and the next start does not quarantine the
+  same state again.
+
+  Both cases now report through the plugin log as well as a Node warning, so the person can see why their
+  phones have to pair again; the warning alone never reached `dsh-mobile.log`. If a damaged file cannot be
+  moved aside the plugin still refuses to start rather than run on a state nobody can explain.
+
+- **A state file is flushed to disk before the rename publishes it.** The stores write a temporary file and
+  rename it, which makes the replacement atomic — a reader never sees a half-written file — but not durable.
+  Without a flush the rename can reach the disk while the data is still cached, and an unclean shutdown then
+  restores the rename over zero-filled clusters, which is how a `devices.json` of NUL bytes happened in the
+  first place. Each save now flushes the temporary file and then the directory. This cannot be observed by a
+  test on a filesystem that is not crashing, so it rests on that reasoning rather than on coverage.
+
+
+## 0.9.11 - 2026-12-06
+
+### Plugin
+
+- **A settings row switch no longer leaves the page blank.** Tapping one of the row switches — prefetch the
+  session you just left, the statistics-dock control button, reading mode — could leave the whole
+  settings page white. It was not a crash: the DOM was intact, every slot still had its content, and the
+  console was silent. The page had been scrolled somewhere it could not come back from. The row pairs a
+  visually hidden checkbox with the visible On/Off pill, and the row was not positioned, so the checkbox
+  took the settings panel as its containing block — upstream makes that panel `position:relative` plus
+  `overflow:hidden` — and landed at its content offset, the last row at 2027px. That made the panel's
+  scrollHeight 2028 against a height of 852, and activating the label moved focus to the checkbox, which
+  scrolled the panel to its maximum; the panel is `overflow:hidden`, so neither the wheel nor a touch
+  could undo it. How much of the page disappeared was only how far that row's checkbox sat: the prefetch
+  row at the bottom blanked the page, the statistics row took the top of it with it. The row is now
+  positioned, so the checkbox stays inside it and the panel never scrolls. The settings smoke activates
+  every row switch and asserts the panel did not scroll, that it is not scrollable, and that no checkbox
+  is positioned against the panel rather than its row.
+- **The session header can hold more than two views.** The previous release gave the tab row a definite
+  width so the upstream budget stopped measuring itself, which raised that budget from one view to two —
+  exactly the number DSH ships by itself, leaving no room for a view a plugin registers through
+  `conversation.view`. The same rule also fixed the row height, so the extra line was clipped and could
+  not be scrolled to. The row now carries a minimum height, and its tab list stays on one line and
+  scrolls, so a registered view remains reachable. The truncation itself is upstream: it budgets a fixed
+  120px per tab, several times a short label, and slices the list at that count. That part still belongs
+  to `ui-conversation`. Reported by @NekogamiJam in
+  [#507](https://github.com/saya-ch/dsh-mobile/issues/507).
+- **A hand-edited configuration file is no longer reported as corrupt.** `JSON.parse` rejects a UTF-8 BOM
+  with `Unexpected token '\uFEFF'`, and these files are not only written by the plugin: the control
+  panel lets a user paste a configuration, and every state file is documented as something a user may
+  edit. On Windows an editor or PowerShell 5's `Set-Content` prepends one, so a hand-edited
+  `control.json` failed as though it were damaged. All twenty-four JSON reads now go through a parser
+  that strips one leading BOM and otherwise behaves exactly like `JSON.parse`: the existing type
+  assertions and error handling are unchanged, and text that is genuinely not JSON still throws.
+
+## 0.9.10 - 2026-12-05
+
+### Plugin
+
+- **Android Chrome can receive Web Push from an ordinary tab.** A paired page in stable Google Chrome on
+  Android could not be notified once it was closed: Chromium exposes no page-level `window.pushManager`,
+  its subscription path is a Service Worker, and the settings row therefore offered nothing to turn on.
+  The page now offers an opt-in channel that needs no Home Screen installation, through a separate
+  packaged Service Worker at `/mobile-access/push/worker/sw.js` with the scope
+  `/mobile-access/push/worker/`. Prepare and Enable are two gestures: Prepare registers that worker and
+  nothing else, and Enable asks for permission and subscribes inside the click itself, so no page load,
+  reconnect or host restart can prompt. A subscription that no longer matches the saved settings offers
+  Repair, and Disable stops the Host's sends while keeping the browser subscription, so a later Enable
+  can reuse it. The interface is translated into all eight locales, and the guides describe the Chrome
+  path beside the Apple one. Thanks @chintoleung for [#501](https://github.com/saya-ch/dsh-mobile/pull/501).
+- **The new channel is deliberately narrow.** The worker handles `push` and `notificationclick` only: it
+  has no `fetch` handler, opens no cache and never controls the app page, so it cannot intercept a
+  request or store authenticated data. A tap opens only the same-origin root or the one opaque
+  `?mobile-push=` reference the Host issued, and anything else falls back to the root. Nothing about the
+  Apple path changes: an iOS Home Screen app keeps the page-level subscription it already has, and the
+  App's native notification channel is untouched.
+- **Only two push providers are reachable, and only one browser is eligible.** The sender admits Apple
+  endpoints exactly as before and, for Chrome, exactly `https://fcm.googleapis.com` with
+  `/fcm/send/<token>` or `/wp/<token>` — no other host, no staging path, no percent-encoded alias — so
+  a Chrome registration cannot widen where the Host may connect. The browser branch is chosen from
+  client hints (`platform === 'Android'` plus a `Google Chrome` brand), and every other client keeps the
+  unsupported explanation, including the App's WebView, in-app browsers, other Chromium builds and
+  desktop Chrome. Physical Android Chrome delivery and taps are not yet verified, so the guides state
+  the path as a candidate rather than a confirmed channel.
+- **A stalled push request can no longer wedge Settings.** The browser adapter passed each request
+  straight through with no deadline, and the controller released its busy lock only when the promise
+  settled, so one socket that never answered left the row on a disabled "working…" button with Disable
+  hidden and the retry button — which renders only on failure — never reached; the page had to be
+  reloaded. Every request now has a 15-second deadline and reports `request_timeout` with its own
+  message in all eight languages, because the Host's answer is unknown rather than absent and the
+  useful action is to re-read. Send test keeps a 120-second bound on purpose: the Host answers it only
+  after a real delivery attempt, so a shorter deadline would report a notification that actually
+  arrived as a failure. The iOS page channel and the Chrome worker channel share this adapter, so both
+  were affected, which is wider than the report that described it as Chrome-specific.
+  Reported by @chintoleung in [#503](https://github.com/saya-ch/dsh-mobile/issues/503).
+- **A subscription the push service retired is repaired, not silently re-enrolled.** When FCM reports an
+  endpoint retired (404/410) the Host deletes the registration and keeps no trace, so the next read
+  returns generation 0, no fingerprint and default preferences — indistinguishable from a first-time
+  enable. The page offered Enable, the gesture enrolled the same dead endpoint, and the row read Enabled
+  until the next 404, with nothing delivered in between. The Host now records the subscription's
+  fingerprint in `push-state.retired.json` before removing the registration, and answers a re-registration
+  of that subscription with `409 push_subscription_retired`, which also stops a stale tab that read the
+  config before the retirement. The row says Repair; Repair only removes the rejected subscription and
+  the ordinary Enable tap then creates a fresh one. The version-1 snapshot keeps its exact shape, so an
+  older plugin loads it unchanged and ignores the extra file.
+  The record is best-effort by design: it is capped at four per device and 256 per scope, a missing file
+  is silent, an unreadable one warns and push continues, and a record lost that way can let the old
+  subscription be accepted again — a later eligible 404/410 retires it again. It is written only for FCM
+  endpoints, so base Safari has no record and still re-enrols once, and the Repair row exists only on the
+  Chrome worker channel. The Repair path itself is covered by tests against the real registry and
+  delivery code but has not been exercised on a physical Android device.
+  Reported by @chintoleung in [#502](https://github.com/saya-ch/dsh-mobile/issues/502).
+- **A browser without web push explains itself.** The settings row used to disappear entirely when
+  the browser had no push capability, which read as a missing feature; it now renders a read-only
+  row saying so. Reported by @Byechun in [#498](https://github.com/saya-ch/dsh-mobile/issues/498).
+- **The push category switches stay put while they save.** In the Chrome worker channel the switches
+  rendered only in the enabled state, and each toggle moved the state to pending for the write, so the
+  whole group unmounted and remounted and keyboard or screen-reader focus was dropped. The snapshot now
+  carries a preferences-pending flag that only a preference write sets, and a settled Send test no
+  longer republishes the server's defaults over preferences that were still in flight.
+- **The statistics controls close the panel they opened.** Tapping hide while a statistics panel or
+  the context meter was open used to record the preference and then wait for a close that never came,
+  because the code asked the DOM which supplier owned the panel and DSH only writes that marker on its
+  `<style>` elements. The dock went on covering the conversation until the panel was dismissed by
+  hand. The control now closes the panel it owns, and a panel opened while the hide is already pending
+  is closed too, once per anchor per request. If the panel still refuses to unmount, the wait is
+  released rather than completed: the observer detaches and the dock stays visible, so the hide can be
+  retried. Hiding anyway would leave the panel's body portal anchored to a `display:none` element,
+  which is exactly the invariant this module states a failed close must keep. Releasing the watch also
+  removes a cost the previous behaviour carried — the settle check ran only on a DOM mutation, so a
+  close the panel ignored kept the observer on `body` for the rest of the session and ran two
+  full-document scans on every change, one per token during a streaming reply.
+- **An unrelated dialog no longer looks like an open statistics panel.** When a trigger exposed no
+  anchor name, "is this popup open" fell back to "any dialog is connected", so a settings panel, a
+  command menu or the statistics dialog another control opened made every statistics trigger read as
+  open and the hide waited on a panel nobody had opened. A trigger's own `aria-expanded` is the
+  authority when it names no anchor, and a trigger is only tracked when it does name one — the
+  statistics trigger is matched by an attribute pattern that can also select unrelated buttons in the
+  same dock, while the context ring is found by its position and needs no further proof.
+- **The statistics layout no longer disappears on older DSH.** The dock rules keyed on
+  `data-composer-stat`, which 0.2.1-alpha.2 and later put on each pill — but 0.1.7-alpha.2,
+  0.1.7-rc.2 and 0.2.0-rc.2 put the plural `data-composer-stats` on the container instead. Those
+  three versions lost the dock's wrapping, the pill ellipsis and the reordering; both shapes are now
+  matched. The disclosure module had drifted the other way and kept the plural alone, so on a runtime
+  that marks each pill it could not resolve its own dock and the control never found what it was
+  meant to hide. Two modules in one plugin disagreeing about the dock's shape is how that happens;
+  both now accept both forms as one `:is()` union, and the selector suite builds both shapes from the
+  same node helpers so a singular-only regression fails instead of passing.
+- **The branch action and the model picker are found by structure.** Both were matched by their
+  localized label, so they only worked in Chinese and English while the other six supported
+  languages silently lost the branch toast and the composer's model trigger. They are now anchored on
+  the upstream icon, with the label kept as a fallback for the versions that render no icon marker.
+  Reported by @NekogamiJam in
+  [#496](https://github.com/saya-ch/dsh-mobile/issues/496).
+- **The session header shows more than one tab on a narrow screen.** The tab row was forced to
+  `max-content` with its width budget taken from its own content, so the row and the tab count
+  shrank each other down to a single visible tab at 360–430px. The row now takes the width upstream
+  gives it, and two tabs fit at those widths.
+  Reported by @NekogamiJam in [#497](https://github.com/saya-ch/dsh-mobile/issues/497).
+- **Three more rules were aimed at a target that had been renamed.** The context meter's legend rows
+  were meant to stay readable label/value pairs, but every rule for them was unreachable: the panel is
+  portalled to `document.body`, so the `[data-dsh-mobile-center]` ancestor excluded it even in Chinese,
+  and the English label upstream actually writes is lowercase "of context used". Those rules now hang
+  off the page marker and spell the label as upstream does, so generic mobile flex rules stop placing
+  the rows side by side and breaking Chinese labels mid-word. The collapsed rail's mark also moved from
+  the brand `<svg>` to a wrapper `<span>`, which the old `_railFish` rule missed entirely. The
+  right-panel takeover is removed rather than re-pointed: upstream renders that panel as a grid track
+  whose occupant draws and slides itself and already goes fullscreen below 768px, so the plugin's own
+  drawer had been dead code since the class it keyed on was renamed, and re-pointing the rules would
+  fight upstream's presentation. Part of
+  [#496](https://github.com/saya-ch/dsh-mobile/issues/496).
+- **Attaching to an frps that disables TCP multiplexing is now possible.** frpc multiplexes the control
+  connection with yamux by default while an frps started with `transport.tcpMux = false` reads a bare
+  stream, and the two framings are mutually exclusive, so every login attempt failed and the public
+  entry point was never published — with no field anywhere to say otherwise, because the repository had
+  no `tcpMux` reference at all. The FRP form now offers a three-state **TCP multiplexing** select
+  (follow the frpc default, on, off), saved with the rest of the configuration because the runtime
+  `frpc.toml` is regenerated from settings on every start. Left at its default the generated file is
+  byte-for-byte what it was before. A downgrade is the one rough edge: settings.json rejects keys it does
+  not know, so a configuration saved with this field is refused by an older plugin after a rollback and
+  the FRP form has to be filled in again. Tolerating unknown keys is what would fix that, and it
+  belongs to a plugin version that already stores them. The switch is hidden and forced to the default outside attach mode:
+  deploy mode has this plugin write the frps template, which carries no `transport.tcpMux`, so choosing
+  off there could only make the client speak plain TCP to a server expecting yamux. The attach
+  runbook's own copy of the config carries the same line, so running it by hand gives the same result
+  as the managed path.
+- **A rejected frp login says so instead of timing out.** A failed login matched none of the existing
+  client failure signatures, so it waited out the 45-second start timeout and reported
+  `frp_start_timeout` — "the public entry point is not ready" — which sends the reader to DNS, Caddy
+  and firewalls. `connect to server error:` is now recognised as `frp_login_failed`, with its own
+  message in all eight languages that names the shared token and the tcpMux mismatch. That signature
+  also fires on every reconnect after a successful start, so it is fatal only while the current
+  generation has never been ready; afterwards the reconnect is left to frpc, which is what keeps a
+  working tunnel alive across a network blip.
+  Reported by @csjlengxiang in [#499](https://github.com/saya-ch/dsh-mobile/issues/499).
+- **A skin can tell it is on the dedicated mobile layout.** Nothing documented the signal, so a
+  decoration plugin had nothing to detect and overlaid the composer on a phone. `<html>` carries
+  `dsh-native-mobile-active` while the dedicated layout is mounted and drops it on unmount, and the
+  skin guide now states that lifetime, so a plugin can back off without guessing. The guide also
+  records that `[data-composer-card]::before` belongs to the reading-collapsed mode (off by default),
+  which draws the restore label for the collapsed editor; a skin that wants a similar effect is pointed
+  at `::after` or a child element instead of becoming a second occupant of the same pseudo-element. The
+  plugin does not adopt another project's marker such as `data-dsh-skin`, because impersonating it
+  would assert a state that is not true.
+  Reported by @longqingzhao in [#506](https://github.com/saya-ch/dsh-mobile/issues/506).
+- **cpolar's request inspector stays on loopback.** It was started with `-inspect-addr=false`, which
+  does not disable the inspector: cpolar fails to parse `false` as an address and falls back to a
+  wildcard bind on a child process, exposing a viewer of every tunnelled request — headers and bodies
+  included — to the local network with no authentication. It is now bound to `127.0.0.1:0`, which
+  measurements confirm reaches loopback only.
+- **A failed Windows cpolar extraction now says which step failed.** The three file-system operations
+  in that stage all reported `cpolar_extract_file_failed` with a bare `ENOENT`, so the report could
+  not distinguish an absent directory from an unwritten member or a failed promotion. Each names its
+  own code, and a permission or descriptor failure keeps its original errno instead of being
+  reported as a missing path.
+
+## Android 0.8.8 - 2026-12-05
+
+- **A page can save a file through the system picker.** A download a page started from a `blob:` URL was
+  refused with "the file is not from the connected DSH", and the message was accurate in a way that
+  misleads: the URL really is not the gateway's. The bytes come from the page's own origin, but the
+  browser hands it an opaque URL, and the App's download path re-requests that URL with
+  `HttpsURLConnection`, which has no `blob:` protocol. Widening the URL policy — the first attempt at
+  this — cannot work, because the policy would admit the address and the transfer would then fail with
+  `unknown protocol: blob`. The bytes now travel the channel the App already trusts: the authenticated
+  page reads the file, splits it into 192 KiB chunks, and posts them over the existing exact-origin,
+  main-frame WebMessage bridge (`files.save.begin`, `append`, `finish`, `cancel`, 8 MiB in total), and
+  the App writes them into whatever document the user names in `ACTION_CREATE_DOCUMENT`. Authorisation
+  is the bridge's, which is what it was designed for, instead of an inference from a URL string.
+- **The staging rules are shared, not copied.** `ViewerSaveStore` delegates the file name, MIME type,
+  chunk size, monotonic offset, entry and aggregate quota and the IO handling to the same
+  `ViewerShareStore` the viewer's share path uses, so there is one set of rules rather than two. What it
+  adds is the lifetime a picker needs: the destination picker returns into a new Activity with no
+  in-memory transfer, so the staging record is persisted, kept out of the idle sweep while the picker is
+  open, and validated on restore — record age, the directory being under this channel's own root, and
+  exactly one safe leaf file inside it.
+- **An older App shows no control it cannot honour.** The page side reads the advertised capabilities,
+  so an App that does not report `files.save` produces no save row at all instead of a button whose only
+  possible answer is `unsupported`.
+
+## 0.9.9 - 2026-12-04
+
+### Plugin
+
+- **A stock page no longer inherits the session header's tab styling.** The session-tab rules
+  matched on the CSS-Modules substring `_tabs` inside the header marker, and that marker sits on
+  whichever header the shared centre column is showing — so opening the plugin manager on a phone
+  shrank its 已安装/插件市场 pills to 28px and clipped their right edge. The tab rules now require
+  the conversation's own header, which upstream identifies through its slot wrapper and header
+  marker. Reported by @NekogamiJam in
+  [#495](https://github.com/saya-ch/dsh-mobile/issues/495).
+- **The plan-approval buttons sit side by side again.** The footer declared two equal columns and
+  then spanned its first button across both, so 要求修改 took a whole row and 同意执行 wrapped under
+  it — unlike the desktop layout. The footer renders exactly two actions, so the span is gone.
+  Same report.
+- **A busy port says how to find the process holding it.** `listen EADDRINUSE` is the most frequent
+  unresolved event the plugin reports; the message named the likely cause but left the reader to
+  work out how to check it, so it now names the `netstat`/`lsof` command.
+- **A port the system refuses is explained for the platform that refused it.** `listen EACCES` on
+  the LAN gateway used to answer "choose a port above 1023", advice that named something already
+  true: the gateway listens on 3443. On Windows a high port needs no privileges at all — Hyper-V,
+  WSL and Docker reserve ranges for their own NAT — so the message now names
+  `netsh interface ipv4 show excludedportrange protocol=tcp`; macOS gets its own wording, because
+  `net.ipv4.ip_unprivileged_port_start` is a Linux sysctl that does not exist there. One refused
+  bind also stopped counting twice: wrapping the failure in a second `Error` carried the original
+  as its `cause`, and the logger reports the cause separately, so each failure opened two Sentry
+  issues.
+
+- **The statistics-dock control is an opt-in, off by default.** A dedicated Mobile page at 768px and
+  below can offer a composer-toolbar button that hides and restores the whole statistics dock,
+  including its context entry and extension content. Hiding the dock is one reader's convenience
+  rather than something every reader wants, so the button is registered only after **Settings →
+  General → Statistics dock: control button** is turned on; with the setting off the page is
+  unchanged and grows no control. The button changes presentation only — DSH keeps the composer
+  mounted, retains the draft and keeps collecting statistics — and the choice is remembered per
+  address and synchronised across tabs. When the dock actually hides, DSH-owned statistics dialogs,
+  an open context meter and pinned statistics tooltips close through their own anchors; a
+  third-party dock button is never activated. Wide pages and ordinary DSH pages show neither the
+  button nor the setting.
+
+- **Component installs are judged by silence, not by a total deadline.** Two thirds of the reported
+  install failures were the plugin's own budget ending a transfer that was still delivering.
+  Cloudflared is 55 MB in a 30-minute budget, which demands 30.8 KB/s; Caddy was 82.8 MB in ten
+  minutes, which demands 138 KB/s, and it passed no idle deadline at all, so the total was its only
+  verdict. A transfer that keeps delivering is now never failed for being slow, one that goes quiet
+  for two minutes is, and the total remains only as a backstop. Caddy also names its failures now
+  instead of reporting them as a generic server error, and the install log records the underlying
+  cause, which `error.stack` never carries.
+- **The pairing page is a real mobile page.** It is the first screen a phone shows after scanning,
+  and it rendered as unstyled HTML — black text on white, a system font, a default input and a
+  default button. It now follows the phone: 16px fields so Safari does not zoom on focus, a
+  full-width button, safe-area padding, and a dark scheme that follows the system. The pairing code
+  is explained inside the field rather than below it, the device name arrives prefilled from the
+  request's user-agent, and a rejected code reads in the error colour instead of the colour of the
+  help text.
+- **Paired devices can be told apart.** The name is optional on the pairing screen and almost never
+  filled, so every device was stored as "Mobile device" and the list showed one word plus an expiry
+  — with two rows alike, revoking the right one meant guessing. The device's platform and browser,
+  which the pairing request already carries, are recorded and used as the name when none is given,
+  and the LAN panel row shows that description, the short id and when the device was paired.
+  Devices paired before the field existed have no description; they stay distinguishable in that
+  panel by the short id, though the remote device list, which renders only the description, still
+  shows them alike until they are paired again.
+- **The plugin icon matches the App.** The plugin icon and the three push icons carried the previous
+  artwork; they now show the icon the App ships. The plugin icon keeps the silhouette it had in the
+  list, taken from its own alpha channel rather than redrawn. The push icons are full-bleed at their
+  own sizes, except 512, which is enlarged from 192 — the only size this artwork exists at — and is
+  declared as an apple-touch-icon, so it cannot be dropped.
+
+
+## 0.9.8 - 2026-12-03
+
+### Plugin
+
+- **A channel that cannot start now says why in the log.** The cpolar and cloudflared controllers
+  caught the gateway's start failure and discarded it, so the panel showed only `gateway_start_failed`
+  and a port already in use looked exactly like a rejected certificate or a bad configuration — one
+  report could only find the real `EADDRINUSE` by instrumenting the build by hand. The status keeps its
+  machine code; the reason now reaches `dsh-mobile.log`, and the connection diagnostic for that code
+  points there. It is
+  only called a port conflict when the failure carries `EADDRINUSE`, because the named-tunnel path
+  already draws that line and a wrong guess sends the reader the wrong way.
+
+- **A host that refuses the file access list no longer stops the plugin.** Protecting the stored
+  pairing credentials, device tokens and keys means removing inherited Windows access with `icacls`,
+  and a host that blocks the tool reported `PrivateFilePermissionError` — which failed the whole
+  managed LAN setup. A plugin that will not start protects nothing, so the refusal is now recorded
+  and the file is written with inherited access; the plugin runs, and the log says once that other
+  accounts on that computer can read those files and that a local NTFS profile is the fix. A refused
+  `whoami` degrades the same way, because it is the first tool that runs and the ACL step would never
+  be reached. Only a refusal degrades: a timeout, a signal or an unexpected exit still fails, so a
+  broken machine stays visible.
+
+- **A Windows error message is readable, and a cancelled prompt is not reported as a fault.** The
+  subprocess reader asked Node to decode every stream as UTF-8, so a console tool writing the OEM
+  code page produced replacement characters and the original bytes were gone — a Chinese Windows
+  report stored the firewall failure as `Start-Process : ���ڳ������´����޷����д�����`, which is
+  `操作已被用户取消`. Streams are captured as bytes and decoded as UTF-8 when they are valid UTF-8,
+  otherwise in the system code page. With the text readable, a declined elevation prompt that reports
+  exit code 1 is recognised from its wording, so a decision is no longer counted as a failure.
+
+- **The Windows firewall step does not depend on PATH to find PowerShell.** The elevated script was
+  run by spawning `powershell.exe` by name, so a host started with an environment whose PATH lacks the
+  system directory failed with a spawn `ENOENT` — reported as `Windows firewall operation failed
+  (ENOENT)`, which is a missing binary rather than a PowerShell error. The binary is at a fixed place
+  under `SystemRoot`, so it is resolved there and the bare name stays as the fallback.
+
+- **The plugin loads where the filesystem refuses hard links.** The installation identity was
+  published with `link`, which needs filesystem support; an Android host whose app storage is
+  mounted without it reported `EACCES`, and because that call sits at the top of activation the
+  plugin did not load at all for that device. Publishing now falls back to an exclusive create,
+  which has the same create-if-absent semantics. A link failure that is not about link support is
+  still fatal, so a genuine filesystem fault stays visible.
+
+## Windows 0.1.5-alpha - 2026-12-02
+
+- **The icon names describe their colours.** The client called the same six icons `Dark` and `Mono`
+  where the App called them navy and grey, and its plain whale carried no colour where the App says
+  blue. The App's reading is the accurate one: `whale_dark` is rgb(27, 42, 74) — navy, not dark — and
+  `whale_mono` is rgb(60, 64, 67) — grey, not monochrome. All eight locales now name them the way the
+  App already did. Reported by @tonbiattack in
+  [discussion 474](https://github.com/saya-ch/dsh-mobile/discussions/474).
+
+
+## Android 0.8.7 - 2026-12-02
+
+- **The build moves to a newer Android Gradle plugin and Gradle.** The toolchain is two
+  releases ahead of the one the previous App was built with. The release job builds and signs
+  both the compatibility and the full package from this toolchain, so the published APKs
+  come from it rather than from the previous one.
+- **The App points at the panel label that exists.** The pairing hint for an untrusted phone
+  network told users to add it under "source networks" in all eight languages, while the panel
+  renamed those to "trusted networks" — so at the exact moment the hint matters, it sent people to
+  a label that is no longer there.
+
+## 0.9.7 - 2026-12-02
+
+### Plugin
+
+- **A slow download is no longer failed for being slow, but a stalled one is.** Component installs
+  gave the whole transfer a fixed budget — 120 seconds for frp's 13 MB, which asks for 111 KB/s — so
+  a working link below that speed failed with a bare `AbortError`. Transfers are now bounded by
+  silence: the deadline re-arms on every chunk, and a stream that stops delivering for two minutes
+  fails with the manager's own timeout code. A generous absolute cap remains against a stream that
+  trickles forever. frp now names its timeout like the other three managers, instead of reporting a
+  bare abort.
+
+- **The Mobile Access wrapper no longer blocks window dragging on macOS.** DSH marks every
+  body-level portal `no-drag`, and Electron composes drag regions from geometry, so the
+  fixed full-viewport wrapper erased the title bar's drag region: the window could still be
+  resized at its edges but not moved, and restarting did not help. The wrapper now stays out
+  of the region model, while the open mask and panel keep their own `no-drag` box.
+- **A control file saved with a byte-order mark still loads.** These files are small, documented and
+  meant to be editable, and a Windows editor adds a BOM when a person saves one — `JSON.parse` rejects
+  it, so the whole control store failed over an invisible character. One report arrived exactly that
+  way (`Unexpected token '\ufeff'`, then the wrapped "not valid JSON"). The BOM is skipped before
+  parsing; real malformed content still fails.
+
+- **The extension-recovery copy has one source again.** It was a second hand-written table of ten
+  keys per language that nothing in the product read — the panel goes through the main dictionary —
+  and eight Japanese and Korean entries had drifted from the text the panel actually shows. A test
+  compared the two in three languages, so the drift in the other five went unseen. The table is now
+  projected from the dictionary, and that check covers all eight.
+- **Removing managed Caddy asks what it will remove.** The button called `t('caddyPurge')`, its own
+  label, as the confirmation text, and the key meant for the question — `caddyPurgeConfirm` — had
+  never existed in any language, so the dialog showed the key name itself. Every other destructive
+  action asks what goes and what stays; this one now does too.
+
+- **An update that installs the wrong version says which one it got.** The version read-back
+  mismatch reported a bare `plugin_update_failed` — the exact symptom the update issue was filed
+  for. It now names the version the profile reports and the one that was installed. A failure to
+  stop the update's process tree no longer discards the pnpm output collected before it.
+- **A long failure detail keeps the part that identifies it.** The detail was truncated from the
+  head to a fixed length, but PowerShell puts its error id on the last line — the one part that
+  survives localisation. A shortened detail now keeps both ends.
+- **Both READMEs state the App version they link to.** They pointed at `android-v0.8.6` and then
+  said, in prose, that the app was on 0.8.5.
+
+- **A refused elevation is no longer mistaken for a declined one.** `Start-Process` reports a
+  declined prompt and an elevation refused by policy with the same error identity
+  (`InvalidOperationException,Microsoft.PowerShell.Commands.StartProcessCommand`), and on a
+  localised Windows both arrive in the system code page. Treating that identity as proof of a
+  user decision hid real failures twice: the message said "declined", which the report filter
+  drops, and the logger recorded only `error.stack`, which never contains `cause`. A cancellation
+  exit code is still reported as nothing; an ambiguous failure now says so and stays visible.
+- **A transfer that timed out is still reported.** `this operation was aborted` is
+  `AbortSignal`'s default reason, so it also describes a download that hit its own deadline —
+  filtering on it alone removed genuine `*_download_timeout` failures from reports. A message
+  that names a timeout is now excluded from the cancellation filter.
+- **A cancelled component install is distinguishable from a timed-out one.** The abort listener
+  was kept in a variable, but `addEventListener` returns `void`, so the removal never ran and each
+  install left a closure on the caller's signal. A signal aborted before the listener was attached
+  also lost the cancellation entirely. All four managers now use a named handler, remove it in
+  `finally`, and check `signal.aborted` before starting. cloudflared additionally gained the
+  cancelled-versus-timeout distinction the other three already had.
+- **A retried download no longer looks like a rewound progress bar.** The transfer retries once
+  and the second attempt counts from zero; the snapshot now carries the attempt number, so a
+  consumer can tell a restarted transfer from lost progress instead of being surprised by the bar
+  jumping back.
+- **An ambiguous elevation refusal and a genuine update failure keep their diagnostics.** The LAN
+  setup failure is logged with its message as well as its stack, and `plugin_update_failed: <reason>`
+  still answers 500 rather than falling into the 409 branch when the message gained a suffix.
+
+- **The neutral channel badge renders on an older WebView too.** Its tint used `color-mix()`, which
+  needs Chrome 111 / Safari 16.2; on an Android 10 device whose WebView has not been updated the whole
+  declaration would be invalid and the badge would lose its background entirely. An `rgba()` fallback
+  with the same tint now precedes it, so both old and new engines show the same neutral.
+
+- **A plugin update says what it is doing, and why it failed.** Applying an update is one request that
+  can run for two minutes; the card said "Updating…" and then nothing, which is indistinguishable from
+  a hang. The backend now reports a stage (`installing`, then `verifying`) and the page polls it,
+  driving an indeterminate bar — pnpm reports no byte counts, so a percentage would be invented.
+- **An update failure keeps its reason.** Every failure was rewritten to the literal text
+  `plugin_update_failed` with the real reason on `cause`, and the page renders `String(error)` — so a
+  user whose update failed saw only that code. pnpm's own message, or the timeout, now follows it. The
+  timeout path had the same problem one level down: it discarded the stderr collected over those two
+  minutes and reported a bare `plugin update timed out`.
+- **The "Advanced" badge is one neutral colour on both rows that use it.** It followed
+  `--dsw-alias-bg-layer-1`, which a real DSH theme resolves to pure white, so FRP and the reverse proxy
+  wore a badge indistinguishable from the panel behind it. It is now a tint of its own label colour,
+  which reads as a badge against either surface.
+
+- **A port that cannot be bound says which address and what to do.** `listen` reports `EADDRINUSE` and
+  `EACCES` as bare errno names, which named neither the address that failed nor the setting that
+  moves it. The gateway now says which address was taken and that the usual cause is a second DSH
+  instance or one that did not exit, and for `EACCES` that a port above 1023 avoids the permission
+  requirement. The errno code stays on the wrapped error, because the reverse proxy reads it to
+  distinguish a taken port from an unreachable address.
+
+- **A localised Windows failure is readable in a report.** PowerShell writes console output in the
+  system code page while Node decodes it as UTF-8, so on a Simplified Chinese Windows an error arrived
+  as `Start-Process : ���ڳ������´����޷��д�����` — unreadable, and impossible to match on. The
+  launcher now sets `[Console]::OutputEncoding` to UTF-8 before it does anything else. On a host
+  already running UTF-8 the assignment changes nothing, and it is guarded so a host without a console
+  cannot fail the command over it.
+
+- **A declined elevation prompt is recognised on a localised Windows too.** The first fix keyed on the
+  cancellation exit code (-1 / 4294967295 / 1223). A second machine reports the same decision as exit
+  code 1, with PowerShell's text in the system code page — it arrives as replacement characters and
+  nothing in it can be matched. What survives localisation is the error id on the last line:
+  `InvalidOperationException,Microsoft.PowerShell.Commands.StartProcessCommand` is what a declined
+  prompt raises, while a genuine failure of that command reports a different exception type. Both
+  shapes are now treated as the user's decision, and a test asserts that code 1 with any other detail
+  still reaches the project.
+
+- **Three dead style rules that were pulling the channel list apart.** The FRP row alone kept a 64px
+  minimum height and a white card via `.provider.is-frp` — two classes beating the single-class base —
+  and that white was then cancelled by a transparency rule, so two rules existed only to fight each
+  other. A `.provider:hover` rule set a border colour that could never paint (the base is `border:0`)
+  and a background that a later rule of equal specificity always overrode. The selected-row left bar
+  was declared twice, identically. All four declarations are gone; the rows now share one base, one
+  hover and one selected treatment.
+- **A channel badge now means the same thing on every row.** Colour was fixed per channel while the
+  text was dynamic: FRP and the reverse proxy both say "Ready" or "Advanced", yet FRP was always grey
+  and the proxy always blue — the same word in two colours. iroh's `is-iroh` class had no rule at all,
+  so "Experimental" looked like an ordinary badge. "Ready" is now one green, "Advanced" one neutral,
+  and "Experimental" carries the warning tone.
+
+- **A misspelled message key is now a build error.** The dictionary proved every locale carried the
+  same 644 keys, but nothing proved a call site named one that exists: `t()` took a plain `string` and
+  fell back to returning the key, so a typo rendered `wsPathsEmpty` in the interface and the build
+  stayed green. The parameter is now the dictionary's own key union, and the three lookup tables that
+  resolve codes to keys (remote errors, diagnostic actions and labels, FRP form fields) carry the same
+  type. Tightening it found one real defect: the managed-Caddy remove button asked
+  `window.confirm(t('caddyPurgeConfirm'))`, and that key has never existed — the dialog showed the key
+  name instead of a sentence. It now uses the action's own wording.
+
+- **A component install shows its progress instead of one frozen word.** Installing cloudflared is a
+  single request that can run for five minutes over a thirty-megabyte transfer, and the page showed the
+  same `Downloading…` for all of it. People read that as a hang and closed the panel, which aborted the
+  install — three such aborts were reported from one afternoon. The download loop already knew how many
+  bytes had arrived, so the page now polls that count and drives a real progress bar. The bar is
+  indeterminate until the first byte count lands, because the request is already running by then.
+- **Every remote channel answers the pointer the same way.** The three channels that carry a modifier
+  class (`is-iroh`, `is-frp`, `is-origin`) and the LAN row were pinned to a transparent background by a
+  rule with three classes — `:not(.is-selected)` counts toward specificity — that also came after the
+  shared `:hover` rule. Hover was therefore computed and then discarded, so those rows did nothing while
+  cpolar, cloudflared and Tailscale lit up. The rule now excludes `:hover`, which restores the same
+  160ms transition the other rows already had.
+
+- **A declined elevation prompt is named, and no longer reported as a crash.** Declining the Windows
+  prompt that enabling the LAN raises produced `Windows firewall operation failed (4294967295)` — the
+  unsigned form of -1, with no text at all, because the elevated process never starts and so writes
+  nothing. The message now says the elevation was declined, and the reporter treats it as the user's
+  decision. An interrupted component download and a cancelled call are excluded for the same reason:
+  they record a closed panel, a slow network, or a caller that went away, not a defect. A firewall
+  failure with any other exit code still reaches the project.
+
+- **The trusted-network setting no longer has two names.** The section heading called it
+  `Additional trusted networks` and the field label called it `Additional source networks`, in all eight
+  locales, so one setting read as two. The label now uses the heading's name. Japanese also moves from
+  `信頼済み` to `信頼できる`, which is how Japanese UI text normally renders "trusted" — the previous
+  form was the literal rendering. Reported by @tonbiattack while reviewing the Japanese strings in
+  [discussion 474](https://github.com/saya-ch/dsh-mobile/discussions/474).
+
+## Android 0.8.6 - 2026-12-01
+
+- In-app updates survive the trip to the permission screen. The pending update is written to
+  `savedInstanceState`, so an activity reclaimed while the user is in Settings no longer loses it,
+  and `onResume` checks the permission before clearing it instead of discarding an update whose
+  grant has not propagated yet. Found on ColorOS by @tonbiattack while testing the update path on two
+  devices in [discussion 474](https://github.com/saya-ch/dsh-mobile/discussions/474).
+- Japanese wording pass, contributed by @tonbiattack in [#477](https://github.com/saya-ch/dsh-mobile/pull/477):
+  the launcher-icon labels are `クジラガール A` through `D`, `ピクチャー イン ピクチャー` is spaced, and
+  seven other strings read more naturally (`ペアリングする`, `インストーラーを起動しています`,
+  `接続先の選択`, `この画面から開いたリンク`, and similar).
+- **Anonymous crash reporting.** The App reports an error's stack to the same Sentry project as the
+  plugin and the Windows client, tagged `environment: android` and released as
+  `dsh-mobile-android@<version>` so the three tracks read the same way. Only the stack is sent:
+  screenshots, view hierarchy, user-interaction recording, the device block, the server name and the
+  persistent anonymous installation id are all switched off or removed before sending, no performance
+  trace is sampled, the breadcrumb trail is dropped, and the local paths inside an error are reduced
+  to file names. A URL in an error message is replaced outright, because the schemes Android quotes —
+  a `content://` document, a `ws://` endpoint — carry a path and a token this client should not send.
+  An ANR report would otherwise carry the mapped path of every native frame — the APK and its
+  libraries under the install directory — so the debug metadata is cleared too, and the kernel build
+  string and the installer that shipped the App go with it. The aggregate
+  `io.sentry:sentry-android` artifact is not used, because it would add Session Replay — which records
+  the screen — and native libraries the compatibility APK is documented as not containing. The SDK's
+  automatic initialization is disabled in the manifest: its content provider otherwise starts before
+  `Application.onCreate` with no DSN and crashes the process on every launch. Reporting can be turned
+  off through `CrashReporting.setEnabled`; there is no settings entry yet, and a failed start is
+  logged instead of failing silently.
+
+## Windows 0.1.4-alpha - 2026-12-01
+
+- Japanese wording pass, contributed by @tonbiattack in [#477](https://github.com/saya-ch/dsh-mobile/pull/477):
+  the clearing actions now say `消去` instead of `クリア`, matching the App, and the "connect once first"
+  dialog states the state before the reason.
+- **Anonymous crash reporting.** The client reports an error's stack to the same Sentry project,
+  tagged `environment: windows`. `CrashGuard` remains the single exit for unhandled failures, its
+  own AppDomain and task handlers are disabled so a failure is not reported twice, and only the
+  fatal path waits for delivery — the dispatcher path keeps running, so blocking there would freeze
+  the window before its dialog appeared. Request bodies, cookies, headers, query strings and URL
+  fragments, the machine name, identity, the device block and the local paths inside a stack are
+  removed before sending, no failed request is captured, and no performance trace is sampled. The
+  debug images are cleared too: their `code_file` is the DLL's path on the user's own machine and
+  their `debug_file` is the builder's PDB path baked into the executable, and neither disappears
+  when the package ships without symbols. The breadcrumb trail is dropped rather than filtered,
+  since a breadcrumb is context rather than an error. Turn it off with
+  `"CrashReportingEnabled": false` in `data/settings.json`, or `DSH_MOBILE_SENTRY_DISABLE=1`.
+
+## 0.9.6 - 2026-12-01
+
+### Plugin
+
+- **A crash is reported again.** The reporter only installed its own uncaught-exception handler when
+  no other existed, and DSH installs one before any plugin loads, so a plugin crash was never
+  reported. The handler is now always installed — Node calls every listener, so the host's behaviour
+  is unchanged and only the decision to exit stays with it. An unhandled rejection is reported too,
+  with Node's fatal default restored when nothing else would have handled it.
+- **A failure logged as text keeps its real stack.** The reporter wrapped it in `new Error(text)`,
+  which replaced the stack with the reporter's own call chain and left the embedded one to be parsed
+  a second time; the stack lines are now split out of the message. The `%s` placeholder the logger
+  was given is expanded as well, so a title reads `component install failed: …` rather than
+  `failed: %s`, and frames under `node:internal` are no longer marked as application code.
+- **A caught failure is no longer counted as a crash.** A record that reached the logger was handled
+  by the code that survived it; reporting it as unhandled inflated the crash-free rate with failures
+  the App recovered from and hid the ones it did not.
+- An error message no longer carries an account name or a pairing token: paths under a home or shared
+  directory lose everything but the file name — including one whose account name or directory
+  contains a space, a lower-case `users`, a `file://` URL or a UNC share — and a URL quoted in the
+  message loses its query string.
+- **Component installs on Windows no longer fail through a PATH-selected tar.** FRP and cloudflared
+  unpacked with a bare `tar.exe`, and a GNU tar earlier on a user's PATH reads the absolute archive
+  path as the remote host `C`, failing with `tar: Cannot connect to C: resolve failed`. Both resolve
+  the system tar through `SystemRoot`, as the cpolar flow already did.
+
+### Tests
+
+- The gateway, FRP and Funnel fixtures no longer assume a host that can broadcast from loopback, bind
+  `127.0.0.2`, or spell the temporary directory one particular way, so the baseline runs on macOS too.
+  Contributed by @chintoleung in [#476](https://github.com/saya-ch/dsh-mobile/pull/476); the assertions
+  keep their strength, including the pinned CA and the exact `ERR_TLS_CERT_ALTNAME_INVALID` check.
+
+## 0.9.5 - 2026-12-01
+
+### Plugin
+
+- **Anonymous crash reporting, with the privacy boundary treated as the design constraint.** A
+  failure on a user's phone or computer used to leave no trace. The plugin now posts an error's
+  stack to a Sentry project — without a Sentry client library. The SDK would have added roughly
+  60 MB to every install, most of it a bundler plugin and source maps a server runtime never
+  executes, to provide four things this plugin needs: serialising an error, posting it, and two
+  process-level handlers. Assembling the envelope directly costs no dependency, and it makes the
+  boundary explicit: the reported fields are only the ones written in `src/sentry.ts`, so there is
+  no request capture, breadcrumb, span, device context or automatic instrumentation to trust. Local
+  paths inside a stack are reduced to file names, because they carry the operating system account
+  name. Whether an uncaught exception still terminates the process is decided by the handlers that
+  existed before this one, so the host keeps its crash behaviour. The Windows and Android clients
+  apply the same rules through their platforms' SDKs; the Android App uses `sentry-android-core`
+  rather than the aggregate artifact, since that one would add Session Replay. A test run never
+  reports. Turn it off with `DSH_MOBILE_SENTRY_DSN=` (empty).
+  - *Corrections to this entry, recorded rather than rewritten because it is published:* the clients'
+    crash reporting named above had not shipped — it arrives with their next releases, and the
+    `Unreleased` sections below carry it — and the handler described above was installed only when no
+    other existed, so a plugin crash was not reported at all; the next plugin release fixes both.
+- **The pairing QR code renders again.** It was built with `import * as QRCode from 'qrcode'`, but
+  DSH loads plugins as a `vm.SourceTextModule`, where a CommonJS package exposes only its default
+  export — and `qrcode` re-exports its implementation, so the named exports are invisible there.
+  `QRCode.toString` was therefore `undefined`, the call threw into an empty `catch`, and the panel
+  showed no code at all. It now uses a default import, and a failed render is logged instead of
+  silently producing an empty string.
+
+## 0.9.4 - 2026-11-30
+
+### Plugin
+
+- **The Mobile Access panel opens as a centered modal instead of a floating card.** It was a
+  704px card anchored to the bottom-left corner; it now uses the same shape as the host's own
+  settings dialog — a dimmed backdrop over the page, an 800px panel with the panel radius and
+  prominent elevation, and a header without a divider. The backdrop follows the panel's
+  visibility, and the existing Esc, outside-click and trigger-toggle closes plus the focus trap
+  are unchanged. Contributed by @abworks-dev in [#480](https://github.com/saya-ch/dsh-mobile/pull/480).
+  Narrow screens keep the previous usable width: the setup card switches its form to one column by
+  container width, and the backend status label wraps rather than overflowing.
+- Japanese wording pass, contributed by @tonbiattack in [#477](https://github.com/saya-ch/dsh-mobile/pull/477):
+  the trailing "Advanced" label reads `詳細設定` rather than `詳細` in all four places it appears, and
+  the loopback risk note says `OS による分離` instead of spelling out "operating system" in katakana.
+
+## Android 0.8.5 - 2026-11-28
+
+- **The interface language is a setting.** The App followed the system language and nothing else. It now offers Follow system plus the eight shipped languages in its own settings page, named in each language's own words, following the same save-rebuild-return pattern as the theme picker.
+
+- **Choosing a language changes the whole app, not just the main screen.** The scanner had its own hint and labels, and the service read its strings from a context that no activity wrapper reaches — so its always-on notification, the task-completion notification and the channel names Android shows in system settings all stayed in the system language. Both now resolve through the stored choice.
+
+- **Eight locales, from the same dictionary work as the plugin.** Simplified Chinese, Italian, Japanese, Korean, Spanish, French and German each carry every string and plural the English source does, and the launcher-icon label test now covers all eight instead of three.
+
+## Windows 0.1.3-alpha - 2026-11-28
+
+- **The interface language is a setting here too.** The client had no language choice; it now offers the same eight in Settings, written in each language's own words, and rebuilds the window into the chosen language without losing its position or size.
+
+- **Computers reached through a tunnel stop reading "unreachable".** The reachability probe used the unauthenticated discovery payload, whose local listening port and public origin only agree on a LAN: over cpolar, cloudflared or FRP the tunnel terminates at the public port while the gateway listens on a private one, so the cross-check rejected a healthy tunnel every round. It now asks the computer directly with the stored device token, the way the App does, and compares only the instance id. That also separates states that used to collapse into one: a rejected credential reads as revoked rather than unreachable, and a record whose credential cannot be unsealed reads as expired instead of blaming the network.
+
+- **The client can write its own data wherever it is installed.** It keeps pairings, settings and a log beside the executable and runs unelevated, so an install into a protected folder started every launch with a warning and then discarded whatever the user configured. The installer is per-user again, and the data folder is now probed rather than assumed: when the program folder refuses writes it falls back to the user's own local application data and carries the existing pairings and settings across. The footer names the folder that was actually chosen instead of promising the program folder.
+
+- **The update failure message no longer repeats itself.** The template already supplied a full stop and the next step, and two of the messages substituted into it ended their own sentence and offered the same advice, so a rate-limited check read `请稍后重试。。可以稍后重试`. A trailing full stop is now stripped from every branch, including the one that passes an exception message through.
+
+- **Filled buttons draw their label in the colour they intend.** An implicit `TextBlock` style set the foreground for every template, and a style setter outranks the inherited value, so the primary button, the segmented choice and the danger menu item all painted near-black text on their own fill. The colour now lives on each window root, where it still inherits everywhere but no longer wins over a template's explicit value.
+
+## 0.9.3 - 2026-11-28
+
+- **The gateway follows the WebServer origin it is actually bound to.** A managed setup could point at
+  the configured origin rather than the bound one and drop management CIDRs in the process. Fixed by
+  @LzBsA in [#475](https://github.com/saya-ch/dsh-mobile/pull/475).
+
+- **The interface speaks eight languages instead of three.** Italian, English and Simplified Chinese were joined by Japanese, Korean, Spanish, French and German — in the mobile UI, the diagnostic copy, the pairing and reconnect pages and the directory picker. Nothing needed configuring: the page follows the DSH display language it already followed, so a user whose DSH is set to Japanese simply stops seeing English.
+
+  The work exposed a gate that had stopped covering what it claimed. `check-mobile-release` compared only the Chinese and Italian Android resource files against the reference, so a language added without editing that list would drift silently — the check would pass while the App showed untranslated strings. It now discovers every `values-*` folder that carries a `strings.xml` and asserts the count, and a deliberately broken resource name fails it.
+
+  It also turned up contradictions between languages that were already shipping. `tailscaleDescription` says in English that the runtime component is installed per platform through npm, while the Chinese says it is bundled and needs no installation; across the FRP setup steps the two versions take different positions on whether a domain is required and what "attach" downloads. Those sentences were written in different releases and disagree about the product, which is a documentation defect independent of this change. They are recorded here rather than silently smoothed over, and the untranslated passages keep the English meaning until someone decides which behaviour is real.
+
+- **Web Push notifications follow the chosen language.** The push payload type still listed three locales, so the settings page had been translated into eight while a Japanese or German user received an English lock-screen notification with `lang: "en"`. The type, the seven notification categories, the document-language mapping and the three enrolment validators now cover all eight, and validation lives in one `isPushLocale` guard whose list the type is derived from — a typo or a dropped language used to compile and would have failed every enrolment in that language with a 400.
+
+- **Numbers and dates in the diagnostics panel follow the interface language.** The `Intl` calls used a tag picked from Chinese, Italian and English only, so a German user read `1234.5` where their own locale writes `1.234,5`, and Japanese dates came out in US order.
+
+- **The native settings rows that only spoke Chinese and Italian now speak eight.** Switching computers, task notifications and the background connection row all fell back to English for the five new languages while the rest of the same page was translated.
+
+- **The release gate checks more than resource names.** It compared key names alone, so a format token changed from `%1$s` to `%1$d` — which renders the wrong value without raising anything — passed, as did a plural quantity that dropped `%d` for `%1$s`, which makes `getQuantityString` throw on the device. It now compares format tokens (including precision) and the per-language set of plural forms that each translation must provide. Both were verified by injecting the defect and watching the gate fail.
+
+- **The Windows palette table in the design reference matches the code again.** Thirteen of the sixteen documented colour values had been superseded, so the table described a blue-grey desktop that no longer existed, and its "muted text must stay at or above 5:1" rule contradicted the 3.7:1 decoration colour that shipped.
+
+## 0.9.2 - 2026-11-27
+
+- **The narrow-layout threshold matches DSH's own.** DSH turns the sidebar into an overlay drawer below `SIDEBAR_DRAWER_BREAKPOINT = 768`, while the plugin took the shell over at 720, so between 720 and 768 both layouts claimed the page and neither behaved predictably. The plugin's overlay query, its short-viewport rules, the composer toolbar's touch targets and the sidebar scroll memory now use 768, and the folded-rail offset — which starts one pixel above the overlay band — moves to 769. **Portrait phones are unaffected. A landscape phone or a small tablet in that 48px band now gets the drawer instead of the plugin's overlay**, and the smoke probes that bracket the band edge moved with it. The plugin still owns regions DSH does not provide — the panel back bar, the right-side details drawer and the composer toolbar — so this aligns the thresholds without replacing the layout.
+
+- **The bundled skill describes the configuration interface as it actually behaves.** A full read of the documentation against the source found places where following it would have misconfigured a channel. `POST /remote/frp/configure` replaces the whole record rather than merging it: a missing core field is rejected, and omitting `mode`/`entryTls` silently returns a saved attach or self-signed setup to the `deploy` and `public-ip-cert` defaults while answering 200 — merging belongs to `attach-plan` and `vps/deploy`. The iroh CA the phone pins is `<state>/iroh-tls/ca.pem`, beside `remote/` rather than inside it. `lan/trusted-networks` reports `restartRequired` after every successful write, so re-saving an identical list still answers true; only `lan/loopback-tunnel` compares. `GET /lan/control` carries `configured` and `restartRequired` only before the first restart. The `versions` diagnostic prints the minimum App version and compares nothing, because the computer cannot see the installed one. `<state>/logs/<channel>/` is a purge path, not a log destination — component output is parsed in memory and never persisted. Also: the component is named `dsh-mobile-access` and first shipped in 0.9.1, and the missing-component hint does not name a package.
+
+- **The sidebar footer's Mobile access glyph carries the same weight as the icons beside it.** The phone filled 8 of the 16 grid units, so the 18px icon state drew 10.6px of ink while standing 17.4px tall — visibly narrower than its neighbours in the same row, whose glyphs fill 14 to 15 units. It now fills 11 units with a 1.25 stroke: 13.8 by 16.0px, inside the community UI conventions' section 15 ink box of [13.5, 17] for the icon state, and 12.3 by 14.3px inside [12, 15] for the 16px label state. Both seat forms change, since the glyph renders in each. Thanks @abworks-dev for [#472](https://github.com/saya-ch/dsh-mobile/pull/472).
+
+- **The China mirror serves the current release instead of a hand-made build from 0.8.2.** The AtomGit mirror pushed git refs only, so every run reported success while its Releases page kept the one release made by hand on November 19 — two App versions behind and without the in-app upgrade 0.8.3 added — which the README's China entry made the first thing a domestic reader would find. Releases are now mirrored after publication, when their assets exist rather than when their tag is pushed: an asset is written to the signed object-store target with every `x-obs-*` header the response returned, then the release is re-read and its asset sizes compared, because AtomGit answers success to a write that never landed and ignores a re-upload of an existing name. A zero-byte placeholder is cleared so a retry can succeed, a size that still disagrees with GitHub stops the run rather than serving the older bytes, and an upload gets a 15-minute deadline of its own instead of `fetch`'s 300-second header limit. The five releases back to android-v0.8.2 were filled in, and a downloaded APK matches the GitHub checksum.
+
+- **The shipped guides stop describing behaviour that never existed.** Every Markdown file was read against the source, the workflows and the published releases rather than against the check scripts, which validate only links and structure. The remote panel's generate button carries the same label as the LAN one, so the guides, both READMEs and the App manuals no longer send the reader to a "remote pairing QR" button that does not exist; the App has upgraded itself in-app since 0.8.3 rather than only opening the release page as of 0.7.5; the management API accepts non-loopback peers through `adminAllowedCidrs`; `docs/IROH.md` no longer pins itself to plugin 0.8.12 while describing macOS support and sidecar 0.1.0-alpha.2 from 0.9.0; and the 0.9.1 entry in this file no longer claims the sidebar looks unchanged when the untouched preference default is 16px. `CONTRIBUTORS.md` drops its unreleased section, whose entries have all shipped, and carries the credits 0.8.11 through 0.9.1 were missing.
+
+## 0.9.1 - 2026-11-26
+
+- **Funnel platform packages no longer have to republish with every plugin release.** The optional per-platform packages carry a compiled Go binary that changes far less often than the plugin, but a check required their version to equal the plugin's, so every release rebuilt and republished roughly 75 MB of unchanged binaries. The plugin resolves the package by name, never by version, so the pin now names each package's own version and the release workflow reads it from the tarball manifest instead of assuming it matches. Nothing changes for users; a release that does touch the Funnel host still bumps the packages it changes.
+
+- **The sidebar follows the font-size setting.** DSH's own sidebar CSS sets a fixed 14px and every row inherits it, so "Mobile font size" only ever moved the composer and the history loader while the sidebar ignored it — the size control appeared dead there and only page scaling worked. The sidebar root now reads the same preference, so it follows the Mobile font size instead of staying at DSH's fixed 14px: with the setting untouched the sidebar renders at the Mobile default of 16px, and DSH's 14px survives only as the CSS fallback for a page where the variable is absent — a visible change from the previous fixed size. Thanks @zhiwill for the observation in [#466](https://github.com/saya-ch/dsh-mobile/issues/466).
+
+- **The agent can now read how phone access works.** A separate optional component ships a bundled skill describing every channel — local network, Tailscale Funnel, cpolar, cloudflared, frp, an own reverse proxy and iroh — where each keeps its state, what it needs from the user, and what must never be done on the user's behalf. It is documentation only: it registers one entry in the session skill catalog, adds no capability, and has its own switch in the plugin manager, so turning it off leaves phone access untouched. Deployments without the skill service simply leave the row inactive.
+- **The skill explains how to change configuration, not only where it lives.** The plugin keeps each settings file in memory and rereads it only when a management route writes it, so editing `<state>/remote/.../settings.json` directly leaves the panel and the running channel on the previous value — a trap the first version of the skill walked into by describing the files without saying so. It now documents the local management API instead: the base URL from `$DSH_WEB_URL`, the `Origin` header every route requires, the per-channel endpoints with their bodies, and the two token-reuse rules that differ between cloudflared and frp. Credentials are allowed through those routes, on the stated condition that the agent announces the credential's purpose to the user in the same turn and never echoes, stores or reuses it silently.
+- **The bundled skill row shows a readable name.** A component inserted by file path has no package manifest for the loader to read a name from, so the plugin manager rendered the resolved URL — a `file:///…` line — as the title. The skill component is now referenced as a package subpath with its own locale, so the row reads "Mobile access skill". The question-card component keeps the file entry deliberately: the client-modules registry keys an entry by the package it resolves to, so a subpath would hide its own `dsh.client` and stop serving that bundle. Its row still shows the module path.
+
+## 0.9.0 - 2026-11-26
+
+- **Large uploads no longer time out while they are still arriving.** The gateway used one setting for two different limits: how long the upstream connection could sit idle, and how long the phone had to send the whole request. With the 30-second default, an upload could get `408 ERR_HTTP_REQUEST_TIMEOUT` even while data was still streaming. Request reception now has its own deadline (`requestReceiveTimeoutMs`, default 5 minutes, 1 second to 1 hour), while the upstream idle wait and the 10-second header budget are unchanged. Thanks @chintoleung for [#469](https://github.com/saya-ch/dsh-mobile/pull/469).
+- **cpolar works on macOS.** The official component is now pinned for macOS x64 and arm64 as well, so the channel is no longer Windows and Linux only.
+- **iroh works on macOS, and the component moves to 0.1.0-alpha.2.** The host sidecar is published for Windows x64, Linux x64, macOS x64 and macOS arm64. The plugin downloads and verifies the matching binary on demand. Anyone who installed the previous component has to install it again after upgrading: the new release ships different binaries, the old directory is not reused, and it is not removed automatically.
+- **A missing Funnel helper now says what is actually wrong.** When this platform's optional package did not install, the panel used to blame a missing runtime component and offer a reconnect that could never help. It now says that the Funnel runtime package for this platform is missing, points out that a registry mirror which has not mirrored the new packages yet is the usual cause, and says to reinstall from the plugin manager after switching the install source to the official npm registry. It does not name the specific package: the status carries no package name, only the `component_missing` code.
+- **Tailscale Funnel works on macOS, and the plugin no longer carries three binaries.** The Funnel helper used to ship inside the plugin tarball for Windows x64, Linux x64 and Linux arm64, which made the package 74.6 MB unpacked — and made macOS support impossible, because two more helpers would have added another 40 MB. Each target is now its own optional npm package (`dsh-mobile-funnel-<platform>-<arch>`) that npm selects by `os`/`cpu`, so an install carries exactly one helper; the plugin's unpacked size drops to 9.2 MB, and macOS x64/arm64 are supported for the first time. The helpers are built from the same `native/funnel-host` sources with the same Go toolchain flags, so the existing three are byte-identical to what shipped before. The plugin does not reproduce the binaries itself: it resolves its platform's package, whose binaries live in this repository under `packages/funnel-*`.
+
+
+## Windows 0.1.2-alpha - 2026-11-25
+
+- **Update in place.** "Check for updates" now finishes the job instead of only saying a newer version exists: it downloads that release's installer, shows progress with a cancel button, verifies the SHA-256 against the published checksum, starts the installer, and exits so the files can be replaced. A checksum that does not match deletes the download and never runs it. The installer is told to install into the directory the client is already running from, because letting it use the default path would leave `data\` — and every pairing — behind in the old folder.
+- **Rounded app icons.** All ten icon choices now carry rounded corners, scaled per frame size so the shape reads at 16 px in the taskbar and does not swallow the artwork at 256 px.
+
+Known gaps: the installer is unsigned, so SmartScreen warns on first run, and an update does not relaunch the client — the window says so and asks you to open it again.
+
+## Windows 0.1.1-alpha - 2026-11-25
+
+The client now ships in two forms from the same release: the portable zip it already had, and an installer exe.
+
+- **Installer**: `dsh-mobile-windows-v0.1.1-alpha-win-x64-setup.exe` walks through a wizard, and the install path is yours to choose — the default is `%LocalAppData%\Programs\DshMobile`, and no administrator rights are needed at any point. It adds a Start Menu shortcut and an optional desktop one, registers itself for uninstalling from Settings › Apps, and **keeps `data\` on uninstall** so paired computers, settings and logs survive. The wizard speaks Chinese and English.
+- **Portable zip unchanged**: unzip and run, no registry writes, and the whole folder can be carried on a stick. Both forms are the same build.
+- The installer is unsigned: there is no code-signing certificate in this project, so Windows SmartScreen may show an "unknown publisher" prompt.
+
+What it still does not do: no single-instance guard, and no acceptance run on real hardware. Reported issues should come with `data\client.log`.
+
+## Windows 0.1.0-alpha - 2026-11-25
+
+The portable Windows client is published for the first time, as a prerelease on its own `windows-v*` track. It is not part of the plugin or its npm package, and it has not been accepted on real Windows hardware yet.
+
+- **Connect three ways**: LAN and remote pairing links, plus iroh through the official component. Pair once, then reconnect with one click; a changed remote address can be adopted from the computer's current link without dropping to an unpinned trust mode.
+- **A device list that says what is going on**: reachability is polled in the background (two at a time, no more often than every 15s, paused while connecting) and shown as a colour plus text; rows show when a computer was last opened, can be renamed, reordered, and a delete can be undone within five seconds.
+- **Settings**: start behaviour (list, or reconnect the last computer), theme (follow Windows, or pin light/dark), one of ten app icons shared with the phone, task notifications, and check-for-updates. All of it lives in one settings file with a single writer.
+- **Pinned certificate, verified independently**: the pairing CA is checked over the client's own TLS handshake before an origin is handed to WebView2, which only reports certificate failures and cannot say which certificate a response used. A platform-trusted certificate would otherwise load the page without the CA ever being checked.
+- **Survives its own environment**: a read-only folder is reported instead of throwing, a missing WebView2 runtime is named with a download link instead of surfacing as a generic timeout, unhandled exceptions are logged and reported once, the log rotates at 2 MB, and a dropped connection stays visible on the window bar.
+- **Readable in both themes**: the context menu, tooltips and separators follow the theme; keyboard focus is visible on every control; the two pages share one header shape, one measure and a fixed header; the dark caption is set through DWM.
+
+At the time of this release it had no installer, no single-instance guard, and no acceptance run on real hardware; the installer arrived in 0.1.1-alpha. Reported issues should come with `data\client.log`.
+
+## 0.8.16 - 2026-11-24
+
+- Make opening the sidebar feel immediate. The drawer transitioned its width, which reflows the whole sidebar subtree (a virtualized session list plus workspace rows) on every frame, and the scroll-position restore then read layout on those same frames. The width now snaps while the content slide and shadow carry the motion, and the restore waits for that animation to finish instead of competing with it.
+- Restore file previews on WebViews that parse a custom scheme as an opaque path. On those engines `new URL('dsh-resource://file/...')` reports an empty hostname, so the client resource record was filed under protocol `undefined` and every preview reported the file service as unavailable ([#415](https://github.com/saya-ch/dsh-mobile/issues/415)). The compatibility layer now reports the authority as written for `dsh-resource:` addresses only, leaving every other scheme and every engine that already reports it untouched. Thanks @liren2272-hue for [#464](https://github.com/saya-ch/dsh-mobile/pull/464).
+- Give the docked right panel a real grid column and a draggable width, so its divider lines up with the conversation and a wide window can trade space either way. The panel used to be an absolutely positioned overlay while the conversation reserved room for it with a margin: two independent calculations, so the divider sat inside the conversation and the panel covered it. The panel now occupies the third grid column, which means the conversation simply ends where the panel begins. The marker attributes are written as explicit `'true'`/`'false'` strings so the selectors that depend on them read the same value the layout resolver decided on. A dragged width is remembered across sessions.
+- Return the wide layout's conversation column to the full main area and make the docked sidebar draggable. Version 0.8.10 capped the column at 720px and centred it, which on a 1904px window with the folded rail left about 560px of empty space on each side and made the page feel fixed; the sidebar was also stuck at 340px or 56px. The column now always takes its share, and the wide-band sidebar can be dragged between 220px and 520px, remembered across sessions.
+- Use the host focus-ring token chain (`--dsw-focus-ring-color` with the previous token as fallback) for the sidebar footer trigger, matching the community UI conventions §40. Document the footer conventions and the migration skill in the plugin adaptation guide.
+
+## 0.8.15 - 2026-11-24
+
+- Keep the dedicated Mobile composer visible once the on-screen keyboard opens in Firefox for Android. The dedicated page and the pairing, reauthentication and module-recovery pages request a smaller layout viewport while the keyboard is open. Thanks @novscorhw for [#457](https://github.com/saya-ch/dsh-mobile/pull/457).
+- Offer Copy Path or Share File when tapping the preview header filename on touch clients that support file sharing (Web Share up to 8 MiB on demand; Android `files.share` bridge shipped in App 0.8.3; unsupported clients keep one-tap path copy). Thanks @chintoleung for [#459](https://github.com/saya-ch/dsh-mobile/pull/459).
+- Restore Mobile on DSH `0.2.3-alpha.2`. The launch URL is read from the public `webserver/entry-url` event, desktop management is admitted through the owner Peer WebServer attaches to the request, and the dedicated page follows DSH’s Remote plugin graph, so its layout and this device’s module exclusions survive the opening baseline, later changes and reconnects. Thanks @chintoleung for [#462](https://github.com/saya-ch/dsh-mobile/pull/462), which also reported the breakage in [#461](https://github.com/saya-ch/dsh-mobile/issues/461).
+- Survive another plugin owning the page transport: the boot manifest is assigned before the transport guard runs, so a conflicting `window.__DSH_TRANSPORT__` (as set by dsh-lan-guard) still throws loudly instead of silently replacing it, but no longer suppresses `__DSH_BOOT__` into a blank failure page. This repository's `native/iroh-host` source also reports which rendezvous path discovery knew when a dial fails; that improvement is not in the published component yet, because the component is built from the separate `dsh-mobile-iroh` repository. Thanks @Anatoly2027 for the [complete reproduction](https://github.com/saya-ch/dsh-mobile/issues/460) that located the guard.
+
+## Android 0.8.4 - 2026-11-26
+
+- Downloads keep their real filename and extension. DSH serves files from `/api/file?path=…`, so the URL basename is the endpoint name rather than the file, and `URLUtil.guessFileName` could only fall back to `file.bin`. The documented name now resolves in three steps — a usable `Content-Disposition` filename, the decoded `path` query on that route only, then the URL — and a generic `application/octet-stream` no longer replaces an APK's extension in the save dialog. `inline` responses keep their filename too, since the download callback has already been entered by then. Thanks @LzBsA for [#471](https://github.com/saya-ch/dsh-mobile/pull/471).
+
+## Android 0.8.3 - 2026-11-23
+
+- Finish upgrades inside the App: tapping Update downloads the matching build, verifies it, and hands it to the system installer, with a retry or browser-download fallback. Thanks @LUgABeEEE for [#447](https://github.com/saya-ch/dsh-mobile/issues/447).
+- Share the previewed file from the viewer filename menu via the `files.share` native bridge, with Copy Path kept where sharing is unsupported.
+- Report nothing withdrawn when cancelling an unknown viewer transfer instead of claiming bytes were recalled that the receiver may already hold.
+
+## 0.8.14 - 2026-11-21
+
+- Seat the mobile access button in the sidebar footer under the same capacity contract as its neighbours ([#440](https://github.com/saya-ch/dsh-mobile/issues/440)): one 42px label form and one 36x36 icon form, chosen only from the occupant count and the row width, so the row can no longer show one labelled button beside bare icons or reflow as neighbours arrive. This replaces the previous 44x42 compact shared-row target: a row wide enough for labels now keeps them, and only a narrower one falls back to the icon. Thanks @abworks-dev for [#452](https://github.com/saya-ch/dsh-mobile/pull/452).
+- Renew the native session once more when the first automatic attempt during a disconnect returns `transient`, instead of waiting for a manual retry ([#338](https://github.com/saya-ch/dsh-mobile/issues/338)). The retry stays bounded, single-flight and foreground-only, and does not widen to revoked, expired or auth-only failures. Thanks @NekogamiJam for [#451](https://github.com/saya-ch/dsh-mobile/pull/451).
+- Render assistant text on Android WebViews below Chromium 120. The compatibility bundle now supplies
+  `URL.canParse` and `URL.parse`, whose absence made the conversation node slot throw so every assistant
+  reply rendered without its body. Thanks @Againstthewindtofly for [#450](https://github.com/saya-ch/dsh-mobile/issues/450), which named the missing API.
+
+## 0.8.13 - 2026-11-18
+
+- Recover mobile customization when the page and its transports become ready at different times. A manifest request rejected by a transient status (408/502/503/504) or a transport error is retried twice while keeping the ETag, and the customization is revalidated when the connection recovers while the page is visible, including a reconnect that arrives before the customization lane is ready. Terminal errors behave as before. Thanks @NekogamiJam for [#449](https://github.com/saya-ch/dsh-mobile/pull/449).
+  The underlying iroh failure in [#338](https://github.com/saya-ch/dsh-mobile/issues/338) is not diagnosed by this change, and that issue stays open.
+- Let the loopback tunnel use its own port. The mobile-access panel gains a **Tunnel port** field, so a tunnel visitor bound to a port other than the gateway listener port is accepted: the gateway takes the declared loopback authority at that port while its own listener stays unchanged. Only loopback names may differ; a public authority still has to use the listener port. Thanks @Astute9108 for [#444](https://github.com/saya-ch/dsh-mobile/issues/444), whose curl logs identified the real cause of the tunnel failure they reported.
+- Complete the portable Windows client's user-facing behaviour: it finds computers on the local network and follows a changed remote address, while a computer with a pinned certificate accepts only a link that also requires certificate pinning, so an address update cannot downgrade it to platform trust. A completed task raises a desktop notification, a same-origin download is saved through a file dialog while other origins stay blocked, and the paired page may use the microphone while the camera and every other permission stay denied. A new `scripts/check-windows-sidecar-pin.mjs` gate keeps the pinned iroh sidecar identical in the plugin source, the client and its manifest. The client is still merged into main with **no published package and no complete acceptance on real Windows**, so it must not be presented as a shipped platform. Thanks @qzyqmzn for [#443](https://github.com/saya-ch/dsh-mobile/pull/443).
+- Rewrite the user-facing documentation: the App manuals, [apps/windows/README.md](apps/windows/README.md) and the docs guides are rewritten to read as user guidance for the current behaviour, with the root READMEs left unchanged. Thanks @qzyqmzn for [#445](https://github.com/saya-ch/dsh-mobile/pull/445).
+
+## Android 0.8.2 - 2026-11-17
+
+- Picture-in-picture now shows a shrunken copy of the page instead of refitting the layout into the small window. 0.8.1 kept the page's own pixel sizes, so a widget with a fixed size, such as a status overlay plugin, kept its corner-worth of pixels and filled the floating window. The full-screen layout width is kept and the whole page is scaled down to the window.
+
+## Android 0.8.1 - 2026-11-17
+
+- Keep the background task notification opt-in across a package replacement: every service stop wrote `enabled=false`, including the temporary ones. A package replacement kills the process, the system's sticky restart lands while the app is in the background, Android 12+ refuses to start a foreground service from there, and the refusal erased the stored choice — so each App upgrade silently turned the switch off and the user had to turn it back on. Only an unrecoverable stop (device missing or revoked or expired, pairing expired, an iroh device) withdraws the opt-in now; a rejected start, a spent foreground budget and a reconnect keep it, `lastError` carries the reason, and the App retries on resume instead of waiting for the next launch. [#442](https://github.com/saya-ch/dsh-mobile/issues/442)
+- Add **Settings → Picture-in-picture**: leaving the app can keep the current DSH page in a floating window, so a status plugin stays readable while the user works elsewhere. Only a live DSH page floats; the device list and every setup, pairing and settings screen stay a normal background switch, and the setting ships off. [#411](https://github.com/saya-ch/dsh-mobile/issues/411)
+
+## 0.8.12 - 2026-11-17
+
+- Add an opt-in **Loopback tunnel** seat under Mobile access → Local network: when the administrator runs a local tunnel themselves, such as an frp stcp visitor on the phone, the gateway also accepts the loopback names. The server certificate gains `127.0.0.1` and `::1` while the LAN address stays, and the pairing response offers a loopback link. It adds two exact names only — Origin, CSRF, trusted-network and credential checks are unchanged — and the tunnel must bind the same port number as the gateway. Off by default. [#444](https://github.com/saya-ch/dsh-mobile/issues/444)
+- Keep a plugin that reverses the user message row from collapsing the bubble: a narrow-screen rule widened any message actions row holding a `_timeStart` or `_timeEnd` child, but DSH renders the user message's own clock (`data-clock="start"`) as a direct child of that row, so the rule widened the USER row rather than the assistant one. With `ds-bot` turning that row into a reversed flex line, the user bubble collapsed to a sliver. The rule is gone; DSH's own actions row already keeps both labels on one line down to a 320px viewport. [#441](https://github.com/saya-ch/dsh-mobile/issues/441)
+
+## 0.8.11 - 2026-11-16
+
+- Give the Funnel certificate fetch a realistic budget: the 0.8.10 warm-up that stopped reporting a ready address before the certificate existed used a 30-second timeout, but a cold ACME issuance can take around 40 seconds on a slow public route, so that build could report `funnel_certificate_failed` for a certificate that was simply still being issued. The default is now 180 seconds and can be widened further with `DSH_FUNNEL_CERTIFICATE_TIMEOUT_SECONDS` without a rebuild. Disabling the Funnel still aborts the fetch immediately instead of waiting out the budget. [#348](https://github.com/saya-ch/dsh-mobile/issues/348)
+
+## 0.8.10 - 2026-11-15
+
+- Stop reporting a ready Tailscale Funnel that cannot be reached: the sidecar binds the public listener and announces `serving` before any certificate exists, because tsnet resolves the HTTPS certificate lazily on the first handshake. A hostname whose certificate was never issued therefore showed a ready address in the panel while every public connection failed during the handshake, which is the reported `serving` state with no working 443. The sidecar now fetches the certificate once, under its own deadline, before announcing `serving`, and reports `funnel_certificate_failed` with its own action instead of a generic start failure; an authorization cause keeps the official HTTPS setup link. [#348](https://github.com/saya-ch/dsh-mobile/issues/348)
+- Centre the conversation column on a wide window instead of letting it stretch with the viewport: a landscape tablet measured 1021px of line length for content that reads comfortably at about 700, so the column is capped at 720px and centred while the main area still keeps 900px beside it. The composer shares that slot, so it follows the column on the same axis instead of remaining a separately sized bar. A portrait tablet's 569px main area, a docked right panel and a landscape phone keep the previous full-width column, and a third-party panel is never capped because it owns its own layout. Thanks @LUgABeEEE for the measurements in [#347](https://github.com/saya-ch/dsh-mobile/issues/347).
+- Prove the file-preview read path end to end: the packed-DSH browser lane now creates a real Workspace Session through the paired mobile page and reads one text file and one binary file over the Gateway's unary `POST /api/workspaceFiles/{stat,read,readBytes}` — including the CSRF bootstrap, the multipart binary response and a Host `workspace-file/not-found` error travelling back as an RPC failure instead of a gateway error. No smoke covered that channel before, so a change in the preview module's Remote contract could only have been found on a device. The check runs on the current DSH release candidates and stays off for older matrix entries; the compatibility gate also names the contract's three halves — the preview package's dependency edge, the `workspaceFiles` Remote and the `{ args }` unary call shape — so a rename fails before the runtime lane starts.
+
+## Android 0.8.0 - 2026-11-15
+
+- Choose the palette instead of only following the system: Settings → Appearance offers Follow system, Light and Dark, shows the current choice on the row, and returns to the same page after the Activity rebuilds. The choice is resolved in `attachBaseContext`, so the very first view is already painted in the requested palette instead of flashing the other one; following the system stays the default and keeps the previous behaviour.
+- Rebuild the App's own screens on one visual system instead of platform defaults: a diagonal colour wash replaces the flat fill and the old full-screen artwork, the primary action is a raised three-stop gradient with a lit edge and its own pressed state, fields sit inset with a focus stroke, grouped lists use a fading hairline, and the cards carry a gradient edge. Light and dark palettes are tuned together; the light wash stays under 8% so body text keeps its contrast.
+- Bring every menu and prompt onto one sheet: the device `⋯` menu, rename, delete confirmation, the clear-data confirmation, the post-pairing name prompt, launch behaviour, the App icon picker (with artwork) and the same-computer switch are drawn as bottom sheets instead of platform dialogs, and the remaining dialogs share one themed surface. Validation errors now appear under their field, and the rename rule is enforced in one place.
+- Add page transitions: a deeper screen slides in from the right and a returning one from the left, skipped when the system reports animations off. The browser page keeps an instant swap so the WebView subtree never enters an offscreen layer.
+- Unify the scale: radii (buttons 14, rows 16, cards and sheets 20, icon tiles 12), type (`27/20/17/15.5/15/14/13/12.5/11.5`) and spacing (`8/12/16`) are named tokens, and the screens that bypassed them now use them. Move the destructive reset onto its own settings card, where it keeps one confirmation, and remove dead code (the old settings menu, the old connection-choice page, the old card shell) and the colour tokens nothing referenced.
+- Fix two defects found while auditing: the connection waiting layer was translucent after the wash replaced its opaque background, so content behind it showed through; and the primary button caption turned dark in the dark theme because it borrowed the accent-on token.
+- Add contrast assertions for the pairs the screens actually paint: button captions on all three gradient stops, captions and body text on each wash stop, and inline error labels on the page background, in both themes.
+- Keep a failed one-time key readable: the page it came from now shows the full guidance inline instead of a two-second toast that disappeared before the Tailscale or expiry explanation could be read, and a pairing form returns to the page that actually opened it, the Iroh page included: a key refused after scanning there shows its guidance on that page instead of silently falling back to Remote access.
+- Fix three defects the review found: the post-pairing name sheet survived a background pause so the flow could no longer complete, the Iroh descriptor field is a multi-line box again instead of one masked line, and the settings summary names the icon with its own short caption instead of trimming another locale's sentence (Italian showed a stray bracket).
+- Give light mode its separators back: grouped rows used a translucent white hairline that was invisible on the white card. Separators now use a theme-aware colour, start at the row title, and the icon tiles carry a hairline edge so they read in both palettes. The night wash was also brighter than the cards it sits behind, which inverted the layer order; it is softer now.
+- Send a pairing key back to where it came from when the computer refuses it: a code that arrived by scanning or pasting a one-time link returns to its source page instead of leaving the user on a pairing form that can no longer succeed, while a key the user typed stays on the form with its error. The paired-device name prompt now saves the credential before dismissing its sheet, so a failed write cannot strand the flow with no sheet left to retry.
+- Tie the drifting backdrop animations to their view's lifetime: the animators were infinite and never cancelled, so every page switch pinned the previous page and the Activity on the animation thread. They are now cancelled when the view detaches, when a page is replaced and when the Activity is destroyed.
+- Keep one entry for clearing stored data: Settings carries a destructive row on its own card with a single confirmation, so the encrypted credential, cookies, cache and saved address can still be reset without reinstalling.
+
+## Android 0.7.6 - 2026-11-14
+
+- Give the App a new default icon — the whale-girl mascot holding a phone — and make the previous mascot artwork plus two more poses selectable in the existing App icon setting: classic, cheer and quiet, next to the six whale-mark colors. Switching still only flips a launcher alias, so the package identity, stored pairings and the background service are untouched; a launcher may take a moment to redraw the new entry.
+- Name the same-tailnet case in the Tailscale pairing failure: when a `.ts.net` address stays unreachable, the message now explains that a phone on the same tailnet as the computer cannot pair through the Funnel entry — tailnet-internal traffic is closed there by design — and points at turning Tailscale off on the phone, switching to mobile data, or pairing over the LAN address instead. A phone outside the tailnet keeps the existing VPN, proxy and DNS guidance. Reported in [#340](https://github.com/saya-ch/dsh-mobile/issues/340).
+
+## 0.8.9 - 2026-11-14
+
+- Copy a file path by tapping it on touch devices: the preview header's path bar responds to a tap by copying the path the element shows — resolved through the titled ancestor, so taps landing on the nested directory/name spans still copy — and confirms with a bottom toast that stays visible at landscape-phone and tablet widths, where the older drawer toasts stay hidden. Delivered-file cards stay a pure open action, so opening a file never replaces the clipboard. The gate is the shared touch predicate, so desktop clicks never copy and the stock context menu is untouched; inside the changes-review pane the header keeps opening the file switcher. When the async clipboard API is missing (plain-HTTP tailnet origins) or rejects, a rendered off-screen textarea with `execCommand` provides the fallback, restoring focus, selection and scroll afterwards; a failed copy reports a localized failure toast instead of staying silent, and a language rebind never stacks listeners or toasts.
+- Answer a peer outside every trusted source network with its own error instead of a generic `forbidden`: the external-request trust check now returns HTTP 403 `{"error":"source_network_untrusted"}` for an untrusted source address, while a foreign Host or Origin keeps the existing `forbidden`. A pairing client can then tell "this network is not trusted here" apart from "the one-time code expired" — two failures a phone on a routed campus or VPN network cannot currently distinguish, which sends users into regenerating a QR code that was never the problem. The App half that renders the distinct message shipped in Android 0.7.5. Thanks @fgql for the reproduction in [#422](https://github.com/saya-ch/dsh-mobile/issues/422).
+- Keep stock fixed-position panels out of the drawer's clip: the mobile drawer no longer leaves a resting transform on its children, so a stock `position: fixed` surface — the Cordis plugin panel and other upstream overlays — stays anchored to the viewport instead of being clipped by the drawer (issue [#413](https://github.com/saya-ch/dsh-mobile/issues/413)).
+- Add the portable Windows client source: a WPF/WebView2 shell that pairs through the same Mobile gateway, validates the pinned CA and supports the iroh sidecar path, documented in [apps/windows/README.md](apps/windows/README.md). It is merged into main but **not part of any release yet and not accepted on real Windows**, so it must not be presented as a shipped platform. Thanks @bvbhu for the implementation in [#403](https://github.com/saya-ch/dsh-mobile/pull/403).
+
 ## 0.8.8 - 2026-11-12
 
 - Restore Web Push on DSH 0.2.2-rc.2, which removed the `roots`/`isOwnedBy` ownership walk the public push host required: when the registry no longer exposes it, ownership comes from the durable Session header instead — `origin: 'subagent'` plus its `parentSession` ancestry, bounded and stopping at a missing parent — while hosts that still expose the walk keep the previous path and the same root-targeting and child-suppression rules. The packed push lanes and the Web Push guides cover rc.2 again. Thanks @chintoleung for the report in [#407](https://github.com/saya-ch/dsh-mobile/issues/407) and the fix in [#408](https://github.com/saya-ch/dsh-mobile/pull/408).
-- Carry a bounded title and body with task-completion events: the Session display title and the turn's first non-empty assistant line, each bounded by code point (80 and 200) and dropped as a pair when either half looks like a credential, so the App never receives one without the other. The page keeps its own notification unless the installed App reports `enabled`, `connected` and `canPost` at the same time, so an older App, a disconnected service or a blocked notification channel never swallows the alert; questions stay page-only. The App-side halves (announced text, one notification per Session and turn sharing a tag and id, service-owned delivery) ship with the next Android release. Thanks @owenzhao for the measurement and proposal in [#400](https://github.com/saya-ch/dsh-mobile/issues/400).
+- Carry a bounded title and body with task-completion events: the Session display title and the turn's first non-empty assistant line, each bounded by code point (80 and 200) and dropped as a pair when either half looks like a credential, so the App never receives one without the other. The page keeps its own notification unless the installed App reports `enabled`, `connected` and `canPost` at the same time, so an older App, a disconnected service or a blocked notification channel never swallows the alert; questions stay page-only. The App-side halves (announced text, one notification per Session and turn sharing a tag and id, service-owned delivery) shipped in Android 0.7.5. Thanks @owenzhao for the measurement and proposal in [#400](https://github.com/saya-ch/dsh-mobile/issues/400).
 - Add an opt-in, off-by-default reading mode to the dedicated Mobile layout ([#194](https://github.com/saya-ch/dsh-mobile/issues/194)) — thanks [@rushpixy](https://github.com/rushpixy) for the report and [@lnuxe](https://github.com/lnuxe) for the implementation in [#384](https://github.com/saya-ch/dsh-mobile/pull/384): scrolling down a long conversation collapses the composer editor so the reading area is unobstructed, while the card keeps the upstream Send/Stop row. Tapping the card, focusing the composer, opening the software keyboard, or scrolling back up about 80px restores it, and it never collapses while a draft exists, a submission is in flight, or a reply is streaming. It samples the conversation scroller `[data-conversation-scroll]` rather than the document, and the Settings → General switch is shared between the settings and layout bundles through the persisted flag, so it applies without a reload.
 - Stop arming a push wake timer while every concurrent send slot is busy: a completion callback re-kicks delivery as slots free, so a saturated queue no longer wakes the device for sends it cannot start. Thanks @chintoleung for [#402](https://github.com/saya-ch/dsh-mobile/pull/402).
 
@@ -18,6 +1066,14 @@ Notable changes are recorded here. GitHub Releases provide the downloadable pack
 - Document the Back-key, full-screen overlay and safe-area contract for third-party Mobile page plugins: an overlay mounted on `document.body` must claim the cancelable `dsh-mobile:native-back` event itself, because the Mobile layout only claims the details, sidebar and main panels, and a fixed full-screen surface must reserve the top safe area. The guide also records when an unclaimed event falls through to the App's own Back handling. Thanks @pakeh2866 for the report in [#389](https://github.com/saya-ch/dsh-mobile/issues/389) that prompted the contract; the third-party host's own change is not part of this repository.
 - Declare a plugin icon so DSH shows the DSH Mobile picture in its plugin metadata instead of the default plugin glyph. The shipped `assets/brand/plugin-icon.png` is package-relative, within DSH's 256 KiB icon limit, and read without evaluating plugin code.
 - The page-side halves of the background-reminder status and in-place notification navigation ship in this plugin release; their native halves are prepared as Android 0.7.4 below and released separately. Android 0.7.3 remains the published App until then.
+
+## Android 0.7.5 - 2026-11-14
+
+- Show the plugin's own text in a background completion reminder: when the announced event carries the bounded title and body introduced in plugin 0.8.8, the lock-screen record uses the Session display name and the turn's first line, and falls back to the localized fixed strings when the event carries neither, so an older plugin behaves exactly as before. Each field is trimmed to a single line, stripped of control characters and bounded before use, and the text is never written to the log. Thanks @owenzhao for the measurement, the required landing points and the proposal in [#400](https://github.com/saya-ch/dsh-mobile/issues/400).
+- Make the App the only delivery decision-maker for that record and stop reporting a delivery it could not perform: the service posts once per Session and turn — the same tag and the fixed notification id replace rather than add — and records the bounded stage `notify:blocked` instead of claiming success when notifications are disabled or the task channel is blocked. `notification.background.get` now also reports `canPost` (the OS-level permission and channel answer, not just stream health), which the page needs before it yields delivery to the App.
+- Report a notification the page owns when the plugin yields: with plugin 0.8.8 the page stays silent only while `enabled`, `connected` and `canPost` are all true, so a revoked permission, a blocked channel, a reconnecting service or an older plugin keeps the page's own reminder instead of leaving the turn silent.
+- Tell an untrusted source network apart from an expired pairing code: when the gateway answers HTTP 403 `{"error":"source_network_untrusted"}` — plugin 0.8.9 or later — the pairing dialog explains that the phone's network is outside the computer's trusted ranges and points at "Additional source networks", instead of claiming the one-time code expired. A plugin that still answers a bare `forbidden` keeps the previous message, so mixed versions behave exactly as before. Thanks @fgql for the reproduction in [#422](https://github.com/saya-ch/dsh-mobile/issues/422).
+- Add a native Check for updates entry to the device-list settings: it reads the published App descriptor straight from GitHub — not through the paired gateway, so it still works while the computer is offline — compares the build number, reports that the App is current, or offers the matching Android release page after an explicit confirmation. Nothing is downloaded or installed automatically, a failed request only shows a retryable message, and an older plugin does not affect the check.
 
 ## Android 0.7.4 - 2026-11-11
 

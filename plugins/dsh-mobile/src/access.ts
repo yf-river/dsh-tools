@@ -76,6 +76,8 @@ export type DeviceRemovalReason = 'revoked' | 'reset'
 export interface DeviceSummary {
   readonly id: string
   readonly label: string
+  /** Platform and browser seen at pairing time, when the request said. */
+  readonly client?: string
   readonly createdAt: number
   readonly expiresAt: number
   readonly lastSeenAt: number
@@ -155,8 +157,22 @@ function matchesDigest(value: string, expected: Buffer): boolean {
   return timingSafeEqual(digest(value), expected)
 }
 
-function normalizeLabel(value: string | undefined): string {
-  const label = (value ?? 'Mobile device').normalize('NFC').trim()
+/**
+ * The name a device is stored and listed under.
+ *
+ * A phone's pairing screen asks only for the pairing code, so this is reached with no
+ * name almost every time. The id prefix is what makes two such devices distinguishable;
+ * without it every row read "Mobile device" and revoking one meant guessing.
+ */
+function normalizeLabel(value: string | undefined, id: string, client: string | undefined): string {
+  // The phone's pairing screen asks for the pairing code and nothing else, so a name is
+  // almost never supplied. Its user-agent still says what the device is, which is what a
+  // person can actually recognise; the id prefix is the last resort.
+  // The row already shows the short id, so repeating it in the name would read as two
+  // different identifiers for one device.
+  const fallback = client ?? 'Mobile device'
+  const requested = value === undefined ? '' : value.normalize('NFC').trim()
+  const label = (requested === '' ? fallback : requested).normalize('NFC').trim()
   if (label.length < 1 || label.length > 64 || /[\u0000-\u001f\u007f]/u.test(label)) {
     throw new AccessError(400, 'invalid_request')
   }
@@ -167,6 +183,7 @@ function publicDevice(device: StoredDevice): DeviceSummary {
   return Object.freeze({
     id: device.id,
     label: device.label,
+    ...(device.client === undefined ? {} : { client: device.client }),
     createdAt: device.createdAt,
     expiresAt: device.expiresAt,
     lastSeenAt: device.lastSeenAt,
@@ -317,7 +334,7 @@ export class AccessController {
   }
 
   /** Consume the pairing window exactly once and persist only the device-token digest. */
-  async pair(sourceKey: string, token: string, label?: string): Promise<PairingResult> {
+  async pair(sourceKey: string, token: string, label?: string, client?: string): Promise<PairingResult> {
     this.requireInitialized()
     const initialNow = this.now()
     const initialWindow = this.pairingWindow
@@ -343,9 +360,11 @@ export class AccessController {
         if (active.length >= this.options.maxDevices) throw new AccessError(409, 'device_limit')
 
         const deviceToken = opaqueToken()
+        const deviceId = randomBytes(16).toString('hex')
         const device: StoredDevice = Object.freeze({
-          id: randomBytes(16).toString('hex'),
-          label: normalizeLabel(label),
+          id: deviceId,
+          label: normalizeLabel(label, deviceId, client),
+          ...(client === undefined ? {} : { client }),
           tokenDigest: digestHex(deviceToken),
           createdAt: now,
           expiresAt: now + this.options.deviceTtlMs,
@@ -368,18 +387,23 @@ export class AccessController {
     }
   }
 
+  private async recordLastSeen(device: StoredDevice, now: number): Promise<void> {
+    // Correcting the host clock can put "now" before pairing. Only the observation
+    // moves monotonically. Device and Session expiry still use the actual clock.
+    if (!Number.isSafeInteger(now) || now < 0) throw new Error('device state lastSeenAt must be a non-negative integer')
+    const next = [...this.devices]
+    next[this.devices.indexOf(device)] = Object.freeze({ ...device, lastSeenAt: Math.max(device.lastSeenAt, now) })
+    await this.store.save(this.snapshot(next))
+    this.devices = next
+  }
+
   /** Exchange a valid persistent device credential for a new short Session. */
   async renew(deviceToken: string): Promise<RenewalResult> {
     this.requireInitialized()
     return this.exclusive(async () => {
       const now = this.now()
       const device = this.requireDevice(deviceToken, now)
-      const index = this.devices.indexOf(device)
-      const updated: StoredDevice = Object.freeze({ ...device, lastSeenAt: now })
-      const next = [...this.devices]
-      next[index] = updated
-      await this.store.save(this.snapshot(next))
-      this.devices = next
+      await this.recordLastSeen(device, now)
       return this.createSession(device, now)
     })
   }
@@ -390,12 +414,7 @@ export class AccessController {
     return this.exclusive(async () => {
       const now = this.now()
       const device = this.requireDevice(deviceToken, now)
-      const index = this.devices.indexOf(device)
-      const updated: StoredDevice = Object.freeze({ ...device, lastSeenAt: now })
-      const next = [...this.devices]
-      next[index] = updated
-      await this.store.save(this.snapshot(next))
-      this.devices = next
+      await this.recordLastSeen(device, now)
       return Object.freeze({ ...this.nativeIdentity(device), deviceId: device.id, deviceExpiresAt: device.expiresAt })
     })
   }

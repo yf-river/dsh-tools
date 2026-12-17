@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { stockOwnsMobileDrawer } from '../src/native-mobile.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { activeSessionForSoftEnter, applyNativeMobileLanguageMarker, BROWSER_COMPOSER_EDITOR_QUERY, bindBrowserComposerSoftEnter, bindComposerSoftEnter, bindHistoryAutoLoadGate, composerIsLandingHero, createDocumentCompositionGuard, createHeaderStripPanController, createHistoryAutoLoadGate, createSwitchComputerHold, dispatchComposerImageDrop, drawerScrimVisible, HISTORY_INTENT_LISTENER_OPTIONS, HISTORY_SCROLL_QUIET_MS, installNativeMobileSurface, installStockMobileBack, isBrowserTouchEnterLineBreak, isComposerMediaOriginCurrent, isSoftKeyboardEnterLineBreak, markNativeMobileSettings, measureHeaderStripOverflow, mediaActionClassName, nativeAppOwnsComposerEnter, NATIVE_MOBILE_OVERLAY_QUERY, NATIVE_MOBILE_STYLES, NATIVE_MOBILE_TOGGLE_QUERY, preflightComposerImageDrop, resolveBrowserComposerEditor, resolveComposerSessionOrigin, resolveHistoryGateIdentity, resolveNativeMobileFrame, resolveNativeMobileLanguage, shouldAutoLoadEarlier, stockMainPanelOpen, syncHistoryLoaderLabel, SWITCH_COMPUTER_CLICK_SUPPRESSION_MS, SWITCH_COMPUTER_LONG_PRESS_MS, SWITCH_COMPUTER_MOVE_TOLERANCE_PX, SWITCH_COMPUTER_NATIVE_ACTION } from '../src/native-mobile.js'
+import { activeSessionForSoftEnter, BROWSER_COMPOSER_EDITOR_QUERY, bindBrowserComposerSoftEnter, bindComposerSoftEnter, bindHistoryAutoLoadGate, composerIsLandingHero, createDocumentCompositionGuard, createHeaderStripPanController, createHistoryAutoLoadGate, createSwitchComputerHold, dispatchComposerImageDrop, drawerScrimVisible, HISTORY_INTENT_LISTENER_OPTIONS, HISTORY_SCROLL_QUIET_MS, installNativeMobileSurface, installStockMobileBack, isBrowserTouchEnterLineBreak, isComposerMediaOriginCurrent, isSoftKeyboardEnterLineBreak, markNativeMobileSettings, measureHeaderStripOverflow, mediaActionClassName, nativeAppOwnsComposerEnter, NATIVE_MOBILE_OVERLAY_QUERY, NATIVE_MOBILE_STYLES, NATIVE_MOBILE_TOGGLE_QUERY, preflightComposerImageDrop, resolveBrowserComposerEditor, resolveComposerSessionOrigin, resolveHistoryGateIdentity, resolveNativeMobileFrame, resolveNativeMobileLanguage, shouldAutoLoadEarlier, stockMainPanelOpen, syncHistoryLoaderLabel, SWITCH_COMPUTER_CLICK_SUPPRESSION_MS, SWITCH_COMPUTER_LONG_PRESS_MS, SWITCH_COMPUTER_MOVE_TOLERANCE_PX, SWITCH_COMPUTER_NATIVE_ACTION } from '../src/native-mobile.js'
 
 interface FakeElementOptions {
   readonly children?: readonly HTMLElement[]
@@ -44,6 +44,18 @@ describe('native mobile presentation', () => {
     expect(overlay).not.toContain('min-height:220px')
   })
 
+  it('scales the sidebar with the content-font preference instead of a fixed size', () => {
+    const [, overlay] = NATIVE_MOBILE_STYLES.split(`@media ${NATIVE_MOBILE_OVERLAY_QUERY}`)
+    // DSH's own sidebar CSS sets `font-size: 14px` on the root and every row inherits it,
+    // so the preference only reaches the sidebar if the root reads the variable. The 14px
+    // fallback keeps the stock rendering when no preference is stored.
+    expect(overlay).toContain('[data-dsh-mobile-sidebar-root] { position:fixed !important; z-index:241 !important; inset:max(env(safe-area-inset-top),0px) auto 0 0 !important; height:auto !important; transition:box-shadow 180ms ease !important; font-size:var(--dsh-content-font-size,14px) !important; }')
+    // Row titles set their own size, so they have to be pulled back to the inherited one.
+    expect(overlay).toContain('[data-dsh-mobile-sidebar-root] :is([role="treeitem"], [class*="_sessionRow"]) { font-size:inherit !important; }')
+    // The fixed size must not survive anywhere on the root rule.
+    expect(overlay).not.toContain('[data-dsh-mobile-sidebar-root] { position:fixed !important; z-index:241 !important; inset:max(env(safe-area-inset-top),0px) auto 0 0 !important; height:auto !important; transition:box-shadow 180ms ease !important; }')
+  })
+
   it('lets only the marked stock content columns reclaim frame hit testing', () => {
     const [, overlay] = NATIVE_MOBILE_STYLES.split(`@media ${NATIVE_MOBILE_OVERLAY_QUERY}`)
     expect(overlay).toContain('html.dsh-native-mobile-active [data-dsh-mobile-frame] { pointer-events:none !important; }')
@@ -56,6 +68,20 @@ describe('native mobile presentation', () => {
     const [, overlay] = NATIVE_MOBILE_STYLES.split(`@media ${NATIVE_MOBILE_OVERLAY_QUERY}`)
     expect(overlay).toContain('html.dsh-native-mobile-active [data-shell-overlay] { z-index:300 !important; pointer-events:none !important; }')
     expect(overlay).not.toContain('[data-shell-overlay] > * { pointer-events:auto')
+  })
+
+  it('leaves message runtime labels inline so a plugin cannot collapse the user bubble', () => {
+    // DSH renders the user message's own clock (data-clock="start") as a DIRECT child of
+    // the message actions row, while the assistant's label sits inside _endInfo. A rule
+    // matching "_actions:has(> _timeStart)" therefore widened the USER row; with a plugin
+    // that turns that row into a reversed flex line the user bubble collapsed to a sliver
+    // (#441). The assistant half never matched anything. DSH's own row keeps both labels on
+    // one line down to 320px, so the plugin contributes no rule for them at all.
+    // Assert on selectors, not on prose: the explanatory comment names these classes.
+    expect(NATIVE_MOBILE_STYLES).not.toContain('[class*="_timeStart"]')
+    expect(NATIVE_MOBILE_STYLES).not.toContain('[class*="_timeEnd"]')
+    expect(NATIVE_MOBILE_STYLES).not.toContain('[class*="_runTimeDot"]')
+    expect(NATIVE_MOBILE_STYLES).not.toContain('[class*="_actions"]:has(')
   })
 
   it('styles the injected attachment actions on every viewport, not only the narrow overlay', () => {
@@ -110,20 +136,21 @@ describe('native mobile presentation', () => {
     expect(NATIVE_MOBILE_STYLES).toContain('[class*="_logoRow"] { height:52px !important; padding:4px 0 4px 4px !important; margin-bottom:4px !important; }')
     expect(NATIVE_MOBILE_STYLES).toContain('inset:env(safe-area-inset-top) 0 0; border:0; background:rgb(15 23 42 / 32%)')
     expect(NATIVE_MOBILE_STYLES).toContain('box-sizing:border-box !important; width:50px !important; height:52px !important; padding:4px !important')
-    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-sidebar][data-open="false"] [data-dsh-mobile-toggle] > svg[class*="_railFish"] { transform:translateY(-4px) !important; }')
+    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-sidebar][data-open="false"] [data-dsh-mobile-toggle] > span[class*="_railMark"] { transform:translateY(-4px) !important; }')
+    expect(NATIVE_MOBILE_STYLES).not.toContain('_railFish')
     expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-sidebar]:has([data-dsh-mobile-settings]) { width:100vw !important; inset:0 !important; }')
     expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-sidebar]:has([data-dsh-mobile-settings]) > * { width:100vw !important; overflow:visible !important; }')
     expect(NATIVE_MOBILE_STYLES).toContain('min-height:32px !important; height:32px !important')
-    // A fixed height alongside min-height wins, so a second line of tabs was
-    // clipped with no way to scroll to it. min-height alone keeps the single-line
-    // case identical and lets a second line exist.
-    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-header] [class*="_tabs"] { box-sizing:border-box !important; width:max-content !important; max-width:calc(100% - 58px) !important; min-height:28px !important; margin-top:0 !important')
+    // A minimum, not a fixed height: a fixed one clips a second line of tabs once the row admits more
+    // views than fit on one line, and the clipped line cannot be scrolled to (#507).
+    expect(NATIVE_MOBILE_STYLES).toContain('min-height:28px !important; margin-top:0 !important')
     expect(NATIVE_MOBILE_STYLES).not.toContain('min-height:28px !important; height:28px !important')
-    // The inner list must not wrap: upstream lets it wrap and the header height
-    // then clips the overflow, so a scrollable single line keeps every tab reachable.
-    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_viewTabs"] { flex-wrap:nowrap !important; overflow-x:auto !important; scrollbar-width:none; }')
-    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_tab"] { padding-bottom:5px !important; }')
-    expect(NATIVE_MOBILE_STYLES).toContain('width:max-content !important; max-width:calc(100% - 58px) !important')
+    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_viewTabs"] > [role="tab"] { padding-bottom:5px !important; }')
+    // A definite row width, not max-content: upstream budgets visible views from
+    // row.clientWidth, so a max-content row held its own budget at one view (#497).
+    expect(NATIVE_MOBILE_STYLES).toContain('width:100% !important; min-height:28px !important')
+    expect(NATIVE_MOBILE_STYLES).not.toContain('width:max-content !important; max-width:calc(100% - 58px) !important')
+
     expect(NATIVE_MOBILE_STYLES).toContain('width:calc(100% - 16px) !important; margin:0 8px !important')
     expect(NATIVE_MOBILE_STYLES).not.toContain(':is([data-dsh-mobile-header], header)')
     expect(NATIVE_MOBILE_STYLES).not.toContain('[data-dsh-mobile-toggle] svg { display:none !important; }')
@@ -134,7 +161,13 @@ describe('native mobile presentation', () => {
   it('hides the passive pinned marker while keeping mobile sidebar actions visible', () => {
     const [, overlay] = NATIVE_MOBILE_STYLES.split(`@media ${NATIVE_MOBILE_OVERLAY_QUERY}`)
     expect(overlay).toContain('html.dsh-native-mobile-active [data-dsh-mobile-sidebar] [class*="_sessionRow"] [class*="_pinIndicator"] { display:none !important; }')
-    expect(overlay).toContain('[class*="_rowActions"] { display:inline-flex !important;')
+    // Anchored on the row role: every sidebar row is a treeitem and shares these
+    // actions, while the Cordis panel mounted in the sidebar footer is not. The
+    // substring alone would also pass for a single row type, which dropped the
+    // workspace and search-result rows (issue #495 sweep).
+    expect(overlay).toContain('[role="treeitem"] [class*="_rowActions"] { display:inline-flex !important;')
+    expect(overlay).toContain('[role="treeitem"] [class*="_rowActions"] button {')
+    expect(overlay).not.toContain('[data-dsh-mobile-sidebar] [class*="_rowActions"] {')
   })
 
   it('uses a minimum editable font on narrow and wide native surfaces', () => {
@@ -266,8 +299,8 @@ describe('native mobile presentation', () => {
     expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-center] [data-composer-card] ~ * [class*="_root"]:not(:where(input,textarea,[contenteditable])) {')
     expect(NATIVE_MOBILE_STYLES).toContain('[data-slot="conversation.composer.dock"] [class*="_root"]:not(:where(input,textarea,[contenteditable])) { font-size:10px !important; line-height:16px !important; }')
     expect(NATIVE_MOBILE_STYLES).toContain('[class*="_root"]:has(> [class*="_trigger"][aria-haspopup="dialog"]) { width:auto !important')
-    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_dock"]:has([data-composer-stats]) { display:flex !important; flex-wrap:wrap !important')
-    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_root"][data-composer-stats] { box-sizing:border-box !important; width:auto !important')
+    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) { display:flex !important; flex-wrap:wrap !important')
+    expect(NATIVE_MOBILE_STYLES).toContain('[data-composer-card] ~ * :is([data-composer-stat],[data-composer-stats]) { box-sizing:border-box !important; width:auto !important')
     expect(NATIVE_MOBILE_STYLES).toContain('white-space:normal !important; overflow:visible !important')
     expect(NATIVE_MOBILE_STYLES).toContain('margin-bottom:-6px !important')
     expect(NATIVE_MOBILE_STYLES).toContain('.dsh-mobile-media-action')
@@ -307,9 +340,9 @@ describe('native mobile presentation', () => {
   })
 
   it('caps only the draft scrollport when the narrow focused viewport is short', () => {
-    expect(NATIVE_MOBILE_STYLES).toContain('@media (max-width:720px) and (max-height:500px)')
+    expect(NATIVE_MOBILE_STYLES).toContain('@media (max-width:768px) and (max-height:500px)')
     expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-center] [data-composer-card] > [data-input-scroll] { max-height:72px !important; overflow-y:auto !important; }')
-    expect(NATIVE_MOBILE_STYLES).toContain('@media (max-width:720px) and (max-height:400px)')
+    expect(NATIVE_MOBILE_STYLES).toContain('@media (max-width:768px) and (max-height:400px)')
     expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-center] [data-composer-card] { gap:8px !important; }')
     expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-center] [data-composer-card] > [data-input-scroll] { max-height:48px !important; }')
     expect(NATIVE_MOBILE_STYLES).not.toContain('[data-dsh-mobile-composer-row] { display:grid')
@@ -321,22 +354,22 @@ describe('native mobile presentation', () => {
   })
 
   it('wraps the composer dock instead of assuming a fixed column count', () => {
-    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_dock"]:has([data-composer-stats]) { display:flex !important; flex-wrap:wrap !important; justify-content:flex-start !important; align-items:center !important')
+    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) { display:flex !important; flex-wrap:wrap !important; justify-content:flex-start !important; align-items:center !important')
     expect(NATIVE_MOBILE_STYLES).not.toContain('grid-template-columns:minmax(0,1fr) max-content !important')
-    expect(NATIVE_MOBILE_STYLES).toContain('[data-slot="conversation.composer.dock"] > :not([data-composer-stats]) { flex:0 1 100% !important; min-width:0 !important; max-width:100% !important; }')
+    expect(NATIVE_MOBILE_STYLES).toContain('[data-slot="conversation.composer.dock"] > :not([data-composer-stat]):not([data-composer-stats]) { flex:0 1 100% !important; min-width:0 !important; max-width:100% !important; }')
   })
 
   it('keeps the context ring on the statistics row however many dock entries exist', () => {
-    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_dock"]:has([data-composer-stats]) [data-composer-stats] { order:-2 !important; }')
-    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_dock"]:has([data-composer-stats]) > [class*="_root"]:has(> [class*="_trigger"][aria-haspopup="dialog"]) { order:-1 !important; }')
-    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_dock"]:has([data-composer-stats]) [data-slot="conversation.composer.dock"] > * { margin-bottom:0 !important; }')
+    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) :is([data-composer-stat],[data-composer-stats]) { order:-2 !important; }')
+    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) > [class*="_root"]:has(> [class*="_trigger"][aria-haspopup="dialog"]) { order:-1 !important; }')
+    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_dock"]:has(:is([data-composer-stat],[data-composer-stats])) [data-slot="conversation.composer.dock"] > * { margin-bottom:0 !important; }')
   })
 
   it('keeps interactive statistics compact while static statistics can wrap', () => {
     expect(NATIVE_MOBILE_STYLES).toContain('flex:1 1 0 !important; flex-wrap:nowrap !important; justify-content:flex-start !important; overflow:hidden !important')
-    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-center] [data-composer-stats] [class*="_pill"] { display:block !important; min-width:0 !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; }')
-    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-center] [data-composer-stats] [class*="_pill"] svg { display:inline-block !important; vertical-align:-2px !important; margin-right:6px !important; }')
-    expect(NATIVE_MOBILE_STYLES).toContain('[data-composer-stats]:has(span[class*="_pill"]) { flex-wrap:wrap !important; overflow:visible !important; }')
+    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-center] :is([data-composer-stat],[data-composer-stats]) [class*="_pill"] { display:block !important; min-width:0 !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; }')
+    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-center] :is([data-composer-stat],[data-composer-stats]) [class*="_pill"] svg { display:inline-block !important; vertical-align:-2px !important; margin-right:6px !important; }')
+    expect(NATIVE_MOBILE_STYLES).toContain(':is([data-composer-stat],[data-composer-stats]):has(span[class*="_pill"]) { flex-wrap:wrap !important; overflow:visible !important; }')
     expect(NATIVE_MOBILE_STYLES).toContain('span[class*="_pill"] { flex:0 1 auto !important; max-width:100% !important; white-space:normal !important; overflow:visible !important; overflow-wrap:anywhere !important; text-overflow:clip !important; }')
   })
 
@@ -391,10 +424,9 @@ describe('native mobile presentation', () => {
     expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-settings="true"] { flex-direction:column')
   })
 
-  it('uses the DSH semantic text token for the compact log action in both themes', () => {
-    expect(NATIVE_MOBILE_STYLES).toContain('[class*="_sessionLogButton"]::after { color:var(--dsw-alias-label-primary, #171a21)')
-    expect(NATIVE_MOBILE_STYLES).not.toContain('color:var(--dsw-text, #171a21)')
-  })
+  // The compact log action is gone: upstream 0.2.x renders no `sessionLogButton`
+  // anywhere (the only `LogButton` matches are `dialogButton`), so the nine rules that
+  // styled it — including this token — had no target and were retired with it.
 
   it('preflights the official document DnD contract and drops only when it reports copy', () => {
     const file = new File(['image'], 'image.png', { type: 'image/png' })
@@ -581,17 +613,15 @@ describe('native mobile presentation', () => {
   it('follows the DSH document language before the browser fallback', () => {
     expect(resolveNativeMobileLanguage('it-IT', ['en-US'])).toBe('it')
     expect(resolveNativeMobileLanguage('zh-CN', ['it-IT', 'en-US'])).toBe('zh')
-    expect(resolveNativeMobileLanguage('', ['de-DE', 'en-GB'])).toBe('en')
-    expect(resolveNativeMobileLanguage('', ['de-DE'])).toBe('en')
+    // `de` is supported now; use a language that genuinely is not.
+    expect(resolveNativeMobileLanguage('', ['nl-NL', 'en-GB'])).toBe('en')
+    expect(resolveNativeMobileLanguage('', ['nl-NL'])).toBe('en')
+    expect(resolveNativeMobileLanguage('', ['de-DE'])).toBe('de')
 
-    const selected = resolveNativeMobileLanguage('zh-CN', ['en-US'])
-    const root = { dataset: {} as DOMStringMap }
-    const restore = applyNativeMobileLanguageMarker(root, selected)
-    expect(root.dataset.dshMobileLanguage).toBe('zh')
-    restore()
-    expect(root.dataset.dshMobileLanguage).toBeUndefined()
-    expect(NATIVE_MOBILE_STYLES).toContain('html[data-dsh-mobile-language="zh"]')
-    expect(NATIVE_MOBILE_STYLES).not.toContain('html:lang(zh)')
+    // The document marker is gone with the rules that selected on it: its only CSS
+    // consumer was the generated session-log caption, which upstream stopped rendering.
+    // What remains is the resolution this test covers.
+    expect(NATIVE_MOBILE_STYLES).not.toContain('data-dsh-mobile-language')
   })
 
   it('places camera and dedicated-page Gallery in the native Add section using the shared chooser', () => {
@@ -605,10 +635,12 @@ describe('native mobile presentation', () => {
     expect(source).toContain('button[aria-haspopup=\\"listbox\\"][aria-expanded=\\"true\\"]')
     expect(source).toContain('cameraButton.addEventListener("pointerdown", quietMediaPointer)')
     expect(source).toContain('active.isContentEditable')
-    expect(source).toContain('label("Scatta foto", "Take photo", "拍照")')
+    // Match the call by its arguments: the quote style depends on the transpiler, and
+    // the call now carries eight language arguments.
+    expect(source).toMatch(/label\(\s*['\"]Scatta foto['\"]\s*,\s*['\"]Take photo['\"]\s*,\s*['\"]拍照['\"]/)
     expect(source).toContain('button.setAttribute("role", "option")')
     expect(source).toContain('mediaActionClassName(nativeItem)')
-    expect(source).toContain('label("Galleria", "Gallery", "相册")')
+    expect(source).toMatch(/label\(\s*['\"]Galleria['\"]\s*,\s*['\"]Gallery['\"]\s*,\s*['\"]相册['\"]/)
     expect(source).toContain('multiple: true')
     expect(source).toContain('galleryButton.addEventListener("click", chooseGallery)')
     expect(source).toContain('galleryButton.removeEventListener("click", chooseGallery)')
@@ -628,9 +660,9 @@ describe('native mobile presentation', () => {
     expect(source).toContain('dispatchComposerImageDrop(document, files)')
     expect(source).toContain('if (!dispatchComposerImageDrop(document, files))')
     expect(source).toContain('const attachmentBlocked = !canAcceptComposerDrop()')
-    expect(source).toContain('label("Allegati immagine non disponibili", "Image attachments are unavailable", "图片附件不可用")')
+    expect(source).toMatch(/label\(\s*['\"]Allegati immagine non disponibili['\"]\s*,\s*['\"]Image attachments are unavailable['\"]\s*,\s*['\"]图片附件不可用['\"]/)
     expect(source).not.toContain('AttachmentOwner')
-    expect(source).toContain('label("Ramo corrente", "Current branch", "当前分支")')
+    expect(source).toMatch(/label\(\s*['\"]Ramo corrente['\"]\s*,\s*['\"]Current branch['\"]\s*,\s*['\"]当前分支['\"]/)
   })
 
   it('loads older history only after an upward scroll reaches the top zone', () => {
@@ -1129,10 +1161,16 @@ describe('header strip pan', () => {
   })
 
   it('keeps touch-action scoped to the actual phone header and leaves menus unclipped', () => {
-    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-header] :is([class*="_titleRow"],[class*="_headerLeading"]) { touch-action:pan-y; }')
+    // These classes only exist in the conversation header, and the plain header
+    // marker is the shared centre column's, so they hang off the session marker
+    // instead (issue #495).
+    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-session-header] :is([class*="_titleRow"],[class*="_headerLeading"]) { touch-action:pan-y; }')
     expect(NATIVE_MOBILE_STYLES).not.toContain('.dshm-shell header { touch-action: pan-y; }')
     expect(NATIVE_MOBILE_STYLES).toContain('.dsh-native-mobile-backdrop,.dsh-mobile-branch-toast,.dsh-mobile-media-toast { display:none; }')
-    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-header] [class*="_headerActions"] { flex:none; min-width:max-content; overflow:visible; }')
+    expect(NATIVE_MOBILE_STYLES).toContain('[data-dsh-mobile-session-header] [class*="_headerActions"] { flex:none; min-width:max-content; }')
+    // No overflow declaration: `visible` is the initial value, and the Jobs menu is a
+    // body portal, so the rule never had anything to do.
+    expect(NATIVE_MOBILE_STYLES).not.toContain('[class*="_headerActions"] { flex:none; min-width:max-content; overflow:visible; }')
     expect(NATIVE_MOBILE_STYLES).not.toContain('[data-dsh-mobile-header] [class*="_headerActions"] { max-width:42vw; }')
     const source = installNativeMobileSurface.toString()
     expect(source).toContain('document.addEventListener("touchmove", onStripTouchMove')

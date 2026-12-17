@@ -1,7 +1,9 @@
-import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { parseJsonText } from './json-file.js'
 import { randomBytes } from 'node:crypto'
+import { lstat, mkdir, readFile, rename } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { restrictPrivateFile } from './private-file.js'
+import { writePrivateStateDurably } from './durable-state.js'
 
 /** Persistent record containing only a digest of the long-lived device credential. */
 export interface StoredDevice {
@@ -15,6 +17,13 @@ export interface StoredDevice {
   readonly nativeInstanceId?: string
   /** Legacy tombstone accepted on load; AccessController removes it during initialization. */
   readonly revokedAt?: number
+  /**
+   * What the device is, from its user-agent at pairing time (`iPhone · Safari`).
+   *
+   * Optional because records written before this existed have none, and because an absent
+   * or unparsable user-agent is not a reason to refuse a pairing.
+   */
+  readonly client?: string
 }
 
 /** Versioned device state. Raw device and Session credentials are never members. */
@@ -55,8 +64,11 @@ function parseDevice(value: unknown): StoredDevice {
   assertInteger(record.expiresAt, 'expiresAt')
   assertInteger(record.lastSeenAt, 'lastSeenAt')
   if (record.revokedAt !== undefined) assertInteger(record.revokedAt, 'revokedAt')
-  if (record.expiresAt <= record.createdAt || record.lastSeenAt < record.createdAt) {
-    throw new Error('device state contains inconsistent timestamps')
+  if (record.expiresAt <= record.createdAt) {
+    throw new Error('device state contains inconsistent timestamps (expiresAt must be after createdAt)')
+  }
+  if (record.lastSeenAt < record.createdAt) {
+    throw new Error('device state contains inconsistent timestamps (lastSeenAt precedes createdAt)')
   }
   return Object.freeze({
     id: record.id,
@@ -91,9 +103,24 @@ function snapshotForSave(snapshot: DeviceSnapshot, maximumDevices?: number): Dev
   return Object.freeze({ version: 2, devices: validated.devices })
 }
 
+/**
+ * Where a store reports something the person needs to know.
+ *
+ * `process.emitWarning` alone is not enough: the plugin's own log is a Cordis exporter, so a Node warning
+ * never reaches it, and the Desktop keeps only a short stderr tail. A quarantined state file means every
+ * paired device has to pair again, which the person will notice — they have to be told why.
+ */
+export interface StoreReporter {
+  warn(form: string, ...args: unknown[]): void
+}
+
 /** Atomic JSON implementation with symlink refusal and owner-only file creation. */
 export class JsonDeviceStore implements DeviceStore {
-  constructor(private readonly file: string, private readonly maximumDevices = 256) {}
+  constructor(
+    private readonly file: string,
+    private readonly maximumDevices = 256,
+    private readonly reporter?: StoreReporter,
+  ) {}
 
   async load(): Promise<DeviceSnapshot> {
     let stat
@@ -107,11 +134,59 @@ export class JsonDeviceStore implements DeviceStore {
       throw new Error('device state must be a regular file no larger than 1 MiB')
     }
     await restrictPrivateFile(this.file)
+    // Reading is separated from parsing on purpose. A read error is not evidence that the file is damaged:
+    // an antivirus scan, a backup agent or a concurrent writer can hold it for a moment, and treating that
+    // as corruption would move a perfectly healthy file aside and discard every working pairing. Only a
+    // file that was read and then failed to parse is quarantined.
+    let raw: string
+    try {
+      raw = await readFile(this.file, 'utf8')
+    } catch (error) {
+      throw new Error('device state could not be read', { cause: error })
+    }
     let parsed: unknown
     try {
-      parsed = JSON.parse(await readFile(this.file, 'utf8')) as unknown
+      parsed = parseJsonText(raw) as unknown
     } catch (error) {
-      throw new Error('device state is not valid JSON', { cause: error })
+      // A corrupt state file must not take the whole plugin down. Every route, channel and the panel
+      // start from this store, and the endpoint that could reset it is served by the gateway that this
+      // failure prevents from starting — so refusing here leaves the user with a plugin that will not
+      // activate and no way to recover from inside it.
+      //
+      // Starting from "no devices paired" is fail-closed, not fail-open: this file holds only token
+      // digests, so an empty list matches no token and grants no access, and pairing again requires a
+      // fresh window opened from the desktop's loopback. The damaged file is kept beside the original
+      // rather than deleted, so the state that was lost can still be inspected.
+      // A unique suffix, not a timestamp: two quarantines in the same millisecond would otherwise rename
+      // onto the same path and the second would overwrite the first damaged copy.
+      const quarantined = `${this.file}.corrupt-${randomBytes(6).toString('hex')}`
+      try {
+        // Restricted before it is moved: if this fails, the file is still at its own path and nothing
+        // has been lost. Doing it after the rename would mean a failed restriction leaves the state gone and
+        // a world-readable copy behind.
+        await restrictPrivateFile(this.file)
+        await rename(this.file, quarantined)
+      } catch (quarantineError) {
+        // Quarantining is what makes starting safe. If it fails, refuse to start rather than run on a
+        // state nobody can explain.
+        throw new Error('device state is not valid JSON and could not be quarantined', {
+          cause: new AggregateError([error, quarantineError], 'device state quarantine failed'),
+        })
+      }
+      const detail = `device state was not valid JSON and has been moved to ${quarantined}; every paired device must pair again`
+      process.emitWarning(detail, { code: 'DSH_MOBILE_DEVICE_STATE_CORRUPT' })
+      // The Node warning goes to stderr, which the plugin's own log never sees; the reporter is what
+      // actually reaches the person reading dsh-mobile.log.
+      this.reporter?.warn('%s', detail)
+      // Written back so a second load sees the same answer instead of the ENOENT branch, and so the next
+      // start does not quarantine the same state again.
+      const empty: DeviceSnapshot = Object.freeze({ version: 1, devices: Object.freeze([]) })
+      try {
+        await this.save(empty)
+      } catch (writeError) {
+        this.reporter?.warn('%s', `the quarantined device state could not be rewritten: ${String(writeError)}`)
+      }
+      return empty
     }
     return parseDeviceSnapshot(parsed, this.maximumDevices)
   }
@@ -126,19 +201,9 @@ export class JsonDeviceStore implements DeviceStore {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
-    const temporary = join(directory, `.${basename(this.file)}.${randomBytes(12).toString('hex')}.tmp`)
-    try {
-      await writeFile(temporary, `${JSON.stringify(validated)}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
-      await rename(temporary, this.file)
-      await restrictPrivateFile(this.file)
-    } catch (error) {
-      try {
-        await rm(temporary, { force: true })
-      } catch (cleanupError) {
-        throw new AggregateError([error, cleanupError], 'device state write and temporary cleanup both failed')
-      }
-      throw error
-    }
+    // Durable write: the temporary file is restricted and flushed before the rename publishes it, so an
+    // unclean shutdown cannot leave a zero-filled state file behind. See `writePrivateStateDurably`.
+    await writePrivateStateDurably(this.file, `${JSON.stringify(validated)}\n`, restrictPrivateFile)
   }
 }
 

@@ -31,8 +31,17 @@ const MAX_CLIENT_DIAGNOSIS_CHARS = 8 * 1024
  *
  * The two real conflicts are a proxy name another client of the same frps holds
  * and an entry port another proxy already owns. Both are reported directly.
+ *
+ * A login that never completes is the first of these to report: frpc retries
+ * `loopLoginUntilSuccess` and logs `connect to server error: ...`, so no proxy is
+ * ever registered and the same 45s deadline used to swallow the real cause. The
+ * commonest trigger is a `transport.tcpMux` mismatch — an frps started with
+ * `tcpMux = false` reads the login message as bare TCP and closes the connection
+ * on the client's yamux frame — but a rejected token reports the same line, so
+ * the code names the login rather than only the multiplexing.
  */
 const CLIENT_FAILURE_CODES: readonly (readonly [RegExp, string])[] = Object.freeze([
+  [/connect to server error:/iu, 'frp_login_failed'],
   [/proxy name \[[^\]]*\] is already in use/iu, 'frp_proxy_name_in_use'],
   [/(?:remote )?port (?:\[?[0-9]+\]? )?already (?:used|in use)/iu, 'frp_remote_port_in_use'],
   [/start error:/iu, 'frp_proxy_start_failed'],
@@ -44,6 +53,22 @@ const CLIENT_FAILURE_CODES: readonly (readonly [RegExp, string])[] = Object.free
  */
 export function frpcDiagnosisCode(output: string): string | undefined {
   return CLIENT_FAILURE_CODES.find(([pattern]) => pattern.test(output))?.[1]
+}
+
+/**
+ * Network-level refusals frpc retries by itself. A generation that has not answered yet is left to that
+ * retry and to the start timeout rather than failed on the first attempt: the server may simply not be
+ * up, and the login line is identical to a rejected token's.
+ */
+const TRANSIENT_CONNECT_FAILURES: readonly RegExp[] = Object.freeze([
+  /connection refused/iu,
+  /i\/o timeout/iu,
+  /no route to host/iu,
+  /network is unreachable/iu,
+  /connection reset/iu,
+])
+function isTransientConnectFailure(line: string): boolean {
+  return TRANSIENT_CONNECT_FAILURES.some(pattern => pattern.test(line))
 }
 
 /** Product-facing states for the restricted self-hosted FRP transport. */
@@ -508,6 +533,20 @@ export class FrpController implements RemoteProviderController {
       if (diagnosed) return
       const code = frpcDiagnosisCode(line)
       if (code === undefined) return
+      // Once this generation is ready, reconnection belongs to frpc: a roaming
+      // or briefly offline client logs the very same login line on every retry
+      // while `keepControllerWorking` backs off and recovers. Tearing a working
+      // tunnel down for that would be a regression, so the login signature only
+      // diagnoses a generation that never became ready.
+      if (code === 'frp_login_failed') {
+        // A working tunnel keeps its reconnects: a roaming client logs this line on every retry while
+        // frpc backs off and recovers, and tearing it down would be a regression.
+        if (this.latest.state === 'ready') return
+        // A server not reachable yet is not a rejected login. frpc retries it and the start timeout
+        // still bounds the attempt, so failing here only costs the window that used to absorb "the VPN
+        // came up a few seconds after DSH started".
+        if (isTransientConnectFailure(line)) return
+      }
       diagnosed = true
       void this.enqueue(() => this.failGeneration(generation, code))
     }

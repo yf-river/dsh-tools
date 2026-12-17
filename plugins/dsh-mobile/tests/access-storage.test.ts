@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AccessController, AccessError, BoundedRateLimiter } from '../src/access.js'
-import { MemoryDeviceStore, parseDeviceSnapshot, type DeviceSnapshot, type DeviceStore } from '../src/storage.js'
+import { JsonDeviceStore, MemoryDeviceStore, parseDeviceSnapshot, type DeviceSnapshot, type DeviceStore } from '../src/storage.js'
 
 function controller(store: DeviceStore, now: () => number, overrides: Partial<ConstructorParameters<typeof AccessController>[1]> = {}): AccessController {
   return new AccessController(store, {
@@ -49,6 +52,56 @@ describe('device and Session state', () => {
     expect(() => access.authorizeDevice('unknown')).toThrow(AccessError)
     current = paired.deviceExpiresAt
     expect(() => access.authorizeDevice(paired.deviceToken)).toThrow(AccessError)
+    await access.close()
+  })
+
+  it('names an unnamed device after what it is, so rows can be told apart', async () => {
+    // The phone's pairing screen asks for the pairing code and nothing else, so a name is
+    // almost never supplied. Without a fallback that carries the description, every row
+    // read "Mobile device" and revoking one meant guessing.
+    const store = new MemoryDeviceStore()
+    const access = controller(store, () => 20_000)
+    await access.initialize()
+    const first = await access.openPairing()
+    await access.pair('192.168.1.10', first.token, undefined, 'iPhone · Safari')
+    const second = await access.openPairing()
+    await access.pair('192.168.1.11', second.token, undefined, 'Android · Chrome')
+
+    const devices = await access.authorizedDevices()
+    const summaries = await access.listDevices()
+    expect(summaries.map(summary => summary.label)).toEqual(['iPhone · Safari', 'Android · Chrome'])
+    expect(summaries.map(summary => summary.client)).toEqual(['iPhone · Safari', 'Android · Chrome'])
+    expect(new Set(summaries.map(summary => summary.id)).size).toBe(2)
+    expect(devices).toHaveLength(2)
+    await access.close()
+  })
+
+  it('keeps a name the phone actually supplied', async () => {
+    const store = new MemoryDeviceStore()
+    const access = controller(store, () => 21_000)
+    await access.initialize()
+    const opened = await access.openPairing()
+    await access.pair('source', opened.token, 'Alice phone', 'iPhone · Safari')
+    const summaries = await access.listDevices()
+    expect(summaries[0]?.label).toBe('Alice phone')
+    // The description is still recorded, so the row can show both.
+    expect(summaries[0]?.client).toBe('iPhone · Safari')
+    await access.close()
+  })
+
+  it('keeps a plain fallback name when there is neither a name nor a description', async () => {
+    // The row renders the short id separately, so putting it in the name too showed the same
+    // identifier twice and read like two different ones.
+    const store = new MemoryDeviceStore()
+    const access = controller(store, () => 22_000)
+    await access.initialize()
+    const opened = await access.openPairing()
+    await access.pair('source', opened.token)
+    const summaries = await access.listDevices()
+    expect(summaries[0]?.label).toBe('Mobile device')
+    expect(summaries[0]?.client).toBeUndefined()
+    // The id is still the thing that separates two such devices.
+    expect(summaries[0]?.id).toMatch(/^[0-9a-f]{32}$/u)
     await access.close()
   })
 
@@ -141,6 +194,59 @@ describe('device and Session state', () => {
     expect(access.metrics().sessions).toBe(before)
     await access.revokeDevice(paired.deviceId)
     await expect(access.probe(paired.deviceToken)).rejects.toMatchObject({ status: 401, code: 'authentication_failed' })
+  })
+
+  it.each(['renew', 'probe'] as const)('keeps lastSeenAt monotonic on %s after the host clock moves back', async operation => {
+    let current = 50_000
+    const store = new MemoryDeviceStore()
+    const access = controller(store, () => current)
+    await access.initialize()
+    const paired = await access.pair('peer', (await access.openPairing()).token)
+    current = 60_000
+    await access[operation](paired.deviceToken)
+    const beforeRollback = store.inspect()
+    expect(beforeRollback.devices[0]?.lastSeenAt).toBe(current)
+
+    current = 40_000
+    const result = await access[operation](paired.deviceToken)
+    expect(result.deviceId).toBe(paired.deviceId)
+    if ('sessionExpiresAt' in result) expect(result.sessionExpiresAt).toBe(current + 30_000)
+    expect(store.inspect()).toEqual(beforeRollback)
+    expect(access.listDevices()[0]?.lastSeenAt).toBe(60_000)
+
+    current = -1
+    await expect(access[operation](paired.deviceToken)).rejects.toThrow('non-negative integer')
+    expect(store.inspect()).toEqual(beforeRollback)
+
+    current = 70_000
+    await access[operation](paired.deviceToken)
+    expect(store.inspect().devices[0]?.lastSeenAt).toBe(current)
+    current = paired.deviceExpiresAt
+    await expect(access[operation](paired.deviceToken)).rejects.toMatchObject({ code: 'device_expired' })
+    await access.close()
+  })
+
+  it.each([
+    ['lastSeenAt', 999],
+    ['expiresAt', 1_000],
+  ] as const)('identifies inconsistent %s on startup and leaves the complete pairing file intact', async (field, value) => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-mobile-timestamps-'))
+    try {
+      const file = join(directory, 'devices.json')
+      const other = { ...legacySnapshot('another-token').devices[0], id: 'b'.repeat(32) }
+      const body = JSON.stringify({
+        version: 2,
+        devices: [other, { ...legacySnapshot('legacy-token').devices[0], [field]: value }],
+      })
+      await writeFile(file, body)
+      const access = controller(new JsonDeviceStore(file), () => 2_000)
+      await expect(access.initialize()).rejects.toThrow(`device state contains inconsistent timestamps (${field}`)
+      expect(() => access.authorizeDevice('another-token')).toThrow('not available')
+      expect(await readFile(file, 'utf8')).toBe(body)
+      expect(await readdir(directory)).toEqual(['devices.json'])
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
   })
 
   it('caps a renewed Session at the persistent device expiry', async () => {

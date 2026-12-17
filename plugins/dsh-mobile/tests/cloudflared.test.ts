@@ -15,6 +15,7 @@ import {
 } from '../src/cloudflared.js'
 import type { CloudflaredTunnelSettings } from '../src/cloudflared-tunnel.js'
 import type { MobileAccessGateway } from '../src/gateway.js'
+import { assertPortReleased, startLoopbackGateway } from './helpers/loopback-lifecycle.js'
 
 const temporaryDirectories: string[] = []
 const controllers: CloudflaredController[] = []
@@ -106,12 +107,20 @@ function deferred(): { readonly promise: Promise<void>; readonly resolve: () => 
 async function fixture(
   createGateway: (origin: string, port: number) => Promise<MobileAccessGateway>,
   settings: CloudflaredTunnelSettings = { version: 1, mode: 'quick' },
+  onDiagnostic?: (message: string) => void,
+  timing: {
+    readonly startupTimeoutMs?: number
+    readonly maxStartupRounds?: number
+    /** When set, the injected `spawnProcess` throws it synchronously, as Windows does for a non-program. */
+    readonly spawnThrows?: Error
+  } = {},
 ): Promise<{
   readonly child: FakeChild
   readonly controller: CloudflaredController
   readonly journal: StatusJournal
   readonly args: () => readonly string[]
   readonly environment: () => NodeJS.ProcessEnv
+  readonly diagnostics: () => readonly string[]
 }> {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-mobile-cloudflared-'))
   temporaryDirectories.push(directory)
@@ -122,13 +131,17 @@ async function fixture(
   let startedArgs: readonly string[] = []
   let startedEnvironment: NodeJS.ProcessEnv = {}
   const journal = new StatusJournal()
+  const diagnostics: string[] = []
   const controller = new CloudflaredController({
     store: new MemoryControlStore(),
     executable,
     createGateway,
+    onDiagnostic: onDiagnostic ?? (message => { diagnostics.push(message) }),
     tunnel: { settings: () => settings },
     onStatus: journal.publish,
+    ...timing,
     spawnProcess: (_executable, args, environment) => {
+      if (timing.spawnThrows !== undefined) throw timing.spawnThrows
       startedArgs = [...args]
       startedEnvironment = environment
       return child as unknown as ChildProcessWithoutNullStreams
@@ -136,7 +149,7 @@ async function fixture(
   })
   controllers.push(controller)
   await controller.initialize()
-  return { child, controller, journal, args: () => startedArgs, environment: () => startedEnvironment }
+  return { child, controller, journal, args: () => startedArgs, environment: () => startedEnvironment, diagnostics: () => diagnostics }
 }
 
 describe('cloudflared log protocol', () => {
@@ -181,6 +194,79 @@ describe('cloudflared log protocol', () => {
 })
 
 describe('cloudflared provider lifecycle', () => {
+
+  it('reports a synchronous spawn failure instead of throwing out of the start', async () => {
+    // Windows throws synchronously with `UNKNOWN` when the binary exists but cannot execute -- the shape of a
+    // corrupted or intercepted download. The `error` listener is attached after `spawn`, so without the guard
+    // this escaped as an uncaught exception and the panel never learned why the channel did not start.
+    const thrown = Object.assign(new Error('spawn UNKNOWN'), { code: 'UNKNOWN' })
+    const { controller } = await fixture(
+      async () => { throw new Error('the gateway must not be created') },
+      undefined,
+      undefined,
+      { spawnThrows: thrown },
+    )
+    await expect(controller.setEnabled(true)).resolves.toBeDefined()
+    await vi.waitFor(() => {
+      expect(controller.status().errorCode).toBe('cloudflared_launch_failed')
+    })
+  })
+  it('publishes the failure even when the diagnostic callback throws', async () => {
+    const busy = Object.assign(new Error('listen EADDRINUSE: address already in use 127.0.0.1'), { code: 'EADDRINUSE' })
+    // The named path reports before it publishes, so an unguarded throwing logger
+    // would leave the panel on `connecting` with no error at all.
+    const { journal } = await fixture(
+      async () => { throw busy },
+      { version: 1, mode: 'named', token: 'fixture-token', hostname: 'tunnel.example.test', port: 0 },
+      () => { throw new Error('logger exploded') },
+    )
+    const failed = await journal.waitFor(status => status.state === 'error')
+    expect(failed.errorCode).toBe('cloudflared_tunnel_port_unavailable')
+  })
+
+  it('names what stopped the quick-tunnel gateway instead of dropping the cause', async () => {
+    // Quick tunnels caught the start failure and discarded it, so the panel said
+    // only `gateway_start_failed`; the named path already distinguished a bind
+    // conflict, and the quick path did not.
+    const busy = Object.assign(new Error('listen EADDRINUSE: address already in use 127.0.0.1'), { code: 'EADDRINUSE' })
+    const { child, journal, diagnostics } = await fixture(async () => { throw busy })
+    child.writeBanner('https://fixture.trycloudflare.com')
+    const failed = await journal.waitFor(status => status.state === 'error')
+    expect(failed.errorCode).toBe('gateway_start_failed')
+    expect(diagnostics()).toHaveLength(1)
+    expect(diagnostics()[0]).toContain('EADDRINUSE')
+    expect(diagnostics()[0]).toContain('port ')
+    expect(diagnostics()[0]).toContain('another process holds that port')
+  })
+
+  it('does not call a port conflict when the quick gateway failed for another reason', async () => {
+    const { child, journal, diagnostics } = await fixture(async () => {
+      throw new Error('mobile_frontend_unavailable')
+    })
+    child.writeBanner('https://fixture.trycloudflare.com')
+    await journal.waitFor(status => status.state === 'error')
+    // Guessing "the port" for a certificate or configuration failure sends the reader
+    // the wrong way; the named path already draws this line and the quick path must
+    // agree with it.
+    expect(diagnostics()[0]).not.toContain('EADDRINUSE')
+    expect(diagnostics()[0]).not.toContain('another process holds that port')
+    expect(diagnostics()[0]).toContain('check the gateway configuration')
+  })
+
+  it('keeps the named tunnel port code and still reports the cause', async () => {
+    const busy = Object.assign(new Error('listen EADDRINUSE: address already in use 127.0.0.1'), { code: 'EADDRINUSE' })
+    const { journal, diagnostics } = await fixture(
+      async () => { throw busy },
+      { version: 1, mode: 'named', token: 'fixture-token', hostname: 'tunnel.example.test', port: 0 },
+    )
+    const failed = await journal.waitFor(status => status.state === 'error')
+    // The named path owns a distinct code because Cloudflare routes the hostname to
+    // one fixed port; that judgement is kept.
+    expect(failed.errorCode).toBe('cloudflared_tunnel_port_unavailable')
+    expect(diagnostics()[0]).toContain('EADDRINUSE')
+    expect(diagnostics()[0]).toContain('port ')
+  })
+
   it('launches a quick tunnel for the reserved loopback port with autoupdate disabled', async () => {
     const { args } = await fixture(async () => gateway('https://quiet-forest.trycloudflare.com', 1))
     expect(args()[0]).toBe('tunnel')
@@ -190,6 +276,30 @@ describe('cloudflared provider lifecycle', () => {
     // No account, token, or origin TLS override belongs in a quick-tunnel launch.
     expect(args().join(' ')).not.toContain('--token')
     expect(args().join(' ')).not.toContain('no-tls-verify')
+  })
+
+  it('releases a live loopback gateway on provider exit, disable and disposal (#493)', async () => {
+    for (const action of ['exit', 'disable', 'dispose'] as const) {
+      const { child, controller, journal } = await fixture(startLoopbackGateway)
+      const ready = journal.waitFor(status => status.state === 'ready' || status.state === 'error')
+      child.writeBanner('https://owned-fixture.trycloudflare.com')
+      expect((await ready).state).toBe('ready')
+      const port = controller.gateway()!.address().port
+      if (action === 'exit') {
+        const failed = journal.waitFor(status => status.state === 'error')
+        child.exitCode = 1
+        child.emit('close', 1)
+        expect((await failed).errorCode).toBe('cloudflared_exited')
+      } else if (action === 'disable') {
+        await controller.setEnabled(false)
+      } else {
+        await controller.close()
+      }
+      expect(child.exitCode).not.toBeNull()
+      expect(controller.gateway()).toBeUndefined()
+      await assertPortReleased(port)
+      await controller.close()
+    }
   })
 
   it('rotates different origins in order on the same loopback port', async () => {
@@ -375,6 +485,29 @@ function namedSettings(port: number): CloudflaredTunnelSettings {
 
 const NAMED_ORIGIN = `https://${NAMED_HOSTNAME}`
 
+describe('cloudflared rotation diagnostics', () => {
+  it('reports why a rotated gateway could not start', async () => {
+    let created: FakeGateway | undefined
+    const createGateway = vi.fn(async (origin: string, port: number): Promise<MobileAccessGateway> => {
+      if (created !== undefined) {
+        throw Object.assign(new Error('listen EADDRINUSE: address already in use 127.0.0.1'), { code: 'EADDRINUSE' })
+      }
+      created = gateway(origin, port)
+      return created
+    })
+    const { child, journal, diagnostics } = await fixture(createGateway)
+    const ready = journal.waitFor(status => status.state === 'ready')
+    child.writeBanner('https://first.trycloudflare.com')
+    await ready
+
+    const failed = journal.waitFor(status => status.state === 'error')
+    child.writeBanner('https://second.trycloudflare.com')
+    await failed
+    expect(diagnostics()).toHaveLength(1)
+    expect(diagnostics()[0]).toContain('EADDRINUSE')
+  })
+})
+
 describe('cloudflared named tunnel', () => {
   it('recognizes the registration line real cloudflared prints', () => {
     expect(isCloudflaredRegistration('2026-09-16T11:18:10Z INF Registered tunnel connection connIndex=0 connection=645e1fe2-9ac7-4a17-bc65-4cc7be9d7d67 event=0 ip=198.18.0.181 location=sin08 protocol=quic')).toBe(true)
@@ -543,5 +676,53 @@ describe('cloudflared named tunnel', () => {
     const ready = await journal.waitFor(status => status.state === 'ready')
     expect(ready).toEqual({ enabled: true, state: 'ready', origin: NAMED_ORIGIN })
     expect(child.exitCode).toBeNull()
+  })
+
+  it('reports what cloudflared said when the connector never registers', async () => {
+    // Named mode reads the output only for the registration line, so a connector that cannot reach the edge
+    // used to fail with a bare timeout and nothing in the log. That is why a report of "the process is there
+    // but has no network connection" carried no diagnostics at all.
+    const { journal, child, diagnostics } = await fixture(
+      async (origin, port) => gateway(origin, port) as unknown as MobileAccessGateway,
+      { version: 1, mode: 'named', token: 'fixture-token', hostname: 'tunnel.example.test', port: 0 },
+      undefined,
+      { startupTimeoutMs: 20, maxStartupRounds: 1 },
+    )
+    child.stderr.write('2026-09-16T11:18:10Z ERR Failed to dial to edge with quic: timeout: no recent network activity\n')
+    child.stderr.write('2026-09-16T11:18:12Z ERR Connection failed: context deadline exceeded\n')
+
+    await journal.waitFor(status => status.state === 'error')
+    const reported = diagnostics().join('\n')
+    expect(reported).toContain('cloudflared_start_timeout')
+    expect(reported).toContain('Failed to dial to edge')
+    expect(reported).toContain('context deadline exceeded')
+  })
+
+  it('inherits the proxy environment instead of stripping it', async () => {
+    // The connector used to be launched with HTTP_PROXY, HTTPS_PROXY, ALL_PROXY and NO_PROXY removed. On a
+    // host that reaches the Cloudflare edge only through a proxy that makes registration impossible, while
+    // the same binary and token work when run by hand from a shell that has them — the reported symptom.
+    const previous = {
+      HTTP_PROXY: process.env.HTTP_PROXY,
+      HTTPS_PROXY: process.env.HTTPS_PROXY,
+    }
+    process.env.HTTP_PROXY = 'http://127.0.0.1:9/probe'
+    process.env.HTTPS_PROXY = 'http://127.0.0.1:9/probe'
+    try {
+      const { environment } = await fixture(
+        async (origin, port) => gateway(origin, port) as unknown as MobileAccessGateway,
+        { version: 1, mode: 'named', token: 'fixture-token', hostname: 'tunnel.example.test', port: 0 },
+      )
+      const started = environment()
+      expect(started.HTTP_PROXY).toBe('http://127.0.0.1:9/probe')
+      expect(started.HTTPS_PROXY).toBe('http://127.0.0.1:9/probe')
+      // The token still travels through the environment rather than the command line.
+      expect(started.TUNNEL_TOKEN).toBe('fixture-token')
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
   })
 })

@@ -1,13 +1,17 @@
 import { X509Certificate } from 'node:crypto'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   discardFirewallScratch,
+  isElevationDeclined,
+  mayBeRefusedElevation,
+  elevatedLauncherCommand,
   powerShellFailureDetail,
   prepareManagedLanSetup,
   windowsFirewallSetupScript,
+  windowsPowerShell,
 } from '../src/lan-setup.js'
 import { parseManagedSetup } from '../src/managed-setup.js'
 
@@ -15,6 +19,83 @@ const directories: string[] = []
 
 afterEach(async () => {
   await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
+})
+
+describe('elevated launcher', () => {
+  it('resolves PowerShell without depending on PATH', async () => {
+    // The report was a spawn ENOENT: the host was started with an environment whose
+    // PATH does not carry the system directory, so `powershell.exe` by name was not
+    // found. The absolute path under SystemRoot does not depend on PATH.
+    const resolved = await windowsPowerShell()
+    if (process.platform === 'win32') {
+      expect(resolved).toMatch(/[\\/]System32[\\/]WindowsPowerShell[\\/]v1\.0[\\/]powershell\.exe$/iu)
+      await expect(access(resolved)).resolves.toBeUndefined()
+    } else {
+      // No SystemRoot on this platform, so the bare name is the honest answer.
+      expect(resolved).toBe('powershell.exe')
+    }
+  })
+
+  it('normalises the console output encoding before running the helper', () => {
+    // PowerShell writes stderr in the system code page; Node decodes UTF-8. On a
+    // Chinese Windows the difference turns every message into replacement
+    // characters, which is unreadable in a report and unmatchable.
+    const command = elevatedLauncherCommand('QUJD')
+    expect(command).toContain('[Console]::OutputEncoding = [System.Text.Encoding]::UTF8')
+    // It runs first: a later assignment could not fix bytes already written.
+    expect(command.indexOf('OutputEncoding')).toBeLessThan(command.indexOf('Start-Process'))
+  })
+
+  it('still carries the encoded script and its exit code', () => {
+    const command = elevatedLauncherCommand('QUJD')
+    expect(command).toContain("-EncodedCommand','QUJD'")
+    expect(command).toContain('exit $process.ExitCode')
+  })
+})
+
+describe('declined elevation', () => {
+  const withCode = (code: number) => Object.assign(new Error('failed'), { code })
+
+  it('recognises the cancellation codes', () => {
+    // -1 as PowerShell reports it, its unsigned form, and the Win32 code.
+    for (const code of [-1, 4294967295, 1223]) {
+      expect(isElevationDeclined(withCode(code)), String(code)).toBe(true)
+    }
+  })
+
+  it('recognises a cancellation from the launcher text', () => {
+    // A declined prompt reports exit code 1 with the message in the system code
+    // page. Once decoded, the phrase proves the person cancelled, so a decision is
+    // not reported as a fault.
+    expect(isElevationDeclined(withCode(1), ' (1): Start-Process : 操作已被用户取消')).toBe(true)
+    expect(isElevationDeclined(withCode(1), ' (1): The operation was canceled by the user.')).toBe(true)
+    // Code 1 with unrelated text stays ambiguous rather than being decided.
+    expect(isElevationDeclined(withCode(1), ' (1): Start-Process : Something else failed')).toBe(false)
+  })
+
+  it('treats an ambiguous Start-Process failure as ambiguous, not as a decision', () => {
+    // A Chinese Windows reports a cancelled prompt as exit code 1, with its text in
+    // the system code page. But Start-Process raises that same error identity for an
+    // elevation refused by policy, a missing executable and a wait timeout, so code 1
+    // must not be read as the person deciding: a firewall left unconfigured would
+    // then vanish from both the log and the report.
+    const detail = ' (1): Start-Process : ????... + CategoryInfo : InvalidOperation: '
+      + '(:) [Start-Process]?InvalidOperationException + FullyQualifiedErrorId : '
+      + 'InvalidOperationException,Microsoft.PowerShell.Commands.StartProcessCommand'
+    expect(isElevationDeclined(withCode(1))).toBe(false)
+    expect(mayBeRefusedElevation(withCode(1), detail)).toBe(true)
+    // The same code without that identity is an ordinary failure.
+    expect(mayBeRefusedElevation(withCode(1), ' (1): Something else went wrong')).toBe(false)
+    // A different code carrying the identity is not this case either.
+    expect(mayBeRefusedElevation(withCode(5), detail)).toBe(false)
+  })
+
+  it('does not treat an unrelated failure as a declined prompt', () => {
+    // Code 1 alone is not a decision.
+    expect(isElevationDeclined(withCode(1))).toBe(false)
+    // No numeric code at all.
+    expect(isElevationDeclined(new Error('spawn failed'))).toBe(false)
+  })
 })
 
 describe('managed LAN setup', () => {

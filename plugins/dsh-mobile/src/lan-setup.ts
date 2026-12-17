@@ -1,5 +1,5 @@
 import { execFileText as execFile } from './exec-file.js'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import {
@@ -41,6 +41,8 @@ function assertManagedPort(port: number, name: string): void {
 
 /** Longest failure detail carried in the thrown message. */
 const MAX_FAILURE_DETAIL_CHARS = 512
+/** How much of the end to keep, where PowerShell puts its error id. */
+const TAIL_DETAIL_CHARS = 200
 
 /**
  * Strip the elevated invocation and filesystem locations from PowerShell text.
@@ -69,8 +71,70 @@ export function powerShellFailureDetail(error: unknown, innerError = ''): string
   const stderr = innerError.trim() === '' && 'stderr' in error && typeof error.stderr === 'string'
     ? error.stderr
     : innerError
-  const detail = redactPowerShellDetail(stderr).trim().replace(/\s+/gu, ' ').slice(0, MAX_FAILURE_DETAIL_CHARS)
+  const cleaned = redactPowerShellDetail(stderr).trim().replace(/\s+/gu, ' ')
+  // PowerShell puts its error id on the last line, and that id is the part that
+  // survives localisation. Trimming only the head would cut it off on a long
+  // launcher line, so keep both ends when the text has to be shortened.
+  const detail = cleaned.length <= MAX_FAILURE_DETAIL_CHARS
+    ? cleaned
+    : `${cleaned.slice(0, MAX_FAILURE_DETAIL_CHARS - TAIL_DETAIL_CHARS - 1)}…${cleaned.slice(-TAIL_DETAIL_CHARS)}`
   return `${code}${detail === '' ? '' : `: ${detail}`}`
+}
+
+/**
+ * Whether a failure is the person declining the elevation prompt.
+ *
+ * Two shapes reach here, both from `Start-Process -Verb RunAs`:
+ *
+ * - A cancellation code. -1 is what PowerShell reports, passed on as 4294967295
+ *   because the wrapper's exit code is unsigned; 1223 is the Win32 form.
+ * - Exit code 1 on a localised Windows. The text is in the system code page, so
+ *   it arrives as replacement characters and cannot be matched by wording. The
+ *   stable part is the error id on the last line: an `InvalidOperationException`
+ *   from `StartProcessCommand` is what a declined prompt raises, while a genuine
+ *   failure of that command reports a different exception type.
+ */
+const ELEVATION_DECLINED = new Set([-1, 1223, 4294967295])
+
+/**
+ * How PowerShell words a cancelled elevation, in the locales this project ships.
+ *
+ * `Start-Process` reports a declined prompt with exit code 1, not one of the
+ * cancellation codes, so the text is the only thing that separates a decision
+ * from a failure. Only whole phrases are matched; a fragment would classify an
+ * unrelated error.
+ */
+const ELEVATION_CANCELLED_TEXT = new RegExp([
+  String.raw`\bthe operation was cancell?ed by the user\b`,
+  String.raw`\boperation cancelled by user\b`,
+  String.raw`操作已被用户取消`,
+  String.raw`操作已被取消`,
+  String.raw`操作はユーザーによって取り消されました`,
+  String.raw`작업이 사용자에 의해 취소되었습니다`,
+].join('|'), 'iu')
+
+export function isElevationDeclined(error: unknown, detail = ''): boolean {
+  if (!(error instanceof Error) || !('code' in error)) return false
+  if (typeof error.code === 'number' && ELEVATION_DECLINED.has(error.code)) return true
+  // Exit code 1 is what a declined prompt reports on a localised Windows; the
+  // phrase is what proves the person cancelled rather than policy refusing.
+  return error.code === 1 && ELEVATION_CANCELLED_TEXT.test(detail)
+}
+
+/**
+ * Whether the failure is consistent with the elevation prompt being refused.
+ *
+ * `Start-Process` gives a declined prompt and an elevation refused by policy the
+ * same error identity, and on a localised Windows both arrive in the system code
+ * page. They mean different things: one is a decision, the other leaves the
+ * firewall unconfigured. This therefore reports the ambiguity rather than
+ * deciding it.
+ */
+export function mayBeRefusedElevation(error: unknown, detail: string): boolean {
+  return error instanceof Error
+    && 'code' in error
+    && error.code === 1
+    && /InvalidOperationException,Microsoft\.PowerShell\.Commands\.StartProcessCommand/u.test(detail)
 }
 
 /** Default sink for a scratch directory that could not be removed. */
@@ -107,6 +171,28 @@ export async function discardFirewallScratch(
   }
 }
 
+/**
+ * The PowerShell to run the firewall script with.
+ *
+ * Resolving `powershell.exe` through PATH fails on a host that was started with a
+ * stripped environment — the report was a spawn `ENOENT`, not a PowerShell error.
+ * The absolute path under `SystemRoot` does not depend on PATH; the bare name
+ * stays as the fallback for a host that does not set it.
+ */
+export async function windowsPowerShell(): Promise<string> {
+  const root = process.env.SystemRoot ?? process.env.windir
+  if (root !== undefined && root !== '') {
+    const absolute = join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    try {
+      await access(absolute)
+      return absolute
+    } catch {
+      // Fall through to the name and let the spawn failure speak for itself.
+    }
+  }
+  return 'powershell.exe'
+}
+
 async function runElevatedPowerShell(script: string): Promise<void> {
   const temporary = await mkdtemp(join(tmpdir(), 'dsh-mobile-firewall-'))
   const errorFile = join(temporary, 'error.log')
@@ -121,13 +207,9 @@ async function runElevatedPowerShell(script: string): Promise<void> {
     '}',
   ].join('\n')
   const encoded = Buffer.from(wrapped, 'utf16le').toString('base64')
-  const launch = [
-    "$ErrorActionPreference = 'Stop'; $process = Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -Wait -PassThru",
-    `  -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand','${encoded}')`,
-    '; exit $process.ExitCode',
-  ].join(' ')
+  const launch = elevatedLauncherCommand(encoded)
   try {
-    await execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', launch], { windowsHide: true })
+    await execFile(await windowsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', launch], { windowsHide: true })
   } catch (error) {
     let innerError = ''
     try {
@@ -135,10 +217,44 @@ async function runElevatedPowerShell(script: string): Promise<void> {
     } catch {
       // The elevated process may not have started or reached its catch block.
     }
-    throw new Error(`Windows firewall operation failed${powerShellFailureDetail(error, innerError)}`, { cause: error })
+    const detail = powerShellFailureDetail(error, innerError)
+    // A cancellation code with no text is the person deciding; that is not a
+    // fault and does not reach a report.
+    if (isElevationDeclined(error, detail))
+      throw new Error('Windows firewall elevation was declined', { cause: error })
+    // Same identity, two meanings. Say both instead of guessing: a firewall left
+    // unconfigured is a failure someone has to act on.
+    if (mayBeRefusedElevation(error, detail)) {
+      throw new Error(
+        `Windows firewall setup did not start${detail} `
+        + 'The elevation prompt may have been declined, or policy may have refused it.',
+        { cause: error },
+      )
+    }
+    throw new Error(`Windows firewall operation failed${detail}`, { cause: error })
   } finally {
     await discardFirewallScratch(temporary)
   }
+}
+
+/**
+ * The command that starts the elevated helper.
+ *
+ * The encoding preamble is the point: PowerShell writes console output in the
+ * system code page, while Node decodes it as UTF-8. On a Simplified Chinese
+ * Windows that difference turns every message into replacement characters —
+ * unreadable in a report and impossible to match on. Setting the console output
+ * encoding to UTF-8 makes the bytes agree; on a host already running UTF-8 it
+ * changes nothing, and it is guarded so a host without a console cannot fail the
+ * command over it.
+ */
+export function elevatedLauncherCommand(encoded: string): string {
+  return [
+    "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {};",
+    "$ErrorActionPreference = 'Stop'; $process = Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -Wait -PassThru",
+    `  -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand','${encoded}')`,
+    '; exit $process.ExitCode',
+  ].join(' ')
 }
 
 function firewallRuleScript(name: string, protocol: 'TCP' | 'UDP', port: number): readonly string[] {

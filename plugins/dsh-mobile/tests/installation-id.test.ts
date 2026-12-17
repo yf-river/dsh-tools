@@ -6,12 +6,16 @@ import { loadOrCreateInstallationId } from '../src/installation-id.js'
 
 const publication = vi.hoisted(() => ({
   pauseNextWrite: false,
+  pauseTarget: undefined as string | undefined,
+  afterTargetStat: undefined as (() => Promise<void>) | undefined,
   writeStarted: undefined as (() => void) | undefined,
   writeGate: undefined as Promise<void> | undefined,
   rejectWrite: false,
+  rejectSync: false,
   rejectClose: false,
   rejectPermissions: false,
   rejectLink: false,
+  rejectLinkFatal: false,
   rejectCleanup: false,
   successfulLinks: 0,
 }))
@@ -20,10 +24,15 @@ vi.mock('node:fs/promises', async () => {
   const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
   return {
     ...actual,
+    async lstat(...args: Parameters<typeof actual.lstat>) {
+      const entry = await actual.lstat(...args)
+      if (args[0] === publication.pauseTarget) await publication.afterTargetStat?.()
+      return entry
+    },
     async open(...args: Parameters<typeof actual.open>) {
       const handle = await actual.open(...args)
       const write = handle.writeFile.bind(handle)
-      if (publication.pauseNextWrite) {
+      if (publication.pauseNextWrite && (publication.pauseTarget === undefined || publication.pauseTarget === args[0])) {
         publication.pauseNextWrite = false
         const announce = publication.writeStarted
         const gate = publication.writeGate
@@ -35,6 +44,7 @@ vi.mock('node:fs/promises', async () => {
       } else if (publication.rejectWrite) {
         vi.spyOn(handle, 'writeFile').mockRejectedValue(new Error('fixture write failure'))
       }
+      if (publication.rejectSync) vi.spyOn(handle, 'sync').mockRejectedValue(new Error('fixture sync failure'))
       if (publication.rejectClose) {
         const close = handle.close.bind(handle)
         vi.spyOn(handle, 'close').mockImplementation(async () => {
@@ -45,6 +55,7 @@ vi.mock('node:fs/promises', async () => {
       return handle
     },
     async link(...args: Parameters<typeof actual.link>) {
+      if (publication.rejectLinkFatal) throw Object.assign(new Error('fixture link failure'), { code: 'EIO' })
       if (publication.rejectLink) throw Object.assign(new Error('fixture hard links unavailable'), { code: 'ENOTSUP' })
       await actual.link(...args)
       publication.successfulLinks += 1
@@ -71,12 +82,16 @@ const temporaryDirectories: string[] = []
 
 afterEach(async () => {
   publication.pauseNextWrite = false
+  publication.pauseTarget = undefined
+  publication.afterTargetStat = undefined
   publication.writeStarted = undefined
   publication.writeGate = undefined
   publication.rejectWrite = false
+  publication.rejectSync = false
   publication.rejectClose = false
   publication.rejectPermissions = false
   publication.rejectLink = false
+  publication.rejectLinkFatal = false
   publication.rejectCleanup = false
   publication.successfulLinks = 0
   vi.restoreAllMocks()
@@ -146,15 +161,88 @@ describe('plugin installation identity', () => {
     }
   })
 
-  it.each(['write', 'close', 'permissions', 'link'] as const)('does not publish an identity after a candidate %s failure', async stage => {
+  it.each(['write', 'sync', 'close', 'permissions'] as const)('does not publish an identity after a candidate %s failure', async stage => {
     const file = await installationFile()
     publication.rejectWrite = stage === 'write'
+    publication.rejectSync = stage === 'sync'
     publication.rejectClose = stage === 'close'
     publication.rejectPermissions = stage === 'permissions'
-    publication.rejectLink = stage === 'link'
-    await expect(loadOrCreateInstallationId(file)).rejects.toThrow(stage === 'link' ? 'must support hard links' : `fixture ${stage === 'permissions' ? 'permission' : stage} failure`)
+    await expect(loadOrCreateInstallationId(file)).rejects.toThrow(`fixture ${stage === 'permissions' ? 'permission' : stage} failure`)
     await expect(lstat(file)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(publication.successfulLinks).toBe(0)
+    expect(await readdir(dirname(file))).toEqual([])
+  })
+
+  it('publishes without a hard link where the filesystem refuses one', async () => {
+    // An Android host whose app storage is mounted without link support reported
+    // EACCES here, and this runs at the top of activation: the plugin did not load
+    // at all. An exclusive create has the same create-if-absent semantics.
+    const file = await installationFile()
+    publication.rejectLink = true
+    const id = await loadOrCreateInstallationId(file)
+    expect(id).toMatch(/^[a-f0-9]{64}$/u)
+    expect(await readFile(file, 'utf8')).toBe(`${id}\n`)
+    expect(publication.successfulLinks).toBe(0)
+    // The identity persists, so a later load does not rotate it.
+    expect(await loadOrCreateInstallationId(file)).toBe(id)
+    expect(await readdir(dirname(file))).toEqual(['installation-id'])
+  })
+
+  it('rechecks the marker if a concurrent linkless writer has created it but not yet written the ID', async () => {
+    const file = await installationFile()
+    const started = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<void>()
+    publication.rejectLink = true
+    publication.pauseNextWrite = true
+    publication.pauseTarget = file
+    publication.writeStarted = started.resolve
+    publication.writeGate = gate.promise
+    const writer = loadOrCreateInstallationId(file)
+    try {
+      await started.promise
+      expect((await lstat(file)).size).toBe(0)
+      // Hold the reader's first stat result until the real writer has finished.
+      // A reader that acts on the stale size will reject the now complete ID.
+      publication.afterTargetStat = async () => {
+        publication.afterTargetStat = undefined
+        gate.resolve()
+        await writer
+      }
+      const reader = await loadOrCreateInstallationId(file)
+      expect(reader).toBe(await writer)
+      expect(await readFile(file, 'utf8')).toBe(`${reader}\n`)
+      expect(await readdir(dirname(file))).toEqual(['installation-id'])
+    } finally {
+      gate.resolve()
+      await Promise.allSettled([writer])
+    }
+  })
+
+  it('leaves a persistently incomplete marker intact', async () => {
+    const file = await installationFile()
+    await writeFile(file, 'a'.repeat(32))
+    await expect(loadOrCreateInstallationId(file)).rejects.toThrow('installation_id_invalid (unexpected length)')
+    expect(await readFile(file, 'utf8')).toBe('a'.repeat(32))
+    expect(await readdir(dirname(file))).toEqual(['installation-id'])
+  })
+
+  it('does not create a replacement when a short marker disappears during a read', async () => {
+    const file = await installationFile()
+    await writeFile(file, '')
+    publication.pauseTarget = file
+    publication.afterTargetStat = async () => {
+      publication.afterTargetStat = undefined
+      await unlink(file)
+    }
+    await expect(loadOrCreateInstallationId(file)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await readdir(dirname(file))).toEqual([])
+  })
+
+  it('still fails when the link error is not about link support', async () => {
+    const file = await installationFile()
+    publication.rejectLinkFatal = true
+    await expect(loadOrCreateInstallationId(file)).rejects.toThrow('must support hard links')
+    await expect(lstat(file)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readdir(dirname(file))).toEqual([])
   })
 
@@ -175,7 +263,7 @@ describe('plugin installation identity', () => {
 
   it('retains publication and cleanup failures without replacing a marker', async () => {
     const file = await installationFile()
-    publication.rejectLink = true
+    publication.rejectLinkFatal = true
     publication.rejectCleanup = true
     const failure = await loadOrCreateInstallationId(file).catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(AggregateError)
@@ -208,16 +296,16 @@ describe('plugin installation identity', () => {
   it('rejects invalid, oversized, and non-file markers without replacing them', async () => {
     const invalid = await installationFile()
     await writeFile(invalid, `${'A'.repeat(64)}\n`)
-    await expect(loadOrCreateInstallationId(invalid)).rejects.toThrow('installation_id_invalid')
+    await expect(loadOrCreateInstallationId(invalid)).rejects.toThrow('installation_id_invalid (unexpected format)')
     expect(await readFile(invalid, 'utf8')).toBe(`${'A'.repeat(64)}\n`)
 
     const oversized = await installationFile()
     await writeFile(oversized, `${'a'.repeat(65)}\n`)
-    await expect(loadOrCreateInstallationId(oversized)).rejects.toThrow('installation_id_invalid')
+    await expect(loadOrCreateInstallationId(oversized)).rejects.toThrow('installation_id_invalid (unexpected length)')
 
     const directory = await installationFile()
     await mkdir(directory)
-    await expect(loadOrCreateInstallationId(directory)).rejects.toThrow('installation_id_invalid')
+    await expect(loadOrCreateInstallationId(directory)).rejects.toThrow('installation_id_invalid (expected a regular file)')
   })
 
   it.skipIf(process.platform === 'win32')('rejects a symlink marker', async () => {

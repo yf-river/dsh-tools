@@ -51,9 +51,9 @@ display:flex!important;flex-direction:column!important;grid-template-rows:none!i
 const views = [
   { width: 375, height: 844 },
   { width: 390, height: 844 },
-  { width: 719, height: 844 },
-  { width: 720, height: 844 },
-  { width: 721, height: 844 },
+  { width: 767, height: 844 },
+  { width: 768, height: 844 },
+  { width: 769, height: 844 },
   { width: 844, height: 390 },
   { width: 899, height: 844 },
   { width: 900, height: 844 },
@@ -64,6 +64,9 @@ const views = [
   // The same rule in the other direction: both tablet orientations stay docked.
   { width: 909, height: 1314 },
   { width: 1363, height: 860 },
+  // The reported window from #465: 1904x915 with the folded 56px rail. Version
+  // 0.8.10 centred a 720px column here, leaving ~560px of empty space each side.
+  { width: 1904, height: 915 },
   // Pad 9 Pro Max landscape with the soft keyboard open: the viewport height
   // collapses to 441 while the screen is still 1364x909, so the docked layout
   // must survive the keyboard. A viewport-height rule undocked it here.
@@ -91,7 +94,7 @@ function fixture(open, wide) {
 <div class="Conversation_fixture_body"><div class="Conversation_fixture_scrollBody"><div data-slot="conversation.session"><div class="Conversation_fixture_viewArea"><div data-slot="conversation.view"><div class="Trajectory_fixture_root"><div class="Trajectory_fixture_ledger"><div class="Trajectory_fixture_viewport">${rows}</div></div></div></div></div></div></div></div>
 </div></div></div></div></main>
 <button class="dshm-scrim" data-open="${open && !wide}" aria-label="Close panels" type="button"></button>
-<aside class="dshm-drawer" data-pane="sidebar" data-open="${open}"${open ? '' : ' data-sidebar-collapsed=""'}><div id="sidebar-root"><button id="sidebar-action" type="button">Close sidebar</button></div></aside>
+<aside class="dshm-drawer" data-pane="sidebar" data-open="${open}"${open ? '' : ' data-sidebar-collapsed=""'}><div id="sidebar-root"><button id="sidebar-action" type="button">Close sidebar</button></div><button class="dshm-sidebarResize" type="button" aria-label="Resize sidebar"></button></aside>
 <aside class="dshm-details" data-open="false" inert></aside><div class="dshm-overlay"></div>
 </div></div></div></body></html>`
 }
@@ -199,6 +202,39 @@ async function geometry(page) {
     }
     return result
   })
+}
+
+// A wide shell lets the conversation use the whole main area. Version 0.8.10
+// capped it at 720px and centred it, which on a 1904px window left ~560px of
+// empty space on each side and made the column feel fixed (#465). The column
+// must stretch again, and no gutter may come back.
+async function assertFullWidthColumn(page, at) {
+  const measured = await page.evaluate(() => {
+    const contentNode = document.querySelector('.dshm-mainContent')
+    const innerNode = document.querySelector('.Conversation_fixture_root')
+    const mainNode = document.querySelector('.dshm-main')
+    const box = contentNode.getBoundingClientRect()
+    const css = getComputedStyle(contentNode)
+    const inner = innerNode.getBoundingClientRect()
+    const main = mainNode.getBoundingClientRect()
+    return {
+      content: box.width, inner: inner.width, innerX: inner.x - box.x,
+      main: main.width, contentX: box.x - main.x,
+      paddingLeft: parseFloat(css.paddingLeft), paddingRight: parseFloat(css.paddingRight),
+      maxWidth: css.maxWidth,
+    }
+  })
+  const close = (a, b) => Math.abs(a - b) <= 0.5
+  // A `max-width` or `width` cap on the content column leaves the inner node filling
+  // the column, so the four checks below all pass while the conversation is still
+  // narrow. The column must equal the main area, not merely match its own child.
+  assert(close(measured.content, measured.main),
+    `${at}: the conversation column is capped inside its main area (${measured.content} of ${measured.main}px, max-width ${measured.maxWidth})`)
+  assert(close(measured.contentX, 0), `${at}: the column is offset from the main edge`)
+  assert(close(measured.inner, measured.content), `${at}: the conversation did not fill its main area (${measured.inner} of ${measured.content}px)`)
+  assert(close(measured.paddingLeft, 0), `${at}: a left gutter came back (${measured.paddingLeft}px)`)
+  assert(close(measured.paddingRight, 0), `${at}: a right gutter came back (${measured.paddingRight}px)`)
+  assert(close(measured.innerX, 0), `${at}: the column does not start at the main edge`)
 }
 
 // The band is one JS decision published as a shell attribute; CSS must never
@@ -388,6 +424,7 @@ try {
   } else {
     await checkPanelTouch(styles)
     await checkBandSource(styles)
+  await checkDockedPanelAlignment(styles)
     await checkPluginPanelPage(styles)
     for (const view of views) for (const open of [false, true]) for (const [theme, tokens] of Object.entries(themes)) for (const order of ['before', 'after']) {
       await withContext({ viewport: view, ...(view.screen === undefined ? {} : { screen: view.screen }), hasTouch: true }, async context => {
@@ -407,10 +444,27 @@ try {
           assert.equal(boxes['.dshm-drawer'].height, view.height, `${key}: wide sidebar became a horizontal row`)
           assert.equal(boxes['.dshm-drawer'].width, sidebarWidth, `${key}: wide sidebar width`)
           assert.equal(boxes['.dshm-main'].x, sidebarWidth, `${key}: main was not placed after the sidebar`)
+          // The drag handle is a 9px strip on the drawer's trailing edge, and
+          // it must not eat the sidebar's own hit area.
+          if (open) {
+            const handle = await page.evaluate(() => {
+              const node = document.querySelector('.dshm-drawer > .dshm-sidebarResize')
+              if (node === null) return null
+              const box = node.getBoundingClientRect()
+              const drawer = document.querySelector('.dshm-drawer').getBoundingClientRect()
+              return { display: getComputedStyle(node).display, width: box.width, height: box.height, right: box.right - drawer.right }
+            })
+            assert(handle !== null && handle.display !== 'none', `${key}: the wide drawer lost its resize handle`)
+            assert(Math.abs(handle.width - 9) < 0.6, `${key}: resize handle width ${handle.width}`)
+            assert(Math.abs(handle.height - view.height) < 1, `${key}: resize handle height ${handle.height}`)
+            assert(handle.right > -10 && handle.right < 1.5, `${key}: resize handle sits ${handle.right}px past the drawer edge`)
+          }
           assert.equal(boxes['.dshm-main'].width, view.width - sidebarWidth, `${key}: main column lost available width`)
+          // A wide shell must hand the whole main area to the conversation.
+          await assertFullWidthColumn(page, key)
         } else {
-          if (!open && view.width > 720) {
-            // The persistent rail starts above the phone drawer breakpoint.
+          if (!open && view.width > 768) {
+            // The persistent rail starts above the overlay breakpoint, which matches DSH's own.
             assert.equal(boxes['.dshm-main'].x, 56, `${key}: folded icon rail covered the main content`)
             assert.equal(boxes['.dshm-main'].width, view.width - 56, `${key}: main column lost folded-rail width`)
           } else {
@@ -477,4 +531,49 @@ try {
   try { await browser?.close() } catch (error) { recordSmokeFailure(failures, error) }
 }
 completeSmoke(failures, negative ? marker : undefined, observedNegative)
-console.log(`Built mobile shell geometry passed ${cases} owned browser-fixture cases: populated virtual trace height/scroll/clicks, light/dark, viewport/sidebar states, the wide band following its shell marker on the 900px boundary instead of a viewport metric, stylesheet order, body-portal layering over the open drawer (with its negative control) and stock-desktop isolation. This is not full DSH/skin or physical-device acceptance.`)
+// A docked right panel must own a real grid column, so the conversation ends
+// exactly where the panel begins. When it was an absolute overlay the divider
+// sat inside the conversation column and never lined up (#465).
+async function checkDockedPanelAlignment(styles) {
+  for (const width of [1904, 1363]) {
+    await withContext({ viewport: { width, height: 900 }, hasTouch: true }, async context => {
+      const page = await context.newPage()
+      await page.setContent(`<!doctype html><html><head></head><body style="margin:0">
+<div class="dshm-shell" data-dshm-wide="1" data-rightbar-docked="true"
+     style="--dshm-rightbar-width:460px;--dshm-sidebar-width:340px">
+  <main class="dshm-main" data-dsh-panel="0"><div class="dshm-mainContent">M</div></main>
+  <aside class="dshm-drawer" data-open="true"><div>S</div></aside>
+  <aside class="dshm-details" data-open="true"><button class="dshm-rightbarResize" type="button" aria-label="Resize panel"></button><div>D</div></aside>
+</div></body></html>`)
+      await page.addStyleTag({ content: styles.stylesheet })
+      const measured = await page.evaluate(() => {
+        const box = s => { const n = document.querySelector(s); if (n === null) return null; const b = n.getBoundingClientRect(); return { x: b.x, right: b.right, width: b.width } }
+        const handle = document.querySelector('.dshm-rightbarResize')
+        return {
+          main: box('.dshm-main'), details: box('.dshm-details'), drawer: box('.dshm-drawer'),
+          content: box('.dshm-mainContent'),
+          handle: handle === null ? null : { display: getComputedStyle(handle).display, width: handle.getBoundingClientRect().width },
+        }
+      })
+      cases++
+      const at = `docked ${width}px`
+      assert(Math.abs(measured.main.right - measured.details.x) < 1,
+        `${at}: the conversation ends at ${measured.main.right} but the panel starts at ${measured.details.x}`)
+      assert(Math.abs(measured.details.width - 460) < 1, `${at}: docked panel width ${measured.details.width}`)
+      assert(Math.abs(measured.details.right - width) < 1, `${at}: docked panel does not reach the viewport edge (${measured.details.right})`)
+      assert(measured.main.width >= 400, `${at}: the docked panel left only ${measured.main.width}px for the conversation`)
+      assert(measured.handle !== null && measured.handle.display !== 'none', `${at}: the docked panel lost its resize handle`)
+      assert(Math.abs(measured.handle.width - 9) < 0.6, `${at}: resize handle width ${measured.handle.width}`)
+      // Docking must cost the conversation exactly the panel's width and nothing
+      // else: a max-width or width cap on the content column leaves every seam
+      // above intact while the reading column shrinks, which is what #465 looked
+      // like before the panel owned its own column.
+      assert(Math.abs(measured.content.width - measured.main.width) < 0.6,
+        `${at}: the conversation column is capped inside the docked main area (${measured.content.width} of ${measured.main.width}px)`)
+      assert(Math.abs(measured.content.x - measured.main.x) < 0.6,
+        `${at}: the conversation column is offset inside the docked main area`)
+    })
+  }
+}
+
+console.log(`Built mobile shell geometry passed ${cases} owned browser-fixture cases: populated virtual trace height/scroll/clicks, light/dark, viewport/sidebar states, the wide band following its shell marker on the 900px boundary instead of a viewport metric, the full-width conversation column in every wide case, stylesheet order, body-portal layering over the open drawer (with its negative control) and stock-desktop isolation. This is not full DSH/skin or physical-device acceptance.`)

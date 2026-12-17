@@ -4,7 +4,147 @@ GitHub 的 [Contributors 图表](https://github.com/saya-ch/dsh-mobile/graphs/co
 
 GitHub's Contributors graph counts commits on the default branch; issue reports and PR proposals cannot be manually added to it. This page credits community members by how they contributed. The repository maintainer and automated dependency updates remain visible in GitHub's history.
 
-## 下一版本贡献 / Contributions for the next release
+## 未发布 / Unreleased
+
+感谢 [@chintoleung](https://github.com/chintoleung) 修复撤销设备时的推送清理调用和移动布局的当前会话识别（[#522](https://github.com/saya-ch/dsh-mobile/pull/522)、[#523](https://github.com/saya-ch/dsh-mobile/pull/523)）。
+
+Thanks [@chintoleung](https://github.com/chintoleung) for correcting push cleanup on device revocation and active Session detection in the mobile layout ([#522](https://github.com/saya-ch/dsh-mobile/pull/522), [#523](https://github.com/saya-ch/dsh-mobile/pull/523)).
+
+感谢 [@EnochxynL](https://github.com/EnochxynL) 提供 iPhone 标签截断的实机对照（[#524](https://github.com/saya-ch/dsh-mobile/issues/524)），感谢 [@vrobec79-a11y](https://github.com/vrobec79-a11y) 说明用手柄返回时需要保留 Android 页面状态的场景（[#525](https://github.com/saya-ch/dsh-mobile/issues/525)）。
+
+Thanks [@EnochxynL](https://github.com/EnochxynL) for the iPhone tab comparison in [#524](https://github.com/saya-ch/dsh-mobile/issues/524) and [@vrobec79-a11y](https://github.com/vrobec79-a11y) for describing how Android Back affects gamepad users in [#525](https://github.com/saya-ch/dsh-mobile/issues/525).
+
+感谢 [@LzBsA](https://github.com/LzBsA) 在 [#492](https://github.com/saya-ch/dsh-mobile/pull/492) 实现了统计栏显隐控制——工具栏按钮、按自有锚点关闭 DSH 的统计弹窗与上下文面板、同一地址跨标签同步，以及一条覆盖这些路径的浏览器冒烟。该功能以默认关闭的设置项形式发布，实现与测试来自这个 PR。
+
+Thanks [@LzBsA](https://github.com/LzBsA) for the statistics-dock control in [#492](https://github.com/saya-ch/dsh-mobile/pull/492) — the toolbar button, closing DSH's own statistics dialogs and context meter through their anchors, synchronising across tabs at one address, and a browser smoke that covers those paths. It ships as an off-by-default setting; the implementation and its tests come from this PR.
+
+感谢 [@NekogamiJam](https://github.com/NekogamiJam) 在 [#495](https://github.com/saya-ch/dsh-mobile/issues/495) 报告两处样式作用域缺陷——会话页头的规则按类名子串命中插件管理页的标签胶囊，以及计划审批卡片的首个按钮被跨整行。报告给出了源码位置与稳定复现路径，两处都已修正。
+
+Thanks [@NekogamiJam](https://github.com/NekogamiJam) for the two scoping defects in [#495](https://github.com/saya-ch/dsh-mobile/issues/495) — session-header rules matching the plugin manager's tab pills by class-name substring, and the plan-approval card spanning its first button across the row. The report named the source locations and reproduced both reliably; both are fixed.
+
+感谢 [@NekogamiJam](https://github.com/NekogamiJam) 在 [#497](https://github.com/saya-ch/dsh-mobile/issues/497) 指出窄屏下会话顶栏只显示一个标签。报告附了可复现的几何数据，帮助区分了插件自身造成的行宽循环与上游的标签预算。
+
+Thanks [@NekogamiJam](https://github.com/NekogamiJam) for [#497](https://github.com/saya-ch/dsh-mobile/issues/497), showing the session header collapsing to a single tab on a narrow screen. The report carried reproducible geometry, which separated the row-width cycle this plugin caused from upstream's own tab budget.
+
+感谢 [@Byechun](https://github.com/Byechun) 在 [#498](https://github.com/saya-ch/dsh-mobile/issues/498) 报告 Android Chrome 上网页推送设置整行消失，并说明 Chromium 需要经由 Service Worker 的订阅通道。设置页已改为在该情况下渲染只读说明行而不是隐藏入口。
+
+Thanks [@Byechun](https://github.com/Byechun) for reporting in [#498](https://github.com/saya-ch/dsh-mobile/issues/498) that the web-push settings row vanished entirely on Android Chrome, and for pointing out that Chromium needs the Service-Worker subscription path. The row now renders a read-only explanation instead of disappearing.
+
+感谢 [@csjlengxiang](https://github.com/csjlengxiang) 在 [#499](https://github.com/saya-ch/dsh-mobile/issues/499) 报告接入已关闭 `transport.tcpMux` 的现有 frps 时无法登录——插件生成的 `frpc.toml` 不写该项，frpc 默认走 yamux 与裸流不兼容；他用同一个 frpc 0.72.0 做隔离对照，证明只要显式写入 `transport.tcpMux = false` 即可登录，并请求提供持久化的三态覆盖。这促成 FRP 表单新增「跟随默认／开启／关闭」的多路复用选项，并把被拒绝的登录报成 `frp_login_failed` 而不是启动超时。
+
+Thanks [@csjlengxiang](https://github.com/csjlengxiang) for [#499](https://github.com/saya-ch/dsh-mobile/issues/499), reporting that attaching to an existing frps with `transport.tcpMux = false` could not log in — the generated `frpc.toml` omitted the key, and frpc's yamux default is incompatible with a bare stream. An isolated control with the same frpc 0.72.0 showed that the explicit `transport.tcpMux = false` line makes login succeed, and asked for a persistent three-state override. That led to the FRP form's TCP multiplexing select (follow default / on / off), and a rejected login now reports `frp_login_failed` instead of a start timeout.
+
+感谢 [@longqingzhao](https://github.com/longqingzhao) 在 [#506](https://github.com/saya-ch/dsh-mobile/issues/506) 指出专用移动布局与装饰／皮肤插件之间缺少互认机制。他定位到壁纸引擎的玻璃霜层无条件命中 `[data-composer-card]`、移动壳又重排了层叠上下文，且插件的阅读收起也用同一个伪元素画标签，并附上源码位置和插件库中零处 `data-dsh-skin` 的证据；据此现在 `<html>` 在专用移动布局挂载期间打上 `dsh-native-mobile-active`，皮肤指南也写清了它的生命周期和 `[data-composer-card]::before` 的归属。
+
+Thanks [@longqingzhao](https://github.com/longqingzhao) for [#506](https://github.com/saya-ch/dsh-mobile/issues/506), naming the missing interoperability contract between the dedicated mobile layout and decoration/skin plugins. The report traced the wallpaper-engine glass frost hitting `[data-composer-card]` unconditionally, the mobile shell reordering the stacking context, and the plugin's own reading-collapse drawing its label through the same pseudo-element, with source locations and the absence of any `data-dsh-skin` in the plugin's lib. So now `<html>` carries `dsh-native-mobile-active` while the dedicated layout is mounted, and the skin guide states its lifetime and the ownership of `[data-composer-card]::before`.
+
+感谢 [@NekogamiJam](https://github.com/NekogamiJam) 在 [#508](https://github.com/saya-ch/dsh-mobile/pull/508) 让会话顶栏能容纳更多插件注册的视图——他提出用缩放把行内测量宽度放大而保持视觉尺寸不变，使宿主按固定 120px 估算出的可见数从 2 提到 4，并附带了一套在真实 Chromium 里量几何的冒烟用例。
+
+Thanks [@NekogamiJam](https://github.com/NekogamiJam) for fitting more plugin-registered views into the session header in [#508](https://github.com/saya-ch/dsh-mobile/pull/508) — scaling the row's measured width while keeping its visual size, so the host's fixed 120px estimate admits four views instead of two, together with a smoke suite that measures the geometry in a real Chromium.
+
+感谢 [@sgwyhwt](https://github.com/sgwyhwt) 在 [#509](https://github.com/saya-ch/dsh-mobile/issues/509) 报告托管模式下的 Cloudflare 命名隧道无法建立连接，并给出「手动运行同版本同 token 可以注册」这一对照——正是它把范围从网络环境缩到了插件传给子进程的环境。
+
+Thanks [@sgwyhwt](https://github.com/sgwyhwt) for [#509](https://github.com/saya-ch/dsh-mobile/issues/509), reporting that a managed Cloudflare named tunnel never connects, and for the contrast that a hand-run binary with the same token registers — which narrowed the cause from the network to the environment the plugin hands the child process.
+
+感谢 [@chintoleung](https://github.com/chintoleung) 在 [#501](https://github.com/saya-ch/dsh-mobile/pull/501) 为 Android 稳定版 Google Chrome 实现可选的网页推送——独立打包的 Service Worker、先「准备浏览器」再「启用」的两步手势、订阅失配时的「修复」，并翻译进全部八种语言；他还从该 PR 的评审中提出并记录了两个边界缺陷：[#502](https://github.com/saya-ch/dsh-mobile/issues/502) 中 FCM 已淘汰（404/410）的订阅在再次启用后仍显示「已启用」却无法送达，[#503](https://github.com/saya-ch/dsh-mobile/issues/503) 中停滞的 API 请求因没有应用层时限而让设置页无限停在 pending。本版据此给每个请求加上 15 秒时限、超时报 `request_timeout`；退役订阅的修复由他在 [#505](https://github.com/saya-ch/dsh-mobile/pull/505) 中完整实现——Host 在删行之前把订阅指纹记入独立文件、并对该订阅的再次注册返回 409，设置页因此改显「修复」，而「修复」只移除被拒订阅，新的「启用」点击再重建一个。
+
+Thanks [@chintoleung](https://github.com/chintoleung) for the opt-in Web Push channel for stable Google Chrome on Android in [#501](https://github.com/saya-ch/dsh-mobile/pull/501) — a separately packaged Service Worker, a two-gesture Prepare-then-Enable flow, Repair when a subscription no longer matches, and all eight locales — and for raising and recording two edge cases from its review: in [#502](https://github.com/saya-ch/dsh-mobile/issues/502) a subscription FCM had retired (404/410) showed Enabled but never delivered when re-enabled, and in [#503](https://github.com/saya-ch/dsh-mobile/issues/503) a stalled API request left Settings stuck in pending indefinitely for lack of an application deadline. This release answers both: every request carries a 15-second deadline that reports `request_timeout`, and the Repair he implemented in [#505](https://github.com/saya-ch/dsh-mobile/pull/505) records a retired subscription on the Host — refusing to register it again with a 409 — so Repair removes only the rejected subscription and the next Enable tap builds a fresh one.
+
+感谢 [@novscorhw](https://github.com/novscorhw) 在 [#520](https://github.com/saya-ch/dsh-mobile/pull/520) 让右侧栏 fullscreen marker 只在全屏期间出现——非激活时省略该属性以匹配上游 AppFrame 的存在即全屏约定，并同步调整了单测与冒烟断言。
+
+Thanks [@novscorhw](https://github.com/novscorhw) for omitting the right-sidebar fullscreen marker while inactive in [#520](https://github.com/saya-ch/dsh-mobile/pull/520) — matching the stock AppFrame presence-means-fullscreen contract — with the unit and smoke assertions updated to match.
+
+## 0.9.6 贡献 / Contributions in 0.9.6
+
+感谢 [@chintoleung](https://github.com/chintoleung) 在 [#476](https://github.com/saya-ch/dsh-mobile/pull/476) 让网关、FRP 与 Funnel 的测试夹具在 macOS 上也成立——不再依赖从回环地址发广播、绑定 `127.0.0.2`，或临时目录的两种写法，断言强度没有降低。
+
+Thanks [@chintoleung](https://github.com/chintoleung) for making the gateway, FRP and Funnel test fixtures hold on macOS in [#476](https://github.com/saya-ch/dsh-mobile/pull/476) — no longer relying on a broadcast from a loopback address, binding `127.0.0.2`, or one particular spelling of the temporary directory, without weakening the assertions.
+
+## 0.9.4 贡献 / Contributions in 0.9.4
+
+感谢 [@abworks-dev](https://github.com/abworks-dev) 在 [#480](https://github.com/saya-ch/dsh-mobile/pull/480) 把「移动访问」控制面板从左下角浮动卡片改为居中模态，与 DSH 宿主设置面板同一种形态；并在窄屏保留原有可用宽度，让配置卡片按容器宽度收敛为一列。
+
+Thanks [@abworks-dev](https://github.com/abworks-dev) for turning the Mobile Access panel from a floating card in the bottom-left corner into a centered modal shaped like the host's own settings dialog in [#480](https://github.com/saya-ch/dsh-mobile/pull/480), keeping the width narrow screens had before by letting the setup card settle into one column by container width.
+
+## 0.9.2 贡献 / Contributions in 0.9.2
+
+感谢 [@abworks-dev](https://github.com/abworks-dev) 在 [#472](https://github.com/saya-ch/dsh-mobile/pull/472) 把侧边栏底部「移动访问」入口的手机图标墨迹加宽到社区 UI 约定的图标态区间，使它与同排其它入口等宽。
+
+Thanks [@abworks-dev](https://github.com/abworks-dev) for widening the Mobile access glyph at the sidebar footer to the community UI conventions' icon-state ink box in [#472](https://github.com/saya-ch/dsh-mobile/pull/472), so it matches the entries beside it.
+
+## 0.9.1 贡献 / Contributions in 0.9.1
+
+感谢 [@zhiwill](https://github.com/zhiwill) 在 [#466](https://github.com/saya-ch/dsh-mobile/issues/466) 反馈手机端字号问题，促成侧边栏根节点改为读取同一移动端字号偏好。
+
+Thanks [@zhiwill](https://github.com/zhiwill) for the Mobile font-size report in [#466](https://github.com/saya-ch/dsh-mobile/issues/466), which led the sidebar root to read the same preference.
+
+## 0.9.0 贡献 / Contributions in 0.9.0
+
+感谢 [@chintoleung](https://github.com/chintoleung) 在 [#469](https://github.com/saya-ch/dsh-mobile/pull/469) 把网关的请求接收期限与上游空闲等待拆开，大文件上传不再因 30 秒默认值在数据仍到达时超时。
+
+Thanks [@chintoleung](https://github.com/chintoleung) for separating the Gateway's request-receive deadline from the upstream idle wait in [#469](https://github.com/saya-ch/dsh-mobile/pull/469), so a large upload no longer times out on the 30-second default while it is still arriving.
+
+## 0.8.16 贡献 / Contributions in 0.8.16
+
+感谢 [@liren2272-hue](https://github.com/liren2272-hue) 在 [#464](https://github.com/saya-ch/dsh-mobile/pull/464) 让把自定义 scheme 解析成不透明路径的 WebView 恢复文件预览（按原样还原 `dsh-resource:` 地址的 authority）。
+
+Thanks [@liren2272-hue](https://github.com/liren2272-hue) for restoring file previews on WebViews that parse a custom scheme as an opaque path in [#464](https://github.com/saya-ch/dsh-mobile/pull/464), by reporting the `dsh-resource:` authority as written.
+
+## 0.8.15 贡献 / Contributions in 0.8.15
+
+感谢 [@novscorhw](https://github.com/novscorhw) 在 [#457](https://github.com/saya-ch/dsh-mobile/pull/457) 让 Android 键盘弹起时不再盖住移动端 composer（Firefox for Android 的 viewport 策略），并补齐单测与冒烟断言。感谢 [@chintoleung](https://github.com/chintoleung) 在 [#459](https://github.com/saya-ch/dsh-mobile/pull/459) 实现移动端预览文件名点按复制路径 / 分享文件（`files.share` 原生桥接已随 Android 0.8.3 发布），并在 [#462](https://github.com/saya-ch/dsh-mobile/pull/462) 让 Mobile 在 DSH `0.2.3-alpha.2` 上恢复运行——他在 [#461](https://github.com/saya-ch/dsh-mobile/issues/461) 报告了这次兼容性破损。感谢 [@Anatoly2027](https://github.com/Anatoly2027) 在 [#460](https://github.com/saya-ch/dsh-mobile/issues/460) 提供完整复现，定位到与其它插件争用页面传输的守卫冲突。
+
+Thanks [@novscorhw](https://github.com/novscorhw) for keeping the Mobile composer visible above the Android keyboard in [#457](https://github.com/saya-ch/dsh-mobile/pull/457), with unit coverage and smoke assertions. Thanks [@chintoleung](https://github.com/chintoleung) for the tap-to-copy / share-file viewer menu in [#459](https://github.com/saya-ch/dsh-mobile/pull/459) (the `files.share` native bridge shipped in Android 0.8.3) and for restoring Mobile on DSH `0.2.3-alpha.2` in [#462](https://github.com/saya-ch/dsh-mobile/pull/462), which also reported the breakage in [#461](https://github.com/saya-ch/dsh-mobile/issues/461). Thanks [@Anatoly2027](https://github.com/Anatoly2027) for the complete reproduction in [#460](https://github.com/saya-ch/dsh-mobile/issues/460) that located the transport guard conflict.
+
+## Android 0.8.6 贡献 / Contributions in Android 0.8.6
+
+感谢 [@tonbiattack](https://github.com/tonbiattack) 在 [#477](https://github.com/saya-ch/dsh-mobile/pull/477) 修正插件、Android App 与 Windows 客户端的日语文案——界面标签、图标名与清除操作的用词；也感谢他在 [讨论 474](https://github.com/saya-ch/dsh-mobile/discussions/474) 用两台设备把应用内更新路径完整跑通，并复现了 ColorOS 上更新未自动恢复的问题。
+
+Thanks [@tonbiattack](https://github.com/tonbiattack) for the Japanese wording fixes across the plugin, Android App and Windows client in [#477](https://github.com/saya-ch/dsh-mobile/pull/477) — interface labels, icon names and the wording for clearing data — and for running the in-app update path end to end on two devices in [discussion 474](https://github.com/saya-ch/dsh-mobile/discussions/474), where the ColorOS case that did not resume was also found.
+
+## Android 0.8.4 贡献 / Contributions in Android 0.8.4
+
+感谢 [@LzBsA](https://github.com/LzBsA) 在 [#471](https://github.com/saya-ch/dsh-mobile/pull/471) 让 App 的下载保留真实文件名与扩展名，而不是回退成 `file.bin`。
+
+Thanks [@LzBsA](https://github.com/LzBsA) for keeping a download's real filename and extension in the App instead of falling back to `file.bin` in [#471](https://github.com/saya-ch/dsh-mobile/pull/471).
+
+## Android 0.8.3 贡献 / Contributions in Android 0.8.3
+
+感谢 [@LUgABeEEE](https://github.com/LUgABeEEE) 在 [#447](https://github.com/saya-ch/dsh-mobile/issues/447) 提出在 App 内完成升级的入口，促成下载、校验并交给系统安装器的更新流程。
+
+Thanks [@LUgABeEEE](https://github.com/LUgABeEEE) for proposing the in-App update entry point in [#447](https://github.com/saya-ch/dsh-mobile/issues/447), which became the download-verify-installer flow.
+
+## 0.8.14 贡献 / Contributions in 0.8.14
+
+感谢 [@abworks-dev](https://github.com/abworks-dev) 在 [#452](https://github.com/saya-ch/dsh-mobile/pull/452) 让侧边栏 footer 的座位改用与相邻插件相同的容量契约（42px 标签形态 / 36×36 图标形态），并感谢他在 [#440](https://github.com/saya-ch/dsh-mobile/issues/440) 的提案与规范整理。感谢 [@NekogamiJam](https://github.com/NekogamiJam) 在 [#451](https://github.com/saya-ch/dsh-mobile/pull/451) 让断连后的原生会话自动再续期一次。感谢 [@Againstthewindtofly](https://github.com/Againstthewindtofly) 在 [#450](https://github.com/saya-ch/dsh-mobile/issues/450) 指出缺失的 `URL.canParse` / `URL.parse`，使 Chromium 120 以下的 Android WebView 重新渲染助手正文。
+
+Thanks [@abworks-dev](https://github.com/abworks-dev) for seating the sidebar footer entry under the same capacity contract as its neighbours in [#452](https://github.com/saya-ch/dsh-mobile/pull/452), and for the proposal and specification work in [#440](https://github.com/saya-ch/dsh-mobile/issues/440). Thanks [@NekogamiJam](https://github.com/NekogamiJam) for the second automatic native-session renewal in [#451](https://github.com/saya-ch/dsh-mobile/pull/451). Thanks [@Againstthewindtofly](https://github.com/Againstthewindtofly) for naming the missing `URL.canParse` and `URL.parse` in [#450](https://github.com/saya-ch/dsh-mobile/issues/450), which restored assistant text on Android WebViews below Chromium 120.
+
+## 0.8.13 贡献 / Contributions in 0.8.13
+
+感谢 [@NekogamiJam](https://github.com/NekogamiJam) 在 [#449](https://github.com/saya-ch/dsh-mobile/pull/449) 让移动定制在重连后恢复（重试瞬时失败的清单请求，并在可见页面的连接恢复后重新校验）。感谢 [@Astute9108](https://github.com/Astute9108) 在 [#444](https://github.com/saya-ch/dsh-mobile/issues/444) 报告回环隧道接入的问题，并用 curl 日志定位到真正的原因（端口有监听但转发目标不对），据此补齐了自定义隧道端口。感谢 [@qzyqmzn](https://github.com/qzyqmzn) 在 [#443](https://github.com/saya-ch/dsh-mobile/pull/443) 补齐便携 Windows 客户端的用户可见行为（局域网发现、地址跟随、任务完成提醒、同源下载与麦克风），并在 [#445](https://github.com/saya-ch/dsh-mobile/pull/445) 改写面向用户的文档（App 手册、Windows README 与 docs 指南）。
+
+Thanks [@NekogamiJam](https://github.com/NekogamiJam) for recovering mobile customization after a reconnect in [#449](https://github.com/saya-ch/dsh-mobile/pull/449). Thanks [@Astute9108](https://github.com/Astute9108) for reporting the loopback tunnel problem in [#444](https://github.com/saya-ch/dsh-mobile/issues/444) and pinning the real cause with curl logs — a listener on the port forwarding to the wrong target — which led to the custom tunnel port. Thanks [@qzyqmzn](https://github.com/qzyqmzn) for completing the portable Windows client's user-facing behaviour in [#443](https://github.com/saya-ch/dsh-mobile/pull/443) (LAN discovery, address following, task-completion notifications, same-origin downloads and the microphone) and for the user-facing documentation rewrite in [#445](https://github.com/saya-ch/dsh-mobile/pull/445) (App manuals, Windows README and docs guides).
+
+## 0.8.12 贡献 / Contributions in 0.8.12
+
+本版更新记录未单独致谢社区成员。 / The 0.8.12 release notes carry no individual community credit.
+
+## 0.8.11 贡献 / Contributions in 0.8.11
+
+本版更新记录未单独致谢社区成员。 / The 0.8.11 release notes carry no individual community credit.
+
+## 0.8.10 贡献 / Contributions in 0.8.10
+
+本版改动由维护者完成，原始作者提交均保留；报告见下方各版本的贡献表。 / Maintainer-only changes; original author commits are preserved and reporter credits stay with the sections below.
+
+## 0.8.9 贡献 / Contributions in 0.8.9
+
+感谢 [@bvbhu](https://github.com/bvbhu) 在 [#403](https://github.com/saya-ch/dsh-mobile/pull/403) 提供便携 Windows 客户端（已合入 main，尚未随版本发布）；感谢 [@chintoleung](https://github.com/chintoleung) 在 [#420](https://github.com/saya-ch/dsh-mobile/pull/420) 实现移动页路径点按复制；感谢 [@fgql](https://github.com/fgql) 在 [#422](https://github.com/saya-ch/dsh-mobile/issues/422) 提供来源网段配对失败的完整复现。
+
+Thanks [@bvbhu](https://github.com/bvbhu) for the portable Windows client in [#403](https://github.com/saya-ch/dsh-mobile/pull/403) (merged into main, not released yet); thanks [@chintoleung](https://github.com/chintoleung) for the tap-to-copy path implementation in [#420](https://github.com/saya-ch/dsh-mobile/pull/420); thanks [@fgql](https://github.com/fgql) for the complete reproduction of the source-network pairing failure in [#422](https://github.com/saya-ch/dsh-mobile/issues/422).
+
+## 0.8.8 贡献 / Contributions in 0.8.8
 
 感谢 [@chintoleung](https://github.com/chintoleung) 在 [#407](https://github.com/saya-ch/dsh-mobile/issues/407) 报告 DSH 0.2.2-rc.2 下 Web Push 不可用，并提供 [#408](https://github.com/saya-ch/dsh-mobile/pull/408) 的兼容修复与 [#402](https://github.com/saya-ch/dsh-mobile/pull/402) 的推送调度修复；感谢 [@owenzhao](https://github.com/owenzhao) 在 [#400](https://github.com/saya-ch/dsh-mobile/issues/400) 提供实测与落点；感谢 [@rushpixy](https://github.com/rushpixy) 在 [#194](https://github.com/saya-ch/dsh-mobile/issues/194) 提出阅读体验问题，[@lnuxe](https://github.com/lnuxe) 提供 [#384](https://github.com/saya-ch/dsh-mobile/pull/384) 的阅读模式实现。
 
@@ -216,7 +356,6 @@ Thanks [@xhwxt](https://github.com/xhwxt) for the document-picker proposal in [#
 | [@helan-1997](https://github.com/helan-1997) | [#168](https://github.com/saya-ch/dsh-mobile/issues/168) |
 | [@hpsks416](https://github.com/hpsks416) | [#132](https://github.com/saya-ch/dsh-mobile/issues/132) |
 | [@idoall](https://github.com/idoall) | [#42](https://github.com/saya-ch/dsh-mobile/issues/42), [#45](https://github.com/saya-ch/dsh-mobile/issues/45), [#46](https://github.com/saya-ch/dsh-mobile/issues/46), [#47](https://github.com/saya-ch/dsh-mobile/issues/47), [#62](https://github.com/saya-ch/dsh-mobile/issues/62), [#64](https://github.com/saya-ch/dsh-mobile/issues/64) |
-| [@IvyC-zz](https://github.com/IvyC-zz) | [#58](https://github.com/saya-ch/dsh-mobile/issues/58), [#78](https://github.com/saya-ch/dsh-mobile/issues/78) |
 | [@jackfocus15-spec](https://github.com/jackfocus15-spec) | [#285](https://github.com/saya-ch/dsh-mobile/issues/285) |
 | [@jillkayat](https://github.com/jillkayat) | [#10](https://github.com/saya-ch/dsh-mobile/issues/10) |
 | [@jonaskilli](https://github.com/jonaskilli) | [#198](https://github.com/saya-ch/dsh-mobile/issues/198) |

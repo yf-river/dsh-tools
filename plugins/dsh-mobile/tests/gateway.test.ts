@@ -18,14 +18,25 @@ import { runInNewContext, Script } from 'node:vm'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseGatewayConfig } from '../src/config.js'
-import { MobileAccessGateway, rewriteMobileHistoryPage, splitMobileBootBatch, type ApiLatencyEntry, type AuthFailureEntry } from '../src/gateway.js'
+import { MobileAccessGatewayController } from '../src/control.js'
+import { assertPortReleased } from './helpers/loopback-lifecycle.js'
+import {
+  bindFailureHint,
+  explainBindFailure,
+  MobileAccessGateway,
+  rewriteMobileHistoryPage,
+  splitMobileBootBatch,
+  type ApiLatencyEntry,
+  type AuthFailureEntry,
+} from '../src/gateway.js'
+
 import { BlockedUpgradePathLog } from '../src/websocket-paths.js'
 import { CSRF_COOKIE, CSRF_HEADER, DEVICE_COOKIE, SESSION_COOKIE } from '../src/http-security.js'
 import { HOST_CSRF_COOKIE, HOST_DEVICE_COOKIE, HOST_SESSION_COOKIE } from '../src/browser-auth-cookies.js'
 import { MemoryDeviceStore } from '../src/storage.js'
 import { DSH_MOBILE_VERSION, MINIMUM_ANDROID_APP_VERSION } from '../src/version.js'
 import { createTestTlsChain } from './tls-fixtures.js'
-import { startWithMappedUdpDiscovery } from './udp-discovery-fixture.js'
+import { startWithLoopbackDiscoveryAnnouncements, startWithMappedUdpDiscovery } from './udp-discovery-fixture.js'
 
 interface HttpResult {
   readonly status: number
@@ -546,7 +557,7 @@ async function gateway(
   upstreamPort: number,
   overrides: Record<string, unknown> = {},
   testSessionTtlMs?: number,
-  upstreamAuthenticatedUrl?: string,
+  upstreamAuthenticatedUrl?: string | (() => string | undefined),
   extraWebSocketPaths: readonly string[] = [],
   blockedUpgradeLog?: BlockedUpgradePathLog,
   onDiscoveryDegraded?: (source: 'broadcast' | 'mdns', code: string) => void,
@@ -754,6 +765,44 @@ async function collectWebSocketStream(socket: Socket, remainder: Buffer): Promis
 }
 
 describe('HTTP gateway', () => {
+  it('rebinds the same loopback LAN port across rapid toggles and controller reload (#493)', async () => {
+    const inner = await upstream()
+    // Releasing and rebinding is the subject here. Isolate this listener from
+    // parallel ephemeral binds on 127.0.0.1 during those intentional gaps.
+    // macOS only configures 127.0.0.1 on loopback by default.
+    const host = process.platform === 'linux' || process.platform === 'win32' ? '127.0.0.2' : '127.0.0.1'
+    let port = 0
+    let enabled = true
+    const create = () => new MobileAccessGatewayController({
+      load: async () => ({ version: 1, enabled }),
+      save: async state => { enabled = state.enabled },
+    }, async () => {
+      const instance = await gateway(inner.port, {
+        listenHost: host, listenPort: port, publicAuthorities: [host], allowedCidrs: ['127.0.0.0/8'],
+      })
+      port = instance.address().port
+      return instance
+    })
+    for (let generation = 0; generation < 2; generation++) {
+      const owner = create()
+      try {
+        await owner.initialize()
+        expect(owner.isRunning()).toBe(true)
+        const assigned = port
+        for (let cycle = 0; cycle < 4; cycle++) {
+          await Promise.all([owner.setRunning(false), owner.setRunning(true)])
+          expect(port).toBe(assigned)
+          const response = await fetch(`http://${host}:${port}/mobile-access/health`, {
+            headers: { connection: 'close' }, signal: AbortSignal.timeout(3000),
+          })
+          await response.body?.cancel()
+          expect(response.status).toBe(200)
+        }
+      } finally { await owner.close() }
+      await assertPortReleased(port, host)
+    }
+  })
+
   it('passes through modules with zero-byte size probes instead of collapsing them into one batch', () => {
     const entries = Array.from({ length: 12 }, (_, index) => ({
       id: `module-${String(index)}`,
@@ -1537,8 +1586,9 @@ describe('HTTP gateway', () => {
     expect(italianScript.status).toBe(200)
     expect(italianScript.body).toContain('Abbinamento non riuscito')
 
+    // An unsupported language falls back to English; `fr` is supported now.
     const englishLogin = await request(instance.address().port, '/mobile-access/login', {
-      headers: { ...base, accept: 'text/html', 'accept-language': 'fr-FR' },
+      headers: { ...base, accept: 'text/html', 'accept-language': 'nl-NL' },
     })
     expect(englishLogin.status).toBe(200)
     expect(englishLogin.body).toContain('Reconnect this device')
@@ -1604,7 +1654,7 @@ describe('HTTP gateway', () => {
     expect(dedicated.body).toContain('window.__DSH_FILE_UPLOAD__={fetch:')
     expect(dedicated.body).toContain('window.__DSH_MOBILE_FRONTEND__="dedicated"')
     const bootstrapStart = dedicated.body.indexOf('(()=>{if(window.__DSH_TRANSPORT__')
-    const bootstrapEnd = dedicated.body.indexOf('window.__DSH_MOBILE_FRONTEND__=', bootstrapStart)
+    const bootstrapEnd = dedicated.body.indexOf('</script>', bootstrapStart)
     expect(bootstrapStart).toBeGreaterThan(-1)
     expect(bootstrapEnd).toBeGreaterThan(bootstrapStart)
     const nativeFetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -2417,6 +2467,43 @@ describe('HTTP gateway', () => {
     }
   })
 
+  it('redeems a late launch URL without restarting the paired gateway', async () => {
+    const inner = await upstream('batched', true)
+    let login: string | undefined
+    const instance = await gateway(inner.port, {}, undefined, () => login)
+    const paired = await pair(instance)
+    const headers = { ...browserHeaders(instance), cookie: `${SESSION_COOKIE}=${paired.session}` }
+    const before = await request(instance.address().port, '/', { headers })
+    expect(before.status).toBe(502)
+    expect(inner.observations.filter(({ url }) => url.includes('token='))).toHaveLength(0)
+
+    login = `http://127.0.0.1:${String(inner.port)}/?token=${UPSTREAM_LAUNCH_TOKEN}`
+    const after = await request(instance.address().port, '/', { headers })
+    expect(after.status).toBe(200)
+    expect(after.headers['set-cookie']).toBeUndefined()
+    login = undefined
+    const cached = await request(instance.address().port, '/assets/app.js', { headers })
+    expect(cached.status).toBe(200)
+    expect(inner.observations.filter(({ url }) => url.includes('token='))).toHaveLength(1)
+  })
+
+  it('hides launch URL provider exceptions and does not contact the upstream', async () => {
+    const inner = await upstream('legacy', true)
+    let resolutions = 0
+    const instance = await gateway(inner.port, {}, undefined, () => {
+      resolutions += 1
+      throw new Error('private provider details')
+    })
+    const paired = await pair(instance)
+    const result = await request(instance.address().port, '/api/exchange-probe', {
+      headers: { ...browserHeaders(instance), cookie: `${SESSION_COOKIE}=${paired.session}` },
+    })
+    expect(result.status).toBe(502)
+    expect(JSON.parse(result.body)).toEqual({ error: 'upstream_unavailable' })
+    expect(resolutions).toBe(1)
+    expect(inner.observations).toEqual([])
+  })
+
   it('retries a rejected upstream cookie exchange only when another caller explicitly requests access', async () => {
     let exchanges = 0
     const inner = await upstream('legacy', (incoming, response) => {
@@ -2467,7 +2554,14 @@ describe('HTTP gateway', () => {
 
     const paired = await request(instance.address().port, '/mobile-access/auth/pair', {
       method: 'POST',
-      headers: { ...browserHeaders(instance), 'content-type': 'application/json' },
+      headers: {
+        ...browserHeaders(instance),
+        'content-type': 'application/json',
+        // A phone's browser names the platform and the browser; the name field is optional and
+        // almost never filled, so this header is what the device list has to work from.
+        'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15'
+          + ' (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      },
       body: JSON.stringify({ token: pairing.token, label: 'Managed phone' }),
     })
     expect(paired.status).toBe(201)
@@ -2475,6 +2569,10 @@ describe('HTTP gateway', () => {
     const listed = await request(adminPort, '/api/mobile-access/devices', { headers: { host } })
     expect(listed.status).toBe(200)
     expect(listed.body).toContain('Managed phone')
+    // The description is recorded even when a name was supplied, so the row can show both.
+    const listedBody = JSON.parse(listed.body) as { devices: { label: string, client?: string }[] }
+    expect(listedBody.devices.find(device => device.label === 'Managed phone')?.client)
+      .toBe('iPhone · Safari')
     expect(listed.body).not.toContain('tokenDigest')
     expect(listed.body).not.toContain(pairing.token)
 
@@ -2666,7 +2764,7 @@ describe('HTTP gateway', () => {
     const degraded: string[] = []
     const instance = await gateway(inner.port, {}, undefined, undefined, [], undefined, (source, code) => {
       degraded.push(`${source}:${code}`)
-    })
+    }, startWithLoopbackDiscoveryAnnouncements)
     const bonjour = (instance as unknown as {
       bonjour?: { server: { errorCallback: (error: Error) => void } }
     }).bonjour
@@ -2704,7 +2802,7 @@ describe('HTTP gateway', () => {
 
   it('keeps HTTP and mDNS alive after a running broadcast socket fails', async () => {
     const inner = await upstream()
-    const instance = await gateway(inner.port)
+    const instance = await gateway(inner.port, {}, undefined, undefined, [], undefined, undefined, startWithLoopbackDiscoveryAnnouncements)
     const socket = (instance as unknown as { discoverySocket?: ReturnType<typeof createSocket> }).discoverySocket
     if (socket === undefined) {
       // Some Windows hosts refuse UDP on the port assigned to the TCP listener.
@@ -3726,6 +3824,166 @@ describe('HTTP gateway', () => {
     await expect(instance.start()).rejects.toMatchObject({ code: 'ENOENT' })
     await instance.close()
   })
+
+  it('names the address and the likely cause when the port is taken', async () => {
+    const inner = await upstream()
+    // Hold a port the way a second DSH instance would.
+    const blocker = createServer(() => {})
+    await new Promise<void>((resolve, reject) => {
+      blocker.once('error', reject)
+      blocker.listen(0, '127.0.0.1', () => { resolve() })
+    })
+    const blockedPort = (blocker.address() as AddressInfo).port
+    try {
+      const resolved = parseGatewayConfig({
+        listenHost: '127.0.0.1',
+        listenPort: blockedPort,
+        upstreamOrigin: `http://127.0.0.1:${String(inner.port)}`,
+        publicAuthorities: ['127.0.0.1'],
+        allowedCidrs: ['127.0.0.0/8'],
+        stateFile: join(tmpdir(), `dsh-mobile-access-${crypto.randomUUID()}.json`),
+        tls: { mode: 'disabled' },
+      })
+      const instance = new MobileAccessGateway(resolved, new MemoryDeviceStore())
+      // The bare errno named neither the address nor the setting that moves it.
+      const failure = await instance.start().catch((error: unknown) => error)
+      expect(failure).toBeInstanceOf(Error)
+      const message = (failure as Error).message
+      expect(message).toContain(`already listening on 127.0.0.1:${String(blockedPort)}`)
+      expect(message).toMatch(/second DSH instance|different listenPort/)
+    // The hint names the command, so an operator does not have to know it.
+    expect(message).toMatch(process.platform === 'win32'
+      ? /netstat -ano \| findstr ":\d+ ?"/u
+      : /lsof -nP -iTCP:\d+ -sTCP:LISTEN/u)
+      await instance.close()
+    } finally {
+      await new Promise<void>(resolve => { blocker.close(() => resolve()) })
+    }
+  })
+
+describe('a refused bind explains itself without duplicating the failure', () => {
+  const address = '192.168.0.108:3443'
+
+  it('does not tell a reader with a 3443 port to use a port above 1023', () => {
+    // The LAN gateway listens on 3443, so the old advice named something already true.
+    for (const platform of ['win32', 'linux', 'darwin']) {
+      const hint = bindFailureHint('EACCES', address, platform)
+      expect(hint).toBeDefined()
+      expect(hint).not.toMatch(/above 1023/u)
+      expect(hint).toContain(address)
+    }
+  })
+
+  it('names the reserved-range command on Windows', () => {
+    // A high port needs no privileges on Windows; Hyper-V, WSL and Docker hold ranges.
+    const hint = bindFailureHint('EACCES', address, 'win32')
+    expect(hint).toContain('netsh interface ipv4 show excludedportrange protocol=tcp')
+    expect(hint).toContain('Hyper-V')
+  })
+
+  it('names the sysctl on Linux and not on macOS', () => {
+    // `net.ipv4.ip_unprivileged_port_start` is a Linux sysctl; pointing a Mac reader at
+    // it sends them to a command that reports an unknown oid.
+    expect(bindFailureHint('EACCES', address, 'linux')).toContain('net.ipv4.ip_unprivileged_port_start')
+    const mac = bindFailureHint('EACCES', address, 'darwin') ?? ''
+    expect(mac).not.toContain('net.ipv4.ip_unprivileged_port_start')
+    // macOS has no reserved-range concept at all.
+    expect(mac).not.toContain('excludedportrange')
+    expect(mac).toContain(address)
+  })
+
+  it('sends every platform to the entry point that can actually move the bind', () => {
+    // No UI edits the gateway's port — the panel edits 3444 and 8443, and 3443 belongs to
+    // the gateway — so "set a listenPort" named an operation the reader cannot perform.
+    for (const platform of ['win32', 'linux', 'darwin']) {
+      const hint = bindFailureHint('EACCES', address, platform) ?? ''
+      expect(hint).toContain('Change network')
+      expect(hint).not.toMatch(/set a different listenPort|set a listenPort/u)
+    }
+  })
+
+  it('explains EPERM the way it explains EACCES', () => {
+    // macOS reports EPERM where Linux reports EACCES for a privileged port.
+    for (const platform of ['darwin', 'linux', 'win32']) {
+      expect(bindFailureHint('EPERM', address, platform)).toBe(bindFailureHint('EACCES', address, platform))
+    }
+  })
+
+  it('keeps the in-use hint and its finder command', () => {
+    const windows = bindFailureHint('EADDRINUSE', address, 'win32') ?? ''
+    expect(windows).toContain(`netstat -ano | findstr ":3443 "`)
+    expect(windows).toContain('already listening on')
+    const unix = bindFailureHint('EADDRINUSE', address, 'linux') ?? ''
+    expect(unix).toContain('lsof -nP -iTCP:3443 -sTCP:LISTEN')
+    expect(unix).toContain('ss -ltnp')
+  })
+
+  it('explains an address that is no longer on this machine', () => {
+    // The address is gone, not the port: Tailscale disconnecting is the common case, and it hands out
+    // 100.64.0.0/10 addresses.
+    const address = '100.104.155.29:3443'
+    const hint = bindFailureHint('EADDRNOTAVAIL', address, 'win32') ?? ''
+    expect(hint).toContain(address)
+    expect(hint).toContain('is not available on this machine')
+    expect(hint).toMatch(/VPN|interface/u)
+    expect(hint).toContain('Change network')
+    // Advice about a taken port or a reserved range would send the reader to check something that is
+    // not the cause.
+    expect(hint).not.toContain('already listening')
+    expect(hint).not.toContain('excludedportrange')
+  })
+
+  it('leaves a code it cannot explain alone', () => {
+    // Unknown errno must reach the caller untouched, not wrapped in generic advice.
+    expect(bindFailureHint(undefined, address)).toBeUndefined()
+    expect(bindFailureHint('ENOTFOUND', address)).toBeUndefined()
+    expect(bindFailureHint('EPROTO', address)).toBeUndefined()
+  })
+
+  it('never leaves a cause for the logger to expand', () => {
+    // Cordis logs `err.cause` before the error that carries it. A wrapper with a cause
+    // reached the logger twice and opened two Sentry issues for one refused bind, so this
+    // property is the fix, not a detail: restoring a cause restores the duplicate.
+    const original = Object.assign(new Error('listen EACCES: permission denied'), { code: 'EACCES' })
+    const explained = explainBindFailure(original, 'This account cannot listen on it.', 'EACCES')
+    expect((explained as { cause?: unknown }).cause).toBeUndefined()
+  })
+
+  it('advises the same entry point for a taken port as for a refused one', () => {
+    // Two hints in one function disagreeing about what the reader can do is worse than
+    // either being vague.
+    for (const code of ['EADDRINUSE', 'EACCES', 'EADDRNOTAVAIL']) {
+      const hint = bindFailureHint(code, address, 'linux') ?? ''
+      expect(hint).toContain('Change network')
+      expect(hint).not.toMatch(/set a different listenPort|set a listenPort/u)
+    }
+  })
+
+  it('reuses the failure instead of wrapping it', () => {
+    // A wrapper is a second Error for one fault, so the logger reports both and the
+    // same failure lands in Sentry twice — 54 and 35 events for one refused bind.
+    const original = Object.assign(new Error('listen EACCES: permission denied'), { code: 'EACCES' })
+    const explained = explainBindFailure(original, 'This account cannot listen on it.')
+    expect(explained).toBe(original)
+    expect(explained.message).toBe('This account cannot listen on it.')
+    expect((explained as NodeJS.ErrnoException).code).toBe('EACCES')
+  })
+
+  it('keeps the code the failure already carries when none is passed', () => {
+    // Reusing the failure made this reachable: writing an absent code would erase the
+    // one callers read to tell a taken port from an unreachable address.
+    const original = Object.assign(new Error('boom'), { code: 'EADDRINUSE' })
+    const explained = explainBindFailure(original, 'Another process holds it.')
+    expect((explained as NodeJS.ErrnoException).code).toBe('EADDRINUSE')
+  })
+
+  it('still explains a throw that is not an Error', () => {
+    const explained = explainBindFailure('listen failed', 'This account cannot listen.', 'EACCES')
+    expect(explained).toBeInstanceOf(Error)
+    expect(explained.message).toBe('This account cannot listen.')
+    expect((explained as NodeJS.ErrnoException).code).toBe('EACCES')
+  })
+})
 
   it('aborts an in-flight proxy request and waits for listener teardown', async () => {
     const inner = await upstream()

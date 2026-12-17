@@ -18,6 +18,101 @@ async function workflow(name: string): Promise<Workflow> {
   return load(await readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8')) as Workflow
 }
 
+describe('coverage upload', () => {
+  it('skips visibly when the Codecov token is absent instead of uploading nothing', async () => {
+    const ci = load(
+      await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'),
+    ) as {
+      readonly jobs: Readonly<Record<string, {
+        readonly steps: readonly { readonly name?: string; readonly run?: string; readonly if?: string; readonly id?: string; readonly uses?: string }[]
+      }>>
+    }
+
+    const steps = ci.jobs['gateway']!.steps
+    const gate = steps.find(step => step.name === 'Check the Codecov token')
+    expect(gate).toBeDefined()
+    // Without this gate the uploader runs with an empty token, is refused with
+    // "Token required - not valid tokenless upload", and `fail_ci_if_error: false` turns
+    // that into a green step — which is how the lane reported success while uploading
+    // nothing.
+    expect(gate!.run).toContain('CODECOV_TOKEN')
+    expect(gate!.run).toContain('run=false')
+    expect(gate!.run).toContain('GITHUB_STEP_SUMMARY')
+
+    const upload = steps.find(step => step.name === 'Upload coverage to Codecov')!
+    expect(upload.if).toContain("steps.codecov.outputs.run == 'true'")
+    // The action stays pinned to a commit, like every other action in this repository.
+    // The YAML parser strips the trailing version comment, so match the SHA alone.
+    expect(upload.uses).toMatch(/@[0-9a-f]{40}$/)
+  })
+})
+
+describe('AtomGit release mirror', () => {
+  it('mirrors published releases instead of only pushing refs', async () => {
+    const mirror = load(
+      await readFile(new URL('../.github/workflows/atomgit-sync.yml', import.meta.url), 'utf8'),
+    ) as {
+      readonly on: {
+        readonly push: { readonly tags: readonly string[] }
+        readonly release?: { readonly types: readonly string[] }
+        readonly workflow_run?: { readonly workflows: readonly string[]; readonly types: readonly string[] }
+        readonly workflow_dispatch?: { readonly inputs: Readonly<Record<string, unknown>> }
+      }
+      readonly jobs: Readonly<Record<string, {
+        readonly if?: string
+        readonly steps: readonly { readonly name?: string; readonly run?: string; readonly if?: string; readonly env?: Readonly<Record<string, string>> }[]
+      }>>
+    }
+
+    // A tag push alone cannot mirror a release whose assets are not built yet, and
+    // `release: published` never fires for this project's own releases: the Release
+    // workflow creates them with `github.token`, and GitHub does not start a workflow from
+    // an event its own GITHUB_TOKEN produced. Chaining on the release workflows is the
+    // only trigger that actually runs — v0.9.2 proved it, its mirror job was skipped.
+    expect(mirror.on.release).toBeUndefined()
+    expect(mirror.on.workflow_run?.types).toEqual(['completed'])
+    expect(mirror.on.workflow_run?.workflows).toContain('Release')
+    expect(mirror.jobs['release']).toBeDefined()
+    expect(mirror.jobs['release']!.if).toContain("github.event_name == 'workflow_run'")
+
+    const steps = mirror.jobs['release']!.steps
+
+    // The tag arrives in the triggering run's branch, not in a release payload.
+    const resolve = steps.find(step => step.name === 'Resolve the tag to mirror')!.run!
+    // The workflow passes the run's branch in as an environment variable, so the script
+    // reads RUN_BRANCH rather than a GitHub expression.
+    expect(resolve).toContain('RUN_BRANCH')
+    expect(resolve).toContain('RUN_CONCLUSION')
+    // A failed build published nothing, so it must not be mirrored.
+    expect(resolve).toContain("!= 'success'")
+    expect(resolve).toContain('v*|android-v*|windows-v*')
+
+    const gate = steps.find(step => step.name === 'Check the mirror token')!.run!
+    expect(gate).toContain('ATOMGIT_TOKEN')
+    // Without the token the job must skip visibly rather than fail the whole mirror.
+    expect(gate).toContain('run=false')
+
+    const upload = steps.find(step => step.name === 'Mirror the release and its assets')!.run!
+    expect(upload).toContain('node scripts/sync-atomgit-release.mjs')
+    expect(upload).toContain('${TAG}')
+    expect(mirror.on.workflow_dispatch?.inputs).toHaveProperty('tag')
+  })
+
+  it('verifies a mirrored release against the API instead of trusting the upload', async () => {
+    const source = await readFile(new URL('../scripts/sync-atomgit-release.mjs', import.meta.url), 'utf8')
+    // AtomGit accepts an object-store write whose callback never fires, leaving the asset
+    // absent from the release page. Only a re-read can tell the two apart.
+    expect(source).toContain('findAtomgitRelease()')
+    expect(source).toContain('does not show these assets after the upload')
+    // Re-uploading an existing asset name reports success while the old bytes keep
+    // serving, so an existing name with a different size has to stop the run.
+    expect(source).toContain('ignores a re-upload of an existing name')
+    // Authentication is the GitLab header, not a bearer token.
+    expect(source).toContain("'PRIVATE-TOKEN': token")
+    expect(source).not.toContain('Authorization: `Bearer')
+  })
+})
+
 describe('independent plugin and Android release workflows', () => {
   it('checks the current rc.1 candidate without dependency overrides or an ignored compatibility failure', async () => {
     const ci = await workflow('ci')

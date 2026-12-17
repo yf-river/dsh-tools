@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import { link, lstat, open, readFile, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { assertManagedParents, ensureManagedDirectory } from './managed-files.js'
@@ -7,28 +8,73 @@ import { restrictPrivateFile } from './private-file.js'
 const INSTALLATION_ID_PATTERN = /^[a-f0-9]{64}\n$/u
 const INSTALLATION_ID_BYTES = 65
 
-async function readInstallationId(file: string): Promise<string> {
-  const entry = await lstat(file)
-  if (!entry.isFile() || entry.isSymbolicLink() || entry.size !== INSTALLATION_ID_BYTES) {
-    throw new Error('installation_id_invalid')
+/**
+ * Errors that mean the filesystem will not create a hard link at all.
+ *
+ * `EACCES` and `EPERM` are here because a mount without link support reports the
+ * refusal that way rather than as `ENOTSUP`; if the directory is genuinely not
+ * writable the fallback fails too and the real error surfaces.
+ */
+const LINK_UNSUPPORTED = new Set(['EACCES', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EXDEV', 'EMLINK'])
+
+async function readInstallationId(file: string, initial?: Stats): Promise<string> {
+  let entry = initial ?? await lstat(file)
+  // Exclusive creation on a filesystem without hard links exposes the marker
+  // before its first write. Only a short regular file may still be in progress.
+  for (const delay of [10, 20, 40, 80, 160]) {
+    if (!entry.isFile() || entry.isSymbolicLink() || entry.size >= INSTALLATION_ID_BYTES) break
+    await new Promise<void>(resolve => setTimeout(resolve, delay))
+    await assertManagedParents(dirname(file), file, 'installation_id')
+    entry = await lstat(file)
   }
+  if (!entry.isFile() || entry.isSymbolicLink()) throw new Error('installation_id_invalid (expected a regular file)')
+  if (entry.size !== INSTALLATION_ID_BYTES) throw new Error('installation_id_invalid (unexpected length)')
   const contents = await readFile(file, 'utf8')
-  if (!INSTALLATION_ID_PATTERN.test(contents)) throw new Error('installation_id_invalid')
+  if (!INSTALLATION_ID_PATTERN.test(contents)) throw new Error('installation_id_invalid (unexpected format)')
   await restrictPrivateFile(file)
   return contents.slice(0, -1)
 }
 
-/** Keep one random plugin identity across setup changes, restarts, and FRP resets; creation requires hard-link support in the state directory. */
+/**
+ * Publish by exclusive create where `link` is unavailable.
+ *
+ * `open` with `wx` fails when the target exists, which is the property the hard
+ * link provided; a writer that loses that race simply reads the winner's file.
+ */
+async function publishWithoutLink(temporary: string, target: string): Promise<void> {
+  const contents = await readFile(temporary)
+  let handle
+  try {
+    handle = await open(target, 'wx', 0o600)
+  } catch (error) {
+    // Another writer published first; the caller reads that file.
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return
+    throw error
+  }
+  try {
+    await handle.writeFile(contents)
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+  await restrictPrivateFile(target)
+}
+
+/** Keep one random plugin identity across setup changes, restarts, and FRP resets; creation prefers a hard link and falls back to an exclusive create. */
 export async function loadOrCreateInstallationId(file: string): Promise<string> {
   if (!isAbsolute(file)) throw new Error('installation ID path must be absolute')
   const target = resolve(file)
   const directory = dirname(target)
   await ensureManagedDirectory(directory, directory, 'installation_id')
+  // Only an initially absent marker permits creation. Failure after a marker
+  // was observed must not rotate the installation identity.
+  let existing
   try {
-    return await readInstallationId(target)
+    existing = await lstat(target)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
+  if (existing !== undefined) return readInstallationId(target, existing)
   const temporary = join(directory, `.${basename(target)}.${randomBytes(12).toString('hex')}.tmp`)
   let created = false
   let failure: unknown
@@ -39,6 +85,7 @@ export async function loadOrCreateInstallationId(file: string): Promise<string> 
     let writeFailure: unknown
     try {
       await handle.writeFile(`${randomBytes(32).toString('hex')}\n`, 'utf8')
+      await handle.sync()
     } catch (error) {
       writeFailure = error
       throw error
@@ -55,7 +102,14 @@ export async function loadOrCreateInstallationId(file: string): Promise<string> 
     try {
       await link(temporary, target)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'EEXIST') {
+        // Another writer published first; read its file below.
+      } else if (code !== undefined && LINK_UNSUPPORTED.has(code)) {
+        // The filesystem cannot link. Publishing anyway is what keeps the plugin
+        // loadable on those hosts; refusing here fails activation outright.
+        await publishWithoutLink(temporary, target)
+      } else {
         throw new Error('installation ID publication failed; the state filesystem must support hard links', { cause: error })
       }
     }

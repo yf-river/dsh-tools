@@ -13,11 +13,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          # The Sentry release step below associates commits with `release
+          # set-commits --local`, which reads this checkout's git history. The
+          # default depth is 1, and a shallow clone makes that command warn and
+          # fall back to the single available commit (exit 0, so it would look
+          # like it worked while recording almost no history).
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.x
       - run: npm run check:android-release-tag
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: 17
@@ -29,7 +36,7 @@ jobs:
           packages: platform-tools
       - name: Install Android API 36 and NDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;25.2.9519653"
-      - uses: gradle/actions/setup-gradle@7ca78c16c887dc6c5f36fd6d0cb0f5c23d940e69 # v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
       - name: Configure release signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -45,13 +52,26 @@ jobs:
           done
           umask 077
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dsh-mobile-release.jks"
+      - name: Choose the R8 mapping UUID for the full package
+        # A release build is R8 output, so a crash report carries obfuscated
+        # names and only the mapping can turn them back. The mapping lives on
+        # this runner and nowhere else, so it is uploaded with the release.
+        # The SDK matches a crash to its mapping by a UUID: the app carries it
+        # in its manifest and the upload names it, so both have to be the same
+        # one and the build has to happen after this step.
+        #
+        # The two packages are built from different inputs and so produce
+        # different mappings, even though they share an application id. Each
+        # needs its own UUID, or a crash in one would be read with the other's
+        # mapping.
+        run: node scripts/prepare-android-proguard.mjs --write-uuid --variant iroh
       - name: Test and build signed Android package
         env:
           DSH_ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/dsh-mobile-release.jks
           DSH_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           DSH_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           DSH_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: bash ./gradlew --no-daemon lintDebug testDebugUnitTest assembleRelease -PirohNative=true -PirohNdk="$ANDROID_HOME/ndk/25.2.9519653" -x lintAnalyzeDebugUnitTest -x lintAnalyzeDebugAndroidTest
+        run: bash ./gradlew --no-daemon lintDebug testDebugUnitTest assembleRelease -PirohNative=true -PsentryProguardVariant=iroh -PirohNdk="$ANDROID_HOME/ndk/25.2.9519653" -x lintAnalyzeDebugUnitTest -x lintAnalyzeDebugAndroidTest
         working-directory: apps/mobile/android
       - name: Preserve and verify the full APK before rebuilding compatibility
         run: |
@@ -59,22 +79,238 @@ jobs:
           version="${GITHUB_REF_NAME#android-v}"
           cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "dsh-mobile-android-v${version}-iroh.apk"
           node scripts/build-android-transport.mjs --verify-apk "dsh-mobile-android-v${version}-iroh.apk" --build-tools "$ANDROID_HOME/build-tools/36.0.0"
+          # The compatibility build rewrites the mapping, so this one is kept
+          # under a name of its own before it is overwritten.
+          mkdir -p "$RUNNER_TEMP/dsh-mobile-proguard"
+          cp apps/mobile/android/app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/dsh-mobile-proguard/mapping-iroh.txt"
+      - name: Choose the R8 mapping UUID for the compatibility package
+        run: node scripts/prepare-android-proguard.mjs --write-uuid --variant compat
       - name: Build signed compatibility package
         env:
           DSH_ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/dsh-mobile-release.jks
           DSH_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           DSH_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           DSH_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: bash ./gradlew --no-daemon assembleRelease -PirohNative=false
+        run: bash ./gradlew --no-daemon assembleRelease -PirohNative=false -PsentryProguardVariant=compat
         working-directory: apps/mobile/android
       - name: Preserve and verify the compatibility APK
         run: |
           version="${GITHUB_REF_NAME#android-v}"
           cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk "dsh-mobile-android-v${version}.apk"
           node scripts/build-android-transport.mjs --verify-apk "dsh-mobile-android-v${version}.apk" --variant compatibility --build-tools "$ANDROID_HOME/build-tools/36.0.0"
+          cp apps/mobile/android/app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/dsh-mobile-proguard/mapping-compat.txt"
       - name: Remove signing keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/dsh-mobile-release.jks"
+      - name: Upload the R8 mappings
+        # Bound the time this diagnostic step may spend downloading the CLI: a
+        # hanging download would otherwise hold the job open for its full default
+        # budget (six hours). This is not a warn-only guard: GitHub cancels the
+        # step when a step-level timeout expires and fails the job with it. Ten
+        # minutes is the deliberate trade — ample for one `npx` download, and past
+        # that the runner is better released than occupied — so the warn-only
+        # promise this step makes for its Sentry calls does not extend to the
+        # timeout itself. The APK upload and `github-release` both come after this
+        # step, so a timeout here does cost the release.
+        timeout-minutes: 10
+        # Without this a release crash arrives as `a.b.c` and stays that way:
+        # the mapping that could name the classes exists only here, and it is
+        # gone when the runner is. The upload needs an organization token, not
+        # the DSN the app carries.
+        #
+        # Sentry accepts a read-only token for project lookups but rejects uploads.
+        # Verify the upload itself. The CI token needs org:ci or project:releases.
+        #
+        # @sentry/cli v4 (current: 4.7.0) no longer has a `sentry-cli` binary or
+        # an `upload-proguard` command: `curl -sL https://sentry.io/get-cli/ |
+        # sh` now installs the v4 `sentry` binary, so the old call would fail
+        # with "command not found". The v4 spelling is
+        # `debug-files proguard upload`, and it is reached through the same
+        # `npx --yes @sentry/cli@4.7.0` the other workflows use, so there is
+        # one CLI source and no install script to drift.
+        #
+        # `--uuid` is required here and still supported (single file per call):
+        # the app carries this UUID in its manifest, and the mapping must be
+        # filed under the same one or a crash will not find it. --org/--project
+        # are passed explicitly because a GitHub runner has no SENTRY_DSN,
+        # SENTRY_ORG or SENTRY_PROJECT for v4 to auto-detect from.
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          sentry_warning() {
+            echo "::warning::$1"
+            printf -- "- **Sentry** %s\n" "$1" >> "$GITHUB_STEP_SUMMARY" || true
+          }
+          if [ -z "${SENTRY_AUTH_TOKEN:-}" ]; then
+            # A missing token costs readability, not correctness: the release
+            # itself is fine, its stacks are just obfuscated. Failing here would
+            # block the App from shipping over a diagnostic nicety.
+            sentry_warning "SENTRY_AUTH_TOKEN is unset; R8 mappings were not uploaded, so release stacks will read as obfuscated names"
+            exit 0
+          fi
+          for variant in iroh compat; do
+            mapping="$RUNNER_TEMP/dsh-mobile-proguard/mapping-$variant.txt"
+            [ -f "$mapping" ] || continue
+            # Reading the UUID is a local file read, and under `set -e` an
+            # unguarded `cat` would fail the step. That matters more than it
+            # looks: this step runs before the APKs are uploaded and the job is
+            # `needs:`-ed downstream, so a missing UUID file would block a
+            # signed build that is already finished. Warn and move on instead.
+            uuid_file="apps/mobile/android/sentry-proguard-uuid-$variant.txt"
+            uuid="$(cat "$uuid_file" 2>/dev/null || true)"
+            if [ -z "$uuid" ]; then
+              sentry_warning "no R8 mapping UUID in $uuid_file for $variant; that mapping was not uploaded, so its release stacks will read as obfuscated names"
+              continue
+            fi
+            # A failed upload must not gate the release, so each variant warns
+            # and the loop continues instead of aborting the job.
+            npx --yes @sentry/cli@4.7.0 debug-files proguard upload \
+              --org dsh-mobile \
+              --project dsh-mobile-plugin \
+              --uuid "$uuid" \
+              "$mapping" \
+              || sentry_warning "Sentry R8 mapping upload failed for $variant; the APK is built and unaffected"
+          done
+      - name: Record the Sentry release and deploy
+        # Bound the time this diagnostic step may spend downloading the CLI: a
+        # hanging download would otherwise hold the job open for its full default
+        # budget (six hours). This is not a warn-only guard: GitHub cancels the
+        # step when a step-level timeout expires and fails the job with it. Ten
+        # minutes is the deliberate trade — ample for one `npx` download, and past
+        # that the runner is better released than occupied — so the warn-only
+        # promise below covers the Sentry calls, not this timeout. The APK upload
+        # and `github-release` both come after this step, so a timeout here does
+        # cost the release.
+        timeout-minutes: 10
+        # Diagnostic metadata, not part of shipping: the signed APKs are built
+        # above. A missing token or a failing Sentry call must not stop the App
+        # from shipping, so every failure below warns and exits 0, like the R8
+        # entry above. The CLI is pinned to the version whose subcommands and
+        # flags were checked here, for the reason ci.yml pins every action to a
+        # commit: a floating tag lets an upstream release change what runs
+        # without anything in this repository changing — and once
+        # SENTRY_AUTH_TOKEN exists, that would be handing this token to whatever
+        # is newest in the registry at release time. A failed Sentry call costs
+        # diagnostic detail, never an APK; the step-level timeout above is a
+        # different matter, because GitHub fails the step itself when it fires.
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          sentry_warning() {
+            echo "::warning::$1"
+            printf -- "- **Sentry** %s\n" "$1" >> "$GITHUB_STEP_SUMMARY" || true
+          }
+          if [ -z "${SENTRY_AUTH_TOKEN:-}" ]; then
+            sentry_warning "SENTRY_AUTH_TOKEN is unset; no Sentry release or deploy was recorded for $GITHUB_REF_NAME"
+            exit 0
+          fi
+          # The App's Sentry release is `dsh-mobile-android@<versionName>`. The
+          # check:android-release-tag gate at the top of this job already proves
+          # the tag suffix equals build.gradle.kts versionName, so read it from
+          # the tag instead of re-parsing the Gradle file here.
+          version="${GITHUB_REF_NAME#android-v}"
+          release="dsh-mobile-android@$version"
+          target="dsh-mobile/$release"
+          # `release create` has no local existence check, so a rerun on an
+          # existing release would go straight to the server. Probe first with
+          # a read-only `release view`, and decide from the response body rather
+          # than from the exit status.
+          #
+          # The exit status alone is not a safe signal, and the risk runs in both
+          # directions. Whether `release view` exits non-zero for a release that
+          # does not exist is an expectation from the CLI's source and HTTP
+          # semantics, not a measured result. If it exits 0 with an empty body or
+          # `{}` for a missing release, an exit-status test takes the "already
+          # exists" branch: `finalize` fails with only a warning, `create` never
+          # runs, and the App's version ends up with no Sentry release at all — no
+          # release health, no commit association, no mapping association — while
+          # every step stays green. The other direction (treating an existing
+          # release as absent) costs only a redundant `create` whose failure is
+          # warned, so it is the safe one. Requiring positive evidence — a JSON
+          # object that carries a version — makes both directions safe without
+          # depending on the exit code or on the server's 404 behaviour.
+          #
+          # Parsed with node, which this workflow already depends on; jq is not
+          # guaranteed on the runner. An unparseable or unexpected body is treated
+          # as absent, where the worst case is the warned `create` above.
+          view_json="$(npx --yes @sentry/cli@4.7.0 release view "$target" --json 2>/dev/null || true)"
+          decision="$(printf '%s' "$view_json" | node -e '
+            let raw = "";
+            process.stdin.on("data", (chunk) => { raw += chunk; });
+            process.stdin.on("end", () => {
+              let parsed;
+              try {
+                parsed = JSON.parse(raw);
+              } catch {
+                process.stdout.write("create");
+                return;
+              }
+              const named = parsed !== null && typeof parsed === "object"
+                && ((typeof parsed.version === "string" && parsed.version !== "")
+                  || (typeof parsed.shortVersion === "string" && parsed.shortVersion !== ""));
+              if (!named) {
+                process.stdout.write("create");
+              } else if (parsed.dateReleased) {
+                process.stdout.write("exists");
+              } else {
+                process.stdout.write("finalize");
+              }
+            });
+          ' || echo create)"
+          case "$decision" in
+            exists)
+              # Existing release that already carries a release date. `release
+              # finalize` is a PUT that sets dateReleased and is safe to repeat,
+              # but calling it here could move the recorded date on a rerun, so a
+              # complete release is left alone.
+              echo "Sentry release $release already exists and is finalized."
+              ;;
+            finalize)
+              # Existing release, date still unset: a rerun, or the SDK created
+              # it on first event.
+              npx --yes @sentry/cli@4.7.0 release finalize "$target" \
+                || sentry_warning "Sentry release finalize failed; the release already exists, continuing"
+              ;;
+            *)
+              # A failed `create` must not end this step: `exit 0` here would return
+              # from the whole `run` block, taking the `set-commits` and `deploy`
+              # below with it, so a release that failed to be created would also lose
+              # its commit association — silently, and green.
+              npx --yes @sentry/cli@4.7.0 release create "$target" \
+                --project dsh-mobile-plugin --finalize \
+                || sentry_warning "Sentry release create failed; $GITHUB_REF_NAME is built and unaffected, and the commit association below may report it cannot find the release"
+              ;;
+          esac
+          # Associate the commits in this checkout with the release. Without it
+          # the release's lastCommit stays null, and suspect commits and
+          # regression detection have nothing to compare against.
+          #
+          # --local reads this checkout's git history, which is why the checkout
+          # above asks for fetch-depth: 0: on a shallow clone the command warns
+          # and silently falls back to the one available commit (exit 0), which
+          # looks like success but records almost no history. --auto would need
+          # a repository integration matched against the origin remote, which is
+          # an extra account-side dependency for no benefit here.
+          #
+          # Safe to repeat: the call is a PUT that replaces the release's commit
+          # set, so a rerun sends the same body and cannot duplicate commits.
+          #
+          # --initial-depth: v4 reads only the last 20 commits by default, which
+          # would silently truncate a release that spans more than that. Raising
+          # it keeps the recorded range honest; a range longer than this still
+          # yields a usable lastCommit, just a short commit list.
+          npx --yes @sentry/cli@4.7.0 release set-commits "$target" --local --initial-depth 200 \
+            || sentry_warning "Sentry set-commits failed; the release exists but records no commits"
+          # `release deploy` appends a new deploy on every call, so read the
+          # recorded deploys first and skip when this environment already has
+          # one; otherwise a rerun would stack duplicate deploy records.
+          if npx --yes @sentry/cli@4.7.0 release deploys "$target" --json 2>/dev/null \
+              | grep -Eq '"environment"[[:space:]]*:[[:space:]]*"android"'; then
+            echo "Sentry deploy for environment 'android' already recorded."
+          else
+            npx --yes @sentry/cli@4.7.0 release deploy "$target" android \
+              || sentry_warning "Sentry deploy recording failed; $GITHUB_REF_NAME is built and unaffected"
+          fi
       - name: Record Android runtime dependencies
         run: |
           bash ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath -PirohNative=true > "$GITHUB_WORKSPACE/dsh-mobile-android-v${GITHUB_REF_NAME#android-v}-iroh-dependencies.txt"
@@ -143,3 +379,90 @@ jobs:
       - name: Record descriptor promotion step
         run: |
           echo 'After downloading and verifying the published APK, copy dsh-mobile-android-release.json to apps/mobile/release.json in a separate reviewed commit. This workflow does not change the public App pointer.' >> "$GITHUB_STEP_SUMMARY"
+
+  atomgit-release:
+    name: Publish to AtomGit
+    needs: github-release
+    runs-on: ubuntu-latest
+    # The GitHub release stays authoritative; a broken mirror must not hide it.
+    continue-on-error: true
+    steps:
+      - name: Check the mirror token
+        id: gate
+        env:
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+        run: |
+          if [ -z "${ATOMGIT_TOKEN}" ]; then
+            echo "ATOMGIT_TOKEN is not configured; skipping the AtomGit release." >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.gate.outputs.run == 'true'
+        with:
+          name: android-package
+          path: release-assets
+      - name: Create the AtomGit release and attach the packages
+        if: steps.gate.outputs.run == 'true'
+        env:
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          api="https://api.atomgit.com/api/v5/repos/saya-ch/dsh-mobile"
+          notes="Android ${TAG#android-v}. Choose the full -iroh.apk for experimental iroh transport on arm64-v8a / x86_64, or the compatibility .apk for existing HTTPS channels (including 32-bit devices). Both use the same package and established signer; existing pairing data is retained. Install only one variant. Plugin and App versions are independent."
+
+          exists=$(curl -sS -o /dev/null -w '%{http_code}' -H "PRIVATE-TOKEN: ${ATOMGIT_TOKEN}" "${api}/releases/${TAG}")
+          if [ "${exists}" = "200" ]; then
+            echo "AtomGit already has a release for ${TAG}; refusing to replace published assets." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # The tag arrives through the mirror workflow, which runs on the same
+          # tag push and may still be cloning, so wait for it before publishing.
+          for attempt in $(seq 1 30); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -H "PRIVATE-TOKEN: ${ATOMGIT_TOKEN}" "${api}/tags/${TAG}")
+            [ "${code}" = "200" ] && break
+            echo "tag ${TAG} not on AtomGit yet (HTTP ${code}); waiting (${attempt}/30)"
+            sleep 20
+          done
+          if [ "${code}" != "200" ]; then
+            echo "::error::tag ${TAG} never appeared on AtomGit; skipping the mirror release."
+            exit 1
+          fi
+
+          payload=$(jq -n --arg tag "${TAG}" --arg name "Android ${TAG#android-v}" --arg body "${notes}" \
+            '{tag_name:$tag, name:$name, body:$body, prerelease:false}')
+          status=$(curl -sS -o /tmp/create.json -w '%{http_code}' -X POST \
+            "${api}/releases?access_token=${ATOMGIT_TOKEN}" \
+            -H 'Content-Type: application/json' -d "${payload}")
+          if [ "${status}" != "200" ]; then
+            cat /tmp/create.json >&2
+            echo "::error::AtomGit release creation failed (HTTP ${status})."
+            exit 1
+          fi
+
+          for file in release-assets/*; do
+            name=$(basename "${file}")
+            upload=$(curl -sS -G -H "PRIVATE-TOKEN: ${ATOMGIT_TOKEN}" \
+              --data-urlencode "file_name=${name}" \
+              "${api}/releases/${TAG}/upload_url")
+            url=$(printf '%s' "${upload}" | jq -r '.url // empty')
+            if [ -z "${url}" ]; then
+              printf '%s\n' "${upload}" >&2
+              echo "::error::no upload URL for ${name}"
+              exit 1
+            fi
+            headers=()
+            while IFS=$'\t' read -r key value; do
+              headers+=(-H "${key}: ${value}")
+            done < <(printf '%s' "${upload}" | jq -r '.headers | to_entries[] | "\(.key)\t\(.value)"')
+            code=$(curl -sS -o /tmp/put.txt -w '%{http_code}' -X PUT "${headers[@]}" --upload-file "${file}" "${url}")
+            echo "${name}: HTTP ${code}"
+            case "${code}" in
+              200|201|204) ;;
+              *) cat /tmp/put.txt >&2; echo "::error::upload of ${name} failed (HTTP ${code})."; exit 1 ;;
+            esac
+          done
+          echo "Published ${TAG} to AtomGit with $(ls -1 release-assets | wc -l) assets." >> "$GITHUB_STEP_SUMMARY"

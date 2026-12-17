@@ -1,7 +1,8 @@
-import type { Context } from '@deepseek-ai/cordis'
 import { parseJsonText } from './json-file.js'
+import type { Context } from '@deepseek-ai/cordis'
 import { renderIrohPairingQr } from './iroh-pairing.js'
 import { assertManagedParents } from './managed-files.js'
+import { privateFileProtection } from './private-file.js'
 import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm/message'
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -22,6 +23,7 @@ import { X509Certificate } from 'node:crypto'
 import { copyFile, lstat, readFile, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isIP } from 'node:net'
 import { parseControlFile, parseGatewayConfig, type PluginConfig, type ResolvedGatewayConfig } from './config.js'
 import { ADMIN_HOSTS_GLOBAL } from './local-admin-host.js'
 import { collectConnectionDiagnostics, hasCompetingRemoteChannelBoot } from './diagnostics.js'
@@ -59,6 +61,7 @@ import { ensureIrohTls, irohGatewayConfig, irohTlsPaths } from './iroh-tls.js'
 import { CpolarController } from './cpolar.js'
 import { CpolarComponentManager, type CpolarComponentStatus } from './cpolar-component.js'
 import { CloudflaredComponentManager, type CloudflaredComponentStatus } from './cloudflared-component.js'
+import { ComponentInstallTracker } from './component-progress.js'
 import { CloudflaredController } from './cloudflared.js'
 import {
   CloudflaredTunnelStore,
@@ -117,13 +120,18 @@ import {
   materializeManagedSetup,
   refreshManagedUpstreamOrigin,
   parseAdditionalTrustedNetworks,
+  parseLoopbackTunnel,
+  parseLoopbackTunnelPort,
   parseManagedSetup,
+  readManagedSetupForStart,
+  saveManagedLoopbackTunnel,
   saveManagedTrustedNetworks,
   preferredLanInterfaceNames,
   selectLanNetwork,
   type ManagedSetup,
 } from './managed-setup.js'
 import { prepareManagedLanSetup, type ManagedLanSetupResult } from './lan-setup.js'
+import { initializeSentry, installSentryErrorReporting } from './sentry.js'
 
 /** Stable Cordis plugin name. */
 export const name = 'dsh-mobile'
@@ -133,6 +141,38 @@ export const inject = ['webServer', 'commands', 'connection']
 
 const pushHostServices = ['userQuestions', 'approval', 'sessionProjections', 'sessionQuery', 'agents'] as const
 const unavailablePushPreferences = Object.freeze({ question: true, plan: true, approval: true, response: true, goal: true, failure: true })
+
+/**
+ * The text a component failure is logged with: its stack, preceded by its cause when it
+ * has one.
+ *
+ * The cause goes on a line of its own rather than being appended to the stack. Appended
+ * (`…:770:7); cause: read ECONNRESET`) it steals the `:line:column` that ends the last
+ * frame's location, so that frame stops naming a module position and the attribution
+ * falls through to the frame below it. On a
+ * single-frame stack nothing is left to attribute, so the report reads `unknown` while
+ * the cause text pollutes the value and the file name and line number; on a multi-frame
+ * stack the intact inner frames still decide, so the tag does not move. Newline-separated,
+ * the stack stays intact and the cause is still the first thing a reader sees.
+ *
+ * Only the direct cause is read; a cause of the cause stays inside its own text and is
+ * not unfolded here.
+ *
+ * The cause message is sanitised to a single line before it is prepended: line breaks
+ * become spaces, the result is trimmed, overlong text is cut to 300 characters with an
+ * ellipsis, and a cause that sanitises to nothing adds no line at all. That keeps a
+ * hostile or empty cause from reshaping the stack below it or splitting the grouping
+ * key the value feeds.
+ */
+export function failureText(error: unknown): string {
+  const text = error instanceof Error ? error.stack ?? error.message : String(error)
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : undefined
+  if (cause === undefined) return text
+  const firstLine = cause.message.replace(/[\r\n]+/gu, ' ').trim()
+  if (firstLine === '') return text
+  const causeLine = firstLine.length > 300 ? `${firstLine.slice(0, 299)}…` : firstLine
+  return `cause: ${causeLine}\n${text}`
+}
 
 function unavailablePushConfig(installationId: string): PushConfig {
   return {
@@ -167,6 +207,12 @@ interface WebServerLike {
   getOrigin?: () => string
 }
 
+/** The public Peer fields management needs from newer WebServer route admission. */
+interface AdminPeer {
+  readonly principal: { readonly kind: string }
+  readonly signal: AbortSignal
+}
+
 /** Older collectors ignore the optional Peer; newer collectors receive the public admission result. */
 interface DiagnosticIndexCollector {
   collectIndexInjections?: (peer?: object) => readonly { readonly kind: string; readonly text?: string }[]
@@ -175,27 +221,53 @@ interface DiagnosticIndexCollector {
 /**
  * Resolve the DSH launch-token URL the gateway exchanges for its upstream cookie.
  *
- * A layer that disables DSH browser authentication — dsh-lan-access with
- * `noAuth: true` replaces `authenticatedUrl` with one returning the bare origin
- * — produces a URL with no query string, so it cannot carry a launch token. That
- * is a legitimate "this upstream needs no browser auth" signal: report no URL and
- * the gateway proxies without a cookie instead of failing every route with
- * `upstream_unavailable`. A token-bearing URL keeps the existing exchange, and a
- * connection service that is absent or returns a malformed URL keeps failing
- * closed. Only parsing is guarded: a connection service that throws still fails
- * plugin activation loudly rather than silently proxying without authentication.
+ * Hosts that expose `connection.authenticatedUrl` keep their contract. A layer that
+ * disables DSH browser authentication — dsh-lan-access with `noAuth: true` replaces
+ * `authenticatedUrl` with one returning the bare origin — produces a URL with no
+ * query string, so it cannot carry a launch token. That is a legitimate "this
+ * upstream needs no browser auth" signal: report no URL and the gateway proxies
+ * without a cookie instead of failing every route with `upstream_unavailable`. A
+ * token-bearing URL keeps the existing exchange, a connection service that is
+ * absent or returns a malformed URL keeps failing closed, and only parsing is
+ * guarded, so a connection service that throws still fails plugin activation
+ * loudly rather than silently proxying without authentication.
+ *
+ * Hosts without that method publish the URL through the public
+ * `webserver/entry-url` event. There no URL is not a no-auth signal: the gateway
+ * resolves this function only when it needs a new cookie and otherwise answers the
+ * sanitized `upstream_unavailable` without contacting the upstream.
  */
 export function upstreamAuthenticatedUrl(ctx: Context, upstreamOrigin: URL): string | undefined {
-  const connection = (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
-  const authenticatedUrl = typeof connection?.authenticatedUrl === 'function'
-    ? connection.authenticatedUrl(upstreamOrigin.origin)
-    : announceAuthenticatedUrl(ctx, upstreamOrigin)
-  if (authenticatedUrl === undefined) return undefined
-  try {
-    return new URL(authenticatedUrl).search === '' ? undefined : authenticatedUrl
-  } catch {
-    return undefined
+  // Reflection rather than the proxy, for the same reason as the diagnostics route: reading a service the
+  // proxy considers uninjected throws, and this is called while the gateway is resolving a cookie. The
+  // property fallback keeps a host that passes a partial context working.
+  const connection = ctx.reflect === undefined
+    ? (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
+    : ctx.reflect.get('connection') as BrowserAuthenticatedConnection | undefined
+  if (typeof connection?.authenticatedUrl === 'function') {
+    const authenticatedUrl = connection.authenticatedUrl(upstreamOrigin.origin)
+    try {
+      return new URL(authenticatedUrl).search === '' ? undefined : authenticatedUrl
+    } catch {
+      return undefined
+    }
   }
+
+  // The Token provider contributes its current launch URL through this scoped
+  // public event. Collect for the actual upstream origin, not WebApp's public URL.
+  const entries: { readonly url?: unknown }[] = []
+  const { webServer } = ctx
+  if (webServer === undefined || typeof ctx.emit !== 'function') return undefined
+  const emit = ctx.emit as unknown as (server: typeof webServer, event: string, baseUrl: string, contributions: typeof entries) => void
+  emit.call(ctx, webServer, 'webserver/entry-url', upstreamOrigin.origin, entries)
+  for (const entry of entries) {
+    if (typeof entry?.url !== 'string') continue
+    const url = URL.parse(entry.url)
+    if (url !== null && url.origin === upstreamOrigin.origin && url.pathname === '/'
+      && url.username === '' && url.password === '' && url.hash === ''
+      && (url.searchParams.get('token')?.length ?? 0) > 0) return entry.url
+  }
+  return undefined
 }
 
 /**
@@ -251,7 +323,7 @@ function mapAdminError(error: unknown): HttpError {
   if (error instanceof Error && error.message === 'remote_provider_changed') return new HttpError(409, 'remote_provider_changed')
   const code = (error as NodeJS.ErrnoException).code
   if (error instanceof Error && error.message.includes('spawn UNKNOWN')) {
-    return new HttpError(409, 'frp_component_launch_failed')
+    return new HttpError(409, 'component_launch_failed')
   }
   if (code === 'EADDRNOTAVAIL') return new HttpError(409, 'network_address_changed')
   if (code === 'EADDRINUSE') return new HttpError(409, 'listen_port_in_use')
@@ -290,6 +362,9 @@ function mapAdminError(error: unknown): HttpError {
   if (error instanceof Error && error.message.startsWith('iroh_')) {
     return new HttpError(409, error.message)
   }
+  if (error instanceof Error && error.message.startsWith('caddy_')) {
+    return new HttpError(409, error.message)
+  }
   if (error instanceof Error && [
     'origin_settings_invalid', 'origin_public_origin_invalid', 'origin_listen_host_invalid',
     'origin_listen_port_invalid', 'origin_listen_port_reserved', 'origin_allowed_cidrs_invalid',
@@ -300,7 +375,9 @@ function mapAdminError(error: unknown): HttpError {
   if (error instanceof Error && error.message.startsWith('vps_')) {
     return new HttpError(409, error.message)
   }
-  if (error instanceof Error && error.message === 'plugin_update_failed') {
+  // The code may carry a reason after it (`plugin_update_failed: <detail>`), so
+  // match the code itself rather than an exact line.
+  if (error instanceof Error && (error.message === 'plugin_update_failed' || error.message.startsWith('plugin_update_failed:'))) {
     return new HttpError(500, error.message)
   }
   if (error instanceof Error && error.message.startsWith('plugin_update_')) {
@@ -380,34 +457,43 @@ async function loadSetup(config: PluginConfig): Promise<LoadedSetup> {
   }
 }
 
-/**
- * The origin this gateway proxies: DSH's own listener, on the address it bound.
- *
- * Preferring the bound interface over a fixed loopback origin removes the need
- * for a port relay whenever `dsh web` listens on a concrete local address. A
- * host that is unavailable keeps the loopback default, which is also what a
- * loopback listener resolves to.
- */
-function localUpstreamOrigin(webServer: { readonly host?: string; readonly port?: number }): string {
-  const port = typeof webServer.port === 'number' ? webServer.port : 3080
-  const host = webServer.host === undefined || webServer.host === '' ? '127.0.0.1' : webServer.host
-  const authority = host.includes(':') ? `[${host}]` : host
-  return `http://${authority}:${String(port)}`
+/** Resolve only this WebServer's listener, retaining the older port-only contract. */
+export function resolveWebServerUpstreamOrigin(webServer: { readonly port: number; getOrigin?: () => string }): string {
+  const getOrigin = webServer.getOrigin
+  if (getOrigin !== undefined && typeof getOrigin !== 'function') {
+    throw new Error('DSH WebServer getOrigin must be a function when present')
+  }
+  const source = getOrigin === undefined
+    ? `http://127.0.0.1:${String(webServer.port)}`
+    : getOrigin.call(webServer)
+  const url = typeof source === 'string' ? URL.parse(source) : null
+  if (url === null || url.protocol !== 'http:' || url.port === ''
+    || isIP(url.hostname.replace(/^\[|\]$/gu, '')) === 0
+    || url.username !== '' || url.password !== '' || url.pathname !== '/'
+    || url.search !== '' || url.hash !== '') {
+    throw new Error('DSH Mobile requires an HTTP WebServer origin with an explicit port and no path or credentials')
+  }
+  // A wildcard listener accepts loopback; a concrete interface must keep its
+  // actual address so the cookie audience and every forwarded request agree.
+  if (url.hostname === '0.0.0.0') url.hostname = '127.0.0.1'
+  if (url.hostname === '[::]') url.hostname = '[::1]'
+  return url.origin
 }
 
-function loopbackTemplate(loaded: LoadedSetup, upstreamOrigin: string): ResolvedGatewayConfig {
+function loopbackTemplate(loaded: LoadedSetup, activeUpstreamOrigin: string, followsWebServer: boolean): ResolvedGatewayConfig {
   const base = withoutSetupKeys(loaded.config)
   return parseGatewayConfig({
     ...base,
-    ...(loaded.kind === 'managed'
-      ? { upstreamOrigin }
-      : { upstreamOrigin: loaded.config.upstreamOrigin ?? upstreamOrigin }),
+    ...(loaded.kind === 'managed' || followsWebServer
+      ? { upstreamOrigin: activeUpstreamOrigin }
+      : { upstreamOrigin: loaded.config.upstreamOrigin ?? activeUpstreamOrigin }),
+
     listenHost: '127.0.0.1',
     listenPort: 0,
     publicAuthorities: ['127.0.0.1'],
     allowedCidrs: ['127.0.0.0/8'],
     tls: { mode: 'disabled' },
-  })
+  }, activeUpstreamOrigin)
 }
 
 async function stableInstanceId(loaded: LoadedSetup, template: ResolvedGatewayConfig): Promise<string> {
@@ -613,42 +699,71 @@ export function locateIrohCompanionRoots(importMetaUrl: string, environment: Nod
   return Object.freeze([join(dirname(ownPackageRoot), 'dsh-mobile-iroh')])
 }
 
-/** Mount the resident control route and its optional authenticated LAN gateway. */
+/**
+ * Report a remote channel's start failure into the plugin log.
+ *
+ * The panel keeps the controller's short status code, so the reason a channel could
+ * not start is only useful in `dsh-mobile.log`, and the connection diagnostic for
+ * that code points an operator there. This is exported so a test can prove the wiring
+ * exists: the controllers are built inside `activate`, and this environment has no
+ * channel component to make one fail on demand.
+ */
+export function remoteChannelDiagnostic(
+  logger: { warn(form: string, ...args: unknown[]): void },
+): (message: string) => void {
+  return message => { logger.warn('%s', message) }
+}
+
+/**
+ * Activate Mobile access.
+ *
+ * A failure needs no capture call of its own: Cordis logs a throwing plugin
+ * callback through the logger named after the plugin, and that logger is
+ * `dsh-mobile`, which `installSentryErrorReporting` already reports from.
+ * Adding a second capture here would put every activation failure in the
+ * project twice.
+ */
 export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
+  await activate(ctx, config)
+}
+
+async function activate(ctx: Context, config: PluginConfig): Promise<void> {
   const dshVersion = installedDshVersion()
   const loaded = await loadSetup(config)
   /** Rebind overrides the managed setup at runtime; the file on disk is the source of truth on restart. */
   let managedSetupOverride: ManagedSetup | undefined
   let lanRebindRecoveryRequired = false
   const mobileAccess: MobileAccessService = createMobileAccessService(ctx)
-  const baseTemplate = loopbackTemplate(loaded, localUpstreamOrigin(ctx.webServer))
-  // `webserver/entry-url` listeners activate concurrently with this plugin, so announcing during
-  // activation can observe none of them. Both the gateway and the admin gate resolve lazily.
-  const upstreamLoginUrl = (): string | undefined => upstreamAuthenticatedUrl(ctx, baseTemplate.upstreamOrigin)
-  const supportsRemoteAdminAuthentication = (): boolean => {
-    const announced = upstreamLoginUrl()
-    if (announced === undefined) return false
-    let adminLogin: URL
-    try {
-      adminLogin = new URL(announced)
-    } catch {
-      return false
-    }
-    return adminLogin.origin === baseTemplate.upstreamOrigin.origin && adminLogin.pathname === '/'
-      && adminLogin.username === '' && adminLogin.password === '' && adminLogin.hash === ''
-      && (adminLogin.searchParams.get('token')?.length ?? 0) > 0
-  }
+  const activeUpstreamOrigin = resolveWebServerUpstreamOrigin(ctx.webServer)
+  const baseTemplate = loopbackTemplate(loaded, activeUpstreamOrigin,
+    typeof (ctx.webServer as { getOrigin?: unknown }).getOrigin === 'function')
+  const { connection } = ctx as unknown as { readonly connection?: BrowserAuthenticatedConnection }
+  const resolveUpstreamLogin = (): string | undefined => upstreamAuthenticatedUrl(ctx, baseTemplate.upstreamOrigin)
+  // The modern provider can mount after Mobile. Do not snapshot a missing URL
+  // during activation; resolve it when this gateway actually needs a new cookie.
+  const upstreamLoginUrl = typeof connection?.authenticatedUrl === 'function' ? resolveUpstreamLogin() : resolveUpstreamLogin
+  const adminLogin = typeof upstreamLoginUrl === 'string' ? new URL(upstreamLoginUrl) : undefined
+  const supportsRemoteAdminAuthentication = adminLogin !== undefined
+    && adminLogin.origin === baseTemplate.upstreamOrigin.origin && adminLogin.pathname === '/'
+    && adminLogin.username === '' && adminLogin.password === '' && adminLogin.hash === ''
+    && (adminLogin.searchParams.get('token')?.length ?? 0) > 0
   const instanceId = await stableInstanceId(loaded, baseTemplate)
   const stateDirectory = dirname(baseTemplate.stateFile)
   const logFile = await installMobileFileLogger(ctx, stateDirectory)
   const logger = ctx.logger('dsh-mobile')
   logger.info('logging initialized file=%s', logFile)
-  if (loaded.kind === 'managed' && typeof ctx.webServer.port === 'number') {
-    // Keep the compatibility snapshot in step with the upstream the gateway
-    // actually follows; the value itself never selects it.
+  // Started here rather than at module load so an unimportable SDK cannot stop
+  // the plugin from activating. Awaited so an activation failure that follows is
+  // still reported.
+  await initializeSentry(dshVersion)
+  installSentryErrorReporting(ctx)
+  if (loaded.kind === 'managed') {
+    // Keep the compatibility snapshot in step with the listener the gateway
+    // actually follows; the value itself never selects the upstream.
     try {
-      if (await refreshManagedUpstreamOrigin(loaded.setupFile, loaded.setup, baseTemplate.upstreamOrigin.origin)) {
-        logger.info('dsh-mobile: refreshed the managed setup upstream snapshot to the active DSH port')
+      if (await refreshManagedUpstreamOrigin(loaded.setupFile, loaded.setup, activeUpstreamOrigin)) {
+        logger.info('dsh-mobile: refreshed the managed setup upstream snapshot to the active DSH origin')
+
       }
     } catch (error) {
       logger.warn('dsh-mobile: could not refresh the managed setup upstream snapshot: %s', error instanceof Error ? error.message : String(error))
@@ -815,7 +930,8 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
         logger.info('declarative push unavailable: this DSH Host lacks the required public notification services')
         return
       }
-      pushRegistry = new PushRegistry(new JsonPushStore(join(stateDirectory, 'mobile-push', 'push-state.json')), createVapidKeys)
+      // Retired Chrome subscriptions live in a sidecar beside the snapshot, which keeps its version-1 shape.
+      pushRegistry = new PushRegistry(new JsonPushStore(join(stateDirectory, 'mobile-push', 'push-state.json'), join(stateDirectory, 'mobile-push', 'push-state.retired.json')), createVapidKeys)
       await pushRegistry.initialize()
       if (!isActive()) return
       pushDelivery = new PushDelivery({ host: pushHost, registry: pushRegistry, sender: new PushSender() })
@@ -874,10 +990,23 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   const remoteProviderStore = new JsonRemoteProviderStore(
     join(remoteDirectory, 'provider.json'),
     configuredRemoteProvider(process.env),
+    logger,
   )
   const initialRemoteProvider = (await remoteProviderStore.load()).provider
   const cpolarComponent = new CpolarComponentManager({ stateDirectory })
   await cpolarComponent.initialize()
+  // An install runs for minutes behind a single request, so what it is doing has
+  // to be readable from a second one. Keyed by the component names the page uses.
+  const componentInstallProgress = new Map<string, ComponentInstallTracker>(
+    ['cpolar', 'cloudflared', 'frp', 'iroh'].map(name => [name, new ComponentInstallTracker()]),
+  )
+  const installTracker = (name: string): ComponentInstallTracker => {
+    const existing = componentInstallProgress.get(name)
+    if (existing !== undefined) return existing
+    const created = new ComponentInstallTracker()
+    componentInstallProgress.set(name, created)
+    return created
+  }
   const cloudflaredComponent = new CloudflaredComponentManager({ stateDirectory })
   await cloudflaredComponent.initialize()
   const frpComponent = new FrpComponentManager({ stateDirectory })
@@ -942,6 +1071,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   let lanGateway: MobileAccessGateway | undefined
   let preparedLanSetup: ManagedLanSetupResult | undefined
   let trustedNetworksRestartRequired = false
+  let loopbackTunnelRestartRequired = false
   let lanConfigurationWork: Promise<void> = Promise.resolve()
   let adminClosing = false
   const mutateLan = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -957,10 +1087,10 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     const resolved = withInstallationIdentity(parseGatewayConfig({
       ...candidateConfig,
       upstreamOrigin: template.upstreamOrigin.origin,
-    }), frpIdentity, candidateConfig.instanceId !== undefined)
+    }, activeUpstreamOrigin), frpIdentity, candidateConfig.instanceId !== undefined)
     const candidate = new MobileAccessGateway(
       resolved,
-      new JsonDeviceStore(resolved.stateFile, resolved.maxDevices),
+      new JsonDeviceStore(resolved.stateFile, resolved.maxDevices, logger),
       mobileAccess,
       upstreamLoginUrl,
       webSocketPaths,
@@ -989,14 +1119,25 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     if (loaded.kind === 'unconfigured') throw new Error(preparedLanSetup === undefined ? 'lan_setup_required' : 'lan_setup_restart_required')
     if (loaded.kind === 'fixed') return startGateway(loaded.config)
     const following = new FollowingMobileAccessRuntime(async () => {
-      const setup = managedSetupOverride ?? loaded.setup
+      const { setup, fresh } = await readManagedSetupForStart(loaded.setupFile, managedSetupOverride ?? loaded.setup)
       const network = selectLanNetwork(undefined, setup.networkInterface)
       return {
         key: `${network.name}\0${network.address}\0${network.cidr}`,
-        start: async () => startGateway({
-          ...loaded.config,
-          ...await materializeManagedSetup(setup),
-        }),
+        start: async () => {
+          const runtime = await startGateway({
+            ...loaded.config,
+            ...await materializeManagedSetup(setup),
+          })
+          // This start re-issued the certificate and rebuilt the accepted authorities from
+          // the setup it just read, so no saved switch is still waiting to be applied.
+          // Only a start that really read the saved file has applied the pending switch.
+          // Falling back to an older snapshot must leave the prompt in place.
+          if (fresh) {
+            trustedNetworksRestartRequired = false
+            loopbackTunnelRestartRequired = false
+          }
+          return runtime
+        },
       }
     }, (error) => {
       process.emitWarning(`DSH Mobile could not follow the current LAN address: ${error instanceof Error ? error.message : String(error)}`, {
@@ -1021,7 +1162,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     return following
   }
   const lanControlFile = parseControlFile(config.controlFile)
-  const lanControlStore = new JsonMobileAccessControlStore(lanControlFile, config.initiallyEnabled)
+  const lanControlStore = new JsonMobileAccessControlStore(lanControlFile, config.initiallyEnabled, logger)
   if (loaded.kind === 'unconfigured' && (await lanControlStore.load()).enabled) {
     await lanControlStore.save({ version: 1, enabled: false })
   }
@@ -1049,7 +1190,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
       )
       const candidate = new MobileAccessGateway(
         resolved,
-        new JsonDeviceStore(resolved.stateFile, resolved.maxDevices),
+        new JsonDeviceStore(resolved.stateFile, resolved.maxDevices, logger),
         mobileAccess,
         upstreamLoginUrl,
         webSocketPaths,
@@ -1081,7 +1222,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     const resolved = irohGatewayConfig(template, endpointId, remoteDeviceFile, tls)
     const candidate = new MobileAccessGateway(
       resolved,
-      new JsonDeviceStore(resolved.stateFile, resolved.maxDevices),
+      new JsonDeviceStore(resolved.stateFile, resolved.maxDevices, logger),
       mobileAccess,
       upstreamLoginUrl,
       webSocketPaths,
@@ -1112,7 +1253,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     const resolved = frpIngressGatewayConfig(template, settings, remoteDeviceFile, ingress)
     const candidate = new MobileAccessGateway(
       resolved,
-      new JsonDeviceStore(resolved.stateFile, resolved.maxDevices),
+      new JsonDeviceStore(resolved.stateFile, resolved.maxDevices, logger),
       mobileAccess,
       upstreamLoginUrl,
       webSocketPaths,
@@ -1135,7 +1276,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   const createOriginGateway = async (settings: OriginSettings): Promise<MobileAccessGateway> => {
     const resolved = originGatewayConfig(template, settings, remoteDeviceFile, remoteInstanceId, settings.listenPort, instanceId)
     const candidate = new MobileAccessGateway(
-      resolved, new JsonDeviceStore(resolved.stateFile, resolved.maxDevices), mobileAccess,
+      resolved, new JsonDeviceStore(resolved.stateFile, resolved.maxDevices, logger), mobileAccess,
       upstreamLoginUrl, webSocketPaths, blockedUpgradePaths, undefined, clientModulePreferences,
       entry => { logger.warn('auth failure %s', JSON.stringify(entry)) },
       entry => { logger.warn('http failure %s', JSON.stringify(entry)) },
@@ -1150,12 +1291,12 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     }
     return candidate
   }
-  const tailscaleStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'control.json'), false)
-  const cpolarStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'cpolar', 'control.json'), false)
-  const cloudflaredStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'cloudflared', 'control.json'), false)
-  const frpStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'frp', 'control.json'), false)
-  const originStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'origin', 'control.json'), false)
-  const irohStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'iroh', 'control.json'), false)
+  const tailscaleStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'control.json'), false, logger)
+  const cpolarStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'cpolar', 'control.json'), false, logger)
+  const cloudflaredStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'cloudflared', 'control.json'), false, logger)
+  const frpStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'frp', 'control.json'), false, logger)
+  const originStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'origin', 'control.json'), false, logger)
+  const irohStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'iroh', 'control.json'), false, logger)
   const caddyController = new CaddyController({
     store: createVolatileRemoteControlStore(),
     component: caddyComponent,
@@ -1215,12 +1356,14 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
       ...(config.cpolarSubdomain === undefined ? {} : { subdomain: config.cpolarSubdomain }),
       ...(config.cpolarRegion === undefined ? {} : { region: config.cpolarRegion }),
       createGateway: createRemoteGateway,
+      onDiagnostic: remoteChannelDiagnostic(logger),
     }),
     cloudflared: new CloudflaredController({
       store: cloudflaredStore,
       executable: cloudflaredComponent.executable,
       tunnel: cloudflaredTunnel,
       createGateway: createRemoteGateway,
+      onDiagnostic: remoteChannelDiagnostic(logger),
     }),
     frp: new FrpController({
       store: frpStore,
@@ -1314,9 +1457,37 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
       windowsFirewall: process.platform === 'win32',
     }
   }
-  const diagnosticsPayload = async (request: IncomingMessage): Promise<Record<string, unknown>> => {
-    const connection = (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
-    const admission = connection?.admit?.(request)
+  const loopbackTunnelPayload = async (): Promise<Record<string, unknown>> => {
+    if (loaded.kind !== 'managed') return { supported: false }
+    const saved = parseManagedSetup(parseJsonText(await readFile(loaded.setupFile, 'utf8')))
+    return {
+      supported: true,
+      enabled: saved.loopbackTunnel === true,
+      listenPort: saved.listenPort,
+      // The port the visitor is bound to; equal to listenPort unless the administrator
+      // deliberately pointed the tunnel somewhere else.
+      tunnelPort: saved.loopbackTunnelPort ?? saved.listenPort,
+      // The leaf SAN and the accepted authorities are fixed at listener start, so a
+      // change needs the restart that re-issues the certificate.
+      restartRequired: loopbackTunnelRestartRequired,
+    }
+  }
+  const diagnosticsPayload = async (request: IncomingMessage, owner?: AdminPeer): Promise<Record<string, unknown>> => {
+    // Read through the reflection layer rather than the context proxy. The proxy throws
+    // `cannot get property "connection" without inject` when the service is not available — which happens
+    // while the fiber is between states, and this runs as a route callback rather than during activation.
+    // `reflect.get` returns undefined in that case instead, and the diagnostics still describe everything
+    // else that can be measured.
+    // `ctx.reflect` is present on a real Cordis context, but the gateway's read falls back to the property when
+    // it is not, so the two reads stay symmetrical: a host that passes a partial context must not have the
+    // diagnostics route fail where the cookie path would not.
+    const connection = ctx.reflect === undefined
+      ? (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
+      : ctx.reflect.get('connection') as BrowserAuthenticatedConnection | undefined
+    // In the peer-aware WebServer the route already checked this request's
+    // active owner. Use that same Peer for index collection; admission isn't
+    // repeatable on 0.3.0-rc.1. Older hosts still need the original lookup.
+    const admission = owner === undefined ? connection?.admit?.(request) : { peer: owner }
     if (admission !== undefined && 'rejection' in admission) throw new HttpError(admission.rejection, 'authentication_failed')
     const indexCollector: DiagnosticIndexCollector = ctx.webServer
     let indexInjections: readonly { readonly kind: string; readonly text?: string }[] = []
@@ -1381,21 +1552,16 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     }, pinnedFrpProbe === undefined ? {} : { remote: pinnedFrpProbe }) as unknown as Record<string, unknown>
   }
 
-  const authenticateDesktopAdmin = (request: IncomingMessage): boolean => {
-    const connection = (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
-    // DSH 0.2.3 replaced requestRejection with admit, which reports admission as
-    // either a Peer or a rejection status. Both describe the same credential check.
-    if (typeof connection?.admit === 'function') {
-      return !('rejection' in connection.admit(request))
-    }
-    return typeof connection?.requestRejection === 'function'
-      && connection.requestRejection(request) === undefined
-  }
+  const legacyAdminAdmission = typeof connection?.requestRejection === 'function'
+  const adminRoute: WebRoute & { readonly auth: 'required' } = {
 
-  const adminRoute: WebRoute = {
     kind: 'prefix',
     path: LOCAL_ADMIN_PREFIX,
-    handler: async (request, response) => {
+    auth: 'required',
+    handler: async (request, response, peer?: AdminPeer) => {
+      const authenticateDesktopAdmin = (): boolean => legacyAdminAdmission
+        ? typeof connection?.requestRejection === 'function' && connection.requestRejection(request) === undefined
+        : peer?.principal.kind === 'owner' && peer.signal.aborted === false
       try {
         const target = parseRequestTarget(request.url)
         // The destructive notification-key reset keeps its original loopback-only
@@ -1403,9 +1569,10 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
         // administration continues to cover every other management route.
         const pushReset = target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/push/reset`
         assertLocalAdminTrust(request, request.method === 'POST', () => (
-          (isLoopbackAddress(request.socket.remoteAddress ?? '') || supportsRemoteAdminAuthentication())
-          && authenticateDesktopAdmin(request)
+          (!legacyAdminAdmission || isLoopbackAddress(request.socket.remoteAddress ?? '') || supportsRemoteAdminAuthentication)
+          && authenticateDesktopAdmin()
         ), pushReset ? [] : baseTemplate.adminAllowedCidrs, pushReset ? [] : baseTemplate.adminAllowedHosts)
+        if (!legacyAdminAdmission && !authenticateDesktopAdmin()) throw new HttpError(401, 'admin_authentication_required')
         if (adminClosing) throw new HttpError(503, 'unavailable')
         if (target.search !== '') throw new HttpError(400, 'bad_request')
         if (pushReset) {
@@ -1479,8 +1646,38 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           sendJson(response, 200, await trustedNetworksPayload(), false)
           return
         }
+        if (target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/lan/loopback-tunnel`) {
+          if (request.method === 'GET') {
+            sendJson(response, 200, await loopbackTunnelPayload(), false)
+            return
+          }
+          if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
+          if (loaded.kind !== 'managed') throw new HttpError(409, 'lan_loopback_tunnel_unavailable')
+          const body = await readJsonObject(request, 4096)
+          let enabled: boolean
+          let port: number | undefined
+          try {
+            enabled = parseLoopbackTunnel(body.enabled)
+            // An omitted port keeps whatever the record already holds, so an older panel
+            // that does not send the field cannot clear a saved tunnel port.
+            port = body.port === undefined ? undefined : parseLoopbackTunnelPort(body.port)
+          } catch { throw new HttpError(400, 'lan_loopback_tunnel_invalid') }
+          await mutateLan(async () => {
+            // The listener is only stale when what it accepts actually changes: re-saving the
+            // same value must not tell the operator to restart for nothing.
+            const before = parseManagedSetup(parseJsonText(await readFile(loaded.setupFile, 'utf8')))
+            const beforePort = before.loopbackTunnelPort ?? before.listenPort
+            const saved = await saveManagedLoopbackTunnel(loaded.setupFile, enabled, port)
+            const savedPort = saved.loopbackTunnelPort ?? saved.listenPort
+            if (saved.loopbackTunnel !== (before.loopbackTunnel === true) || savedPort !== beforePort) {
+              loopbackTunnelRestartRequired = true
+            }
+          })
+          sendJson(response, 200, await loopbackTunnelPayload(), false)
+          return
+        }
         if (request.method === 'GET' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/diagnostics`) {
-          sendJson(response, 200, await diagnosticsPayload(request), false)
+          sendJson(response, 200, await diagnosticsPayload(request, legacyAdminAdmission ? undefined : peer), false)
           return
         }
         if (request.method === 'GET' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/release`) {
@@ -1496,6 +1693,12 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           if (typeof body.id !== 'string' || body.confirm !== true) throw new HttpError(400, 'bad_request')
           await mobileAccess.recoverExtension(body.id)
           sendJson(response, 200, mobileAccess.hostStatus(), false)
+          return
+        }
+        if (request.method === 'GET' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/release/update/progress`) {
+          // The update itself is one blocking request that can run for two
+          // minutes; this is the only way the page can say what it is doing.
+          sendJson(response, 200, releaseManager.updateProgress(), false)
           return
         }
         if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/release/update`) {
@@ -1537,7 +1740,11 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
               configureFirewall: body.configureFirewall !== false,
             })
           } catch (error) {
-            logger.error('managed LAN setup failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
+            // `stack` never contains `cause`, and the actionable detail lives on
+            // the message; log both so a failure stays diagnosable.
+            logger.error('managed LAN setup failed: %s', error instanceof Error
+              ? `${error.message}\n${error.stack ?? ''}`
+              : String(error))
             throw new HttpError(409, 'lan_setup_failed')
           }
           sendJson(response, 200, await lanSetupPayload(), false)
@@ -1583,6 +1790,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
                 publish: setup => { managedSetupOverride = setup },
               })
               trustedNetworksRestartRequired = false
+              loopbackTunnelRestartRequired = false
               lanRebindRecoveryRequired = false
               return { origin: lanGateway?.address().origin ?? `https://${network.address}:${String(result.setup.listenPort)}`,
                 previousOrigin, restartRequired: false, disconnected: result.running, ready: lanGateway !== undefined }
@@ -1646,15 +1854,18 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           const body = await readJsonObject(request, 4096)
           if (body.confirm !== true) throw new HttpError(400, 'bad_request')
           logger.info('cpolar component install started')
+          const tracker = installTracker('cpolar')
           try {
-            await remoteProviders.mutate(async () => cpolarComponent.install())
+            await remoteProviders.mutate(async () => cpolarComponent.install({
+              signal: tracker.begin(),
+              onProgress: (received, total, attempt) => { tracker.reportProgress(received, total, attempt) },
+            }))
             logger.info('cpolar component install completed')
           } catch (error) {
-            const cause = error instanceof Error && error.cause instanceof Error ? error.cause : undefined
-            logger.error('cpolar component install failed: %s%s',
-              error instanceof Error ? error.stack ?? error.message : String(error),
-              cause === undefined ? '' : `; cause: ${cause.message}`)
+            logger.error('cpolar component install failed: %s', failureText(error))
             throw error
+          } finally {
+            tracker.finish()
           }
           sendJson(response, 200, remotePayload(), false)
           return
@@ -1675,16 +1886,47 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           sendJson(response, 200, remotePayload(), false)
           return
         }
+        if (request.method === 'GET' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/components/progress`) {
+          // Small and polled while an install runs, so it carries only what the
+          // indicator needs rather than the whole remote payload.
+          const progress: Record<string, unknown> = {}
+          for (const [name, tracker] of componentInstallProgress) {
+            const snapshot = tracker.snapshot()
+            progress[name] = {
+              active: snapshot.active,
+              phase: snapshot.phase,
+              received: snapshot.received,
+              total: snapshot.total,
+            }
+          }
+          sendJson(response, 200, { components: progress }, false)
+          return
+        }
+        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/components/cancel`) {
+          const body = await readJsonObject(request, 4096)
+          const component = body.component
+          if (typeof component !== 'string') throw new HttpError(400, 'bad_request')
+          const cancelled = installTracker(component).cancel()
+          sendJson(response, 200, { cancelled }, false)
+          return
+        }
         if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/cloudflared/component/install`) {
           const body = await readJsonObject(request, 4096)
           if (body.confirm !== true) throw new HttpError(400, 'bad_request')
           logger.info('cloudflared component install started')
+          const tracker = installTracker('cloudflared')
           try {
-            await remoteProviders.mutate(async () => cloudflaredComponent.install())
+            await remoteProviders.mutate(async () => cloudflaredComponent.install({
+              signal: tracker.begin(),
+              onProgress: (received, total, attempt) => { tracker.reportProgress(received, total, attempt) },
+            }))
+            tracker.reportPhase('verifying')
             logger.info('cloudflared component install completed')
           } catch (error) {
-            logger.error('cloudflared component install failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
+            logger.error('cloudflared component install failed: %s', failureText(error))
             throw error
+          } finally {
+            tracker.finish()
           }
           sendJson(response, 200, remotePayload(), false)
           return
@@ -1707,7 +1949,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
             await remoteProviders.mutate(async () => caddyComponent.install())
             logger.info('caddy component install completed')
           } catch (error) {
-            logger.error('caddy component install failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
+            logger.error('caddy component install failed: %s', failureText(error))
             throw error
           }
           sendJson(response, 200, remotePayload(), false)
@@ -1783,12 +2025,18 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           const body = await readJsonObject(request, 4096)
           if (body.confirm !== true) throw new HttpError(400, 'bad_request')
           logger.info('frpc component install started')
+          const tracker = installTracker('frp')
           try {
-            await remoteProviders.mutate(async () => frpComponent.install())
+            await remoteProviders.mutate(async () => frpComponent.install({
+              signal: tracker.begin(),
+              onProgress: (received, total, attempt) => { tracker.reportProgress(received, total, attempt) },
+            }))
             logger.info('frpc component install completed')
           } catch (error) {
-            logger.error('frpc component install failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
+            logger.error('frpc component install failed: %s', failureText(error))
             throw error
+          } finally {
+            tracker.finish()
           }
           sendJson(response, 200, remotePayload(), false)
           return
@@ -1810,12 +2058,18 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           const body = await readJsonObject(request, 4096)
           if (body.confirm !== true) throw new HttpError(400, 'bad_request')
           logger.info('iroh component install started')
+          const tracker = installTracker('iroh')
           try {
-            await remoteProviders.mutate(async () => irohComponent.install())
+            await remoteProviders.mutate(async () => irohComponent.install({
+              signal: tracker.begin(),
+              onProgress: (received, total, attempt) => { tracker.reportProgress(received, total, attempt) },
+            }))
             logger.info('iroh component install completed')
           } catch (error) {
-            logger.error('iroh component install failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
+            logger.error('iroh component install failed: %s', failureText(error))
             throw error
+          } finally {
+            tracker.finish()
           }
           sendJson(response, 200, remotePayload(), false)
           return
@@ -1832,7 +2086,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
             })
             logger.info('iroh component purge completed')
           } catch (error) {
-            logger.error('iroh component purge failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
+            logger.error('iroh component purge failed: %s', failureText(error))
             throw error
           }
           sendJson(response, 200, remotePayload(), false)
@@ -1853,8 +2107,10 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           let qrSvg = ''
           try {
             qrSvg = await renderIrohPairingQr(pairing.encoded)
-          } catch {
-            // keep qrSvg empty
+          } catch (error) {
+            // The window stays open and the descriptor is still usable; the
+            // reason is logged so an empty code is not a silent mystery.
+            logger.warn('iroh pairing qr render failed: %s', error instanceof Error ? error.message : String(error))
           }
           logger.info('iroh pairing window opened')
           sendJson(response, 201, { ...pairing.descriptor, qrSvg }, false)
@@ -2039,18 +2295,18 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
         if (target.decodedPathname.startsWith(`${LOCAL_ADMIN_PREFIX}/remote/`)) {
           const active = remoteController().gateway()
           if (active === undefined) throw new HttpError(409, 'gateway_stopped')
-          await active.localAdminRoute(`${LOCAL_ADMIN_PREFIX}/remote`, authenticateDesktopAdmin).handler(request, response)
+          await active.localAdminRoute(`${LOCAL_ADMIN_PREFIX}/remote`, authenticateDesktopAdmin, baseTemplate.adminAllowedCidrs).handler(request, response)
           return
         }
         if (target.decodedPathname.startsWith(`${LOCAL_ADMIN_PREFIX}/lan/`)) {
           const active = lanGateway
           if (active === undefined) throw new HttpError(409, 'gateway_stopped')
-          await active.localAdminRoute(`${LOCAL_ADMIN_PREFIX}/lan`, authenticateDesktopAdmin).handler(request, response)
+          await active.localAdminRoute(`${LOCAL_ADMIN_PREFIX}/lan`, authenticateDesktopAdmin, baseTemplate.adminAllowedCidrs).handler(request, response)
           return
         }
         const active = lanGateway
         if (active === undefined) throw new HttpError(409, 'gateway_stopped')
-        await active.localAdminRoute(LOCAL_ADMIN_PREFIX, authenticateDesktopAdmin).handler(request, response)
+        await active.localAdminRoute(LOCAL_ADMIN_PREFIX, authenticateDesktopAdmin, baseTemplate.adminAllowedCidrs).handler(request, response)
       } catch (error) {
         const mapped = mapAdminError(error)
         if (response.headersSent) response.destroy()
@@ -2156,6 +2412,20 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
         logger.warn(
           'a bundled mobile asset is missing (%s); the phone frontend will serve without it',
           lanDiscovery.mobileAssetsErrorCode,
+        )
+      }
+      // Windows refused the user-only access list for a private file. The plugin
+      // runs, but the pairing credentials and keys are readable by other accounts
+      // on this computer; the operator has to know, because only they can change it.
+      const privateFiles = privateFileProtection()
+      if (privateFiles.degraded) {
+        const refused = [privateFiles.stage, privateFiles.code === undefined ? undefined : String(privateFiles.code)]
+          .filter((part): part is string => part !== undefined)
+          .join(' ')
+        logger.warn(
+          'private files are stored with inherited access rather than this account only (%s); '
+          + 'other accounts on this computer can read them, so use a local NTFS profile',
+          refused === '' ? 'acl-apply' : refused,
         )
       }
     } catch (error) {

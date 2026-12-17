@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   dsh-compatibility:
     name: Current DSH frontend contract
@@ -19,11 +23,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: deepseek-ai/deepseek-harness
+          # Exercise both renderer contracts on tags from the browser boot matrix.
+          ref: dsh-v0.2.2-rc.3
           path: dsh
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: deepseek-ai/deepseek-harness
+          ref: dsh-v0.2.3-alpha.2
+          path: dsh-modules
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.x
       - run: node mobile/scripts/check-dsh-compatibility.mjs dsh
+      - run: node mobile/scripts/check-dsh-compatibility.mjs dsh-modules
 
   mobile-client-boot:
     name: DSH Mobile browser boot (${{ matrix.dsh }})
@@ -31,10 +43,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dsh: [0.1.7-alpha.2, 0.1.7-rc.1, 0.1.7-rc.2, 0.2.0-rc.1, 0.2.0-rc.2, 0.2.1-alpha.2, 0.2.1-alpha.3, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.2]
+        dsh: [0.1.7-alpha.2, 0.1.7-rc.1, 0.1.7-rc.2, 0.2.0-rc.1, 0.2.0-rc.2, 0.2.1-alpha.2, 0.2.1-alpha.3, 0.2.1-rc.2, 0.2.1-rc.3, 0.2.1-rc.5, 0.2.2-rc.1, 0.2.2-rc.2, 0.2.2-rc.3, 0.2.3-alpha.2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.x
           cache: npm
@@ -54,6 +66,11 @@ jobs:
       - name: Verify passive public Web Push lifecycle contracts
         if: matrix.dsh == '0.2.1-rc.2' || matrix.dsh == '0.2.1-rc.5' || matrix.dsh == '0.2.2-rc.1' || matrix.dsh == '0.2.2-rc.2'
         run: npm run smoke:push-contract
+      - name: Verify compressed mux, attachments and the preview read on the current rc
+        if: matrix.dsh == '0.2.2-rc.2' || matrix.dsh == '0.2.2-rc.3'
+        run: |
+          npm run smoke:attachments
+          npm run smoke:dsh-boot -- --compressed-websocket --diagnostics --file-preview
       - name: Verify current upstream settings, module recovery, picker, attachments and compressed mux
         if: matrix.dsh == '0.2.1-rc.5' || matrix.dsh == '0.2.2-rc.1'
         run: |
@@ -97,14 +114,22 @@ jobs:
           npm pack dsh-mobile@0.6.2 --ignore-scripts --pack-destination "$previous_dir"
           DSH_BOOT_SMOKE_PREVIOUS_MOBILE_TARBALL="$previous_dir/dsh-mobile-0.6.2.tgz" npm run smoke:plugin-installation
       - run: npm run smoke:native-layout
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
+      - name: Verify tapping a preview path copies it on touch
+        run: npm run smoke:path-copy
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
       - name: Verify mobile root geometry against broad skin overrides
         run: npm run smoke:layout-ownership
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
       - name: Verify a body-portal plugin menu stays clickable under the drawer
         run: npm run smoke:plugin-portal-layers
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
       - name: Verify the drawer, details panel and return bar stay opaque under skin tokens
         run: npm run smoke:opaque-chrome
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
       - name: Verify a fullscreen right panel owns the viewport
         run: npm run smoke:rightbar-fullscreen
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
       - name: Detect a populated trace collapsed by a foreign root-layout rule
         if: matrix.dsh == '0.2.1-alpha.2' || matrix.dsh == '0.2.1-alpha.3' || matrix.dsh == '0.2.1-rc.2' || matrix.dsh == '0.2.1-rc.3'
         shell: bash
@@ -115,9 +140,12 @@ jobs:
           fi
           node scripts/negative-control.mjs "$RUNNER_TEMP/layout-ownership-negative.log" "Mobile layout ownership negative control detected"
       - run: npm run smoke:voice-session
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
       - run: npm run smoke:composer-keyboard
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
       - name: Verify reading-mode composer collapse across both built bundles
         run: npm run smoke:composer-reading-mode
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
       - name: Verify Gallery selection, menu order and stale-result cleanup
         if: matrix.dsh == '0.2.1-rc.3'
         run: npm run smoke:gallery
@@ -125,9 +153,15 @@ jobs:
         if: matrix.dsh == '0.2.1-rc.3'
         run: npm run smoke:draft-transfer
       - run: npm run smoke:composer-overflow
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
       - name: Verify the real stock composer with optional plugin controls
         if: matrix.dsh == '0.2.0-rc.2' || matrix.dsh == '0.2.1-alpha.2' || matrix.dsh == '0.2.1-alpha.3' || matrix.dsh == '0.2.1-rc.2' || matrix.dsh == '0.2.1-rc.3'
         run: npm run smoke:composer-toolbar
+      - name: Verify dedicated statistics visibility and preference
+        if: matrix.dsh == '0.2.3-alpha.2' || matrix.dsh == '0.2.1-rc.3'
+        env:
+          DSH_STATS_SMOKE_REQUIRE_PINNED_TOOLTIP: ${{ matrix.dsh == '0.2.3-alpha.2' }}
+        run: npm run smoke:stats-disclosure
       - name: Verify sidebar rows and short drawers with additive slots
         if: matrix.dsh == '0.2.0-rc.2' || matrix.dsh == '0.2.1-alpha.2' || matrix.dsh == '0.2.1-alpha.3' || matrix.dsh == '0.2.1-rc.2' || matrix.dsh == '0.2.1-rc.3'
         run: npm run smoke:mobile-sidebar
@@ -195,11 +229,16 @@ jobs:
         if: matrix.dsh == '0.2.1-rc.3'
         run: npm run smoke:boot-feedback
       - run: npm run smoke:browser-auth-cookies
+        if: contains(fromJSON('["0.1.7-rc.2","0.2.0-rc.1","0.2.1-rc.5","0.2.2-rc.3","0.2.3-alpha.2"]'), matrix.dsh)
       - name: Verify reported community auth navigation and internal cookie exchange
         if: matrix.dsh == '0.2.0-rc.2'
         run: npm run smoke:upstream-auth
       - run: npm run smoke:question-fixes
       - run: npm run smoke:dsh-boot
+      # Hosts that deliver plugin graph changes on the Remote mux need the dedicated layout kept.
+      - name: Verify the Remote plugin graph keeps the dedicated layout
+        if: matrix.dsh == '0.2.3-alpha.2'
+        run: npm run smoke:dsh-boot -- --live-graph
       - name: Verify separate desktop and mobile directory flows
         if: matrix.dsh == '0.2.0-rc.2' || matrix.dsh == '0.2.1-rc.2' || matrix.dsh == '0.2.1-rc.3'
         run: npm run smoke:directory-picker
@@ -261,7 +300,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.x
           cache: npm
@@ -300,7 +339,7 @@ jobs:
         os: [windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.x
           cache: npm
@@ -334,7 +373,7 @@ jobs:
         node: [22.19.0, 24.x]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -343,6 +382,51 @@ jobs:
         run: npm install --global pnpm@10.10.0
       - run: npm ci
       - run: npm run verify
+      # `verify` runs the suite without coverage, so the report has to be
+      # produced by a second pass on exactly one lane. The duplication is the
+      # price of keeping `verify` as the single source of truth for the checks;
+      # copying its eleven steps into this workflow to save ~80s here would let
+      # the two lists drift, which is the failure mode this repository has
+      # already been bitten by.
+      - name: Collect coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x'
+        run: npm run test:coverage
+      # Coverage is uploaded from exactly one lane. The gateway job already runs
+      # the full suite on the canonical OS and Node, so adding a second uploader
+      # would only make the merged report race against itself.
+      #
+      # `fail_ci_if_error: false` is deliberate: a Codecov outage, an expired
+      # token or a fork's read-only secret must not turn an honest pull request
+      # red. The coverage trend is a signal, not a merge gate.
+      # A missing secret used to make this step upload with an empty token, receive
+      # "Token required - not valid tokenless upload", and still report success because
+      # `fail_ci_if_error: false`. Nothing was ever uploaded while the lane looked green.
+      # Detect the absent secret instead of letting the uploader discover it.
+      - name: Check the Codecov token
+        id: codecov
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24.x'
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: |
+          if [ -z "${CODECOV_TOKEN}" ]; then
+            echo "CODECOV_TOKEN is not configured; coverage was measured but not uploaded." >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload coverage to Codecov
+        if: steps.codecov.outputs.run == 'true'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: ./coverage/lcov.info
+          flags: gateway
+          name: gateway-ubuntu-node24
+          # An outage must not redden an honest pull request; a configured token that the
+          # service rejects is a different thing and surfaces in the step log.
+          fail_ci_if_error: false
+          verbose: true
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       - name: Verify the published Caddy component through the default installer
         if: matrix.node == '24.x'
         shell: bash
@@ -366,11 +450,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: 1.26.6
           cache-dependency-path: native/funnel-host/go.sum
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.x
       - run: go test ./...
@@ -380,21 +464,29 @@ jobs:
       - run: npm run build:funnel-host
       - name: Record Funnel build metadata
         run: |
-          sha256sum bin/dsh-mobile-funnel-win32-x64.exe bin/dsh-mobile-funnel-linux-x64 bin/dsh-mobile-funnel-linux-arm64
-          go version -m bin/dsh-mobile-funnel-win32-x64.exe | tee dsh-mobile-funnel-build-metadata.txt
-          go version -m bin/dsh-mobile-funnel-linux-x64 | tee -a dsh-mobile-funnel-build-metadata.txt
-          go version -m bin/dsh-mobile-funnel-linux-arm64 | tee -a dsh-mobile-funnel-build-metadata.txt
+          targets="win32-x64 linux-x64 linux-arm64 darwin-x64 darwin-arm64"
+          for target in $targets; do
+            file="packages/funnel-$target/dsh-mobile-funnel-$target"
+            [ "$target" = "win32-x64" ] && file="$file.exe"
+            sha256sum "$file"
+            go version -m "$file" | tee -a dsh-mobile-funnel-build-metadata.txt
+          done
       - run: npm run check:funnel-licenses:full
-      - run: git diff --exit-code -- bin/dsh-mobile-funnel-win32-x64.exe bin/dsh-mobile-funnel-linux-x64 bin/dsh-mobile-funnel-linux-arm64 FUNNEL_THIRD_PARTY_LICENSES.txt
+      - name: Verify the committed binaries reproduce from the checked source
+        run: |
+          # Compare every shipped target, not a leftover directory: a rebuild that
+          # disagrees with the committed binary means the package would ship bytes no
+          # one reviewed.
+          git diff --exit-code -- packages/funnel-win32-x64 packages/funnel-linux-x64 \
+            packages/funnel-linux-arm64 packages/funnel-darwin-x64 packages/funnel-darwin-arm64 \
+            FUNNEL_THIRD_PARTY_LICENSES.txt
       - name: Preserve failed Funnel rebuild for comparison
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: funnel-rebuild-diagnostics
           path: |
-            bin/dsh-mobile-funnel-win32-x64.exe
-            bin/dsh-mobile-funnel-linux-x64
-            bin/dsh-mobile-funnel-linux-arm64
+            packages/funnel-*/
             FUNNEL_THIRD_PARTY_LICENSES.txt
             dsh-mobile-funnel-build-metadata.txt
           if-no-files-found: error
@@ -415,7 +507,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
         with:
           components: rustfmt, clippy
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.x
       - name: Install first-use test dependencies on Windows
@@ -426,7 +518,11 @@ jobs:
         shell: pwsh
         run: |
           $binary = Join-Path $env:RUNNER_TEMP 'dsh-mobile-iroh-host-pinned.exe'
-          Invoke-WebRequest -Uri 'https://unpkg.com/dsh-mobile-iroh@0.1.0-alpha.1/native/dsh-mobile-iroh-host-win32-x64.exe' -OutFile $binary
+          # Read the version from the pin catalog: a second copy here let CI keep
+          # fetching the previous release while the catalog had moved on.
+          $version = node scripts/iroh-version.mjs
+          if (-not $version) { throw 'could not read IROH_VERSION' }
+          Invoke-WebRequest -Uri "https://unpkg.com/dsh-mobile-iroh@$version/native/dsh-mobile-iroh-host-win32-x64.exe" -OutFile $binary
           $env:DSH_IROH_PINNED_FIRST_USE = $binary
           npx vitest run tests/iroh-pinned-first-use.test.ts
       - run: cargo fmt --all -- --check
@@ -456,7 +552,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24.x
           cache: npm
@@ -471,7 +567,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: 17
@@ -480,7 +576,7 @@ jobs:
           packages: platform-tools
       - name: Install Android API 36
         run: sdkmanager "platforms;android-36"
-      - uses: gradle/actions/setup-gradle@7ca78c16c887dc6c5f36fd6d0cb0f5c23d940e69 # v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
       - name: Test and assemble
         # The toolchain-free lane explicitly opts out of the default native
         # transport; the android-iroh-native lane below owns the Rust build.
@@ -497,7 +593,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: 17
@@ -509,7 +605,7 @@ jobs:
           packages: platform-tools
       - name: Install Android API 36 and NDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;25.2.9519653"
-      - uses: gradle/actions/setup-gradle@7ca78c16c887dc6c5f36fd6d0cb0f5c23d940e69 # v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
       - name: Verify the vendored Rust transport builds for both ABIs
         run: bash ./gradlew --no-daemon :app:buildIrohTransport -PirohNative=true -PirohNdk="$ANDROID_HOME/ndk/25.2.9519653"
         working-directory: apps/mobile/android

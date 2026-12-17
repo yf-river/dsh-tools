@@ -115,13 +115,13 @@ export function hasCompetingRemoteChannelBoot(rows: readonly { readonly kind: st
 }
 
 const REMOTE_ERROR_GUIDANCE: Readonly<Record<string, string>> = Object.freeze({
-  component_missing: '重新安装完整插件包。',
+  component_missing: '在插件管理页重新安装插件，让包管理器按本机平台补齐组件。',
   funnel_permission_required: '继续完成 Tailscale Funnel 授权。',
   funnel_https_required: '继续完成 Tailscale HTTPS 授权。',
   funnel_start_failed: '重新打开授权页并允许 Funnel。',
   funnel_start_timeout: '检查网络后点击“重新连接”。',
   tailscale_dns_missing: '确认 Tailscale 登录仍有效后重新连接。',
-  sidecar_launch_failed: '重新安装完整插件包后重试。',
+  sidecar_launch_failed: '重新安装插件后重试。',
   sidecar_stopped: '点击“重新连接”。',
   sidecar_exited: '点击“重新连接”；仍失败时复制诊断报告。',
   control_channel_failed: '点击“重新连接”。',
@@ -154,6 +154,7 @@ const REMOTE_ERROR_GUIDANCE: Readonly<Record<string, string>> = Object.freeze({
   frp_vhost_probe_failed: '确认 VPS 地址可解析后重新连接。',
   frp_launch_failed: '重新安装 FRP 官方组件后重试。',
   frp_start_timeout: '确认 frps、Caddy 和域名解析正常后重新连接。',
+  frp_login_failed: 'frpc 登录到服务端失败：核对 token 是否与 frps 一致；若该 frps 关闭了 transport.tcpMux，请在附加使用的 frpc 配置里把 TCP 多路复用设为关闭后重新连接。',
   frp_proxy_name_in_use: '该 frps 上已有同名代理：在另一台 DSH 电脑上关闭自建 FRP，或在 frps 上清掉该代理后重新连接。',
   frp_remote_port_in_use: '公网入口端口被其他代理占用：改用其他入口端口后重新连接。',
   frp_proxy_start_failed: '查看 frps 日志与 allowPorts，确认它能接受该代理名和入口端口。',
@@ -161,7 +162,7 @@ const REMOTE_ERROR_GUIDANCE: Readonly<Record<string, string>> = Object.freeze({
   frp_discovery_invalid: '公开域名返回了非 DSH Mobile 响应。',
   frp_stopped: '点击“重新连接”。',
   frp_exited: '检查 VPS 配置后重新连接；仍失败时复制诊断报告。',
-  gateway_start_failed: '确认 DSH 正在运行后重新连接。',
+  gateway_start_failed: '确认 DSH 正在运行后重新连接；仍失败时查看 dsh-mobile.log 里的错误码与端口，区分端口被占用与配置被拒绝。',
 })
 
 function check(

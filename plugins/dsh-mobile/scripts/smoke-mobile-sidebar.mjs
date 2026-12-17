@@ -347,13 +347,22 @@ async function checkDesktopFooter(page) {
         })
         record.desktopFooter.push({ colorScheme, mode, ...value })
         await page.screenshot({ path: join(evidence, `desktop-footer-${colorScheme}-${mode}.png`) })
-        assert(value.height >= 42 && value.hit, `Desktop ${mode}: Mobile target was shrunk or covered ${JSON.stringify(value)}`)
+        // The capacity contract has two forms: a 42px label target and a 36x36 icon
+        // target. A hidden label is the icon form, so the old unconditional 42px floor
+        // would fail the moment a narrow row correctly resolved to the icon.
+        assert(value.hit, `Desktop ${mode}: Mobile target was covered ${JSON.stringify(value)}`)
+        assert(value.labelDisplay === 'none' ? value.height === 36 : value.height >= 42,
+          `Desktop ${mode}: Mobile target height disagreed with its form ${JSON.stringify(value)}`)
         assert.equal(value.name, 'Mobile access'); assert.equal(value.title, 'Mobile access')
         assert.equal(value.rowDirection, 'row', 'Mobile changed the shared footer orientation')
         if (mode === 'shared') {
           assert(value.amountRight <= value.rowRight + 1, `Adjacent amount clipped ${JSON.stringify(value)}`)
-          assert.equal(value.width, 44, 'Mobile did not reserve its compact shared-row target')
-          assert.equal(value.labelDisplay, 'none', 'Compact Mobile label was squeezed instead of hidden')
+          // Capacity contract v1: two seats keep their 112px labels only while the
+          // row is at least 2*112 + 4 + 16 wide, and every occupant agrees on the
+          // answer without measuring its peer's chosen form.
+          const labelled = value.rowRight - value.rowLeft >= 2 * 112 + 4 + 16
+          assert.equal(value.labelDisplay !== 'none', labelled, `Shared-row form disagreed with the capacity contract ${JSON.stringify(value)}`)
+          assert(labelled ? value.width > 100 : value.width === 36, `Shared-row seat did not resolve to its contract width ${JSON.stringify(value)}`)
           await shared.click()
           assert.equal(await page.evaluate(() => window.__sidebarFixture.clicks.at(-1)), 'shared')
         } else {
@@ -366,7 +375,7 @@ async function checkDesktopFooter(page) {
       }
     }
     await page.setViewportSize({ width: 1000, height: 800 })
-    await page.waitForFunction(() => document.querySelector('.dsh-mobile-control__trigger')?.classList.contains('is-rail'))
+    await page.waitForFunction(() => document.querySelector('.dsh-mobile-control__trigger')?.classList.contains('is-icon'))
     const rail = await trigger.evaluate(node => {
       const rect = node.getBoundingClientRect(), hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
       return { width: rect.width, height: rect.height, hit: node === hit || node.contains(hit) }
@@ -451,7 +460,7 @@ try {
       continue
     }
     if (frontend === 'dedicated' && !negative) {
-      for (const width of [393, 719, 720, 721, 844, 899, 900, 901]) {
+      for (const width of [393, 767, 768, 769, 844, 899, 900, 901]) {
         await phone.setViewportSize({ width, height: 800 })
         await openDrawer()
         await sidebar().locator('[data-dsh-mobile-toggle]').tap()
@@ -465,10 +474,10 @@ try {
           return { x: rect.x, width: rect.width, railWidth: rail.width, railClip: getComputedStyle(drawer).overflowX,
             obscuresMain: hit !== null && drawer.contains(hit) }
         })
-        const offset = width <= 720 ? 0 : 56
+        const offset = width <= 768 ? 0 : 56
         assert(Math.abs(value.x - offset) < 1 && Math.abs(value.width - (width - offset)) < 1,
           `Closed rail at ${width}px lost content width: ${JSON.stringify(value)}`)
-        if (width > 720) assert(Math.abs(value.railWidth - offset) < 1, `Offset disagrees with the actual rail: ${JSON.stringify(value)}`)
+        if (width > 768) assert(Math.abs(value.railWidth - offset) < 1, `Offset disagrees with the actual rail: ${JSON.stringify(value)}`)
         else assert(value.railWidth <= 56, `Phone drawer left a persistent navigation column: ${JSON.stringify(value)}`)
         assert.equal(value.obscuresMain, false, `Closed navigation intercepted the main column: ${JSON.stringify(value)}`)
         record.checks.push(`dedicated: closed rail ${width}px reserves ${offset}px`)
@@ -588,7 +597,7 @@ try {
       })
       assert(Math.abs(full.left) < 1 && Math.abs(full.width - full.viewport) < 1 && full.inert, `Real fullscreen panel clipped: ${JSON.stringify(full)}`)
       await hit(nativePanel.locator('[data-sidebar-right-mode="push"]'), 'Real fullscreen exit')
-      await phone.waitForFunction(() => document.querySelector('.dshm-shell')?.dataset.rightbarFullscreen === 'false')
+      await phone.waitForFunction(() => document.querySelector('.dshm-shell')?.hasAttribute('data-rightbar-fullscreen') === false)
       const restored = await phone.locator('.dshm-details').evaluate(node => ({ width: node.getBoundingClientRect().width, viewport: innerWidth, inert: document.querySelector('.dshm-main')?.inert }))
       assert(restored.width < restored.viewport && !restored.inert, 'Leaving fullscreen did not restore the conversation')
       await hit(nativePanel.locator('[data-sidebar-right-toggle]'), 'Real right panel close')

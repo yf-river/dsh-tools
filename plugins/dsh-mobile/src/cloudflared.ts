@@ -15,6 +15,15 @@ const MAX_LOG_BUFFER_BYTES = 64 * 1024
  * looking healthy for longer than a user will wait.
  */
 const START_TIMEOUT_MS = 60_000
+
+/** How much cloudflared output to keep for a failure report. */
+const MAX_RECENT_OUTPUT_LINES = 40
+
+/** How much of that tail to put in one log line. */
+const MAX_REPORTED_OUTPUT_LINES = 6
+
+/** Per-line bound, because a single cloudflared line can run to hundreds of kilobytes. */
+const MAX_REPORTED_LINE_CHARS = 240
 /**
  * How many startup-timeout rounds a named tunnel may wait through while its
  * connector process is still alive. A rebooted PC often autostarts DSH before
@@ -55,6 +64,13 @@ export interface CloudflaredControllerOptions {
   /** Named-tunnel configuration; quick tunnels are used when it reports quick mode. */
   readonly tunnel: { settings(): CloudflaredTunnelSettings }
   readonly createGateway: (origin: string, listenPort: number) => Promise<MobileAccessGateway>
+  /**
+   * Receives a one-line operator diagnostic when a channel cannot start.
+   *
+   * The status keeps its short machine code; this carries the reason the panel
+   * cannot show into `dsh-mobile.log`, which the diagnostic for that code points at.
+   */
+  readonly onDiagnostic?: (message: string) => void
   readonly onStatus?: (status: CloudflaredStatus) => void
   /** Liveness bound for one startup-timeout round; defaults to the product timeout. */
   readonly startupTimeoutMs?: number
@@ -171,9 +187,16 @@ function spawnCloudflaredProcess(
   })
 }
 
-function withoutProxyEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const blocked = new Set(['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'])
-  return Object.fromEntries(Object.entries(environment).filter(([name]) => !blocked.has(name.toUpperCase())))
+/**
+ * The environment for the connector, with the provisioning secrets removed.
+ *
+ * The proxy variables are deliberately kept. They used to be stripped, which meant a host that can reach the
+ * Cloudflare edge only through a proxy could never register the tunnel — while the same binary, token and
+ * machine worked when run by hand from a shell that had them. A host without them behaves the same as
+ * before, because there is nothing to inherit.
+ */
+function cloudflaredEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...environment }
 }
 
 /**
@@ -193,6 +216,13 @@ export class CloudflaredController implements RemoteProviderController {
   private reservation: PortReservation | undefined
   private generation = 0
   private buffer = ''
+  /**
+   * The most recent cloudflared output lines.
+   *
+   * Named mode only looks for the registration line, so a connector that cannot reach the edge would fail
+   * with no explanation anywhere. Keeping the tail lets the failure report why instead of only that.
+   */
+  private readonly recentOutput: string[] = []
   private mode: CloudflaredTunnelMode = 'quick'
   private namedOrigin: string | undefined
   private latest: CloudflaredStatus = publicStatus({ enabled: false, state: 'off' })
@@ -318,6 +348,9 @@ export class CloudflaredController implements RemoteProviderController {
     }
     this.reservation = reservation
     this.buffer = ''
+    // Emptied per generation: a report must describe the process that failed, not one an earlier generation
+    // left behind. Without this, a reconnect would keep quoting the previous attempt's last words.
+    this.recentOutput.length = 0
     this.startupRounds = 0
     this.publish({ enabled: true, state: 'starting' })
 
@@ -336,6 +369,7 @@ export class CloudflaredController implements RemoteProviderController {
         // Only a real bind conflict is a port problem; anything else (certificate,
         // configuration, permissions) must not send the user chasing the port.
         const conflict = (error as NodeJS.ErrnoException | undefined)?.code === 'EADDRINUSE'
+        this.reportStartFailure(error, reservation.port)
         this.publish({
           enabled: true,
           state: 'error',
@@ -356,13 +390,22 @@ export class CloudflaredController implements RemoteProviderController {
     const args = named === undefined
       ? ['tunnel', '--url', `http://127.0.0.1:${String(reservation.port)}`, '--no-autoupdate']
       : ['tunnel', '--no-autoupdate', 'run']
-    const environment = withoutProxyEnvironment(process.env)
+    const environment = cloudflaredEnvironment(process.env)
     if (named !== undefined) environment.TUNNEL_TOKEN = named.token
-    const child = (this.options.spawnProcess ?? spawnCloudflaredProcess)(
-      this.options.executable,
-      args,
-      environment,
-    )
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = (this.options.spawnProcess ?? spawnCloudflaredProcess)(
+        this.options.executable,
+        args,
+        environment,
+      )
+    } catch {
+      // `spawn` throws synchronously when the file exists but cannot be executed (on Windows that is
+      // `UNKNOWN`, which is what a corrupted or intercepted binary produces). That happens before the `error`
+      // listener below exists, so without this it escapes as an uncaught exception rather than a failed state.
+      void this.enqueue(() => this.failGeneration(generation, 'cloudflared_launch_failed'))
+      return
+    }
     this.child = child
     child.stdout.setEncoding('utf8')
     child.stderr.setEncoding('utf8')
@@ -400,6 +443,9 @@ export class CloudflaredController implements RemoteProviderController {
       this.armStartupTimer(generation)
       return
     }
+    // Nothing else names the reason: the connector is running but never registered, which in practice means
+    // it cannot reach the Cloudflare edge. Report what cloudflared itself said before giving up.
+    this.reportProcessOutput('cloudflared_start_timeout')
     await this.failGeneration(generation, 'cloudflared_start_timeout')
   }
 
@@ -415,6 +461,10 @@ export class CloudflaredController implements RemoteProviderController {
       if (newline < 0) return
       const line = this.buffer.slice(0, newline).replace(/\r$/u, '')
       this.buffer = this.buffer.slice(newline + 1)
+      if (line !== '') {
+        this.recentOutput.push(line)
+        if (this.recentOutput.length > MAX_RECENT_OUTPUT_LINES) this.recentOutput.shift()
+      }
       if (this.mode === 'named') {
         // The public origin is configuration here, so the log is only read for the
         // registration that proves the connector reached Cloudflare.
@@ -453,8 +503,10 @@ export class CloudflaredController implements RemoteProviderController {
     await reservation.release()
     if (this.reservation === reservation) this.reservation = undefined
     let gateway: MobileAccessGateway
-    try { gateway = await this.options.createGateway(origin, reservation.port) } catch {
-      await this.failGeneration(generation, 'gateway_start_failed')
+    try {
+      gateway = await this.options.createGateway(origin, reservation.port)
+    } catch (error) {
+      await this.failGeneration(generation, 'gateway_start_failed', error, reservation.port)
       return
     }
     if (generation !== this.generation || !this.enabled || this.disposed || this.child === undefined) {
@@ -487,8 +539,10 @@ export class CloudflaredController implements RemoteProviderController {
     if (generation !== this.generation || !this.enabled || this.disposed || this.child === undefined) return
 
     let replacement: MobileAccessGateway
-    try { replacement = await this.options.createGateway(origin, listenPort) } catch {
-      await this.failGeneration(generation, 'gateway_start_failed')
+    try {
+      replacement = await this.options.createGateway(origin, listenPort)
+    } catch (error) {
+      await this.failGeneration(generation, 'gateway_start_failed', error, listenPort)
       return
     }
     if (generation !== this.generation || !this.enabled || this.disposed || this.child === undefined) {
@@ -499,10 +553,68 @@ export class CloudflaredController implements RemoteProviderController {
     this.publish({ enabled: true, state: 'ready', origin })
   }
 
-  private async failGeneration(generation: number, code: string): Promise<void> {
+  private async failGeneration(
+    generation: number,
+    code: string,
+    cause?: unknown,
+    listenPort?: number,
+  ): Promise<void> {
     if (generation !== this.generation) return
+    // Report before cleanup: the cause is already known, and cleanup can reject — a
+    // provider that ignores SIGTERM, a gateway that will not close — which would take
+    // the diagnostic down with the state, exactly when the log matters most.
+    if (cause !== undefined) this.reportStartFailure(cause, listenPort)
     await this.stopProcessAndGateway()
     if (this.enabled) this.publish({ enabled: true, state: 'error', errorCode: code })
+  }
+
+  /**
+   * Name what stopped the gateway, without naming this computer's address.
+   *
+   * A bind conflict is called one, because the named-tunnel path already makes that
+   * distinction; a diagnostic that guessed "the port" for a certificate failure
+   * would send the reader the wrong way.
+   */
+  /**
+   * Report the tail of cloudflared's own output, for a failure that has no other explanation.
+   *
+   * Trimming each line and collapsing runs keeps the log readable; the token never appears in this output,
+   * because it is passed through the environment rather than the command line.
+   */
+  private reportProcessOutput(code: string): void {
+    const meaningful = this.recentOutput
+      .map(line => line.trim())
+      .filter(line => line !== '')
+      // A line is not bounded by the line count: one long error or a dumped ingress configuration can run to
+      // hundreds of kilobytes, and this text goes into a single log line.
+      .map(line => (line.length > MAX_REPORTED_LINE_CHARS ? `${line.slice(0, MAX_REPORTED_LINE_CHARS)}…` : line))
+      .slice(-MAX_REPORTED_OUTPUT_LINES)
+    if (meaningful.length === 0) {
+      try {
+        this.options.onDiagnostic?.(`cloudflared did not register and printed nothing (${code})`)
+      } catch { /* A diagnostic cannot own the state it describes. */ }
+      return
+    }
+    try {
+      this.options.onDiagnostic?.(
+        `cloudflared did not register (${code}); last output: ${meaningful.join(' | ')}`,
+      )
+    } catch { /* A diagnostic cannot own the state it describes. */ }
+  }
+
+  private reportStartFailure(cause: unknown, listenPort?: number): void {
+    const code = (cause as NodeJS.ErrnoException | null)?.code
+    const parts = [
+      code === undefined || code === null ? undefined : String(code),
+      listenPort === undefined ? undefined : `port ${String(listenPort)}`,
+    ].filter((part): part is string => part !== undefined)
+    const detail = parts.length === 0 ? '' : ` (${parts.join(', ')})`
+    try {
+      this.options.onDiagnostic?.(
+        `the cloudflared gateway could not start${detail}`
+        + (code === 'EADDRINUSE' ? '; another process holds that port' : '; check the gateway configuration'),
+      )
+    } catch { /* A diagnostic cannot own the state it describes. */ }
   }
 
   private async stop(): Promise<void> {

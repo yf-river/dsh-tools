@@ -1,5 +1,11 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { lstat } from 'node:fs/promises'
+import {
+  spawn,
+  type ChildProcessWithoutNullStreams,
+  type SpawnOptionsWithoutStdio,
+} from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { chmod, lstat } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { MobileAccessControlState, MobileAccessControlStore } from './control.js'
@@ -41,6 +47,19 @@ export interface FunnelControllerOptions {
   readonly hostname: string
   readonly createGateway: (origin: string) => Promise<MobileAccessGateway>
   readonly onStatus?: (status: FunnelStatus) => void
+  /**
+   * Starts the sidecar. The default spawns the executable; a test supplies its own to reproduce a synchronous
+   * failure, which only happens on Windows otherwise and so could not be covered on every platform.
+   *
+   * The narrow signature matches `cloudflared` and `cpolar` rather than `typeof spawn`: it is everything this
+   * code passes, and it lets a fake be written without casting away the real overload set -- so the fake can also
+   * assert what it was called with.
+   */
+  readonly spawnProcess?: (
+    executable: string,
+    args: readonly string[],
+    options: SpawnOptionsWithoutStdio,
+  ) => ChildProcessWithoutNullStreams
 }
 
 function publicStatus(status: FunnelStatus): FunnelStatus {
@@ -310,15 +329,31 @@ export class FunnelController implements RemoteProviderController {
     }
     this.buffer = ''
     this.publish({ enabled: true, state: 'starting' })
-    const child = spawn(this.options.executable, [
-      '--state-dir', resolve(this.options.stateDirectory),
-      '--hostname', this.options.hostname,
-    ], {
-      env: withoutProvisioningSecrets(process.env),
-      shell: false,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-    })
+    await ensureExecutable(this.options.executable)
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = (this.options.spawnProcess ?? spawn)(this.options.executable, [
+        '--state-dir', resolve(this.options.stateDirectory),
+        '--hostname', this.options.hostname,
+      ], {
+        env: withoutProvisioningSecrets(process.env),
+        shell: false,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+    } catch (error) {
+      // `spawn` throws synchronously when the file exists but cannot be executed: on Windows that is
+      // `UNKNOWN`, which is what a corrupted or intercepted sidecar binary produces. The throw happens before
+      // the `error` listener below exists, so without this it escaped as an uncaught exception instead of a
+      // reported state.
+      //
+      // One code, not one per errno: the listener path below reports every asynchronous failure as
+      // `sidecar_launch_failed`, and a missing binary is already reported earlier as `component_missing` by
+      // the lstat above. Splitting ENOENT off here would give the same cause two different codes depending on
+      // timing, and `sidecar_missing` has no panel text.
+      void this.enqueue(() => this.failGeneration(generation, 'sidecar_launch_failed'))
+      return
+    }
     this.child = child
     this.clearStartTimer()
     this.startTimer = setTimeout(() => {
@@ -452,14 +487,50 @@ export class FunnelController implements RemoteProviderController {
   }
 }
 
-/** Locate the current platform's bundled Funnel executable, with one local development override. */
+/**
+ * Locate this machine's Funnel executable, with one local development override.
+ *
+ * The sidecar ships as an optional per-platform npm package
+ * (`dsh-mobile-funnel-<platform>-<arch>`): npm reads its `os`/`cpu` fields and
+ * installs only the one this machine can run, so an install no longer carries three
+ * ~20 MB binaries it will never spawn. Resolve through the module loader rather than
+ * assuming a directory layout, because the package manager decides where the package
+ * lands and a workspace may link it instead of copying it.
+ */
 export function funnelExecutable(importMetaUrl: string, environment: NodeJS.ProcessEnv = process.env): string {
   const override = environment.DSH_MOBILE_FUNNEL_SIDECAR
   if (override !== undefined) {
     if (!isAbsolute(override)) throw new Error('DSH_MOBILE_FUNNEL_SIDECAR must be an absolute path')
     return resolve(override)
   }
+  const target = `${process.platform}-${process.arch}`
   const suffix = process.platform === 'win32' ? '.exe' : ''
-  const file = `dsh-mobile-funnel-${process.platform}-${process.arch}${suffix}`
+  const file = `dsh-mobile-funnel-${target}${suffix}`
+  const installed = installedFunnelExecutable(importMetaUrl, target, file)
+  if (installed !== undefined) return installed
+  // A checkout that built straight into `bin/` keeps working.
   return resolve(fileURLToPath(new URL(`../bin/${file}`, importMetaUrl)))
+}
+
+/** The binary inside this platform's optional package, when that package is installed. */
+function installedFunnelExecutable(importMetaUrl: string, target: string, file: string): string | undefined {
+  try {
+    const require = createRequire(importMetaUrl)
+    const manifest = require.resolve(`dsh-mobile-funnel-${target}/package.json`)
+    const candidate = resolve(dirname(manifest), file)
+    return existsSync(candidate) ? candidate : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A package unpacked from a Windows working tree keeps the archive's mode, which is
+ * not executable on Linux or macOS, and the sidecar is spawned directly. Restoring the
+ * bit here covers every install path; a read-only tree keeps whatever the caller can
+ * report from the spawn itself.
+ */
+async function ensureExecutable(path: string): Promise<void> {
+  if (process.platform === 'win32') return
+  await chmod(path, 0o755).catch(() => undefined)
 }

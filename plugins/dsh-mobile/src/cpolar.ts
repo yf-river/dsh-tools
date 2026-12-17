@@ -38,6 +38,13 @@ export interface CpolarControllerOptions {
   /** Optional provider region; blank values leave routing to cpolar. */
   readonly region?: string
   readonly createGateway: (origin: string, listenPort: number) => Promise<MobileAccessGateway>
+  /**
+   * Receives a one-line operator diagnostic when a channel cannot start.
+   *
+   * The status keeps its short machine code; this carries the reason the panel
+   * cannot show into `dsh-mobile.log`, which the diagnostic for that code points at.
+   */
+  readonly onDiagnostic?: (message: string) => void
   readonly onStatus?: (status: CpolarStatus) => void
   readonly spawnProcess?: (
     executable: string,
@@ -128,6 +135,7 @@ export class CpolarController implements RemoteProviderController {
   private child: ChildProcessWithoutNullStreams | undefined
   private gatewayValue: MobileAccessGateway | undefined
   private reservation: PortReservation | undefined
+  private canRetryHandoff = false
   private generation = 0
   private buffer = ''
   private latest: CpolarStatus = publicStatus({ enabled: false, state: 'off' })
@@ -231,8 +239,9 @@ export class CpolarController implements RemoteProviderController {
     try { this.options.onStatus?.(this.status()) } catch { /* UI observation cannot own runtime state. */ }
   }
 
-  private async start(): Promise<void> {
+  private async start(canRetryHandoff = true): Promise<void> {
     const generation = ++this.generation
+    this.canRetryHandoff = canRetryHandoff
     let executableEntry
     try { executableEntry = await lstat(this.options.executable) } catch {
       this.publish({ enabled: true, state: 'unavailable', errorCode: 'cpolar_component_missing' })
@@ -265,17 +274,29 @@ export class CpolarController implements RemoteProviderController {
       `-config=${resolve(this.options.configFile)}`,
       ...(this.options.subdomain === undefined ? [] : [`-subdomain=${this.options.subdomain}`]),
       ...(this.options.region === undefined ? [] : [`-region=${this.options.region}`]),
-      '-inspect-addr=false',
+      // `false` is documented as "close" but this build parses it with SplitHostPort, fails,
+      // swallows the error and falls through to a zero address — which listens on 0.0.0.0 and
+      // [::]. An explicit loopback address is honoured and keeps the inspector off the LAN.
+      '-inspect-addr=127.0.0.1:0',
       '-redirect-https=true',
       '-log=stdout',
       '-log-level=INFO',
       String(reservation.port),
     ]
-    const child = (this.options.spawnProcess ?? spawnCpolarProcess)(
-      this.options.executable,
-      args,
-      withoutProxyEnvironment(process.env),
-    )
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = (this.options.spawnProcess ?? spawnCpolarProcess)(
+        this.options.executable,
+        args,
+        withoutProxyEnvironment(process.env),
+      )
+    } catch {
+      // `spawn` throws synchronously when the file exists but cannot be executed (on Windows that is
+      // `UNKNOWN`, which is what a corrupted or intercepted binary produces). That happens before the `error`
+      // listener below exists, so without this it escapes as an uncaught exception rather than a failed state.
+      void this.enqueue(() => this.failGeneration(generation, 'cpolar_launch_failed'))
+      return
+    }
     this.child = child
     child.stdout.setEncoding('utf8')
     child.stderr.setEncoding('utf8')
@@ -328,8 +349,30 @@ export class CpolarController implements RemoteProviderController {
     await reservation.release()
     if (this.reservation === reservation) this.reservation = undefined
     let gateway: MobileAccessGateway
-    try { gateway = await this.options.createGateway(origin, reservation.port) } catch {
-      await this.failGeneration(generation, 'gateway_start_failed')
+    try {
+      gateway = await this.options.createGateway(origin, reservation.port)
+    } catch (error) {
+      // cpolar already forwards to this port. If another listener won the
+      // handoff, a new port requires a new child and a fresh announced origin.
+      // Do this once, only for the exact initial bind, never on origin rotation.
+      const bind = error as (NodeJS.ErrnoException & { address?: string; port?: number }) | null
+      if (bind?.code === 'EADDRINUSE' && bind.syscall === 'listen'
+        && bind.address === '127.0.0.1' && bind.port === reservation.port) {
+        if (!this.canRetryHandoff || this.child === undefined || this.disposed) {
+          await this.failGeneration(generation, 'cpolar_port_unavailable', error, reservation.port)
+          return
+        }
+        this.reportStartFailure(error, reservation.port)
+        try { await this.stop() } catch {
+          this.publish({ enabled: true, state: 'error', errorCode: 'gateway_start_failed' })
+          return
+        }
+        if (this.enabled && !this.disposed) await this.start(false)
+        return
+      }
+      // An empty catch here reported only `gateway_start_failed`; a busy port was
+      // invisible without instrumenting the build by hand.
+      await this.failGeneration(generation, 'gateway_start_failed', error, reservation.port)
       return
     }
     if (generation !== this.generation || !this.enabled || this.disposed || this.child === undefined) {
@@ -362,8 +405,10 @@ export class CpolarController implements RemoteProviderController {
     if (generation !== this.generation || !this.enabled || this.disposed || this.child === undefined) return
 
     let replacement: MobileAccessGateway
-    try { replacement = await this.options.createGateway(origin, listenPort) } catch {
-      await this.failGeneration(generation, 'gateway_start_failed')
+    try {
+      replacement = await this.options.createGateway(origin, listenPort)
+    } catch (error) {
+      await this.failGeneration(generation, 'gateway_start_failed', error, listenPort)
       return
     }
     if (generation !== this.generation || !this.enabled || this.disposed || this.child === undefined) {
@@ -374,10 +419,38 @@ export class CpolarController implements RemoteProviderController {
     this.publish({ enabled: true, state: 'ready', origin })
   }
 
-  private async failGeneration(generation: number, code: string): Promise<void> {
+  private async failGeneration(
+    generation: number,
+    code: string,
+    cause?: unknown,
+    listenPort?: number,
+  ): Promise<void> {
     if (generation !== this.generation) return
+    // Report before cleanup: the cause is already known, and cleanup can reject — a
+    // provider that ignores SIGTERM, a gateway that will not close — which would take
+    // the diagnostic down with the state, exactly when the log matters most.
+    if (cause !== undefined) this.reportStartFailure(cause, listenPort)
     await this.stopProcessAndGateway()
     if (this.enabled) this.publish({ enabled: true, state: 'error', errorCode: code })
+  }
+
+  /**
+   * Name what stopped the gateway, without naming this computer's address.
+   *
+   * Keep the detailed bind error in the log even if a second handoff succeeds.
+   */
+  private reportStartFailure(cause: unknown, listenPort?: number): void {
+    const code = (cause as NodeJS.ErrnoException | null)?.code
+    const parts = [
+      code === undefined || code === null ? undefined : String(code),
+      listenPort === undefined ? undefined : `port ${String(listenPort)}`,
+    ].filter((part): part is string => part !== undefined)
+    try {
+      this.options.onDiagnostic?.(
+        `the cpolar gateway could not start${parts.length === 0 ? '' : ` (${parts.join(', ')})`}`
+        + (code === 'EADDRINUSE' ? '; another process holds that port' : '; check the gateway configuration'),
+      )
+    } catch { /* A diagnostic cannot own the state it describes. */ }
   }
 
   private async stop(): Promise<void> {

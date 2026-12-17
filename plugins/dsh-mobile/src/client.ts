@@ -1,21 +1,26 @@
-import { createElement, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { ViewerServices } from './mobile-viewer-file-menu.js'
+import { createElement, type ReactElement, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   DIAGNOSTIC_REASON_MESSAGES,
   DIAGNOSTIC_NETWORK_MESSAGES,
   DIAGNOSTIC_SCOPE_MESSAGES,
   LOCALIZED_DIAGNOSTIC_COPY,
   MOBILE_CONTROL_MESSAGES,
+  type MessageKey,
   type MobileControlLocale,
 } from './client-messages.js'
 import { createRestrictedFrpServerTemplate } from './frp-template.js'
 import { createFrpAttachFrpcToml, createFrpAttachTemplate } from './frp-attach.js'
 import { parseFrpSettings, type FrpSettings } from './frp-config.js'
-import { FRP_FORM_ERRORS, validateFrpForm, type FrpFormIssue, type FrpFormValues } from './frp-form-validation.js'
+import { FRP_FORM_ERRORS, frpFormTcpMux, validateFrpForm, type FrpFormIssue, type FrpFormValues } from './frp-form-validation.js'
 import { installNativeMobileSurface, NATIVE_MOBILE_STYLES, resolveNativeMobileLanguage } from './native-mobile.js'
 import { installVoiceSession } from './voice-session.js'
 import { installDraftTransfer } from './draft-transfer.js'
 import { installMobileFontPreference, MobileFontSizeRow } from './mobile-font.js'
 import { COMPOSER_COLLAPSE_SETTINGS_ORDER, ComposerCollapseSettings } from './composer-collapse-settings.js'
+import { installMobileStatsDisclosure, MobileStatsToggle, MOBILE_STATS_COLLAPSED_ATTRIBUTE } from './mobile-stats-disclosure.js'
+import { STATS_TOGGLE_SETTINGS_ORDER, StatsToggleSettings } from './stats-toggle-settings.js'
+import { readStatsToggleEnabled, statsToggleAvailable, subscribeStatsToggleEnabled, syncStatsFeature } from './stats-toggle.js'
 import { MobileDisplayScaleRow } from './mobile-display-scale.js'
 import { MobileNativeSettingsActionController, type MobileNativeSettingsAction } from './mobile-native-settings-action.js'
 import { CLIENT_MODULE_STYLES, ClientModuleSettingsRow, closeClientModuleDialog, disposeClientModuleDialogs } from './client-module-ui.js'
@@ -33,7 +38,7 @@ import {
 import { EXTENSION_RECOVERY_STYLES, installExtensionRecoveryControl } from './extension-recovery-ui.js'
 import { invokeBoundNativeCapability } from './native-capability.js'
 import { pickBrowserFiles } from './browser-file-picker.js'
-import { createMobileAssetLoadReporter, ownsMobileCustomization, readMobileAssetText, type MobileAssetLoadFailure } from './mobile-custom-assets.js'
+import { createMobileAssetLoadReporter, fetchMobileExtensionManifest, ownsMobileCustomization, readMobileAssetText, type MobileAssetLoadFailure } from './mobile-custom-assets.js'
 import { installCustomizationNotice } from './mobile-customization-notice.js'
 import { EXTENSION_LIMITS, LEGACY_CUSTOM_ASSET_LIMIT } from './extension-limits.js'
 import { installMobileConnectionRecovery, type MobileConnectionState } from './client-recovery.js'
@@ -44,6 +49,7 @@ import { MobilePushSettings } from './mobile-push/settings.js'
 import { SESSION_PREFETCH_SETTINGS_ORDER, SessionPrefetchSettings } from './session-prefetch-settings.js'
 import { installPushNavigation } from './mobile-push/navigation.js'
 import { dismissMobileDirectoryPicker, hasUpstreamBrowsePicker, installMobileDirectoryPicker } from './mobile-directory-picker.js'
+import { footerFormFor, measureFooterSeat } from './footer-form.js'
 
 export { shouldNudgeReconnect, shouldRenewSession } from './client-recovery.js'
 export type { MobileConnectionState } from './client-recovery.js'
@@ -54,7 +60,7 @@ export type { MobileConnectionState } from './client-recovery.js'
 export { readComposerCollapseEnabled, writeComposerCollapseEnabled } from './composer-collapse.js'
 
 export { DIAGNOSTIC_REASON_MESSAGES, DIAGNOSTIC_NETWORK_MESSAGES, DIAGNOSTIC_SCOPE_MESSAGES, LOCALIZED_DIAGNOSTIC_COPY, MOBILE_CONTROL_MESSAGES } from './client-messages.js'
-export type { MobileControlLocale } from './client-messages.js'
+export type { MessageKey, MobileControlLocale } from './client-messages.js'
 
 /**
  * Remote provider names the control UI knows about.
@@ -79,6 +85,7 @@ interface ClientContext {
   get(name: string): unknown
   /** Public Cordis child lifecycle; optional so minimal harness contexts without the navigation feature stay valid. */
   inject?(services: readonly MobilePushNavigationService[], callback: (context: ClientNavigationContext) => (() => void) | undefined): { dispose(): unknown }
+  inject?(services: readonly ['sidebarRight', 'remote', 'remote.workspaceFiles', 'connection'], callback: (context: ViewerServices) => (() => void)): { dispose(): unknown }
   slots: {
     inject(key: string, callback: () => (() => void)): () => void
     register<Props>(options: { name: string; id: string; order?: number; priority?: number; label?: string }, component: (props: Props) => unknown): () => void
@@ -148,6 +155,12 @@ export function installMobileNativeBack(view: Window, page: Document, blocked: (
     if (!event.cancelable || event.defaultPrevented) return
     const claim = (): void => { event.preventDefault(); event.stopImmediatePropagation() }
     if (closeClientModuleDialog()) { claim(); return }
+    const viewerMenu = [...page.querySelectorAll<HTMLDialogElement>('dialog.dsh-mobile-viewer-file-menu[open]')].filter(element => visibleBackLayer(view, element)).at(-1)
+    if (viewerMenu !== undefined) {
+      claim()
+      viewerMenu.dispatchEvent(new Event('cancel', { cancelable: true }))
+      return
+    }
     const surfaces = [...page.querySelectorAll<HTMLElement>('[data-dsh-mobile-surface-placement="page"], [data-dsh-mobile-surface-placement="overlay"]')]
     const surface = surfaces.filter(element => visibleBackLayer(view, element)).at(-1)
     if (surface !== undefined) {
@@ -278,10 +291,30 @@ if (typeof window !== 'undefined' && window.dshMobile === undefined) {
   }
 }
 
+/**
+ * The BCP-47 tag for a shipped locale, used for Intl number and date formatting.
+ *
+ * Without this the diagnostics panel formatted every locale with the US pattern, so a
+ * German or Japanese user read 1234.5 where their own locale writes 1.234,5.
+ */
+function mobileControlLocaleTag(locale: MobileControlLocale): string {
+  switch (locale) {
+    case 'it': return 'it-IT'
+    case 'zh': return 'zh-CN'
+    case 'ja': return 'ja-JP'
+    case 'ko': return 'ko-KR'
+    case 'es': return 'es-ES'
+    case 'fr': return 'fr-FR'
+    case 'de': return 'de-DE'
+    default: return 'en-US'
+  }
+}
+
 export function selectMobileControlLocale(documentLanguage = '', navigatorLanguages: readonly string[] = []): MobileControlLocale {
   for (const value of [documentLanguage, ...navigatorLanguages]) {
     const language = value.trim().toLowerCase().split(/[-_]/u)[0]
     if (language === 'it' || language === 'en' || language === 'zh') return language
+    if (language === 'ja' || language === 'ko' || language === 'es' || language === 'fr' || language === 'de') return language
   }
   return 'en'
 }
@@ -300,6 +333,11 @@ export function mobileBackBlockedMessage(locale: MobileControlLocale): string {
     en: 'Close the open panel first.',
     it: 'Chiudi prima il pannello aperto.',
     zh: '请先关闭当前弹层。',
+    ja: '先に開いているパネルを閉じてください。',
+    ko: '먼저 열린 패널을 닫으십시오.',
+    es: 'Cierra primero el panel abierto.',
+    fr: "Fermez d'abord le panneau ouvert.",
+    de: 'Schließen Sie zuerst das geöffnete Panel.',
   }
   return messages[locale]
 }
@@ -322,8 +360,10 @@ export function installDshLanguageBoundSurface(install: () => () => void): () =>
   }
 }
 
-function controlTranslator(locale = selectedMobileControlLocale()): (key: string, values?: Readonly<Record<string, string | number>>) => string {
-  const messages = MOBILE_CONTROL_MESSAGES as Record<MobileControlLocale, Record<string, string>>
+function controlTranslator(locale = selectedMobileControlLocale()): (key: MessageKey, values?: Readonly<Record<string, string | number>>) => string {
+  // No cast: the dictionary is already shaped this way, and keeping the cast
+  // would let a missing key reach the `?? key` fallback unnoticed.
+  const messages = MOBILE_CONTROL_MESSAGES
   return (key, values = {}) => {
     const template = messages[locale][key] ?? messages.en[key] ?? key
     return template.replace(/\{(\w+)\}/gu, (_match: string, name: string) => String(values[name] ?? `{${name}}`))
@@ -427,6 +467,46 @@ function mobileSwitchComputerCopy(locale: MobileControlLocale): MobileSwitchComp
     retry: 'Riprova',
     error: 'Cambio non riuscito. Riprova.',
   }
+  if (locale === 'ja') return {
+    title: 'コンピューターを切り替える',
+    description: 'ペアリング済みデバイスの一覧に戻り、開くコンピューターを選択してください。',
+    action: 'コンピューターを切り替える',
+    busy: '切り替え中…',
+    retry: '再試行',
+    error: 'コンピューターを切り替えられませんでした。再試行してください。',
+  }
+  if (locale === 'ko') return {
+    title: '컴퓨터 전환',
+    description: '페어링된 기기 목록으로 돌아가 열 컴퓨터를 선택하십시오.',
+    action: '컴퓨터 전환',
+    busy: '전환 중…',
+    retry: '다시 시도',
+    error: '컴퓨터를 전환할 수 없습니다. 다시 시도하십시오.',
+  }
+  if (locale === 'es') return {
+    title: 'Cambiar computadora',
+    description: 'Vuelve a la lista de dispositivos emparejados y elige la computadora que quieres abrir.',
+    action: 'Cambiar computadora',
+    busy: 'Cambiando…',
+    retry: 'Reintentar',
+    error: 'No se pudo cambiar de computadora. Vuelve a intentarlo.',
+  }
+  if (locale === 'fr') return {
+    title: 'Changer d\'ordinateur',
+    description: 'Revenir à la liste des appareils appairés et choisir l\'ordinateur à ouvrir.',
+    action: 'Changer d\'ordinateur',
+    busy: 'Changement…',
+    retry: 'Réessayer',
+    error: 'Impossible de changer d\'ordinateur. Réessayez.',
+  }
+  if (locale === 'de') return {
+    title: 'Computer wechseln',
+    description: 'Kehren Sie zur Liste der gekoppelten Geräte zurück und wählen Sie den zu öffnenden Computer aus.',
+    action: 'Computer wechseln',
+    busy: 'Computer wird gewechselt…',
+    retry: 'Erneut versuchen',
+    error: 'Der Computer konnte nicht gewechselt werden. Versuchen Sie es erneut.',
+  }
   return {
     title: 'Switch computer',
     description: 'Return to the paired-device list and choose a computer to open.',
@@ -506,6 +586,56 @@ function mobileTaskNotificationCopy(locale: MobileControlLocale): MobileTaskNoti
     error: 'Impossibile aprire le impostazioni delle notifiche. Riprova.',
     retry: 'Riprova',
   }
+  if (locale === 'ja') return {
+    title: 'タスク通知',
+    description: '完了したタスクと確認待ちのリマインダーに対する Android の通知を有効にします。',
+    action: '通知設定',
+    busy: '開いています…',
+    success: 'システムの確認画面または設定で、タスク通知の権限を確認してください。',
+    reopen: 'もう一度開く',
+    error: '通知設定を開けませんでした。再試行してください。',
+    retry: '再試行',
+  }
+  if (locale === 'ko') return {
+    title: '작업 알림',
+    description: '완료된 작업과 확인이 필요한 작업의 알림을 Android에서 사용하도록 설정하십시오.',
+    action: '알림 설정',
+    busy: '열고 있습니다…',
+    success: '시스템 확인 창이나 설정에서 알림 권한을 확인하십시오.',
+    reopen: '다시 열기',
+    error: '알림 설정을 열 수 없습니다. 다시 시도하십시오.',
+    retry: '다시 시도',
+  }
+  if (locale === 'es') return {
+    title: 'Notificaciones de tareas',
+    description: 'Activa los recordatorios de Android para tareas completadas y pendientes de confirmación.',
+    action: 'Ajustes de notificaciones',
+    busy: 'Abriendo…',
+    success: 'Confirma el permiso de notificaciones en el mensaje del sistema o en los ajustes.',
+    reopen: 'Volver a abrir',
+    error: 'No se pudieron abrir los ajustes de notificaciones. Vuelve a intentarlo.',
+    retry: 'Reintentar',
+  }
+  if (locale === 'fr') return {
+    title: 'Notifications des tâches',
+    description: 'Activer les rappels Android pour les tâches terminées et en attente de confirmation.',
+    action: 'Paramètres de notification',
+    busy: 'Ouverture…',
+    success: 'Confirmez l\'accès aux notifications dans l\'invite du système ou dans les paramètres.',
+    reopen: 'Rouvrir',
+    error: 'Impossible d\'ouvrir les paramètres de notification. Réessayez.',
+    retry: 'Réessayer',
+  }
+  if (locale === 'de') return {
+    title: 'Aufgabenbenachrichtigungen',
+    description: 'Aktivieren Sie Android-Erinnerungen für abgeschlossene Aufgaben und Aufgaben mit ausstehender Bestätigung.',
+    action: 'Benachrichtigungseinstellungen',
+    busy: 'Wird geöffnet…',
+    success: 'Bestätigen Sie den Benachrichtigungszugriff in der Systemabfrage oder in den Einstellungen.',
+    reopen: 'Erneut öffnen',
+    error: 'Die Benachrichtigungseinstellungen konnten nicht geöffnet werden. Versuchen Sie es erneut.',
+    retry: 'Erneut versuchen',
+  }
   return {
     title: 'Task notifications',
     description: 'Enable Android reminders for completed tasks and pending confirmation.',
@@ -571,6 +701,56 @@ function mobileBackgroundNotificationCopy(locale: MobileControlLocale): MobileBa
     error: 'Impossibile aggiornare i promemoria; controlla il permesso notifiche e la connessione attiva.',
     connected: 'Connesso',
     disconnected: 'Non connesso',
+  }
+  if (locale === 'ja') return {
+    title: 'バックグラウンドタスクの通知',
+    description: 'Android がページを一時停止しても、閉じられる常時接続を通じてタスク完了の通知を受け続けます。',
+    enabled: 'バックグラウンド通知を無効にする',
+    disabled: 'バックグラウンド通知を有効にする',
+    busy: '処理中…',
+    error: 'バックグラウンド通知を更新できませんでした。通知の権限と現在の接続を確認してください。',
+    connected: '接続済み',
+    disconnected: '未接続',
+  }
+  if (locale === 'ko') return {
+    title: '백그라운드 작업 알림',
+    description: 'Android가 페이지를 일시정지한 후에도 해제 가능한 영구 연결을 통해 작업 완료 알림을 계속 받습니다.',
+    enabled: '백그라운드 알림 끄기',
+    disabled: '백그라운드 알림 켜기',
+    busy: '처리 중…',
+    error: '백그라운드 알림을 업데이트할 수 없습니다. 알림 권한과 현재 연결을 확인하십시오.',
+    connected: '연결됨',
+    disconnected: '연결 안 됨',
+  }
+  if (locale === 'es') return {
+    title: 'Recordatorios de tareas en segundo plano',
+    description: 'Sigue recibiendo avisos de tareas completadas después de que Android suspenda la página, mediante una conexión persistente que puedes cerrar.',
+    enabled: 'Desactivar recordatorios en segundo plano',
+    disabled: 'Activar recordatorios en segundo plano',
+    busy: 'Procesando…',
+    error: 'No se pudieron actualizar los recordatorios en segundo plano. Revisa el permiso de notificaciones y la conexión activa.',
+    connected: 'Conectado',
+    disconnected: 'No conectado',
+  }
+  if (locale === 'fr') return {
+    title: 'Rappels des tâches en arrière-plan',
+    description: 'Continuer à recevoir des alertes de fin de tâche après la mise en veille de la page par Android, via une connexion persistante que l\'on peut fermer.',
+    enabled: 'Désactiver les rappels en arrière-plan',
+    disabled: 'Activer les rappels en arrière-plan',
+    busy: 'Traitement…',
+    error: 'Impossible de mettre à jour les rappels en arrière-plan. Vérifiez l\'autorisation de notification et la connexion active.',
+    connected: 'Connecté',
+    disconnected: 'Non connecté',
+  }
+  if (locale === 'de') return {
+    title: 'Aufgabenbenachrichtigungen im Hintergrund',
+    description: 'Erhalten Sie weiterhin Benachrichtigungen über abgeschlossene Aufgaben, nachdem Android die Seite angehalten hat – über eine dauerhafte Verbindung, die Sie schließen können.',
+    enabled: 'Hintergrundbenachrichtigungen deaktivieren',
+    disabled: 'Hintergrundbenachrichtigungen aktivieren',
+    busy: 'Wird verarbeitet…',
+    error: 'Die Hintergrundbenachrichtigungen konnten nicht aktualisiert werden. Prüfen Sie die Benachrichtigungsberechtigung und die aktive Verbindung.',
+    connected: 'Verbunden',
+    disconnected: 'Nicht verbunden',
   }
   return {
     title: 'Background task reminders',
@@ -820,6 +1000,12 @@ export interface FrpAttachClipboardForm {
   readonly entryTls: 'public-ip-cert' | 'self-signed'
   readonly vhostHttpPort?: number
   readonly publicPort?: number
+  /**
+   * The panel's three-state `transport.tcpMux` select, kept as the form's own
+   * string domain: the runbook has to state the same switch the saved
+   * configuration uses, or a user who follows it by hand still cannot log in.
+   */
+  readonly tcpMux?: string
 }
 
 /**
@@ -847,6 +1033,7 @@ export interface FrpAttachClipboardOptions {
  * never describe a topology the provider would later refuse to start.
  */
 function attachClipboardSettings(form: FrpAttachClipboardForm): FrpSettings {
+  const tcpMux = frpFormTcpMux(form)
   return parseFrpSettings({
     serverAddress: form.serverAddress,
     serverPort: form.serverPort,
@@ -859,6 +1046,9 @@ function attachClipboardSettings(form: FrpAttachClipboardForm): FrpSettings {
       : { vhostHttpPort: form.vhostHttpPort }),
     ...(form.publicPort === undefined ? {} : { publicPort: form.publicPort }),
     ...(form.user === undefined || form.user === '' ? {} : { user: form.user }),
+    // "Follow frpc default" stays absent so the emitted frpc.toml is unchanged
+    // for every configuration that never touched this switch.
+    ...(tcpMux === undefined ? {} : { tcpMux }),
   })
 }
 
@@ -899,7 +1089,7 @@ export function frpAttachFormErrorCode(form: FrpAttachClipboardForm): string | u
   }
 }
 
-const ORIGIN_ERROR_MESSAGE_KEYS: Readonly<Record<string, string>> = {
+const ORIGIN_ERROR_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   origin_public_origin_invalid: 'originPublicOriginInvalid',
   origin_listen_host_invalid: 'originListenHostInvalid',
   origin_listen_port_invalid: 'originListenPortInvalid',
@@ -916,12 +1106,14 @@ const ORIGIN_ERROR_MESSAGE_KEYS: Readonly<Record<string, string>> = {
 }
 
 /** Provider failure codes shared by status, failed requests, and diagnostics. */
-const REMOTE_ERROR_MESSAGE_KEYS: Readonly<Record<string, string>> = {
+const REMOTE_ERROR_MESSAGE_KEYS: Readonly<Record<string, MessageKey>> = {
   funnel_permission_required: 'funnelPermission',
   funnel_https_required: 'funnelHttps',
   funnel_start_failed: 'funnelStart',
+  funnel_certificate_failed: 'funnelCertificate',
   funnel_start_timeout: 'funnelTimeout',
   funnel_state_invalid: 'funnelStateInvalid',
+  component_launch_failed: 'componentLaunchFailed',
   cpolar_path_invalid: 'componentPathUnsafe',
   cloudflared_path_invalid: 'componentPathUnsafe',
   cloudflared_tunnel_path_invalid: 'componentPathUnsafe',
@@ -989,6 +1181,19 @@ const REMOTE_ERROR_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   frp_component_missing: 'frpMissing',
   frp_component_invalid: 'frpInvalid',
   frp_config_missing: 'frpConfigMissing',
+  // The FRP download passed its hash check before these local installation steps.
+  frp_archive_blocked: 'frpArchiveBlocked',
+  frp_archive_unreadable: 'frpArchiveUnreadable',
+  frp_archive_tool_failed: 'frpArchiveToolFailed',
+  frp_archive_extract_failed: 'frpArchiveExtractFailed',
+  frp_component_launch_failed: 'frpComponentLaunchFailed',
+  frp_component_verify_failed: 'frpComponentVerifyFailed',
+  frp_component_version_mismatch: 'frpComponentVerifyFailed',
+  // The LAN gateway's own bind failures. Their codes are produced by `mapAdminError` in the Host, and the error
+  // objects carry an explanatory hint that the HTTP response does not transmit -- only the code survives -- so
+  // without these entries the panel showed a bare identifier for the most common failures there are.
+  network_address_changed: 'networkAddressChanged',
+  listen_port_in_use: 'listenPortInUse',
   frp_config_verify_failed: 'frpConfigVerifyFailed',
   frp_vhost_publicly_reachable: 'frpVhostPublic',
   frp_vhost_probe_failed: 'frpVhostProbeFailed',
@@ -1001,6 +1206,10 @@ const REMOTE_ERROR_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   frp_discovery_invalid: 'frpDiscoveryInvalid',
   frp_stopped: 'frpStopped',
   frp_exited: 'frpExited',
+  // frpc never completed the login handshake: no proxy is registered and, on an
+  // frps whose transport.tcpMux disagrees with ours, the connection is dropped on
+  // the first frame. Reported before the generic start timeout.
+  frp_login_failed: 'frpLoginFailed',
   iroh_companion_missing: 'irohCompanionMissing',
   iroh_data_directory_invalid: 'irohDataDirectoryInvalid',
   iroh_data_directory_insecure: 'irohDataDirectoryInsecure',
@@ -1035,7 +1244,7 @@ const REMOTE_ERROR_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   ...ORIGIN_ERROR_MESSAGE_KEYS,
 }
 
-const DIAGNOSTIC_CONTROLLER_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
+const DIAGNOSTIC_CONTROLLER_ACTION_OVERRIDES: Readonly<Record<string, MessageKey>> = {
   component_missing: 'remoteUnavailableTailscale',
   sidecar_launch_failed: 'remoteUnavailableTailscale',
   sidecar_stopped: 'controlChannelFailed',
@@ -1045,7 +1254,8 @@ const DIAGNOSTIC_CONTROLLER_ACTION_OVERRIDES: Readonly<Record<string, string>> =
 /** Only codes with a specific diagnostic action use the status message key. */
 const DIAGNOSTIC_CONTROLLER_ACTION_CODES: ReadonlySet<string> = new Set([
   ...Object.keys(ORIGIN_ERROR_MESSAGE_KEYS),
-  'funnel_permission_required', 'funnel_https_required', 'funnel_start_failed', 'funnel_start_timeout',
+  'funnel_permission_required', 'funnel_https_required', 'funnel_start_failed', 'funnel_certificate_failed',
+  'funnel_start_timeout',
   'tailscale_dns_missing', 'control_channel_failed', 'gateway_start_failed',
   'cpolar_component_missing', 'cpolar_component_invalid', 'cpolar_config_missing', 'cpolar_config_invalid',
   'cpolar_extract_tools_failed', 'cpolar_extract_archive_failed', 'cpolar_extract_database_failed',
@@ -1057,7 +1267,8 @@ const DIAGNOSTIC_CONTROLLER_ACTION_CODES: ReadonlySet<string> = new Set([
   'cloudflared_start_timeout', 'cloudflared_stopped', 'cloudflared_exited', 'cloudflared_invalid_origin',
   'cloudflared_tunnel_port_unavailable', 'cloudflared_tunnel_config_invalid', 'cloudflared_tunnel_target_invalid',
   'cloudflared_download_hash_mismatch', 'cloudflared_download_size_mismatch', 'cloudflared_executable_hash_mismatch',
-  'frp_component_missing', 'frp_component_invalid', 'frp_config_missing', 'frp_config_verify_failed',
+  'frp_component_missing', 'frp_component_invalid', 'frp_archive_blocked', 'frp_archive_unreadable',
+  'frp_config_missing', 'frp_config_verify_failed',
   'frp_vhost_publicly_reachable', 'frp_vhost_probe_failed', 'frp_launch_failed', 'frp_start_timeout',
   'frp_proxy_name_in_use', 'frp_remote_port_in_use', 'frp_proxy_start_failed',
   'frp_discovery_mismatch', 'frp_discovery_invalid', 'frp_stopped', 'frp_exited',
@@ -1088,7 +1299,7 @@ export function localizedDiagnosticEntryCopy(
   versions?: unknown,
 ): { readonly detail: string; readonly action: string } {
   const t = controlTranslator(locale)
-  const localeTag = locale === 'it' ? 'it-IT' : locale === 'zh' ? 'zh-CN' : 'en-US'
+  const localeTag = mobileControlLocaleTag(locale)
   const serverCopy = diagnosticServerCopy(entry)
   const reason = typeof entry.reason === 'string' ? entry.reason : ''
   const facts = entry.facts !== null && typeof entry.facts === 'object' ? entry.facts as Record<string, unknown> : {}
@@ -1134,33 +1345,36 @@ export function localizedDiagnosticEntryCopy(
   return { detail, action }
 }
 
+/** Translate the error code from a failed control request, retaining unknown codes for diagnosis. */
+export function localizedRemoteFailure(error: unknown, fallbackKey: MessageKey, locale: MobileControlLocale): string {
+  const t = controlTranslator(locale)
+  const message = error instanceof Error ? error.message : String(error)
+  const cpolarHttpStatus = /^cpolar_download_http_(\d{3})$/u.exec(message)?.[1]
+  if (cpolarHttpStatus !== undefined) return t('cpolarDownloadHttp', { status: cpolarHttpStatus })
+  const download = /^(cloudflared|frp)_download_http_(\d{3})$/u.exec(message)
+  if (download?.[2] !== undefined) {
+    return t('githubComponentDownloadHttp', { component: download[1] === 'frp' ? 'FRP' : 'cloudflared', status: download[2] })
+  }
+  const key = REMOTE_ERROR_MESSAGE_KEYS[message]
+  return key === undefined ? t(fallbackKey, { error: message }) : t(key)
+}
+
 function installControl(): { remove: () => void; toggle: () => void; isOpen: () => boolean } {
 
   /** The table above, translated, for the status repaint. */
   const translatedRemoteErrors = (): Record<string, string> =>
     Object.fromEntries(Object.entries(REMOTE_ERROR_MESSAGE_KEYS).map(([code, key]) => [code, t(key)]))
 
-  /**
-   * Text for a failed control request.
-   *
-   * A rejection carries its code in `error.message`, so a known code renders its
-   * translated sentence; only an unrecognized one falls back to the generic message,
-   * and it shows the bare message rather than a stringified Error.
-   */
-  const remoteFailureTextFor = (error: unknown, fallbackKey: string): string => {
-    const message = error instanceof Error ? error.message : String(error)
-    const cpolarHttpStatus = /^cpolar_download_http_(\d{3})$/u.exec(message)?.[1]
-    if (cpolarHttpStatus !== undefined) return t('cpolarDownloadHttp', { status: cpolarHttpStatus })
-    const key = REMOTE_ERROR_MESSAGE_KEYS[message]
-    return key === undefined ? t(fallbackKey, { error: message }) : t(key)
-  }
   const locale = selectedMobileControlLocale()
-  const localeTag = locale === 'it' ? 'it-IT' : locale === 'zh' ? 'zh-CN' : 'en-US'
+  const remoteFailureTextFor = (error: unknown, fallbackKey: MessageKey): string =>
+    localizedRemoteFailure(error, fallbackKey, locale)
+  const localeTag = mobileControlLocaleTag(locale)
   const t = controlTranslator(locale)
   const lifecycle = new AbortController()
   const controlRequestJson = (path: string, init?: RequestInit, timeoutMs?: number): Promise<Record<string, unknown>> => requestJson(path, { ...init, signal: lifecycle.signal }, timeoutMs)
   const extensionRecovery = installExtensionRecoveryControl({ document, signal: lifecycle.signal, request: controlRequestJson, confirm: message => window.confirm(message), translate: t })
   const root = element('div', 'dsh-mobile-control'); root.lang = locale
+  const mask = element('div', 'dsh-mobile-control__mask'); mask.hidden = true
   const panel = element('section', 'dsh-mobile-control__panel'); panel.id = CONTROL_PANEL_ID; panel.hidden = true; panel.lang = locale
   panel.setAttribute('aria-label', t('mobileAccess'))
   const header = element('header', 'dsh-mobile-control__header')
@@ -1172,10 +1386,12 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const updateCardTitle = element('div', 'dsh-mobile-control__update-card-title')
   const updateCardNotes = element('pre', 'dsh-mobile-control__update-notes'); updateCardNotes.setAttribute('tabindex', '0')
   const updateCardNotice = element('p', 'dsh-mobile-control__update-notice'); updateCardNotice.textContent = t('updateNotice')
+  // Indeterminate: the backend knows the stage, not the bytes.
+  const updateProgress = element('progress', 'dsh-mobile-control__progress'); updateProgress.hidden = true
   const updateActions = element('div', 'dsh-mobile-control__update-actions')
   const updateNow = element('button', 'dsh-mobile-control__primary'); updateNow.type = 'button'; updateNow.textContent = t('updateNow')
   const updateLater = element('button', 'dsh-mobile-control__secondary'); updateLater.type = 'button'; updateLater.textContent = t('updateLater')
-  updateActions.append(updateLater, updateNow); updateCard.append(updateCardTitle, updateCardNotes, updateCardNotice, updateActions)
+  updateActions.append(updateLater, updateNow); updateCard.append(updateCardTitle, updateCardNotes, updateCardNotice, updateProgress, updateActions)
   const diagnosticsEntry = element('button', 'dsh-mobile-control__diagnostic-entry'); diagnosticsEntry.type = 'button'; diagnosticsEntry.textContent = t('diagnostics'); diagnosticsEntry.setAttribute('aria-label', t('openDiagnostics')); diagnosticsEntry.setAttribute('aria-pressed', 'false')
   const close = element('button', 'dsh-mobile-control__close'); close.type = 'button'; close.textContent = '×'; close.setAttribute('aria-label', t('collapseMobileAccess'))
   const devicesEntry = element('button', 'dsh-mobile-control__diagnostic-entry'); devicesEntry.type = 'button'; devicesEntry.textContent = t('device'); devicesEntry.setAttribute('aria-label', t('managePairedDevices')); devicesEntry.setAttribute('aria-pressed', 'false')
@@ -1266,6 +1482,96 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       trustedNetworksBusy = false; syncTrustedNetworksControls()
     })
   })
+  const loopbackTunnel = element('details', 'dsh-mobile-control__details')
+  const loopbackTunnelSummary = element('summary'); loopbackTunnelSummary.textContent = t('loopbackTunnelTitle')
+  const loopbackTunnelHelp = element('p', 'dsh-mobile-control__component-note'); loopbackTunnelHelp.textContent = t('loopbackTunnelHelp')
+  const loopbackTunnelRisk = element('p', 'dsh-mobile-control__component-note')
+  // The visitor may be bound to its own port, so the port is an explicit field rather than a
+  // value inferred from the listener.
+  const loopbackTunnelPortRow = element('label', 'dsh-mobile-control__component-note')
+  const loopbackTunnelPortLabel = element('span'); loopbackTunnelPortLabel.textContent = t('loopbackTunnelPortLabel')
+  const loopbackTunnelPortInput = element('input', 'dsh-mobile-control__text')
+  loopbackTunnelPortInput.type = 'number'
+  loopbackTunnelPortInput.min = '1'
+  loopbackTunnelPortInput.max = '65535'
+  loopbackTunnelPortInput.step = '1'
+  loopbackTunnelPortInput.inputMode = 'numeric'
+  const loopbackTunnelPortHint = element('p', 'dsh-mobile-control__component-note'); loopbackTunnelPortHint.textContent = t('loopbackTunnelPortHint')
+  // Changing the port used to mean toggling the switch off and on, because the switch is the
+  // only thing that posts. This applies the field while leaving the switch alone.
+  const loopbackTunnelPortApply = element('button', 'dsh-mobile-control__secondary')
+  loopbackTunnelPortApply.type = 'button'
+  loopbackTunnelPortApply.textContent = t('loopbackTunnelPortApply')
+  loopbackTunnelPortRow.append(loopbackTunnelPortLabel, loopbackTunnelPortInput, loopbackTunnelPortApply)
+  const loopbackTunnelToggle = element('button', 'dsh-mobile-control__secondary'); loopbackTunnelToggle.type = 'button'
+  const loopbackTunnelStatus = element('p', 'dsh-mobile-control__status'); loopbackTunnelStatus.setAttribute('role', 'status'); loopbackTunnelStatus.setAttribute('aria-live', 'polite')
+  loopbackTunnel.append(loopbackTunnelSummary, loopbackTunnelHelp, loopbackTunnelRisk, loopbackTunnelPortRow, loopbackTunnelPortHint, loopbackTunnelToggle, loopbackTunnelStatus)
+  let loopbackTunnelLoaded = false
+  let loopbackTunnelLoading = false
+  let loopbackTunnelSupported = false
+  let loopbackTunnelBusy = false
+  let loopbackTunnelEnabled = false
+  let loopbackTunnelPort = 3443
+  const syncLoopbackTunnelControls = (): void => {
+    const ready = loopbackTunnelLoaded && loopbackTunnelSupported && !loopbackTunnelLoading && !loopbackTunnelBusy
+    loopbackTunnelToggle.disabled = !ready
+    loopbackTunnelToggle.hidden = loopbackTunnelLoaded && !loopbackTunnelSupported
+    loopbackTunnelToggle.setAttribute('aria-pressed', String(loopbackTunnelEnabled))
+    loopbackTunnelToggle.textContent = loopbackTunnelEnabled ? t('loopbackTunnelOn') : t('loopbackTunnelOff')
+    loopbackTunnelRisk.textContent = t('loopbackTunnelRisk').replaceAll('{port}', String(loopbackTunnelPort))
+    loopbackTunnelPortRow.hidden = loopbackTunnelLoaded && !loopbackTunnelSupported
+    loopbackTunnelPortHint.hidden = loopbackTunnelPortRow.hidden
+    loopbackTunnelPortInput.disabled = !ready
+    loopbackTunnelPortApply.disabled = !ready
+    if (document.activeElement !== loopbackTunnelPortInput) loopbackTunnelPortInput.value = String(loopbackTunnelPort)
+    loopbackTunnel.setAttribute('aria-busy', String(loopbackTunnelLoading || loopbackTunnelBusy))
+  }
+  syncLoopbackTunnelControls()
+  const renderLoopbackTunnel = (data: Record<string, unknown>): void => {
+    loopbackTunnelLoaded = true
+    loopbackTunnelSupported = data.supported === true
+    loopbackTunnelEnabled = data.enabled === true
+    if (typeof data.tunnelPort === 'number') loopbackTunnelPort = data.tunnelPort
+    else if (typeof data.listenPort === 'number') loopbackTunnelPort = data.listenPort
+    syncLoopbackTunnelControls()
+    loopbackTunnelStatus.textContent = !loopbackTunnelSupported
+      ? t('loopbackTunnelUnavailable')
+      : data.restartRequired === true ? t('loopbackTunnelRestart') : ''
+  }
+  // The switch changes what the listener accepts, so it is read on open and saved on
+  // toggle; a saved change reports that a restart is still pending rather than
+  // pretending the running listener already honours it.
+  loopbackTunnel.addEventListener('toggle', () => {
+    if (!loopbackTunnel.open || loopbackTunnelLoading) return
+    loopbackTunnelLoading = true
+    syncLoopbackTunnelControls()
+    loopbackTunnelStatus.textContent = t('loadingStatus')
+    void controlRequestJson('/api/mobile-access/lan/loopback-tunnel').then(renderLoopbackTunnel, () => {
+      loopbackTunnelLoaded = false; loopbackTunnelSupported = false
+      loopbackTunnelStatus.textContent = t('loopbackTunnelFailed')
+    }).finally(() => { loopbackTunnelLoading = false; syncLoopbackTunnelControls() })
+  })
+  // Both the switch and the apply button post the same payload, so the port is validated in
+  // one place and a malformed value is reported rather than silently replaced.
+  const submitLoopbackTunnel = (enabled: boolean): void => {
+    if (loopbackTunnelBusy || !loopbackTunnelLoaded || !loopbackTunnelSupported) return
+    const requested = Number(loopbackTunnelPortInput.value)
+    if (!Number.isInteger(requested) || requested < 1 || requested > 65535) {
+      loopbackTunnelStatus.textContent = t('loopbackTunnelPortInvalid')
+      return
+    }
+    loopbackTunnelBusy = true; syncLoopbackTunnelControls()
+    void controlRequestJson('/api/mobile-access/lan/loopback-tunnel', {
+      method: 'POST', body: JSON.stringify({ enabled, port: requested }),
+    }).then(renderLoopbackTunnel, () => {
+      loopbackTunnelStatus.textContent = t('loopbackTunnelInvalid')
+    }).finally(() => { loopbackTunnelBusy = false; syncLoopbackTunnelControls() })
+  }
+  loopbackTunnelToggle.addEventListener('click', () => {
+    submitLoopbackTunnel(!loopbackTunnelEnabled)
+  })
+  // Applying the port keeps the switch as it is, so a port change is one action instead of off/on.
+  loopbackTunnelPortApply.addEventListener('click', () => { submitLoopbackTunnel(loopbackTunnelEnabled) })
   lanSetupLabel.append(lanSetupSelect); lanSetupActions.append(lanSetupRefresh, lanSetupConfigure); lanSetupForm.append(lanSetupLabel, lanSetupNote, lanSetupActions); lanSetup.append(lanSetupTitle, lanSetupIntro, lanSetupForm, lanSetupStatus)
   const access = element('div', 'dsh-mobile-control__access'); access.hidden = true
   const accessLabel = element('span', 'dsh-mobile-control__access-label'); accessLabel.textContent = t('browserAccess')
@@ -1274,6 +1580,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const qrBox = element('div', 'dsh-mobile-control__qr')
   const lanPairingValidity = element('p', 'dsh-mobile-control__component-status'); lanPairingValidity.hidden = true
   let activeLanPairUrl = ''
+  let activeLanLoopbackPairUrl = ''
   let activeLanPairExpiresAt = 0
   let lanPairingBusy = false
   let lanPairingGeneration = 0
@@ -1283,6 +1590,9 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const toggle = element('button', 'dsh-mobile-control__secondary'); toggle.type = 'button'
   const pair = element('button', 'dsh-mobile-control__primary'); pair.type = 'button'; pair.textContent = t('generateCopyKey')
   const linkPair = element('button', 'dsh-mobile-control__secondary'); linkPair.type = 'button'; linkPair.textContent = t('copyPairLink')
+  // Shown only when the gateway reported a loopback address, so a LAN-only setup never
+  // offers a link it cannot honour.
+  const loopbackPair = element('button', 'dsh-mobile-control__secondary dsh-mobile-control__loopback-pair'); loopbackPair.type = 'button'; loopbackPair.hidden = true; loopbackPair.textContent = t('loopbackPairCopy')
   const manageRow = element('div', 'dsh-mobile-control__manage-row')
   const manageDevices = element('button', 'dsh-mobile-control__manage'); manageDevices.type = 'button'; manageDevices.textContent = t('managePairedDevices')
   const resetAll = element('button', 'dsh-mobile-control__manage'); resetAll.type = 'button'; resetAll.textContent = t('clearAllDevices')
@@ -1331,6 +1641,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const cpolarSetup = element('section', 'dsh-mobile-control__cpolar-setup'); cpolarSetup.hidden = true
   const cpolarSetupTitle = element('h3', 'dsh-mobile-control__section-title'); cpolarSetupTitle.textContent = t('prepareCpolar')
   const cpolarComponentStatus = element('p', 'dsh-mobile-control__component-status'); cpolarComponentStatus.textContent = t('checkingComponent')
+  const cpolarInstallProgress = element('progress', 'dsh-mobile-control__progress'); cpolarInstallProgress.hidden = true
   const cpolarInstall = element('button', 'dsh-mobile-control__primary'); cpolarInstall.type = 'button'; cpolarInstall.textContent = t('installOfficial'); cpolarInstall.hidden = true
   const cpolarAccount = element('div', 'dsh-mobile-control__cpolar-account'); cpolarAccount.hidden = true
   const cpolarAccountText = element('p', 'dsh-mobile-control__component-note'); cpolarAccountText.textContent = t('cpolarAccountNote')
@@ -1351,7 +1662,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const cpolarTerms = element('a', 'dsh-mobile-control__text-link'); cpolarTerms.href = 'https://www.cpolar.com/tos'; cpolarTerms.target = '_blank'; cpolarTerms.rel = 'noopener noreferrer'; cpolarTerms.textContent = t('terms')
   const cpolarPurge = element('button', 'dsh-mobile-control__danger'); cpolarPurge.type = 'button'; cpolarPurge.textContent = t('purgeCpolar')
   cpolarDetailsBody.append(cpolarDetailsText, cpolarStorage, cpolarOfficial, cpolarTerms, cpolarPurge); cpolarDetails.append(cpolarDetailsSummary, cpolarDetailsBody)
-  cpolarSetup.append(cpolarSetupTitle, cpolarComponentStatus, cpolarAccount)
+  cpolarSetup.append(cpolarSetupTitle, cpolarComponentStatus, cpolarInstallProgress, cpolarAccount)
   // Share the managed-component setup layout: a quick tunnel has no account
   // section, so only the install action, the temporary-address warning, and the
   // component source/cleanup disclosure remain.
@@ -1417,6 +1728,9 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const cloudflaredTunnelFeedback = element('p', 'dsh-mobile-control__component-status'); cloudflaredTunnelFeedback.hidden = true
   cloudflaredTunnel.append(cloudflaredTunnelFields, cloudflaredTunnelStatus, cloudflaredTunnelHint, cloudflaredEditButton, cloudflaredTunnelSave, cloudflaredTunnelForget, cloudflaredTunnelFeedback)
   const cloudflaredComponentStatus = element('p', 'dsh-mobile-control__component-status'); cloudflaredComponentStatus.textContent = t('checkingComponent')
+  // The bar is indeterminate until the first byte count arrives: the request is
+  // already running, and an empty bar is better than no evidence of progress.
+  const cloudflaredInstallProgress = element('progress', 'dsh-mobile-control__progress'); cloudflaredInstallProgress.hidden = true
   const cloudflaredInstall = element('button', 'dsh-mobile-control__primary'); cloudflaredInstall.type = 'button'; cloudflaredInstall.textContent = t('installOfficial'); cloudflaredInstall.hidden = true
   const cloudflaredNote = element('p', 'dsh-mobile-control__origin-warning'); cloudflaredNote.textContent = t('cloudflaredQuickNote')
   const cloudflaredDetails = element('details', 'dsh-mobile-control__details')
@@ -1428,7 +1742,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const cloudflaredTerms = element('a', 'dsh-mobile-control__text-link'); cloudflaredTerms.href = 'https://www.cloudflare.com/website-terms/'; cloudflaredTerms.target = '_blank'; cloudflaredTerms.rel = 'noopener noreferrer'; cloudflaredTerms.textContent = t('terms')
   const cloudflaredPurge = element('button', 'dsh-mobile-control__danger'); cloudflaredPurge.type = 'button'; cloudflaredPurge.textContent = t('purgeCloudflared')
   cloudflaredDetailsBody.append(cloudflaredDetailsText, cloudflaredStorage, cloudflaredOfficial, cloudflaredTerms, cloudflaredPurge); cloudflaredDetails.append(cloudflaredDetailsSummary, cloudflaredDetailsBody)
-  cloudflaredSetup.append(cloudflaredSetupTitle, cloudflaredTunnelTitle, cloudflaredModeRow, cloudflaredModeHint, cloudflaredTunnelToggle, cloudflaredTunnel, cloudflaredComponentStatus)
+  cloudflaredSetup.append(cloudflaredSetupTitle, cloudflaredTunnelTitle, cloudflaredModeRow, cloudflaredModeHint, cloudflaredTunnelToggle, cloudflaredTunnel, cloudflaredComponentStatus, cloudflaredInstallProgress)
   const frpChoice = element('button', 'dsh-mobile-control__provider is-frp'); frpChoice.type = 'button'; frpChoice.setAttribute('aria-pressed', 'false')
   const frpChoiceTop = element('span', 'dsh-mobile-control__provider-top')
   const frpChoiceName = element('strong'); frpChoiceName.textContent = t('frpName')
@@ -1439,7 +1753,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const originChoiceTop = element('span', 'dsh-mobile-control__provider-top')
   const originChoiceName = element('strong'); originChoiceName.textContent = t('originName')
   const originChoiceDescription = element('span', 'dsh-mobile-control__provider-description'); originChoiceDescription.textContent = t('originDescription')
-  const originChoiceBadge = element('span', 'dsh-mobile-control__provider-badge'); originChoiceBadge.textContent = t('advanced')
+  const originChoiceBadge = element('span', 'dsh-mobile-control__provider-badge is-origin'); originChoiceBadge.textContent = t('advanced')
   originChoiceTop.append(originChoiceName, originChoiceBadge); originChoice.append(originChoiceTop, originChoiceDescription)
   const irohChoice = element('button', 'dsh-mobile-control__provider is-iroh'); irohChoice.type = 'button'; irohChoice.setAttribute('aria-pressed', 'false')
   const irohChoiceTop = element('span', 'dsh-mobile-control__provider-top')
@@ -1491,6 +1805,16 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     const option = element('option'); option.value = value; option.textContent = label; frpEntryTls.append(option)
   }
   frpEntryTlsLabel.append(frpEntryTls)
+  // The frps transport switch is a three-state select, not a checkbox: "default"
+  // must stay distinguishable from an explicit `false`, otherwise the panel
+  // could never show "leave the upstream value alone" for a saved configuration.
+  const frpTcpMuxLabel = element('label', 'dsh-mobile-control__field'); frpTcpMuxLabel.textContent = t('frpTcpMux')
+  const frpTcpMux = element('select')
+  for (const [value, label] of [['default', t('frpTcpMuxDefault')], ['on', t('frpTcpMuxOn')], ['off', t('frpTcpMuxOff')]] as const) {
+    const option = element('option'); option.value = value; option.textContent = label; frpTcpMux.append(option)
+  }
+  const frpTcpMuxHint = element('p', 'dsh-mobile-control__frp-hint'); frpTcpMuxHint.textContent = t('frpTcpMuxHint')
+  frpTcpMuxLabel.append(frpTcpMux, frpTcpMuxHint)
   const frpVhostLabel = element('label', 'dsh-mobile-control__field'); frpVhostLabel.textContent = t('frpVhostHttpPort')
   const frpVhostPort = element('input'); frpVhostPort.type = 'number'; frpVhostPort.inputMode = 'numeric'; frpVhostPort.min = '1'; frpVhostPort.max = '65535'; frpVhostPort.placeholder = '7080'
   const frpVhostHint = element('p', 'dsh-mobile-control__frp-hint'); frpVhostHint.id = 'dsh-mobile-frp-vhost-hint'; frpVhostHint.textContent = t('frpVhostHttpPortHint')
@@ -1503,15 +1827,15 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   frpServerLabel.append(frpServer); frpPortLabel.append(frpPort); frpTokenLabel.append(frpToken); frpOriginLabel.append(frpOrigin)
   const frpInputs: Record<keyof FrpFormValues, HTMLInputElement | HTMLSelectElement> = {
     serverAddress: frpServer, serverPort: frpPort, token: frpToken, user: frpUser, publicOrigin: frpOrigin,
-    mode: frpMode, entryTls: frpEntryTls, vhostHttpPort: frpVhostPort, publicPort: frpPublicPort,
+    mode: frpMode, entryTls: frpEntryTls, tcpMux: frpTcpMux, vhostHttpPort: frpVhostPort, publicPort: frpPublicPort,
   }
   const frpInputLabels: Record<keyof FrpFormValues, HTMLLabelElement> = {
     serverAddress: frpServerLabel, serverPort: frpPortLabel, token: frpTokenLabel, user: frpUserLabel, publicOrigin: frpOriginLabel,
-    mode: frpModeLabel, entryTls: frpEntryTlsLabel, vhostHttpPort: frpVhostLabel, publicPort: frpPublicPortLabel,
+    mode: frpModeLabel, entryTls: frpEntryTlsLabel, tcpMux: frpTcpMuxLabel, vhostHttpPort: frpVhostLabel, publicPort: frpPublicPortLabel,
   }
-  const frpLabelKeys: Record<keyof FrpFormValues, string> = {
+  const frpLabelKeys: Record<keyof FrpFormValues, MessageKey> = {
     serverAddress: 'frpServerAddress', serverPort: 'frpServerPort', token: 'frpToken', user: 'frpUser', publicOrigin: 'frpPublicOrigin',
-    mode: 'frpMode', entryTls: 'frpEntryTls', vhostHttpPort: 'frpVhostHttpPort', publicPort: 'frpPublicPort',
+    mode: 'frpMode', entryTls: 'frpEntryTls', tcpMux: 'frpTcpMux', vhostHttpPort: 'frpVhostHttpPort', publicPort: 'frpPublicPort',
   }
   const frpErrors = new Map<keyof FrpFormValues, HTMLParagraphElement>()
   for (const [name, input] of Object.entries(frpInputs)) {
@@ -1526,7 +1850,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const frpOriginHint = element('p', 'dsh-mobile-control__frp-hint'); frpOriginHint.id = 'dsh-mobile-frp-origin-hint'; frpOriginHint.textContent = t('frpPublicOriginHint')
   frpOriginLabel.append(frpOriginHint)
   frpOrigin.setAttribute('aria-describedby', `${frpOriginHint.id} ${frpOrigin.getAttribute('aria-describedby') ?? ''}`)
-  frpFields.append(frpServerLabel, frpPortLabel, frpTokenLabel, frpUserLabel, frpOriginLabel, frpModeLabel, frpEntryTlsLabel, frpVhostLabel, frpPublicPortLabel)
+  frpFields.append(frpServerLabel, frpPortLabel, frpTokenLabel, frpUserLabel, frpOriginLabel, frpModeLabel, frpEntryTlsLabel, frpTcpMuxLabel, frpVhostLabel, frpPublicPortLabel)
   frpStep1.append(frpStep1Title, frpStep1Text, frpFields)
   const frpStep2 = element('section', 'dsh-mobile-control__frp-step')
   const frpStep2Title = element('strong'); frpStep2Title.textContent = t('frpStep2Title')
@@ -1562,6 +1886,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const frpStep3Title = element('strong'); frpStep3Title.textContent = t('frpStep3Title')
   const frpStep3Text = element('p'); frpStep3Text.textContent = t('frpStep3Text')
   const frpComponentStatus = element('p', 'dsh-mobile-control__component-status'); frpComponentStatus.textContent = t('checkingComponent')
+  const frpInstallProgress = element('progress', 'dsh-mobile-control__progress'); frpInstallProgress.hidden = true
   const frpInstall = element('button', 'dsh-mobile-control__primary dsh-mobile-control__frp-action'); frpInstall.type = 'button'; frpInstall.textContent = t('installFrpc')
   frpStep3.append(frpStep3Title, frpStep3Text, frpComponentStatus, frpInstall)
   const frpStep4 = element('section', 'dsh-mobile-control__frp-step')
@@ -1596,7 +1921,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   frpVpsGroup.append(frpVpsSummary, frpStep2)
   const frpComponentGroup = element('details', 'dsh-mobile-control__frp-group')
   const frpComponentSummary = element('summary'); frpComponentSummary.textContent = t('frpStep3Title')
-  frpComponentGroup.append(frpComponentSummary, frpStep3)
+  frpComponentGroup.append(frpComponentSummary, frpStep3, frpInstallProgress)
   const frpVerifyGroup = element('details', 'dsh-mobile-control__frp-group'); frpVerifyGroup.open = true
   const frpVerifySummary = element('summary'); frpVerifySummary.textContent = t('frpStep4Title')
   frpVerifyGroup.append(frpVerifySummary, frpStep4)
@@ -1893,7 +2218,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       }, () => { /* approved list already rendered; detected list stays hidden */ })
     }, error => {
       wsPathsStatus.hidden = false
-      wsPathsStatus.textContent = t('requestFailed', { error: String(error) })
+      wsPathsStatus.textContent = remoteFailureTextFor(error, 'requestFailed')
     })
   }
   const saveWsPaths = (paths: readonly string[]): void => {
@@ -1904,7 +2229,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       renderWsBlocked(wsPathsBlocked)
     }, error => {
       wsPathsStatus.hidden = false
-      wsPathsStatus.textContent = t('requestFailed', { error: String(error) })
+      wsPathsStatus.textContent = remoteFailureTextFor(error, 'requestFailed')
     })
   }
   wsPathsAdd.addEventListener('click', () => {
@@ -1980,8 +2305,8 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const diagnosticsDetailsSummary = element('summary'); diagnosticsDetailsSummary.textContent = t('diagnosticsAdvanced')
   const diagnosticsReport = element('pre', 'dsh-mobile-control__diagnostic-report')
   diagnosticsDetails.append(diagnosticsDetailsSummary, diagnosticsReport)
-  header.append(title, headerActions); actions.append(toggle, pair, linkPair)
-  lanView.append(lanSetup, lanChange, access, qrBox, lanPairingValidity, status, extensionStatus, actions, trustedNetworks)
+  header.append(title, headerActions); actions.append(toggle, pair, linkPair, loopbackPair)
+  lanView.append(lanSetup, lanChange, access, qrBox, lanPairingValidity, status, extensionStatus, actions, trustedNetworks, loopbackTunnel)
   // Two-column remote layout: the channel list on the left, its configuration on
   // the right, so switching providers no longer scrolls the setup out of view.
   const channelPane = element('div', 'dsh-mobile-control__channel-pane')
@@ -1990,7 +2315,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   remoteColumns.append(providerSection, channelPane)
   remoteView.append(remoteIntro, httpFrameWarning, remoteColumns)
   diagnosticsView.append(diagnosticsIntro, diagnosticsSummary, diagnosticsToolbar, diagnosticsFeedback, diagnosticsChecks, wsPathsSection, diagnosticsDetails)
-  panel.append(header, releaseNotice, updateCard, appDownloads, extensionRecovery.section, remoteView, diagnosticsView, devicesView); root.append(panel); document.body.append(root)
+  panel.append(header, releaseNotice, updateCard, appDownloads, extensionRecovery.section, remoteView, diagnosticsView, devicesView); root.append(mask, panel); document.body.append(root)
   let running = false
   let origin = ''
   let lanConfigured = true
@@ -2067,8 +2392,11 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   let configuredFrpProxyName: string | undefined
   let frpConfiguredMode: 'deploy' | 'attach' = 'deploy'
   let frpConfiguredEntryTls: 'public-ip-cert' | 'self-signed' = 'public-ip-cert'
+  /** Saved `transport.tcpMux`; `undefined` means the frpc default is in force. */
+  let frpConfiguredTcpMux: boolean | undefined
   let frpModeDraft = false
   let frpEntryTlsDraft = false
+  let frpTcpMuxDraft = false
   let frpVhostDraft = false
   let frpAttachVhostExplicit = false
   let previousAccessView: 'lan' | 'remote' = 'lan'
@@ -2161,6 +2489,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     const changed = panel.hidden === open
     if (open && changed && document.activeElement instanceof HTMLElement) returnFocus = document.activeElement
     panel.hidden = !open
+    mask.hidden = !open
     if (open) { panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true') }
     else { panel.removeAttribute('role'); panel.removeAttribute('aria-modal') }
     if (open) void extensionRecovery.refresh()
@@ -2186,6 +2515,8 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     lanPairingValidity.hidden = false
     if (Date.now() >= activeLanPairExpiresAt) {
       activeLanPairUrl = ''
+      activeLanLoopbackPairUrl = ''
+      loopbackPair.hidden = true
       showQr('')
       qrBox.textContent = t('pairingExpired')
       lanPairingValidity.textContent = t('pairingExpired')
@@ -2227,6 +2558,8 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     if (!running || previousOrigin !== origin) {
       lanPairingGeneration += 1
       activeLanPairUrl = ''
+      activeLanLoopbackPairUrl = ''
+      loopbackPair.hidden = true
       activeLanPairExpiresAt = 0
       lanPairingValidity.hidden = true
       showQr('')
@@ -2431,13 +2764,15 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     const generation = lanPairingGeneration
     if (target === 'key' || activeLanPairExpiresAt <= Date.now()) {
       activeLanPairUrl = ''
+      activeLanLoopbackPairUrl = ''
+      loopbackPair.hidden = true
       activeLanPairExpiresAt = 0
       lanPairingValidity.hidden = true
       status.classList.remove('is-key')
       showQr('')
     }
     const operation = target === 'link' && activeLanPairUrl !== '' && activeLanPairExpiresAt > Date.now()
-      ? Promise.resolve({ pairUrl: activeLanPairUrl, expiresAt: activeLanPairExpiresAt })
+      ? Promise.resolve({ pairUrl: activeLanPairUrl, expiresAt: activeLanPairExpiresAt, loopbackPairUrl: activeLanLoopbackPairUrl })
       : controlRequestJson('/api/mobile-access/lan/pairing/open', { method: 'POST', body: '{}' })
     void operation.then(async data => {
       if (lifecycle.signal.aborted || !running || origin !== pairingOrigin || generation !== lanPairingGeneration) return
@@ -2447,6 +2782,8 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
         return
       }
       activeLanPairUrl = value
+      activeLanLoopbackPairUrl = typeof data.loopbackPairUrl === 'string' ? data.loopbackPairUrl : ''
+      loopbackPair.hidden = activeLanLoopbackPairUrl === ''
       activeLanPairExpiresAt = data.expiresAt
       lanPairingValidity.hidden = false
       lanPairingValidity.textContent = t('pairingExpires', { time: formatTime(data.expiresAt) })
@@ -2462,13 +2799,13 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
         status.textContent = t('copySecret', { kind: t('pairingLink'), value })
         status.classList.add('is-key')
       }
-    }, error => { status.textContent = t('requestFailed', { error: String(error) }) }).finally(() => {
+    }, error => { status.textContent = remoteFailureTextFor(error, 'requestFailed') }).finally(() => {
       lanPairingBusy = false
       pair.disabled = !running
       linkPair.disabled = !running
     })
   }
-  toggle.addEventListener('click', () => { toggle.disabled = true; void controlRequestJson('/api/mobile-access/lan/control', { method: 'POST', body: JSON.stringify({ running: !running }) }).then(render, error => { status.textContent = t('requestFailed', { error: String(error) }) }).finally(() => { toggle.disabled = false }) })
+  toggle.addEventListener('click', () => { toggle.disabled = true; void controlRequestJson('/api/mobile-access/lan/control', { method: 'POST', body: JSON.stringify({ running: !running }) }).then(render, error => { status.textContent = remoteFailureTextFor(error, 'requestFailed') }).finally(() => { toggle.disabled = false }) })
   const formatTime = (ms: unknown): string => typeof ms === 'number' ? new Date(ms).toLocaleString(localeTag) : ''
   const formatMegabytes = (bytes: number): string => new Intl.NumberFormat(localeTag, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(bytes / 1024 / 1024)
   const renderDevices = (data: Record<string, unknown>): void => {
@@ -2482,13 +2819,27 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     for (const device of devices) {
       const row = element('div', 'dsh-mobile-control__device')
       const label = element('span', 'dsh-mobile-control__device-label')
-      label.textContent = typeof device.label === 'string' ? device.label : t('device')
-      const meta = element('span', 'dsh-mobile-control__device-meta'); meta.textContent = t('expires', { time: formatTime(device.expiresAt) })
+      const deviceId = typeof device.id === 'string' ? device.id : ''
+      const name = typeof device.label === 'string' ? device.label : t('device')
+      // The device description is what a person recognises. It is usually already the
+      // label, since a phone sends no name and the pairing falls back to it, so it is only
+      // appended when the label says something else.
+      const described = typeof device.client === 'string' && device.client !== name
+        ? `${name} · ${device.client}`
+        : name
+      label.textContent = described
+      const meta = element('span', 'dsh-mobile-control__device-meta')
+      // The short id stays visible: it is the only thing that separates two rows for
+      // devices paired before the description was recorded.
+      const short = deviceId === '' ? '' : `#${deviceId.slice(0, 8)}`
+      const paired = typeof device.createdAt === 'number' ? t('pairedAt', { time: formatTime(device.createdAt) }) : ''
+      meta.textContent = [short, paired, t('expires', { time: formatTime(device.expiresAt) })]
+        .filter(part => part !== '')
+        .join(' · ')
       const revoke = element('button', 'dsh-mobile-control__device-revoke'); revoke.type = 'button'; revoke.textContent = t('revoke')
-      const id = typeof device.id === 'string' ? device.id : ''
       revoke.addEventListener('click', () => {
-        void controlRequestJson('/api/mobile-access/lan/devices/revoke', { method: 'POST', body: JSON.stringify({ deviceId: id }) })
-          .then(loadDevices, error => { status.textContent = t('requestFailed', { error: String(error) }) })
+        void controlRequestJson('/api/mobile-access/lan/devices/revoke', { method: 'POST', body: JSON.stringify({ deviceId: deviceId }) })
+          .then(loadDevices, error => { status.textContent = remoteFailureTextFor(error, 'requestFailed') })
       })
       row.append(label, meta, revoke)
       devicePanel.append(row)
@@ -2496,7 +2847,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   }
   const loadDevices = (): void => {
     void controlRequestJson('/api/mobile-access/lan/devices').then(renderDevices, error => {
-      status.textContent = t('requestFailed', { error: String(error) })
+      status.textContent = remoteFailureTextFor(error, 'requestFailed')
       devicePanel.replaceChildren()
       const note = element('p', 'dsh-mobile-control__device-empty'); note.textContent = t('noDevices')
       devicePanel.append(note)
@@ -2509,7 +2860,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   resetAll.addEventListener('click', () => {
     if (!window.confirm(t('confirmResetDevices'))) return
     void controlRequestJson('/api/mobile-access/lan/devices/reset', { method: 'POST', body: JSON.stringify({ confirm: true }) })
-      .then(loadDevices, error => { status.textContent = t('requestFailed', { error: String(error) }) })
+      .then(loadDevices, error => { status.textContent = remoteFailureTextFor(error, 'requestFailed') })
   })
   const renderRemote = (data: Record<string, unknown>): void => {
     if (data.provider !== latestRemoteState.provider || data.origin !== latestRemoteState.origin) {
@@ -2683,12 +3034,18 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     // while the form is untouched, exactly like the other saved fields.
     const configuredFrpMode = frpConfiguration.mode === 'attach' ? 'attach' : 'deploy'
     const configuredFrpEntryTls = frpConfiguration.entryTls === 'self-signed' ? 'self-signed' : 'public-ip-cert'
+    // The saved switch is a tri-state here: absent means "the frpc default is in
+    // force", which is not the same thing as an explicitly saved `false`.
+    const configuredFrpTcpMux = frpConfiguration.tcpMux === true
+      ? 'on' : frpConfiguration.tcpMux === false ? 'off' : 'default'
     if (frpConfigured) {
       frpConfiguredMode = configuredFrpMode
       frpConfiguredEntryTls = configuredFrpEntryTls
+      frpConfiguredTcpMux = typeof frpConfiguration.tcpMux === 'boolean' ? frpConfiguration.tcpMux : undefined
     }
     if (frpConfigured && !frpModeDraft) frpMode.value = configuredFrpMode
     if (frpConfigured && !frpEntryTlsDraft) frpEntryTls.value = configuredFrpEntryTls
+    if (frpConfigured && !frpTcpMuxDraft) frpTcpMux.value = configuredFrpTcpMux
     if (typeof frpConfiguration.vhostHttpPort === 'number') configuredFrpVhostPort = frpConfiguration.vhostHttpPort
     if (typeof frpConfiguration.publicPort === 'number') configuredFrpPublicPort = frpConfiguration.publicPort
     configuredFrpUser = typeof frpConfiguration.user === 'string' ? frpConfiguration.user : ''
@@ -2730,6 +3087,10 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     frpVhostHint.textContent = frpVhostPort.required ? t('frpAttachModeRequiresVhostPort') : t('frpVhostHttpPortHint')
     frpEntryTls.disabled = !attachSelected
     frpEntryTlsLabel.hidden = !attachSelected
+    // Deploy mode writes the server template, which has no `transport.tcpMux`; a client set to off
+    // against it cannot log in. Only attach mode has a counterparty the plugin does not configure.
+    frpTcpMux.disabled = !attachSelected
+    frpTcpMuxLabel.hidden = !attachSelected
     frpPublicPortLabel.hidden = !selfSignedSelected
     vpsDeployText.hidden = attachSelected
     vpsChangesTitle.hidden = attachSelected
@@ -2892,7 +3253,10 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     const macFileAccess = data.macFileAccess === 'missing' ? 'missing' : data.macFileAccess === 'ok' ? 'ok' : undefined
     remotePermission.hidden = macFileAccess !== 'missing' || remotePermissionDismissed || !remoteReady
     frpChoiceBadge.textContent = frpConfigured && frpInstalled ? t('ready') : t('advanced')
+    frpChoiceBadge.classList.toggle('is-ready', frpConfigured && frpInstalled)
     originChoiceBadge.textContent = managedOrigin ? t(remoteReady ? 'ready' : 'advanced') : originListening ? t('originBackendReady') : t('advanced')
+    // Same word, same colour: "Ready" is green and "Advanced" is neutral on every row.
+    originChoiceBadge.classList.toggle('is-ready', managedOrigin ? remoteReady : originListening)
     // The selected provider and its state already live in the left column. The
     // status line is only meaningful while connecting or when attention/errors
     // occur; hide it with display:none (not just hidden text) so it takes no space.
@@ -2907,7 +3271,8 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       unavailable: cpolar ? t('remoteUnavailableCpolar')
         : cloudflared ? t('remoteUnavailableCloudflared')
           : frp ? t('remoteUnavailableFrp') : origin ? t('originUnavailable')
-            : iroh ? (irohInstalled ? t('irohInstalledNotReady') : t('irohUnavailable')) : t('remoteUnavailableTailscale'),
+            : iroh ? (irohInstalled ? t('irohInstalledNotReady') : t('irohUnavailable'))
+              : errorCode === 'component_missing' ? t('funnelComponentMissing') : t('remoteUnavailableTailscale'),
       starting: cpolar ? t('remoteStartingCpolar')
         : cloudflared ? t('remoteStartingCloudflared')
           : frp ? t('remoteStartingFrp') : origin ? t('originStarting') : iroh ? t('irohStarting') : t('remoteStartingTailscale'),
@@ -3048,7 +3413,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     remoteLoadInFlight = true
     void controlRequestJson('/api/mobile-access/remote/control')
       .then(data => { if (epoch === remoteSnapshotEpoch) renderRemote(data) }, error => {
-        if (epoch === remoteSnapshotEpoch) remoteStatus.textContent = t('requestFailed', { error: String(error) })
+        if (epoch === remoteSnapshotEpoch) remoteStatus.textContent = remoteFailureTextFor(error, 'requestFailed')
       })
       .finally(() => { remoteLoadInFlight = false })
   }
@@ -3084,9 +3449,12 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     irohInstall.disabled = true
     irohInstall.textContent = t('installingIroh')
     irohInstall.setAttribute('aria-busy', 'true')
-    irohInstallProgress.hidden = false
     irohComponentStatus.textContent = t('installingIroh')
     remoteStatus.textContent = t('installingIroh')
+    // The longest component budget; an indeterminate bar was the only feedback
+    // before. The page's own request deadline is LONG_CONTROL_REQUEST_TIMEOUT_MS
+    // (3.5 minutes), so a browser that gives up first is a separate failure.
+    const stopFollowing = followComponentInstall('iroh', irohInstallProgress)
     void controlRequestJson('/api/mobile-access/remote/iroh/component/install', { method: 'POST', body: JSON.stringify({ confirm: true }) }, LONG_CONTROL_REQUEST_TIMEOUT_MS)
       .then(renderRemote, error => {
         remoteFailureText = remoteFailureTextFor(error, 'installFailed')
@@ -3095,7 +3463,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
         // sits far above this section.
         irohComponentStatus.textContent = remoteFailureText
       })
-      .finally(() => { remoteProviderBusy = false; irohVerifying = false; loadRemote() })
+      .finally(() => { stopFollowing(); remoteProviderBusy = false; irohVerifying = false; loadRemote() })
   })
   irohPurge.addEventListener('click', () => {
     if (remoteProviderBusy) return
@@ -3178,6 +3546,38 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       () => { irohPairStatus.textContent = t('remoteQrReady') },
     )
   })
+  /**
+   * Follow a component install while its request is in flight.
+   *
+   * The install itself is one blocking control request, so progress has to come
+   * from a second, cheap one. Polling rather than streaming keeps this to a
+   * plain GET with no long-lived connection to tear down when the panel closes.
+   *
+   * @returns a function that stops the polling and hides the bar.
+   */
+  const followComponentInstall = (component: string, progress: HTMLProgressElement): (() => void) => {
+    progress.hidden = false
+    // Indeterminate until a byte count arrives.
+    progress.removeAttribute('value')
+    const timer = window.setInterval(() => {
+      void controlRequestJson('/api/mobile-access/remote/components/progress').then(payload => {
+        const components = payload.components as
+          Record<string, { active: boolean, received: number, total: number }> | undefined
+        const state = components?.[component]
+        if (state === undefined || state.total <= 0) return
+        progress.max = state.total
+        progress.value = state.received
+      }).catch(() => {
+        // A progress poll that fails is not the install failing; the install
+        // request itself reports the outcome.
+      })
+    }, 500)
+    return () => {
+      window.clearInterval(timer)
+      progress.hidden = true
+    }
+  }
+
   cloudflaredInstall.addEventListener('click', () => {
     if (remoteProviderBusy) return
     const accepted = window.confirm(t('installConfirmCloudflared', { size: cloudflaredDownloadSize }))
@@ -3186,9 +3586,10 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     cloudflaredInstall.disabled = true
     cloudflaredInstall.textContent = t('downloading')
     remoteStatus.textContent = t('installingCloudflared')
+    const stopFollowing = followComponentInstall('cloudflared', cloudflaredInstallProgress)
     void controlRequestJson('/api/mobile-access/remote/cloudflared/component/install', { method: 'POST', body: JSON.stringify({ confirm: true }) }, LONG_CONTROL_REQUEST_TIMEOUT_MS)
       .then(renderRemote, error => { remoteFailureText = remoteFailureTextFor(error, 'installFailed'); remoteStatus.textContent = remoteFailureText })
-      .finally(() => { remoteProviderBusy = false; loadRemote() })
+      .finally(() => { stopFollowing(); remoteProviderBusy = false; loadRemote() })
   })
   cloudflaredPurge.addEventListener('click', () => {
     if (remoteProviderBusy) return
@@ -3354,9 +3755,10 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     cpolarInstall.disabled = true
     cpolarInstall.textContent = t('downloading')
     remoteStatus.textContent = t('installingCpolar')
+    const stopFollowing = followComponentInstall('cpolar', cpolarInstallProgress)
     void controlRequestJson('/api/mobile-access/remote/cpolar/component/install', { method: 'POST', body: JSON.stringify({ confirm: true }) }, LONG_CONTROL_REQUEST_TIMEOUT_MS)
       .then(renderRemote, error => { remoteFailureText = remoteFailureTextFor(error, 'installFailed'); remoteStatus.textContent = remoteFailureText })
-      .finally(() => { remoteProviderBusy = false; loadRemote() })
+      .finally(() => { stopFollowing(); remoteProviderBusy = false; loadRemote() })
   })
   cpolarConfigure.addEventListener('click', () => {
     if (remoteProviderBusy) return
@@ -3399,6 +3801,8 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     readonly entryTls: 'public-ip-cert' | 'self-signed'
     readonly vhostHttpPort?: number
     readonly publicPort?: number
+    /** Raw select value: `default` | `on` | `off`, mapped at the request boundary. */
+    readonly tcpMux: string
   } => {
     const vhostHttpPort = Number(frpVhostPort.value)
     const publicPort = Number(frpPublicPort.value)
@@ -3411,6 +3815,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       publicOrigin: String(frpOrigin.value ?? '').trim(),
       mode,
       entryTls: frpEntryTls.value === 'self-signed' ? 'self-signed' as const : 'public-ip-cert' as const,
+      tcpMux: frpTcpMux.value,
       // A blank vhost port in attach mode must stay blank: the host refuses to
       // guess 7080 rather than silently probing the wrong port.
       ...(frpEntryTls.value === 'self-signed' || frpVhostPort.value.trim() === '' ? {} : { vhostHttpPort }),
@@ -3432,6 +3837,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     ...(form.entryTls === 'self-signed' || form.vhostHttpPort === undefined ? {} : { vhostHttpPort: form.vhostHttpPort }),
     ...(form.publicPort === undefined ? {} : { publicPort: form.publicPort }),
     ...(form.user === '' ? {} : { user: form.user }),
+    tcpMux: form.tcpMux,
   })
   const validFrpForm = (form: ReturnType<typeof frpForm>): boolean => {
     return validateFrpForm(form).length === 0
@@ -3462,8 +3868,9 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     return issues.length === 0
   }
   for (const [name, input] of Object.entries(frpInputs)) {
-    input.addEventListener(name === 'mode' || name === 'entryTls' ? 'change' : 'input', () => {
+    input.addEventListener(name === 'mode' || name === 'entryTls' || name === 'tcpMux' ? 'change' : 'input', () => {
       if (name === 'user') frpUserDraft = true
+      if (name === 'tcpMux') frpTcpMuxDraft = true
       if (frpValidationShown) renderFrpIssues(validateFrpForm(frpForm(), frpValidationAllowsSavedToken))
     })
   }
@@ -3514,7 +3921,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     // merges it and returns the same runbook text.
     remoteProviderBusy = true
     frpCopyAttachPlan.disabled = true
-    void controlRequestJson('/api/mobile-access/remote/frp/attach-plan', { method: 'POST', body: JSON.stringify(form) })
+    void controlRequestJson('/api/mobile-access/remote/frp/attach-plan', { method: 'POST', body: JSON.stringify({ ...form, tcpMux: form.mode === 'attach' ? (frpFormTcpMux(form) ?? '') : '' }) })
       .then(data => {
         const text = typeof data.frpAttachTemplate === 'string' ? data.frpAttachTemplate : ''
         if (text === '') throw new Error('frp_settings_invalid')
@@ -3590,7 +3997,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
           lines.push(check.entryReachable === true ? t('frpAttachEntryReachable') : t('frpAttachEntryUnreachable'))
         }
         frpSelfCheckStatus.textContent = lines.join(' · ')
-      }, error => { frpSelfCheckStatus.textContent = t('requestFailed', { error: String(error) }) })
+      }, error => { frpSelfCheckStatus.textContent = remoteFailureTextFor(error, 'requestFailed') })
       .finally(() => { remoteProviderBusy = false; frpSelfCheckButton.disabled = false })
   })
   const validVpsSshUser = (value: string): boolean => /^[a-z_][a-z0-9_.-]*[$]?$/iu.test(value) && value.length <= 64
@@ -3634,6 +4041,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       publicOrigin: form.publicOrigin === '' ? configuredFrpOrigin : form.publicOrigin,
       mode: form.mode,
       entryTls: form.entryTls,
+      tcpMux: form.tcpMux,
       ...(form.vhostHttpPort === undefined ? {} : { vhostHttpPort: form.vhostHttpPort }),
       ...(form.publicPort === undefined ? {} : { publicPort: form.publicPort }),
       user: form.user,
@@ -3827,9 +4235,10 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     frpInstall.disabled = true
     frpInstall.textContent = t('downloading')
     remoteStatus.textContent = t('installingFrp')
+    const stopFollowing = followComponentInstall('frp', frpInstallProgress)
     void controlRequestJson('/api/mobile-access/remote/frp/component/install', { method: 'POST', body: JSON.stringify({ confirm: true }) }, LONG_CONTROL_REQUEST_TIMEOUT_MS)
       .then(renderRemote, error => { remoteFailureText = remoteFailureTextFor(error, 'installFailed'); remoteStatus.textContent = remoteFailureText })
-      .finally(() => { remoteProviderBusy = false; loadRemote() })
+      .finally(() => { stopFollowing(); remoteProviderBusy = false; loadRemote() })
   })
   frpConfigure.addEventListener('click', () => {
     if (remoteProviderBusy || !frpInstalled) return
@@ -3840,6 +4249,10 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       // connection fields are untouched.
       && form.mode === (frpConfiguredMode === 'attach' ? 'attach' : 'deploy')
       && form.entryTls === (frpConfiguredEntryTls === 'self-signed' ? 'self-signed' : 'public-ip-cert')
+      // Moving the switch is a real change too; without this the save is skipped
+      // and the provider only reconnects with the old multiplexing setting, which
+      // is exactly the "I changed it and nothing happened" report.
+      && frpFormTcpMux(form) === frpConfiguredTcpMux
       && (form.vhostHttpPort ?? configuredFrpVhostPort) === configuredFrpVhostPort
       && (form.publicPort ?? configuredFrpPublicPort) === configuredFrpPublicPort
       && form.user === configuredFrpUser
@@ -3859,7 +4272,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     frpConfigure.textContent = t('saving')
     const configure = unchanged
       ? Promise.resolve<Record<string, unknown>>({})
-      : controlRequestJson('/api/mobile-access/remote/frp/configure', { method: 'POST', body: JSON.stringify(form) })
+      : controlRequestJson('/api/mobile-access/remote/frp/configure', { method: 'POST', body: JSON.stringify({ ...form, tcpMux: form.mode === 'attach' ? (frpFormTcpMux(form) ?? '') : '' }) })
     void configure.then(() => {
       frpToken.value = ''
       remoteStatus.textContent = t('frpSavingConnecting')
@@ -3984,7 +4397,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       .finally(() => { setCaddyFormBusy(false); loadRemote() })
   })
   caddyPurgeButton.addEventListener('click', () => {
-    if (remoteProviderBusy || !window.confirm(t('caddyPurgeConfirm'))) return
+    if (remoteProviderBusy || !window.confirm(t('caddyPurge'))) return
     setCaddyFormBusy(true)
     void controlRequestJson('/api/mobile-access/remote/caddy/component/purge', { method: 'POST', body: JSON.stringify({ confirm: true }) })
       .then(data => { caddySecretId.value = ''; caddySecretKey.value = ''; caddyFormDirty = false; caddyModePreviewDirty = false; renderRemote(data) }, () => showCaddyFeedback(t('caddyPurgeFailed'), true))
@@ -4036,7 +4449,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     const address = originBackendAddress.textContent ?? ''
     if (address === '' || remoteProviderBusy) return
     void Promise.resolve().then(() => navigator.clipboard.writeText(address))
-      .then(() => { showOriginFeedback(t('originBackendCopied')) }, error => { showOriginFeedback(t('requestFailed', { error: String(error) }), true) })
+      .then(() => { showOriginFeedback(t('originBackendCopied')) }, error => { showOriginFeedback(remoteFailureTextFor(error, 'requestFailed'), true) })
   })
   remoteToggle.addEventListener('click', () => {
     if (remoteProviderBusy) return
@@ -4173,7 +4586,11 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     }
     for (const device of devices) {
       const row = element('div', 'dsh-mobile-control__device')
-      const label = element('span', 'dsh-mobile-control__device-label'); label.textContent = typeof device.label === 'string' ? device.label : t('device')
+      const label = element('span', 'dsh-mobile-control__device-label')
+      const deviceName = typeof device.label === 'string' ? device.label : t('device')
+      label.textContent = typeof device.client === 'string' && device.client !== deviceName
+        ? `${deviceName} · ${device.client}`
+        : deviceName
       const meta = element('span', 'dsh-mobile-control__device-meta'); meta.textContent = t('expires', { time: formatTime(device.expiresAt) })
       const revoke = element('button', 'dsh-mobile-control__device-revoke'); revoke.type = 'button'; revoke.textContent = t('revoke')
       const id = typeof device.id === 'string' ? device.id : ''
@@ -4220,7 +4637,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     diagnosticsSummaryText.textContent = scopeCopy.coverage
     diagnosticsChecks.replaceChildren()
     const statusLabels: Record<string, string> = { ok: t('diagnosticStatusOk'), warning: t('diagnosticStatusWarning'), error: t('diagnosticStatusError'), info: t('diagnosticStatusInfo') }
-    const diagnosticLabelKeys: Record<string, string> = {
+    const diagnosticLabelKeys: Record<string, MessageKey> = {
       versions: 'diagnosticLabelVersions', network: 'diagnosticLabelNetwork', lan: 'diagnosticLabelLan',
       firewall: 'diagnosticLabelFirewall', remote: 'diagnosticLabelRemote', 'phone-network': 'diagnosticLabelPhone',
     }
@@ -4347,6 +4764,22 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     updateCardTitle.textContent = t('updatingPlugin')
     releaseNotice.hidden = true
     releaseNotice.classList.remove('is-error')
+    // Follow the stage the way the component installs do, and say so in words:
+    // "Updating…" alone is indistinguishable from a hang.
+    const phaseLabel: Record<string, string> = {
+      installing: t('updatePhaseInstalling'),
+      verifying: t('updatePhaseVerifying'),
+    }
+    updateProgress.hidden = false
+    const phaseTimer = window.setInterval(() => {
+      void controlRequestJson('/api/mobile-access/release/update/progress').then(progress => {
+        const phase = typeof progress.phase === 'string' ? phaseLabel[progress.phase] : undefined
+        if (phase !== undefined) updateCardTitle.textContent = phase
+      }).catch(() => {
+        // A failed stage poll is not the update failing; the update request
+        // itself reports the outcome.
+      })
+    }, 700)
     void controlRequestJson('/api/mobile-access/release/update', { method: 'POST', body: '{}' }, LONG_CONTROL_REQUEST_TIMEOUT_MS).then(data => {
       const installedVersion = releaseVersion(data.installedVersion) ?? pluginLatestVersion
       pluginUpdateAvailable = false
@@ -4361,6 +4794,8 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       releaseNotice.classList.add('is-error')
       releaseNotice.hidden = false
     }).finally(() => {
+      window.clearInterval(phaseTimer)
+      updateProgress.hidden = true
       updateInFlight = false
       updateNow.disabled = false
       updateLater.disabled = false
@@ -4389,6 +4824,17 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   })
   pair.addEventListener('click', () => { openPairing('key') })
   linkPair.addEventListener('click', () => { openPairing('link') })
+  loopbackPair.addEventListener('click', () => {
+    // The token is the same one the LAN link carries, so the button follows its expiry.
+    const value = activeLanLoopbackPairUrl
+    if (value === '' || activeLanPairExpiresAt <= Date.now()) { loopbackPair.hidden = true; return }
+    void navigator.clipboard.writeText(value).then(() => {
+      status.textContent = t('linkCopied')
+    }, () => {
+      status.textContent = t('copySecret', { kind: t('pairingLink'), value })
+      status.classList.add('is-key')
+    })
+  })
   close.addEventListener('click', () => { setOpen(false) })
   const dismiss = (event: PointerEvent): void => {
     if (panel.hidden || !(event.target instanceof Node)) return
@@ -4396,7 +4842,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   }
   document.addEventListener('pointerdown', dismiss)
   void controlRequestJson('/api/mobile-access/release').then(renderRelease, () => {})
-  void controlRequestJson('/api/mobile-access/lan/control').then(render, error => { status.textContent = t('requestFailed', { error: String(error) }) })
+  void controlRequestJson('/api/mobile-access/lan/control').then(render, error => { status.textContent = remoteFailureTextFor(error, 'requestFailed') })
   loadRemote()
   // Pairing expiry is minute-grained, so a 5 s tick refreshes it well before the
   // displayed countdown matters. Skipping a hidden document avoids waking the
@@ -4777,11 +5223,13 @@ export function startExtensionChangeStream(
   onTaskEvent?: (payload: unknown) => void,
   onDeviceRevoked?: () => void,
   initiallyEnabled = true,
+  onReopened?: () => void,
 ): (() => void) & { setEnabled(enabled: boolean): void } {
   let source: ReturnType<ExtensionEventRuntime['create']> | undefined
   let timer: number | undefined
   let disposed = false
   let enabled = initiallyEnabled
+  let interrupted = false
   let retryMs = 1_000
   const clearTimer = (): void => {
     if (timer === undefined) return
@@ -4794,7 +5242,13 @@ export function startExtensionChangeStream(
     const next = runtime.create('/mobile-access/extensions/events')
     source = next
     const current = (): boolean => !disposed && enabled && source === next
-    next.onopen = () => { if (current()) retryMs = 1_000 }
+    next.onopen = () => {
+      if (!current()) return
+      retryMs = 1_000
+      if (!interrupted) return
+      interrupted = false
+      onReopened?.()
+    }
     next.addEventListener('extensions-changed', () => { if (current()) changed() })
     if (onTaskEvent !== undefined) {
       next.addEventListener('task-notify', (message: Event) => {
@@ -4811,7 +5265,8 @@ export function startExtensionChangeStream(
       })
     }
     next.onerror = () => {
-      if (source !== next) return
+      if (!current()) return
+      interrupted = true
       next.close()
       source = undefined
       if (disposed || !enabled) return
@@ -4840,7 +5295,7 @@ export function startExtensionChangeStream(
     if (disposed || value === enabled) return
     enabled = value
     if (value) connect()
-    else { clearTimer(); source?.close(); source = undefined }
+    else { interrupted = false; clearTimer(); source?.close(); source = undefined }
   } })
 }
 
@@ -4986,8 +5441,7 @@ export function installCustomAssets(recovery?: {
   const removeNotice = customizationOwner
     ? installCustomizationNotice(document, {
       locale: () => {
-        const locale = selectedMobileControlLocale()
-        return locale === 'zh' || locale === 'it' ? locale : 'en'
+        return selectedMobileControlLocale()
       },
       reconnect: () => {
         // With a native bridge the recovery owner renews and reconnects; without
@@ -5259,7 +5713,7 @@ export function installCustomAssets(recovery?: {
     try {
       const headers: Record<string, string> = {}
       if (manifestEtag !== '') headers['if-none-match'] = manifestEtag
-      const response = await fetch('/mobile-access/extensions/manifest', { credentials: 'same-origin', cache: 'no-store', headers, signal })
+      const response = await fetchMobileExtensionManifest(headers, signal)
       if (disposed || signal.aborted) {
         void response.body?.cancel().catch((error: unknown) => {
           // A withdrawn refresh must not apply a response or replace its cancellation with cleanup failure.
@@ -5461,6 +5915,11 @@ export function installCustomAssets(recovery?: {
     },
     () => { fireDeviceRevoked() },
     false,
+    () => {
+      // A ready DSH connection does not prove the customization HTTP lane is
+      // ready. Revalidate when its own stream recovers; no frames are replayed.
+      if (document.visibilityState === 'visible') stopRefresh.refresh()
+    },
   )
   events = stopEvents
 return () => { disposed = true; unregisterRefresh?.(); removeNotice(); reporter.dispose(); stopNativeBack(); stopEvents(); stopRefresh(); started = false; legacyDispose?.(); legacyDispose = undefined; legacyRoot?.remove(); legacyRoot = undefined; legacyStyle.remove(); activations.dispose(); for (const node of styleNodes.values()) node.remove(); styleNodes.clear(); const layer = document.querySelector('[data-dsh-mobile-extension-layer]'); layer?.remove(); for (const host of document.querySelectorAll('[data-dsh-mobile-surface-host]')) host.remove(); if (previous === undefined) delete window.dshMobile; else window.dshMobile = previous }
@@ -5494,14 +5953,152 @@ async function refreshCssLegacy(style: HTMLStyleElement, signal: AbortSignal, st
   } catch { return false }
 }
 
+/** The seat helpers below only need the control's public handle. */
+type MobileControlHandle = { remove: () => void; toggle: () => void; isOpen: () => boolean }
+
+/** Translator surface `controlTranslator` returns. */
+type ControlMessageTranslator = (key: MessageKey, values?: Readonly<Record<string, string | number>>) => string
+
+/** Teardown for an observed footer seat, keyed by the button it belongs to. */
+const footerSeatTeardown = new WeakMap<Element, () => void>()
+
+function setFooterSeatClass(button: Element, name: string, enabled: boolean): void {
+  const classes = button.classList
+  if (classes === undefined) return
+  if (classes.contains(name) === enabled) return
+  classes.toggle(name, enabled)
+}
+
+function releaseFooterSeat(button: Element): void {
+  const teardown = footerSeatTeardown.get(button)
+  if (teardown === undefined) return
+  footerSeatTeardown.delete(button)
+  teardown()
+}
+
+/**
+ * Observe the host footer row and keep this seat's form in sync with the
+ * capacity contract (`src/footer-form.ts`).
+ *
+ * The host passes only `wide`, so the occupant count and row width are measured
+ * here. Nothing in the host row is mutated: the seat only toggles its own
+ * classes, so several plugins resolving the same rule independently converge.
+ */
+function attachFooterSeat(button: HTMLButtonElement, wide: boolean): void {
+  releaseFooterSeat(button)
+  if (!wide) {
+    setFooterSeatClass(button, 'is-icon', true)
+    setFooterSeatClass(button, 'is-shared', false)
+    return
+  }
+  let observed: Element | null = null
+  let resize: ResizeObserver | undefined
+  let mutations: MutationObserver | undefined
+  let applying = false
+  const check = (): void => {
+    if (applying) return
+    applying = true
+    try {
+      const facts = measureFooterSeat(button)
+      const form = footerFormFor(facts, wide)
+      setFooterSeatClass(button, 'is-icon', form === 'icon')
+      setFooterSeatClass(button, 'is-shared', form === 'label' && facts.count > 1)
+      if (facts.row === observed) return
+      if (resize !== undefined) resize.disconnect()
+      if (mutations !== undefined) mutations.disconnect()
+      resize = undefined
+      mutations = undefined
+      observed = facts.row
+      if (observed === null) return
+      if (typeof ResizeObserver === 'function') {
+        resize = new ResizeObserver(check)
+        resize.observe(observed)
+        resize.observe(button)
+      }
+      if (typeof MutationObserver === 'function') {
+        mutations = new MutationObserver(check)
+        mutations.observe(observed, { childList: true, subtree: true, attributeFilter: ['style', 'class', 'hidden'] })
+      }
+    } finally {
+      applying = false
+    }
+  }
+  check()
+  window.addEventListener('resize', check)
+  footerSeatTeardown.set(button, () => {
+    window.removeEventListener('resize', check)
+    if (resize !== undefined) resize.disconnect()
+    if (mutations !== undefined) mutations.disconnect()
+  })
+}
+
+/**
+ * The Mobile Access seat in the sidebar footer.
+ *
+ * Geometry follows the shared footer contract (capacity contract v1): a 42px
+ * label row that matches the host settings entry, or a 36x36 icon target with
+ * the same 12px radius as the host's own rail controls. The form is decided by
+ * `footerFormFor`, not by `:only-child`, so three occupants cannot end up with
+ * one labelled button and two bare icons.
+ */
+function renderMobileFooterAction(props: {
+  wide: boolean
+  control: MobileControlHandle
+  locale: MobileControlLocale
+  t: ControlMessageTranslator
+}): ReactElement {
+  const { wide, control, locale, t } = props
+  // The ref callback is re-created on every render, so a rail/wide switch
+  // re-runs the seat probe against the new row shape instead of waiting for the
+  // next resize; React also calls it with null while detaching.
+  let seat: Element | null = null
+  const attachSeat = (node: HTMLButtonElement | null): void => {
+    if (node === null) {
+      if (seat !== null) releaseFooterSeat(seat)
+      seat = null
+      return
+    }
+    seat = node
+    attachFooterSeat(node, wide)
+  }
+  return createElement('button', {
+    ref: attachSeat,
+    'aria-expanded': control.isOpen(),
+    'aria-controls': CONTROL_PANEL_ID,
+    'aria-label': t('mobileAccess'),
+    className: `dsh-mobile-control__trigger${wide ? '' : ' is-icon'}`,
+    lang: locale,
+    title: t('mobileAccess'),
+    type: 'button',
+    onClick: control.toggle,
+  }, createElement('svg', {
+    'aria-hidden': true,
+    className: 'dsh-mobile-control__trigger-icon',
+    focusable: false,
+    width: 18,
+    height: 18,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.25,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  }, createElement('rect', { x: 2.5, y: 1.5, width: 11, height: 13, rx: 2.5 }), createElement('path', { d: 'M6.5 12.5h3' })),
+  createElement('span', { className: 'dsh-mobile-control__trigger-label' }, t('mobileAccess')))
+}
+
 /** Theme-aware desktop Mobile Access panel styles. */
 export const CONTROL_STYLES = `
-.dsh-mobile-control{position:fixed;z-index:1000;left:16px;bottom:112px;font:14px/1.45 system-ui;color:var(--dsw-alias-label-primary,#16181d)}
+.dsh-mobile-control{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:max(24px,var(--dsh-frame-overlay-top,24px)) 16px;font:14px/1.45 system-ui;color:var(--dsw-alias-label-primary,#16181d);pointer-events:none}
+/* DSH's macOS chrome marks every body-level portal no-drag, and Electron composes drag regions from geometry, so this full-viewport wrapper would erase the title bar's drag region and leave the window impossible to move. Keep the wrapper itself out of the region model; the mask and panel opt in below while they cover the window. */
+html[data-platform='darwin'] body > .dsh-mobile-control:not(#root){-webkit-app-region:initial}
+.dsh-mobile-control__mask{position:absolute;inset:var(--dsh-frame-chrome-top,0) 0 0;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.45));backdrop-filter:var(--dsw-mask-blur);pointer-events:auto;-webkit-app-region:no-drag}
+.dsh-mobile-control__mask[hidden]{display:none}
 .dsh-mobile-control__panel{box-sizing:border-box;width:min(704px,calc(100vw - 32px));max-height:calc(100vh - 140px);overflow-y:auto;padding:16px;border:0;border-radius:16px;background:var(--dsw-alias-bg-layer-2,#fff);box-shadow:0 12px 34px rgb(15 23 42 / 13%)}.dsh-mobile-control__remote-columns{display:grid;grid-template-columns:minmax(230px,300px) minmax(0,1fr);gap:14px;align-items:start;max-height:calc(100vh - 330px)}
-/* Floating panel with dense, borderless content. */
-.dsh-mobile-control{inset:auto;left:16px;bottom:112px;pointer-events:none}
-.dsh-mobile-control__panel{position:relative;inset:auto;width:min(704px,calc(100vw - 32px));height:auto;max-height:calc(100vh - 140px);border:0;border-radius:16px;box-shadow:0 12px 34px rgb(15 23 42 / 13%);display:flex;flex-direction:column;overflow:hidden;pointer-events:auto;background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__panel[hidden]{display:none}
-.dsh-mobile-control__header{flex:none;margin:0;padding:12px 16px;border-bottom:1px solid var(--dsw-alias-border-l2,#e1e5eb)}
+/* Centered modal panel (settings-style): dimmed backdrop, 800px card, 28px radius. */
+.dsh-mobile-control{inset:0;display:flex;align-items:center;justify-content:center;padding:max(24px,var(--dsh-frame-overlay-top,24px)) 24px}
+.dsh-mobile-control__panel{position:relative;z-index:1;-webkit-app-region:no-drag;inset:auto;width:800px;height:min(800px,calc(100vh - 2 * max(24px,var(--dsh-frame-overlay-top,24px))));max-width:calc(100vw - 32px);max-height:calc(100vh - 2 * max(24px,var(--dsh-frame-overlay-top,24px)));border:0;border-radius:var(--dsw-radius-panel,28px);box-shadow:var(--dsw-elevation-prominent);display:flex;flex-direction:column;overflow:hidden;pointer-events:auto;background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__panel[hidden]{display:none}
+.dsh-mobile-control__header{flex:none;margin:0;padding:22px 14px 12px 24px;border-bottom:0}
 .dsh-mobile-control__app-downloads{flex:none;padding:8px 16px;border-bottom:1px solid var(--dsw-alias-border-l2,#e1e5eb);margin:0}
 .dsh-mobile-control__view.is-remote{flex:1;min-height:0;display:flex;flex-direction:column}
 .dsh-mobile-control__remote-columns{flex:1;min-height:0;display:grid;grid-template-columns:260px minmax(0,1fr);gap:0;max-height:none;align-items:stretch}
@@ -5510,7 +6107,7 @@ export const CONTROL_STYLES = `
 .dsh-mobile-control__provider{position:relative;border:0;border-radius:8px;padding:8px 10px;min-height:0;background:transparent;box-shadow:none}
 .dsh-mobile-control__provider:hover{background:var(--dsw-alias-interactive-bg-hover,#f1f5f9)}
 .dsh-mobile-control__provider.is-selected{background:var(--dsw-alias-interactive-bg-active,#f5f8ff);box-shadow:none}
-.dsh-mobile-control__provider.is-selected::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:2px;background:var(--dsw-alias-label-primary-bluish,#2563eb)}
+
 .dsh-mobile-control__remote-workspace section{border:0;border-radius:0;padding:12px 0;background:transparent;box-shadow:none;border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb)}
 .dsh-mobile-control__remote-workspace section:first-child{border-top:0}
 .dsh-mobile-control__remote-workspace .dsh-mobile-control__details{border:0;border-radius:0;background:transparent;box-shadow:none}
@@ -5520,11 +6117,11 @@ export const CONTROL_STYLES = `
 .dsh-mobile-control__self-hosted-body{padding:0}
 @media (max-width:860px){.dsh-mobile-control__remote-columns{grid-template-columns:1fr}.dsh-mobile-control__remote-columns>.dsh-mobile-control__provider-section{border-right:0;border-bottom:1px solid var(--dsw-alias-border-l2,#e1e5eb);max-height:40vh}}
 .dsh-mobile-control__channel-pane{min-width:0;overflow-y:auto;padding-right:4px;max-height:100%}.dsh-mobile-control__channel-pane>.dsh-mobile-control__view{display:block}.dsh-mobile-control__provider.is-lan{border-color:var(--dsw-alias-label-primary-bluish,#2563eb);background:var(--dsw-alias-interactive-bg-active,var(--dsw-alias-bg-layer-1,#f5f8ff))}.dsh-mobile-control__remote-columns>.dsh-mobile-control__provider-section{overflow-y:auto;padding-right:4px}.dsh-mobile-control__remote-columns>.dsh-mobile-control__remote-workspace{overflow-y:auto;padding-right:4px}.dsh-mobile-control__remote-columns>.dsh-mobile-control__provider-section{margin:0}@media (max-width:760px){.dsh-mobile-control__remote-columns{grid-template-columns:1fr}}
-.dsh-mobile-control__header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}.dsh-mobile-control__panel h2{margin:0;font-size:17px;line-height:24px}.dsh-mobile-control__header-actions{display:flex;align-items:center;gap:2px}.dsh-mobile-control__update-plugin,.dsh-mobile-control__diagnostic-entry,.dsh-mobile-control__close{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;padding:0;border:0;border-radius:10px;background:transparent;color:inherit;cursor:pointer}.dsh-mobile-control__update-plugin,.dsh-mobile-control__diagnostic-entry{padding:0 8px;color:var(--dsw-alias-label-primary-bluish,#2563eb);font:650 12px/1 system-ui;white-space:nowrap}.dsh-mobile-control__update-plugin[hidden]{display:none}.dsh-mobile-control__update-plugin:disabled{cursor:wait;opacity:.55}.dsh-mobile-control__close{font-size:24px;line-height:1}.dsh-mobile-control__update-plugin:hover:not(:disabled),.dsh-mobile-control__diagnostic-entry:hover,.dsh-mobile-control__close:hover{background:var(--dsw-alias-interactive-bg-hover,#f1f3f6)}
+.dsh-mobile-control__header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:0}.dsh-mobile-control__panel h2{margin:0;font-size:16px;line-height:24px;font-weight:500}.dsh-mobile-control__header-actions{display:flex;align-items:center;gap:2px}.dsh-mobile-control__update-plugin,.dsh-mobile-control__diagnostic-entry,.dsh-mobile-control__close{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;padding:0;border:0;border-radius:10px;background:transparent;color:inherit;cursor:pointer}.dsh-mobile-control__update-plugin,.dsh-mobile-control__diagnostic-entry{padding:0 8px;color:var(--dsw-alias-label-primary-bluish,#2563eb);font:650 12px/1 system-ui;white-space:nowrap}.dsh-mobile-control__update-plugin[hidden]{display:none}.dsh-mobile-control__update-plugin:disabled{cursor:wait;opacity:.55}.dsh-mobile-control__close{font-size:24px;line-height:1}.dsh-mobile-control__update-plugin:hover:not(:disabled),.dsh-mobile-control__diagnostic-entry:hover,.dsh-mobile-control__close:hover{background:var(--dsw-alias-interactive-bg-hover,#f1f3f6)}
 .dsh-mobile-control__release-notice{margin:-2px 0 10px;padding:8px 10px;border-radius:9px;background:var(--dsw-alias-bg-layer-1,#eff6ff);color:var(--dsw-alias-label-primary,#1d4ed8);font-size:11px;line-height:1.45}.dsh-mobile-control__release-notice.is-error{color:var(--dsw-alias-label-primary,#dc2626);border-left:3px solid var(--dsw-alias-state-error-primary,#dc2626)}.dsh-mobile-control__release-notice[hidden]{display:none}.dsh-mobile-control__update-card{margin:0 0 10px;padding:11px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:12px;background:var(--dsw-alias-bg-layer-1,#f8fafc)}.dsh-mobile-control__update-card[hidden]{display:none}.dsh-mobile-control__update-card-title{margin:0 0 7px;color:var(--dsw-alias-label-primary,#16181d);font:650 13px/1.4 system-ui}.dsh-mobile-control__update-notes{display:block;box-sizing:border-box;max-height:150px;overflow-y:auto;margin:0 0 8px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2,#e1e5eb);border-radius:9px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-secondary,#475569);white-space:pre-wrap;word-break:break-word;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.dsh-mobile-control__update-notes[hidden]{display:none}.dsh-mobile-control__update-notice{margin:0 0 9px;padding:7px 9px;border-radius:8px;background:var(--dsw-alias-state-warn-tertiary,#fff4d6);color:var(--dsw-alias-state-warn-label,#92400e);font-size:11px;line-height:1.5}.dsh-mobile-control__update-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}.dsh-mobile-control__primary{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:40px;padding:9px 14px;border:1px solid var(--dsw-alias-label-primary-bluish,#2563eb);border-radius:10px;background:var(--dsw-alias-label-primary-bluish,#2563eb);color:#fff;font:600 12px/1.3 system-ui;cursor:pointer;touch-action:manipulation}.dsh-mobile-control__primary:hover:not(:disabled){border-color:#1d4ed8;background:#1d4ed8}.dsh-mobile-control__primary:active:not(:disabled){border-color:#1e40af;background:#1e40af}.dsh-mobile-control__primary:disabled{cursor:wait;opacity:.55}.dsh-mobile-control__primary[hidden]{display:none}.dsh-mobile-control__update-actions .dsh-mobile-control__primary,.dsh-mobile-control__update-actions .dsh-mobile-control__secondary{min-height:36px;padding:0 12px}.dsh-mobile-control__app-download{display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;min-height:44px;margin:0 0 10px;padding:8px 11px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:11px;background:var(--dsw-alias-bg-layer-1,#f7f8fa);color:var(--dsw-alias-label-primary,#16181d);font:600 12px/1.3 system-ui;text-decoration:none}.dsh-mobile-control__app-downloads{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.dsh-mobile-control__app-downloads .dsh-mobile-control__app-download{flex:1 1 240px;margin:0}.dsh-mobile-control__app-download.is-iroh{border-color:var(--dsw-alias-label-primary-bluish,#2563eb);color:var(--dsw-alias-label-primary-bluish,#2563eb)}.dsh-mobile-control__app-download.is-iroh[hidden]{display:none}.dsh-mobile-control__app-download[hidden]{display:none}.dsh-mobile-control__app-download::after{color:var(--dsw-alias-label-primary-bluish,#2563eb);font-size:14px;content:"↗"}.dsh-mobile-control__app-download:hover{border-color:#9fb9e8;background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-bg-layer-2,#f5f8ff));color:var(--dsw-alias-label-primary,#1d4ed8)}
 .dsh-mobile-control__switcher{display:grid;grid-template-columns:repeat(2,1fr);gap:4px;margin:0 0 14px;padding:4px;border-radius:12px;background:var(--dsw-alias-bg-layer-1,#f3f5f8)}.dsh-mobile-control__switcher[hidden]{display:none}.dsh-mobile-control__tab{min-height:36px;border:0;border-radius:9px;background:transparent;color:var(--dsw-alias-label-secondary,#606873);font:600 13px/1 system-ui;cursor:pointer}.dsh-mobile-control__tab.is-active{background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);box-shadow:0 1px 3px rgb(15 23 42 / 10%)}.dsh-mobile-control__view[hidden]{display:none}.dsh-mobile-control__intro{margin:0 0 12px;color:var(--dsw-alias-label-secondary,#606873);font-size:12px;line-height:1.55}.dsh-mobile-control__http-frame-warning{box-sizing:border-box;margin:-4px 0 12px;padding:8px 10px;border:1px solid #d6a83f;border-radius:9px;background:var(--dsw-alias-bg-layer-1,#fff7df);color:var(--dsw-alias-label-primary,#694b00);font-size:11px;line-height:1.5;overflow-wrap:anywhere}.dsh-mobile-control__http-frame-warning[hidden]{display:none}.dsh-mobile-control__view.is-remote .dsh-mobile-control__actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dsh-mobile-control__view.is-remote .dsh-mobile-control__actions button[hidden]{display:none}
-.dsh-mobile-control__provider-section{position:relative;margin:0 0 14px}.dsh-mobile-control__section-title{margin:0 0 8px;color:var(--dsw-alias-label-primary,#16181d);font:650 13px/1.4 system-ui}.dsh-mobile-control__provider-section>.dsh-mobile-control__section-title{padding-right:42px}.dsh-mobile-control__provider-choices{display:grid;grid-template-columns:1fr;gap:8px}.dsh-mobile-control__provider{display:flex;min-width:0;flex-direction:column;gap:6px;min-height:94px;padding:10px 11px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:13px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);text-align:left;cursor:pointer;touch-action:manipulation;transition:border-color 160ms ease,background-color 160ms ease,box-shadow 160ms ease}.dsh-mobile-control__provider:hover{border-color:#6f96db;background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-bg-layer-1,#f8fbff))}.dsh-mobile-control__provider.is-selected{border-color:var(--dsw-alias-label-primary-bluish,#2563eb);background:var(--dsw-alias-interactive-bg-active,var(--dsw-alias-bg-layer-1,#f5f8ff));box-shadow:0 0 0 1px var(--dsw-alias-label-primary-bluish,#2563eb) inset}.dsh-mobile-control__provider:disabled{cursor:wait;opacity:.62}.dsh-mobile-control__provider-top{display:flex;min-width:0;align-items:flex-start;justify-content:space-between;gap:5px}.dsh-mobile-control__provider-top strong{min-width:0;font-size:12px;line-height:1.3}.dsh-mobile-control__provider-badge{flex:none;padding:2px 5px;border-radius:999px;background:var(--dsw-alias-state-business-tertiary,#e8f0ff);color:var(--dsw-alias-label-primary,#1d4ed8);font:650 11px/1.25 system-ui}.dsh-mobile-control__provider-badge.is-cpolar{background:var(--dsw-alias-state-success-tertiary,#eaf8f2);color:var(--dsw-alias-label-primary,#087454)}.dsh-mobile-control__provider-description{color:var(--dsw-alias-label-secondary,#606873);font-size:12px;line-height:1.45}.dsh-mobile-control__provider-info{position:absolute;z-index:5;top:-13px;right:-8px}.dsh-mobile-control__provider-info-button{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--dsw-alias-label-secondary,#475569);cursor:pointer;touch-action:manipulation}.dsh-mobile-control__provider-info-button:hover{background:var(--dsw-alias-interactive-bg-hover,#f1f5f9);color:var(--dsw-alias-label-primary-bluish,#2563eb)}.dsh-mobile-control__provider-info-glyph{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:700 12px/1 system-ui}.dsh-mobile-control__provider-info-popover{position:absolute;z-index:6;top:38px;right:4px;box-sizing:border-box;width:min(292px,calc(100vw - 72px));padding:10px 12px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:12px;background:var(--dsw-alias-bg-layer-2,#fff);box-shadow:0 10px 28px rgb(15 23 42 / 16%)}.dsh-mobile-control__provider-info-popover[hidden]{display:none}.dsh-mobile-control__provider-info-popover strong,.dsh-mobile-control__provider-info-popover span{display:block}.dsh-mobile-control__provider-info-popover strong{margin-bottom:3px;font-size:12px}.dsh-mobile-control__provider-info-popover span{color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.55}
-.dsh-mobile-control__self-hosted{margin:8px 0 0;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:12px;background:var(--dsw-alias-bg-layer-1,#f8fafc)}.dsh-mobile-control__self-hosted-summary{display:flex;box-sizing:border-box;min-height:48px;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;cursor:pointer;list-style-position:inside}.dsh-mobile-control__self-hosted-summary>span:first-child{display:flex;min-width:0;flex-direction:column;gap:1px}.dsh-mobile-control__self-hosted-summary strong{font-size:11px}.dsh-mobile-control__self-hosted-summary span span{color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.35}.dsh-mobile-control__provider-badge.is-frp{background:var(--dsw-alias-bg-layer-1,#eef0f3);color:var(--dsw-alias-label-secondary,#475569)}.dsh-mobile-control__self-hosted-body{padding:0 8px 8px}.dsh-mobile-control__provider.is-frp{width:100%;min-height:64px;background:var(--dsw-alias-bg-layer-2,#fff)}
+.dsh-mobile-control__provider-section{position:relative;margin:0 0 14px}.dsh-mobile-control__section-title{margin:0 0 8px;color:var(--dsw-alias-label-primary,#16181d);font:650 13px/1.4 system-ui}.dsh-mobile-control__provider-section>.dsh-mobile-control__section-title{padding-right:42px}.dsh-mobile-control__provider-choices{display:grid;grid-template-columns:1fr;gap:8px}.dsh-mobile-control__provider{display:flex;min-width:0;flex-direction:column;gap:6px;min-height:94px;padding:10px 11px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:13px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);text-align:left;cursor:pointer;touch-action:manipulation;transition:border-color 160ms ease,background-color 160ms ease,box-shadow 160ms ease}.dsh-mobile-control__provider.is-selected{border-color:var(--dsw-alias-label-primary-bluish,#2563eb);background:var(--dsw-alias-interactive-bg-active,var(--dsw-alias-bg-layer-1,#f5f8ff));box-shadow:0 0 0 1px var(--dsw-alias-label-primary-bluish,#2563eb) inset}.dsh-mobile-control__provider:disabled{cursor:wait;opacity:.62}.dsh-mobile-control__provider-top{display:flex;min-width:0;align-items:flex-start;justify-content:space-between;gap:5px}.dsh-mobile-control__provider-top strong{min-width:0;font-size:12px;line-height:1.3}.dsh-mobile-control__provider-badge{flex:none;padding:2px 5px;border-radius:999px;background:var(--dsw-alias-state-business-tertiary,#e8f0ff);color:var(--dsw-alias-label-primary,#1d4ed8);font:650 11px/1.25 system-ui}.dsh-mobile-control__provider-badge.is-cpolar{background:var(--dsw-alias-state-success-tertiary,#eaf8f2);color:var(--dsw-alias-label-primary,#087454)}.dsh-mobile-control__provider-description{color:var(--dsw-alias-label-secondary,#606873);font-size:12px;line-height:1.45}.dsh-mobile-control__provider-info{position:absolute;z-index:5;top:-13px;right:-8px}.dsh-mobile-control__provider-info-button{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--dsw-alias-label-secondary,#475569);cursor:pointer;touch-action:manipulation}.dsh-mobile-control__provider-info-button:hover{background:var(--dsw-alias-interactive-bg-hover,#f1f5f9);color:var(--dsw-alias-label-primary-bluish,#2563eb)}.dsh-mobile-control__provider-info-glyph{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:700 12px/1 system-ui}.dsh-mobile-control__provider-info-popover{position:absolute;z-index:6;top:38px;right:4px;box-sizing:border-box;width:min(292px,calc(100vw - 72px));padding:10px 12px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:12px;background:var(--dsw-alias-bg-layer-2,#fff);box-shadow:0 10px 28px rgb(15 23 42 / 16%)}.dsh-mobile-control__provider-info-popover[hidden]{display:none}.dsh-mobile-control__provider-info-popover strong,.dsh-mobile-control__provider-info-popover span{display:block}.dsh-mobile-control__provider-info-popover strong{margin-bottom:3px;font-size:12px}.dsh-mobile-control__provider-info-popover span{color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.55}
+.dsh-mobile-control__self-hosted{margin:8px 0 0;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:12px;background:var(--dsw-alias-bg-layer-1,#f8fafc)}.dsh-mobile-control__self-hosted-summary{display:flex;box-sizing:border-box;min-height:48px;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;cursor:pointer;list-style-position:inside}.dsh-mobile-control__self-hosted-summary>span:first-child{display:flex;min-width:0;flex-direction:column;gap:1px}.dsh-mobile-control__self-hosted-summary strong{font-size:11px}.dsh-mobile-control__self-hosted-summary span span{color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.35}.dsh-mobile-control__provider-badge.is-frp,.dsh-mobile-control__provider-badge.is-origin{background:rgba(71,85,105,.12);background:color-mix(in srgb,var(--dsw-alias-label-secondary,#475569) 12%,transparent);color:var(--dsw-alias-label-secondary,#475569)}.dsh-mobile-control__provider-badge.is-ready{background:var(--dsw-alias-state-success-tertiary,#eaf8f2);color:var(--dsw-alias-label-primary,#087454)}.dsh-mobile-control__provider-badge.is-iroh{background:var(--dsw-alias-state-warn-tertiary,#fff4dc);color:var(--dsw-alias-state-warn-label,#92400e)}.dsh-mobile-control__self-hosted-body{padding:0 8px 8px}
 .dsh-mobile-control__frp-setup input[aria-invalid=true],.dsh-mobile-control__frp-setup select[aria-invalid=true]{border-color:var(--dsw-alias-state-error-primary,#bc3030)}
 .dsh-mobile-control__frp-setup .dsh-mobile-control__field>.dsh-mobile-control__origin-feedback{margin:0}
 /* The cloudflared setup section deliberately reuses this card, so
@@ -5532,7 +6129,7 @@ export const CONTROL_STYLES = `
    style rule of its own. */
 .dsh-mobile-control__cpolar-setup{margin:0 0 12px;padding:12px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:13px;background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__cpolar-setup[hidden],.dsh-mobile-control__cpolar-account[hidden],.dsh-mobile-control__details[hidden],.dsh-mobile-control__view.is-remote .dsh-mobile-control__actions[hidden],.dsh-mobile-control__danger[hidden]{display:none}.dsh-mobile-control__component-status,.dsh-mobile-control__component-note{margin:0 0 10px;color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.55}.dsh-mobile-control__progress{box-sizing:border-box;width:100%;height:6px;margin:0 0 10px}.dsh-mobile-control__progress[hidden]{display:none}.dsh-mobile-control__cpolar-setup>.dsh-mobile-control__primary{width:100%;min-height:44px;padding:9px 12px;border-radius:10px;font:600 12px/1.3 system-ui;cursor:pointer}.dsh-mobile-control__cpolar-account{margin-top:10px}.dsh-mobile-control__link-row{display:flex;flex-wrap:wrap;gap:6px 12px;margin:0 0 10px}.dsh-mobile-control__text-link{color:var(--dsw-alias-label-primary-bluish,#2563eb);font-size:11px;text-decoration:none}.dsh-mobile-control__text-link:hover{text-decoration:underline}.dsh-mobile-control__token-label{display:flex;flex-direction:column;gap:5px;margin:0 0 8px;color:var(--dsw-alias-label-secondary,#606873);font-size:11px}.dsh-mobile-control__token{box-sizing:border-box;width:100%;min-height:44px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-2,#fff));color:var(--dsw-alias-label-primary,#16181d);font:16px/1.4 system-ui}.dsh-mobile-control__cpolar-connect{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;min-height:44px;padding:10px 14px;border-radius:12px;font:650 13px/1.2 system-ui;cursor:pointer;transition:background-color 160ms ease,border-color 160ms ease,opacity 160ms ease}.dsh-mobile-control__cpolar-connect:hover:not(:disabled){border-color:#1d4ed8;background:#1d4ed8}.dsh-mobile-control__cpolar-connect:active:not(:disabled){border-color:#1e40af;background:#1e40af}.dsh-mobile-control__cpolar-connect:disabled{cursor:wait;opacity:.55}.dsh-mobile-control__details{margin:10px 0 0;border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb);padding-top:9px}.dsh-mobile-control__details>summary{min-height:36px;color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:30px;cursor:pointer}.dsh-mobile-control__details-body{display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px;padding:4px 0}.dsh-mobile-control__details-body p{flex:1 0 100%;margin:0;color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.5}.dsh-mobile-control__storage{display:block;flex:1 0 100%;max-width:100%;overflow:hidden;padding:7px 8px;border-radius:8px;background:var(--dsw-alias-bg-layer-1,#f3f5f8);color:var(--dsw-alias-label-secondary,#475569);font:11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;text-overflow:ellipsis;white-space:nowrap}.dsh-mobile-control__danger{flex:1 0 100%;min-height:44px;margin-top:3px;padding:7px 10px;border:1px solid var(--dsw-alias-state-error-primary,#dc2626);border-radius:9px;background:transparent;color:var(--dsw-alias-label-primary,#dc2626);font:12px/1.3 system-ui;cursor:pointer}
 .dsh-mobile-control__danger:hover:not(:disabled),.dsh-mobile-control__device-revoke:hover{background:var(--dsw-alias-interactive-bg-hover-danger,rgb(220 38 38 / 8%))}
-.dsh-mobile-control__frp-setup{margin:0;padding:12px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:13px;background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__frp-setup[hidden]{display:none}.dsh-mobile-control__frp-step{padding:11px 0}.dsh-mobile-control__frp-step + .dsh-mobile-control__frp-step{border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb)}.dsh-mobile-control__frp-step>strong{display:block;margin-bottom:3px;font-size:12px;line-height:1.4}.dsh-mobile-control__frp-step>p{margin:0 0 9px;color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.5}.dsh-mobile-control__frp-changes{margin:0 0 9px;padding:0;list-style:none;color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.5}.dsh-mobile-control__frp-changes li{position:relative;margin:0;padding-left:12px}.dsh-mobile-control__frp-changes li+li{margin-top:5px}.dsh-mobile-control__frp-changes li::before{content:"•";position:absolute;left:2px;color:var(--dsw-alias-label-tertiary,#98a1ad)}.dsh-mobile-control__frp-step>.dsh-mobile-control__frp-requirement{padding:8px 9px;border-radius:9px;background:var(--dsw-alias-bg-layer-1,#f3f5f8);color:var(--dsw-alias-label-primary,#384152);font-size:11px}.dsh-mobile-control__frp-fields{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:8px}.dsh-mobile-control__frp-fields[hidden]{display:none}.dsh-mobile-control__frp-fields>.dsh-mobile-control__field:nth-child(5),.dsh-mobile-control__frp-fields>.dsh-mobile-control__field:nth-child(6),.dsh-mobile-control__frp-fields>.dsh-mobile-control__field:nth-child(7){grid-column:1/-1}.dsh-mobile-control__frp-fields>.dsh-mobile-control__field[hidden]{display:none}.dsh-mobile-control__frp-fields select{box-sizing:border-box;width:100%;min-height:44px;padding:9px 32px 9px 10px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);font:14px/1.4 system-ui}.dsh-mobile-control__frp-fields select:disabled{cursor:not-allowed;opacity:.55}.dsh-mobile-control__frp-hint{margin:0;color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.5}.dsh-mobile-control__field{display:flex;min-width:0;flex-direction:column;gap:5px;color:var(--dsw-alias-label-secondary,#606873);font-size:11px}.dsh-mobile-control__field:nth-child(3),.dsh-mobile-control__field:nth-child(4){grid-column:1/-1}.dsh-mobile-control__field input{box-sizing:border-box;width:100%;min-height:44px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);font:16px/1.4 system-ui}.dsh-mobile-control__frp-action{box-sizing:border-box;width:100%;min-height:44px;padding:9px 12px;border-radius:10px;font:650 12px/1.3 system-ui;cursor:pointer}.dsh-mobile-control__frp-action:disabled{cursor:not-allowed;opacity:.5}.dsh-mobile-control__remote-workspace{margin:0;padding:12px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:15px;background:var(--dsw-alias-bg-layer-1,#f7f8fa)}.dsh-mobile-control__stage-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}.dsh-mobile-control__stage-header .dsh-mobile-control__section-title{margin:0}.dsh-mobile-control__stage-meta{display:flex;min-width:0;align-items:center;justify-content:flex-end;gap:5px}.dsh-mobile-control__stage-value{max-width:115px;overflow:hidden;color:var(--dsw-alias-label-primary,#16181d);font:650 11px/1.3 system-ui;text-overflow:ellipsis;white-space:nowrap}.dsh-mobile-control__state-badge{flex:none;padding:3px 7px;border-radius:999px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-secondary,#606873);font:650 11px/1.25 system-ui}.dsh-mobile-control__state-badge.is-ready{background:var(--dsw-alias-state-success-tertiary,#e6f7f0);color:var(--dsw-alias-label-primary,#087454)}.dsh-mobile-control__state-badge.is-busy{background:var(--dsw-alias-state-business-tertiary,#e8f0ff);color:var(--dsw-alias-label-primary,#1d4ed8)}.dsh-mobile-control__state-badge.is-attention{background:var(--dsw-alias-state-warn-tertiary,#fff4dc);color:var(--dsw-alias-label-primary,#935100)}.dsh-mobile-control__remote-workspace>.dsh-mobile-control__status{box-sizing:border-box;margin:0 0 10px;padding:9px 10px;border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);font-size:11px;line-height:1.45}.dsh-mobile-control__provider-setup-body{margin:0 0 10px}.dsh-mobile-control__provider-setup-body>.dsh-mobile-control__cpolar-setup{margin:0}.dsh-mobile-control__provider-setup-body>.dsh-mobile-control__cpolar-setup>.dsh-mobile-control__section-title,.dsh-mobile-control__provider-setup-body>.dsh-mobile-control__frp-setup>.dsh-mobile-control__section-title{display:none}.dsh-mobile-control__provider-setup-body>.dsh-mobile-control__details{margin:0;padding:9px 10px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:11px;background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__remote-workspace>.dsh-mobile-control__actions{margin-top:2px}.dsh-mobile-control__remote-workspace>.dsh-mobile-control__qr{margin:10px 0 0}.dsh-mobile-control__remote-workspace>.dsh-mobile-control__manage-row{margin-top:10px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb)}
+.dsh-mobile-control__frp-setup{margin:0;padding:12px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:13px;background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__frp-setup[hidden]{display:none}.dsh-mobile-control__frp-step{padding:11px 0}.dsh-mobile-control__frp-step + .dsh-mobile-control__frp-step{border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb)}.dsh-mobile-control__frp-step>strong{display:block;margin-bottom:3px;font-size:12px;line-height:1.4}.dsh-mobile-control__frp-step>p{margin:0 0 9px;color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.5}.dsh-mobile-control__frp-changes{margin:0 0 9px;padding:0;list-style:none;color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.5}.dsh-mobile-control__frp-changes li{position:relative;margin:0;padding-left:12px}.dsh-mobile-control__frp-changes li+li{margin-top:5px}.dsh-mobile-control__frp-changes li::before{content:"•";position:absolute;left:2px;color:var(--dsw-alias-label-tertiary,#98a1ad)}.dsh-mobile-control__frp-step>.dsh-mobile-control__frp-requirement{padding:8px 9px;border-radius:9px;background:var(--dsw-alias-bg-layer-1,#f3f5f8);color:var(--dsw-alias-label-primary,#384152);font-size:11px}.dsh-mobile-control__frp-fields{display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:8px}.dsh-mobile-control__frp-fields[hidden]{display:none}.dsh-mobile-control__frp-fields>.dsh-mobile-control__field:nth-child(5),.dsh-mobile-control__frp-fields>.dsh-mobile-control__field:nth-child(6),.dsh-mobile-control__frp-fields>.dsh-mobile-control__field:nth-child(7),.dsh-mobile-control__frp-fields>.dsh-mobile-control__field:nth-child(8){grid-column:1/-1}.dsh-mobile-control__frp-fields>.dsh-mobile-control__field[hidden]{display:none}.dsh-mobile-control__frp-fields select{box-sizing:border-box;width:100%;min-height:44px;padding:9px 32px 9px 10px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);font:14px/1.4 system-ui}.dsh-mobile-control__frp-fields select:disabled{cursor:not-allowed;opacity:.55}.dsh-mobile-control__frp-hint{margin:0;color:var(--dsw-alias-label-secondary,#606873);font-size:11px;line-height:1.5}.dsh-mobile-control__field{display:flex;min-width:0;flex-direction:column;gap:5px;color:var(--dsw-alias-label-secondary,#606873);font-size:11px}.dsh-mobile-control__field:nth-child(3),.dsh-mobile-control__field:nth-child(4){grid-column:1/-1}.dsh-mobile-control__field input{box-sizing:border-box;width:100%;min-height:44px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);font:16px/1.4 system-ui}.dsh-mobile-control__frp-action{box-sizing:border-box;width:100%;min-height:44px;padding:9px 12px;border-radius:10px;font:650 12px/1.3 system-ui;cursor:pointer}.dsh-mobile-control__frp-action:disabled{cursor:not-allowed;opacity:.5}.dsh-mobile-control__remote-workspace{margin:0;padding:12px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:15px;background:var(--dsw-alias-bg-layer-1,#f7f8fa)}.dsh-mobile-control__stage-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}.dsh-mobile-control__stage-header .dsh-mobile-control__section-title{margin:0}.dsh-mobile-control__stage-meta{display:flex;min-width:0;align-items:center;justify-content:flex-end;gap:5px}.dsh-mobile-control__stage-value{max-width:115px;overflow:hidden;color:var(--dsw-alias-label-primary,#16181d);font:650 11px/1.3 system-ui;text-overflow:ellipsis;white-space:nowrap}.dsh-mobile-control__state-badge{flex:none;padding:3px 7px;border-radius:999px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-secondary,#606873);font:650 11px/1.25 system-ui}.dsh-mobile-control__state-badge.is-ready{background:var(--dsw-alias-state-success-tertiary,#e6f7f0);color:var(--dsw-alias-label-primary,#087454)}.dsh-mobile-control__state-badge.is-busy{background:var(--dsw-alias-state-business-tertiary,#e8f0ff);color:var(--dsw-alias-label-primary,#1d4ed8)}.dsh-mobile-control__state-badge.is-attention{background:var(--dsw-alias-state-warn-tertiary,#fff4dc);color:var(--dsw-alias-label-primary,#935100)}.dsh-mobile-control__remote-workspace>.dsh-mobile-control__status{box-sizing:border-box;margin:0 0 10px;padding:9px 10px;border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);font-size:11px;line-height:1.45}.dsh-mobile-control__provider-setup-body{margin:0 0 10px}.dsh-mobile-control__provider-setup-body>.dsh-mobile-control__cpolar-setup{margin:0}.dsh-mobile-control__provider-setup-body>.dsh-mobile-control__cpolar-setup>.dsh-mobile-control__section-title,.dsh-mobile-control__provider-setup-body>.dsh-mobile-control__frp-setup>.dsh-mobile-control__section-title{display:none}.dsh-mobile-control__provider-setup-body>.dsh-mobile-control__details{margin:0;padding:9px 10px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:11px;background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__remote-workspace>.dsh-mobile-control__actions{margin-top:2px}.dsh-mobile-control__remote-workspace>.dsh-mobile-control__qr{margin:10px 0 0}.dsh-mobile-control__remote-workspace>.dsh-mobile-control__manage-row{margin-top:10px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb)}
 .dsh-mobile-control__frp-overview{display:grid;grid-template-columns:32px minmax(0,1fr);align-items:center;gap:10px;margin:0 0 10px;padding:10px;border:1px solid var(--dsw-alias-state-success-primary,#a9dfc9);border-radius:11px;background:var(--dsw-alias-state-success-tertiary,#edf9f4)}.dsh-mobile-control__frp-overview[hidden]{display:none}.dsh-mobile-control__frp-overview-mark{display:grid;width:32px;height:32px;place-items:center;border-radius:50%;background:#087454;color:#fff;font:700 15px/1 system-ui}.dsh-mobile-control__frp-overview-body{display:flex;min-width:0;flex-direction:column;gap:2px}.dsh-mobile-control__frp-overview-body strong{color:var(--dsw-alias-label-primary,#075d46);font-size:12px;line-height:1.35}.dsh-mobile-control__frp-overview-body span{overflow:hidden;color:var(--dsw-alias-label-secondary,#357061);font:11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;text-overflow:ellipsis;white-space:nowrap}.dsh-mobile-control__frp-group{margin:8px 0 0;overflow:hidden;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:11px;background:var(--dsw-alias-bg-layer-1,#f8fafc)}.dsh-mobile-control__frp-group>summary{box-sizing:border-box;min-height:44px;padding:12px 34px 10px 12px;color:var(--dsw-alias-label-primary,#16181d);font:650 12px/1.4 system-ui;cursor:pointer}.dsh-mobile-control__frp-group[open]>summary{border-bottom:1px solid var(--dsw-alias-border-l2,#e1e5eb);background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__frp-group>.dsh-mobile-control__frp-step{padding:12px}.dsh-mobile-control__frp-group>.dsh-mobile-control__frp-step>strong:first-child{display:none}.dsh-mobile-control__frp-group .dsh-mobile-control__frp-step{border-top:0}.dsh-mobile-control__frp-setup>.dsh-mobile-control__frp-step{margin-bottom:8px;padding:10px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:11px;background:var(--dsw-alias-bg-layer-1,#f8fafc)}.dsh-mobile-control__tunnel{margin:0 0 10px}.dsh-mobile-control__tunnel[hidden]{display:none}
 .dsh-mobile-control__lan-setup{box-sizing:border-box;margin:0 0 12px;padding:14px;border:1px solid #6f96db;border-radius:15px;background:var(--dsw-alias-bg-layer-1,#f5f8ff)}.dsh-mobile-control__lan-setup[hidden],.dsh-mobile-control__lan-setup-form[hidden]{display:none}.dsh-mobile-control__lan-setup>.dsh-mobile-control__section-title{margin-bottom:5px}.dsh-mobile-control__lan-setup>.dsh-mobile-control__intro{margin-bottom:12px}.dsh-mobile-control__lan-setup-form{display:grid;gap:9px}.dsh-mobile-control__lan-setup .dsh-mobile-control__field select{box-sizing:border-box;width:100%;min-height:44px;padding:9px 32px 9px 10px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);font:14px/1.4 system-ui}.dsh-mobile-control__lan-setup .dsh-mobile-control__component-note{margin:0}.dsh-mobile-control__lan-setup-actions{display:grid;grid-template-columns:1fr 1.35fr;gap:8px}.dsh-mobile-control__lan-setup-actions button{box-sizing:border-box;min-width:0;min-height:44px;padding:9px 10px;border-radius:10px;font:650 12px/1.3 system-ui;cursor:pointer}.dsh-mobile-control__lan-setup-actions button:disabled{cursor:wait;opacity:.55}.dsh-mobile-control__lan-setup>.dsh-mobile-control__status{margin:10px 0 0;line-height:1.5}.dsh-mobile-control__lan-setup>.dsh-mobile-control__status:empty{display:none}
 .dsh-mobile-control__access{display:flex;align-items:baseline;gap:6px;min-width:0;margin:0 0 12px}.dsh-mobile-control__access[hidden]{display:none}.dsh-mobile-control__access-label{flex:none;color:var(--dsw-alias-label-secondary,#606873);white-space:nowrap}.dsh-mobile-control__access-label::after{content:"："}.dsh-mobile-control__access-link{min-width:0;overflow:hidden;color:var(--dsw-alias-label-primary-bluish,#2563eb);text-decoration:none;text-overflow:ellipsis;white-space:nowrap}.dsh-mobile-control__access-link:hover{text-decoration:underline}.dsh-mobile-control__qr{display:flex;justify-content:center;margin:0 0 12px}.dsh-mobile-control__qr[hidden]{display:none}.dsh-mobile-control__qr img{border-radius:12px;background:#fff;padding:8px}.dsh-mobile-control__qr.is-expandable{cursor:zoom-in}.dsh-mobile-control__qr.is-expandable:focus-visible{outline:3px solid var(--dsw-alias-state-business-primary,#2563eb);outline-offset:2px;border-radius:12px}.dsh-mobile-control__qr-zoom{position:fixed;inset:0;z-index:1001;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72)}.dsh-mobile-control__qr-zoom[hidden]{display:none}.dsh-mobile-control__qr-zoom-image{width:min(84vw,360px);height:min(84vw,360px);border-radius:12px;background:#fff;padding:12px}.dsh-mobile-control__qr-zoom-close{position:absolute;top:12px;right:16px;min-width:44px;min-height:44px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);font:600 18px/1 system-ui;cursor:pointer}
@@ -5547,26 +6144,28 @@ export const CONTROL_STYLES = `
 @keyframes dsh-diagnostic-spin{to{transform:rotate(360deg)}}@keyframes dsh-diagnostic-reveal{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
 .dsh-mobile-control__actions{display:flex;flex-wrap:nowrap;gap:6px}.dsh-mobile-control__actions[hidden],.dsh-mobile-control__manage-row[hidden]{display:none}.dsh-mobile-control__actions button{flex:1 1 0;min-width:0;min-height:44px;padding:8px 4px;border-radius:10px;font:12px/1.2 system-ui;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dsh-mobile-control__secondary{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:40px;padding:9px 14px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:transparent;color:inherit;font:600 12px/1.3 system-ui;cursor:pointer;touch-action:manipulation}.dsh-mobile-control__secondary:hover:not(:disabled){border-color:#6f96db;background:var(--dsw-alias-interactive-bg-hover-solid,var(--dsw-alias-bg-layer-1,#f8fbff))}.dsh-mobile-control__secondary:disabled{cursor:wait;opacity:.55}.dsh-mobile-control__secondary[hidden]{display:none}.dsh-mobile-control__primary{border:1px solid #2563eb;background:#2563eb;color:#fff}.dsh-mobile-control__actions button:disabled{cursor:not-allowed;opacity:.45}
 .dsh-mobile-control button:focus-visible,.dsh-mobile-control a:focus-visible,.dsh-mobile-control input:focus-visible,.dsh-mobile-control select:focus-visible,.dsh-mobile-control summary:focus-visible{outline:3px solid rgb(37 99 235 / 28%);outline-offset:2px}
-/* 42px matches the DSH sidebar footer row; it is not one of the panel target tiers. */
-/* Other footer entries share the shell's row; only our own action becomes compact. */
-.dsh-mobile-control__trigger:not(.is-rail):not(:only-child){flex:0 0 44px;width:44px;min-width:44px;padding:0;justify-content:center;gap:0}.dsh-mobile-control__trigger:not(.is-rail):not(:only-child) .dsh-mobile-control__trigger-label{display:none}
-.dsh-mobile-control__trigger{box-sizing:border-box;flex:1 1 auto;display:flex;align-items:center;gap:8px;width:100%;height:42px;margin:4px 0;padding:0 10px 0 8px;border:0;border-radius:12px;background:transparent;color:var(--dsw-alias-label-primary,#16181d);font-family:inherit;font-size:14px;line-height:22px;cursor:pointer;overflow:hidden}.dsh-mobile-control__trigger:hover{background:var(--dsw-alias-interactive-bg-hover,#f1f3f6)}.dsh-mobile-control__trigger:active,.dsh-mobile-control__trigger[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-active,#e8ebf0)}.dsh-mobile-control__trigger:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,currentColor);outline-offset:2px}.dsh-mobile-control__trigger.is-rail{flex:0 0 auto;width:36px;height:36px;margin:8px 0 10px;padding:0;justify-content:center;gap:0;border-radius:50%}.dsh-mobile-control__trigger-icon{display:block;flex:none}.dsh-mobile-control__trigger-label{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+/* Footer seat, capacity contract v1 (src/footer-form.ts): a 42px label row that
+   matches the DSH settings entry, or a 36x36 icon target with the same 12px
+   radius as the host's rail controls. The seat counts its peers rather than
+   relying on :only-child, and neighbours keep a symmetric 4px 2px margin because
+   the host .footerActions row provides no gap and no inline padding. */
+.dsh-mobile-control__trigger{box-sizing:border-box;flex:1 1 auto;display:flex;align-items:center;justify-content:flex-start;gap:var(--dsh-sidebar-label-gap,6px);width:100%;height:42px;margin:4px 2px;padding:0 calc(var(--dsh-sidebar-row-padding,12px) - var(--dsh-sidebar-paint-inset,3px));border:0;border-inline:var(--dsh-sidebar-paint-inset,3px) solid transparent;background-clip:padding-box;border-radius:var(--dsw-radius-md,12px);background-color:transparent;color:var(--dsw-alias-label-primary,#16181d);font-family:inherit;font-size:14px;line-height:22px;cursor:pointer;overflow:hidden}.dsh-mobile-control__trigger.is-shared{flex:0 0 auto;width:auto;max-width:100%}.dsh-mobile-control__trigger:hover{background-color:var(--dsw-alias-interactive-bg-hover,#f1f3f6)}.dsh-mobile-control__trigger:active,.dsh-mobile-control__trigger[aria-expanded="true"]{background-color:var(--dsw-alias-interactive-bg-active,#e8ebf0)}.dsh-mobile-control .dsh-mobile-control__trigger:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,currentColor));outline-offset:-2px}.dsh-mobile-control__trigger.is-icon{flex:0 0 auto;width:36px;min-width:36px;height:36px;margin:4px 2px;padding:0;justify-content:center;gap:0;border-inline:0;border-radius:var(--dsw-radius-md,12px)}.dsh-mobile-control__trigger.is-icon>.dsh-mobile-control__trigger-label{display:none}.dsh-mobile-control__trigger-icon{display:block;flex:none;width:16px;height:16px}.dsh-mobile-control__trigger.is-icon>.dsh-mobile-control__trigger-icon{width:18px;height:18px}.dsh-mobile-control__trigger-label{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .dsh-mobile-control__manage-row{display:flex;justify-content:space-between;gap:8px;margin-top:10px}.dsh-mobile-control__manage{flex:1 1 0;min-width:0;min-height:36px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:transparent;color:inherit;font:12px/1.3 system-ui;cursor:pointer}.dsh-mobile-control__devices{margin-top:10px;border:1px solid var(--dsw-alias-border-l2,#e1e5eb);border-radius:10px;padding:8px;max-height:220px;overflow-y:auto}.dsh-mobile-control__device-empty{color:var(--dsw-alias-label-secondary,#606873);font-size:12px;margin:0}.dsh-mobile-control__device{display:flex;align-items:center;gap:8px;padding:6px 2px}.dsh-mobile-control__device + .dsh-mobile-control__device{border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb)}.dsh-mobile-control__device-label{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.dsh-mobile-control__device-meta{flex:none;color:var(--dsw-alias-label-secondary,#606873);font-size:11px;white-space:nowrap}.dsh-mobile-control__device-revoke{flex:none;min-height:36px;padding:4px 8px;border:1px solid var(--dsw-alias-state-error-primary,#dc2626);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary,#dc2626);font:12px/1.2 system-ui;cursor:pointer}.dsh-mobile-control__ws-paths{margin:10px 0 0;padding:12px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:13px;background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__ws-paths-list{margin:0 0 8px;padding:0;list-style:none}.dsh-mobile-control__ws-paths-empty{color:var(--dsw-alias-label-secondary,#606873);font-size:12px}.dsh-mobile-control__ws-paths-item{display:flex;align-items:center;gap:8px;padding:6px 0}.dsh-mobile-control__ws-paths-item + .dsh-mobile-control__ws-paths-item{border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb)}.dsh-mobile-control__ws-paths-item code{flex:1 1 0;min-width:0;overflow:hidden;font:11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;text-overflow:ellipsis;white-space:nowrap}.dsh-mobile-control__ws-paths-remove{flex:none;min-height:36px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:8px;background:transparent;color:inherit;font:12px/1.2 system-ui;cursor:pointer}.dsh-mobile-control__trigger,.dsh-mobile-control__diagnostic-entry{position:relative}.dsh-mobile-control__ws-dot{position:absolute;top:2px;right:2px;z-index:1;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--dsw-alias-state-error-primary,#dc2626);color:#fff;font:650 11px/16px system-ui;text-align:center;cursor:pointer}.dsh-mobile-control__ws-dot::after{content:'';position:absolute;inset:-5px}.dsh-mobile-control__ws-sr-status{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}.dsh-mobile-control__ws-paths-row{display:flex;gap:8px}.dsh-mobile-control__ws-paths-row .dsh-mobile-control__primary{width:auto;flex:none;padding:9px 14px;border-radius:10px}.dsh-mobile-control__ws-paths-group{padding:6px 0}.dsh-mobile-control__ws-paths-group + .dsh-mobile-control__ws-paths-group{border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb)}.dsh-mobile-control__ws-paths-group-head{display:flex;align-items:center;gap:8px}.dsh-mobile-control__ws-count{flex:none;padding:1px 7px;border-radius:999px;background:var(--dsw-alias-state-business-tertiary,#e8f0ff);color:var(--dsw-alias-label-primary,#1d4ed8);font:650 11px/1.6 system-ui}.dsh-mobile-control__ws-paths-item.is-child{padding-left:12px}.dsh-mobile-control__ws-paths-group-head .dsh-mobile-control__primary,.dsh-mobile-control__ws-paths-item .dsh-mobile-control__primary{width:auto;flex:none;min-height:36px;padding:6px 12px;border-radius:10px}.dsh-mobile-control__ws-paths-row input{flex:1 1 0;min-width:0;box-sizing:border-box;min-height:44px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);font:16px/1.4 system-ui}.dsh-mobile-control__ws-paths-row button{flex:none}.dsh-mobile-control__ws-paths-detected-title{margin:0 0 2px;font:600 12px/1.4 system-ui}.dsh-mobile-control__ws-paths-advanced{margin-top:8px}.dsh-mobile-control__ws-paths-advanced summary{cursor:pointer;color:var(--dsw-alias-label-secondary,#606873);font:12px/1.4 system-ui;user-select:none}.dsh-mobile-control__ws-paths-advanced summary:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,currentColor);outline-offset:2px;border-radius:4px}.dsh-mobile-control__ws-paths-advanced[open] summary{margin-bottom:6px}.dsh-mobile-control__ws-paths-advanced .dsh-mobile-control__status{margin:6px 0 0}
 @media (max-width:359px){.dsh-mobile-control__provider{min-height:68px}}@media (prefers-reduced-motion:reduce){.dsh-mobile-control__provider,.dsh-mobile-control__cpolar-connect{transition:none}.dsh-mobile-control__diagnostic-summary.is-running .dsh-mobile-control__diagnostic-summary-icon::before,.dsh-mobile-control__diagnostic-checks{animation:none}}
 
-.dsh-mobile-control__origin-setup{margin:0;padding:12px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:13px;background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__origin-setup[hidden],.dsh-mobile-control__origin-setup [hidden]{display:none}
+.dsh-mobile-control__origin-setup{container-type:inline-size;margin:0;padding:12px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:13px;background:var(--dsw-alias-bg-layer-2,#fff)}.dsh-mobile-control__origin-setup[hidden],.dsh-mobile-control__origin-setup [hidden]{display:none}
 /* Mode choices are not text fields; preserve native radio sizing and keyboard behavior. */
 .dsh-mobile-control__origin-modes{min-width:0;margin:0 0 14px;padding:0;border:0}.dsh-mobile-control__origin-modes legend{margin:0 0 8px;padding:0;color:var(--dsw-alias-label-secondary,#606873);font:600 12px/1.4 system-ui}.dsh-mobile-control__origin-mode{display:flex;box-sizing:border-box;min-height:44px;align-items:center;gap:10px;padding:10px;border:1px solid var(--dsw-alias-border-l2,#dbe1e8);border-radius:10px;background:var(--dsw-alias-bg-layer-1,#f3f5f8);font:12px/1.5 system-ui;cursor:pointer}.dsh-mobile-control__origin-mode+.dsh-mobile-control__origin-mode{margin-top:8px}.dsh-mobile-control__origin-mode:has(input:checked){border-color:var(--dsw-alias-label-primary-bluish,#2563eb)}.dsh-mobile-control__origin-mode:focus-within{outline:2px solid var(--dsw-alias-state-business-primary,#2563eb);outline-offset:2px}.dsh-mobile-control__origin-mode:has(input:disabled){cursor:wait;opacity:.55}.dsh-mobile-control__origin-mode input[type=radio]{flex:0 0 18px;box-sizing:border-box;width:18px;height:18px;min-height:18px;margin:0;padding:0;accent-color:var(--dsw-alias-label-primary-bluish,#2563eb)}.dsh-mobile-control__origin-mode span{min-width:0;overflow-wrap:anywhere}
 /* Base the columns on the card width, not the desktop viewport behind the popup. */
-.dsh-mobile-control__origin-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:12px}.dsh-mobile-control__origin-fields>.dsh-mobile-control__field{min-width:0;grid-column:auto;font-size:12px}.dsh-mobile-control__origin-fields>.dsh-mobile-control__field--full{grid-column:1/-1}.dsh-mobile-control__origin-fields select{box-sizing:border-box;width:100%;min-height:44px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);font:16px/1.4 system-ui}.dsh-mobile-control__origin-fields select:disabled{cursor:not-allowed;opacity:.55}.dsh-mobile-control__caddy-form{display:grid;gap:12px}.dsh-mobile-control__caddy-form>.dsh-mobile-control__component-note,.dsh-mobile-control__caddy-form>.dsh-mobile-control__component-status,.dsh-mobile-control__caddy-form>.dsh-mobile-control__origin-feedback{margin:0;overflow-wrap:anywhere}.dsh-mobile-control__origin-setup .dsh-mobile-control__actions.dsh-mobile-control__caddy-actions{grid-template-columns:minmax(0,1fr);margin:0}.dsh-mobile-control__caddy-actions button{box-sizing:border-box;min-width:0;min-height:44px;padding:10px 12px;border-radius:10px;font:600 12px/1.4 system-ui;cursor:pointer}.dsh-mobile-control__origin-warning{margin:12px 0;padding:10px 12px;border-left:3px solid var(--dsw-alias-state-warn-primary,#a56810);border-radius:4px;background:var(--dsw-alias-bg-layer-1,#f3f5f8);color:var(--dsw-alias-label-primary,#384152);font-size:12px;line-height:1.6}.dsh-mobile-control__origin-feedback{font-size:12px;line-height:1.6;overflow-wrap:anywhere}.dsh-mobile-control__origin-feedback.is-error{color:var(--dsw-alias-state-error-primary,#bc3030)}.dsh-mobile-control__origin-fields input[aria-invalid=true]{border-color:var(--dsw-alias-state-error-primary,#bc3030)}.dsh-mobile-control__origin-backend{display:flex;min-width:0;flex-direction:column;align-items:stretch;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l2,#dbe1e8)}.dsh-mobile-control__origin-backend button{align-self:flex-start;min-height:44px}.dsh-mobile-control__self-hosted-body .is-origin{margin-top:8px}
+.dsh-mobile-control__origin-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}@container (min-width:292px){.dsh-mobile-control__origin-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}.dsh-mobile-control__origin-fields>.dsh-mobile-control__field{min-width:0;grid-column:auto;font-size:12px}.dsh-mobile-control__origin-fields>.dsh-mobile-control__field--full{grid-column:1/-1}.dsh-mobile-control__origin-fields select{box-sizing:border-box;width:100%;min-height:44px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l3,#cfd5dd);border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);color:var(--dsw-alias-label-primary,#16181d);font:16px/1.4 system-ui}.dsh-mobile-control__origin-fields select:disabled{cursor:not-allowed;opacity:.55}.dsh-mobile-control__caddy-form{display:grid;gap:12px}.dsh-mobile-control__caddy-form>.dsh-mobile-control__component-note,.dsh-mobile-control__caddy-form>.dsh-mobile-control__component-status,.dsh-mobile-control__caddy-form>.dsh-mobile-control__origin-feedback{margin:0;overflow-wrap:anywhere}.dsh-mobile-control__origin-setup .dsh-mobile-control__actions.dsh-mobile-control__caddy-actions{grid-template-columns:minmax(0,1fr);margin:0}.dsh-mobile-control__caddy-actions button{box-sizing:border-box;min-width:0;min-height:44px;padding:10px 12px;border-radius:10px;font:600 12px/1.4 system-ui;cursor:pointer}.dsh-mobile-control__origin-warning{margin:12px 0;padding:10px 12px;border-left:3px solid var(--dsw-alias-state-warn-primary,#a56810);border-radius:4px;background:var(--dsw-alias-bg-layer-1,#f3f5f8);color:var(--dsw-alias-label-primary,#384152);font-size:12px;line-height:1.6}.dsh-mobile-control__origin-feedback{font-size:12px;line-height:1.6;overflow-wrap:anywhere}.dsh-mobile-control__origin-feedback.is-error{color:var(--dsw-alias-state-error-primary,#bc3030)}.dsh-mobile-control__origin-fields input[aria-invalid=true]{border-color:var(--dsw-alias-state-error-primary,#bc3030)}.dsh-mobile-control__origin-backend{display:flex;min-width:0;flex-direction:column;align-items:stretch;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l2,#dbe1e8)}.dsh-mobile-control__origin-backend>.dsh-mobile-control__access-label{white-space:normal;overflow-wrap:anywhere}.dsh-mobile-control__origin-backend button{align-self:flex-start;min-height:44px}.dsh-mobile-control__self-hosted-body .is-origin{margin-top:8px}
 /* Final overrides: dense borderless layout must beat the base rules above.
    The earlier dense block sits before those base rules, so these repeat the
    essential de-boxing here at the end of the sheet where they win. */
 .dsh-mobile-control__provider{position:relative;border:0;border-radius:8px;padding:8px 10px;min-height:0;background:transparent;box-shadow:none}
 .dsh-mobile-control__provider:hover{border-color:transparent;background:var(--dsw-alias-interactive-bg-hover,#f1f5f9)}
 .dsh-mobile-control__provider.is-selected{border-color:transparent;background:var(--dsw-alias-interactive-bg-active,#f5f8ff);box-shadow:none}
-.dsh-mobile-control__provider.is-lan:not(.is-selected){border-color:transparent;background:transparent}
-.dsh-mobile-control__view:not(.is-remote)>.dsh-mobile-control__actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.dsh-mobile-control__provider.is-lan:not(.is-selected):not(:hover){border-color:transparent;background:transparent}
+.dsh-mobile-control__view:not(.is-remote)>.dsh-mobile-control__actions{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.dsh-mobile-control__view:not(.is-remote)>.dsh-mobile-control__actions>.dsh-mobile-control__loopback-pair{grid-column:1/-1}
 .dsh-mobile-control__view.is-diagnostics,.dsh-mobile-control__view.is-devices{flex:1;min-height:0;overflow-y:auto;padding:14px 20px}
 .dsh-mobile-control__view.is-devices .dsh-mobile-control__devices{max-height:none;margin-top:0}
 .dsh-mobile-control__actions button{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25;height:auto;padding-top:8px;padding-bottom:8px;word-break:break-word}
@@ -5612,7 +6211,7 @@ export const CONTROL_STYLES = `
 .dsh-mobile-control__provider-setup-body .dsh-mobile-control__tab.is-active{background:transparent;box-shadow:none;border-bottom-color:var(--dsw-alias-label-primary-bluish,#2563eb)}
 .dsh-mobile-control__origin-setup .dsh-mobile-control__origin-mode{border-radius:0;background:transparent}
 .dsh-mobile-control__devices{border:0;border-radius:0;padding:0;margin:0;background:transparent;max-height:none}
-.dsh-mobile-control__provider.is-frp:not(.is-selected),.dsh-mobile-control__provider.is-origin:not(.is-selected),.dsh-mobile-control__provider.is-iroh:not(.is-selected){border-color:transparent;background:transparent}
+.dsh-mobile-control__provider.is-frp:not(.is-selected):not(:hover),.dsh-mobile-control__provider.is-origin:not(.is-selected):not(:hover),.dsh-mobile-control__provider.is-iroh:not(.is-selected):not(:hover){border-color:transparent;background:transparent}
 .dsh-mobile-control__provider.is-selected::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:2px;background:var(--dsw-alias-label-primary-bluish,#2563eb)}
 .dsh-mobile-control__remote-workspace section{border:0;border-radius:0;padding:12px 0;background:transparent;box-shadow:none;border-top:1px solid var(--dsw-alias-border-l2,#e1e5eb)}
 .dsh-mobile-control__remote-workspace section:first-child{border-top:0}
@@ -5635,6 +6234,11 @@ export function mobilePushNavigationNotice(locale: MobileControlLocale, key: 'se
     en: { 'session-unavailable': 'This conversation is no longer available.', 'session-resolved': 'Opened the conversation.' },
     it: { 'session-unavailable': 'Questa conversazione non è più disponibile.', 'session-resolved': 'Conversazione aperta.' },
     zh: { 'session-unavailable': '此会话已不可用。', 'session-resolved': '已打开会话。' },
+    ja: { 'session-unavailable': 'この会話は現在利用できません。', 'session-resolved': '会話を開きました。' },
+    ko: { 'session-unavailable': '이 대화는 더 이상 사용할 수 없습니다.', 'session-resolved': '대화를 열었습니다.' },
+    es: { 'session-unavailable': 'Esta conversación ya no está disponible.', 'session-resolved': 'Conversación abierta.' },
+    fr: { 'session-unavailable': "Cette conversation n'est plus disponible.", 'session-resolved': 'Conversation ouverte.' },
+    de: { 'session-unavailable': 'Diese Unterhaltung ist nicht mehr verfügbar.', 'session-resolved': 'Unterhaltung geöffnet.' },
   }
   return messages[locale][key]
 }
@@ -5841,6 +6445,8 @@ export function apply(ctx: ClientContext): void {
       () => ctx.get('connection'), window, document,
       (rejected, retry) => { ownedRejection = rejected; gatewayRejectionSink = rejected; retryRecovery = retry },
       () => { refreshCustomization?.() },
+      // Visibility can start a refresh before the live transport has reconnected.
+      () => { refreshCustomization?.() },
     )
     if (recovery === undefined) { gatewayRejectionSink = undefined; retryRecovery = undefined; return }
     return () => {
@@ -5878,6 +6484,43 @@ export function apply(ctx: ClientContext): void {
     }, () => createElement(ClientModuleSettingsRow, { scope: desktopAdmin ? 'computer' : 'device', locale: selectedMobileControlLocale() })))
     if (!desktopAdmin) {
       const localFont = installMobileFontPreference()
+      const dedicatedStats = window.__DSH_MOBILE_FRONTEND__ === 'dedicated'
+        && document.querySelector('meta[name="dsh-mobile-gateway"][content="authenticated"]') !== null
+      // Opt-in, and the whole feature is opt-in — not just its button. The disclosure effect
+      // is what writes the marker that hides the dock, so leaving it installed with the setting
+      // off would hide the dock while the only control that restores it is gone.
+      const removeStatsToggle = ((): (() => void) => {
+        if (!dedicatedStats) return () => undefined
+        let removeButton = (): void => undefined
+        let removePreference = (): void => undefined
+        let removeInstalled = (): void => undefined
+        const sync = (enabled: boolean): void => {
+          removeButton()
+          removePreference()
+          removeInstalled()
+          removeButton = () => undefined
+          removePreference = () => undefined
+          removeInstalled = syncStatsFeature(
+            { dedicatedPage: dedicatedStats, enabled },
+            {
+              disclosure: () => {
+                removePreference = installMobileStatsDisclosure(document)
+                return () => { removePreference() }
+              },
+              button: () => {
+                removeButton = ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+                  name: 'conversation.input.right', id: 'dsh-mobile-stats-toggle', order: 90,
+                }, () => createElement(MobileStatsToggle, { locale: selectedMobileControlLocale() })))
+                return () => { removeButton() }
+              },
+            },
+            () => { document.documentElement.removeAttribute(MOBILE_STATS_COLLAPSED_ATTRIBUTE) },
+          )
+        }
+        sync(readStatsToggleEnabled())
+        const unsubscribe = subscribeStatsToggleEnabled(sync)
+        return () => { unsubscribe(); removeButton(); removePreference(); removeInstalled() }
+      })()
       const removeSettingsAction = ctx.slots.inject('settings.general.item', () => {
         const removeFontSize = ctx.slots.register({
           name: 'settings.general.item', id: 'font-size', order: 11, priority: -1,
@@ -5885,6 +6528,12 @@ export function apply(ctx: ClientContext): void {
         const removeComposerCollapse = ctx.slots.register({
           name: 'settings.general.item', id: 'dsh-mobile-composer-collapse', order: COMPOSER_COLLAPSE_SETTINGS_ORDER,
         }, () => createElement(ComposerCollapseSettings, { locale: selectedMobileControlLocale() }))
+        // Only a dedicated page has the toolbar this setting controls.
+        const removeStatsToggleRow = dedicatedStats
+          ? ctx.slots.register({
+            name: 'settings.general.item', id: 'dsh-mobile-stats-toggle', order: STATS_TOGGLE_SETTINGS_ORDER,
+          }, () => createElement(StatsToggleSettings, { locale: selectedMobileControlLocale() }))
+          : () => undefined
         const removeDisplayScale = ctx.slots.register({
           name: 'settings.general.item', id: 'dsh-mobile-display-scale', order: 12,
         }, () => createElement(MobileDisplayScaleRow, { locale: selectedMobileControlLocale() }))
@@ -5909,12 +6558,20 @@ export function apply(ctx: ClientContext): void {
           removeSwitchComputer()
           removeDisplayScale()
           removeComposerCollapse()
+          removeStatsToggleRow()
           removeFontSize()
         }
       })
+      let viewerServices: ViewerServices | undefined
+      const viewerFiber = window.__DSH_MOBILE_FRONTEND__ === 'dedicated' && gatewayCustomization
+        ? ctx.inject?.(['sidebarRight', 'remote', 'remote.workspaceFiles', 'connection'] as const, services => {
+          viewerServices = services
+          return () => { if (viewerServices === services) viewerServices = undefined }
+        }) : undefined
       const removeSurface = installDshLanguageBoundSurface(() => installNativeMobileSurface({
         getLayout: () => ctx.get('layout'),
         getSidebarRight: () => ctx.get('sidebarRight'),
+        getViewerServices: () => viewerServices,
       }))
       // The dedicated page owns its directory flow only when DSH's own picker
       // cannot serve a remote browser: the desktop composition keeps DSH's
@@ -5933,7 +6590,7 @@ export function apply(ctx: ClientContext): void {
         // (smoke:voice-session asserts a cancelled call must not).
         const removal = removeDirectoryPicker()
         try {
-          disposeClientModuleDialogs(); removeModuleSettings(); removeSettingsAction(); removeCustom(); removeSurface(); removeVoiceSession(); removeDraftTransfer(); localFont.dispose(); style.remove()
+          disposeClientModuleDialogs(); removeModuleSettings(); removeStatsToggle(); removeSettingsAction(); removeCustom(); removeSurface(); viewerFiber?.dispose(); removeVoiceSession(); removeDraftTransfer(); localFont.dispose(); style.remove()
         } finally { await removal }
       }
     }
@@ -5941,28 +6598,10 @@ export function apply(ctx: ClientContext): void {
       const control = installControl()
       const triggerLocale = selectedMobileControlLocale()
       const t = controlTranslator(triggerLocale)
-      const disposeSlot = ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register<{ wide: boolean }>({ name: 'sidebar.footer.action', id: 'dsh-mobile' }, ({ wide }) => createElement('button', {
-        'aria-expanded': control.isOpen(),
-        'aria-controls': CONTROL_PANEL_ID,
-        'aria-label': t('mobileAccess'),
-        className: `dsh-mobile-control__trigger${wide ? '' : ' is-rail'}`,
-        lang: triggerLocale,
-        type: 'button',
-        title: t('mobileAccess'),
-        onClick: control.toggle,
-      }, createElement('svg', {
-        'aria-hidden': true,
-        className: 'dsh-mobile-control__trigger-icon',
-        focusable: false,
-        width: wide ? 16 : 18,
-        height: wide ? 16 : 18,
-        viewBox: '0 0 16 16',
-        fill: 'none',
-        stroke: 'currentColor',
-        strokeWidth: 1.5,
-        strokeLinecap: 'round',
-        strokeLinejoin: 'round',
-      }, createElement('rect', { x: 4, y: 1, width: 8, height: 14, rx: 2 }), createElement('path', { d: 'M7 12h2' })), wide ? createElement('span', { className: 'dsh-mobile-control__trigger-label' }, t('mobileAccess')) : undefined)))
+      const disposeSlot = ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register<{ wide: boolean }>(
+        { name: 'sidebar.footer.action', id: 'dsh-mobile', order: 40 },
+        ({ wide }) => renderMobileFooterAction({ wide, control, locale: triggerLocale, t }),
+      ))
       return () => { disposeSlot(); control.remove() }
     })
     return () => { disposeClientModuleDialogs(); removeModuleSettings(); removeControl(); removeCustom(); removeVoiceSession(); removeDraftTransfer(); style.remove() }

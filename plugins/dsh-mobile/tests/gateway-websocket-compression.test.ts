@@ -122,11 +122,11 @@ function message(client: WebSocket): Promise<string> {
 }
 
 describe('authenticated gateway compression integration', () => {
-  it('compresses the default live path without explicit configuration', async () => {
+  it('passes the default live path through without gateway recompression', async () => {
     const f = await fixture('default')
     const connection = await f.connect('/api/remote.mux')
     expect(connection.result).toBe('open')
-    expect(connection.client.extensions).toBe('permessage-deflate')
+    expect(connection.client.extensions ?? '').toBe('')
     connection.client.terminate()
   })
 

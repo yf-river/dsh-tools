@@ -8,6 +8,7 @@ import {
   resolveAuthPageLocale,
   type AuthPageLocale,
 } from '../src/auth-pages.js'
+import { MOBILE_VIEWPORT_CONTENT } from '../src/mobile-viewport.js'
 
 interface PairReply { readonly ok: boolean; readonly status: number }
 
@@ -25,7 +26,10 @@ function pairingForm(locale: AuthPageLocale = 'zh', reply: () => Promise<PairRep
     addEventListener(_type: string, listener: () => void) { onInput = listener },
   }
   const label = { value: '' }
-  const status = { value: '' }
+  // The script marks the status line with `dataset.state` so a rejected code reads in the
+  // error colour. A real `<output>` always has `dataset`; the stub has to as well, or the
+  // script throws before it ever posts.
+  const status = { value: '', dataset: {} as Record<string, string> }
   const button = { disabled: false }
   const form = {
     querySelector: () => button,
@@ -77,7 +81,8 @@ describe('browser authentication page localization', () => {
     expect(resolveAuthPageLocale('it-IT,en-US;q=0.8')).toBe('it')
     expect(resolveAuthPageLocale('en-US;q=0.5,zh-CN;q=0.9')).toBe('zh')
     expect(resolveAuthPageLocale('zh-CN;q=0,en-US;q=0.8')).toBe('en')
-    expect(resolveAuthPageLocale('fr-FR,de;q=0.8')).toBe('en')
+    // An unsupported language still falls back; `fr` is supported now.
+    expect(resolveAuthPageLocale('pt-BR,sv;q=0.8')).toBe('en')
     expect(resolveAuthPageLocale(undefined)).toBe('en')
   })
 
@@ -93,14 +98,25 @@ describe('browser authentication page localization', () => {
     expect(script).toContain("/mobile-access/auth/pair")
   })
 
+  it('resizes both browser pages with the software keyboard', () => {
+    for (const page of [renderPairPage('en'), renderLoginPage('en')]) {
+      expect(page).toContain(`<meta name="viewport" content="${MOBILE_VIEWPORT_CONTENT}">`)
+    }
+  })
+
   it('keeps pairing inputs above the Safari 16px focus-zoom threshold', () => {
     // Pre-auth pages load before the mobile client, so no stylesheet floor
     // exists yet; Safari zooms any focused editable under 16px and never
     // zooms back.
     const page = renderPairPage('en')
-    expect(page).toContain('<style>input,textarea{font-size:16px}</style>')
+    // Read the rule rather than one spelling of it: what matters is that every editable
+    // control the sheet renders declares at least 16px, not how the stylesheet is written.
+    expect(page).toMatch(/input,select,textarea\{[^}]*font-size:16px/u)
+    // The help text is in the field as placeholder and also still described by, because a
+    // placeholder disappears once the field has content and is not a reliable description.
     expect(page).toContain('aria-describedby="pair-token-hint pair-status"')
     expect(page).toContain('id="pair-token-hint"')
+    expect(page).toContain('placeholder="Use the 43-character pairing code shown on the computer."')
     expect(page).toContain('43-character')
   })
 
@@ -162,11 +178,11 @@ describe('browser pairing input and recovery feedback', () => {
     expect(form.button.disabled).toBe(false)
   })
 
-  it.each<AuthPageLocale>(['zh', 'en', 'it'])('localizes app-key guidance in %s', async locale => {
+  it.each<AuthPageLocale>(['zh', 'en', 'it', 'ja', 'ko', 'es', 'fr', 'de'])('localizes app-key guidance in %s', async locale => {
     const form = pairingForm(locale)
     form.token.value = 'dsh1.invalid'
     await form.submit()
-    const expected = { zh: 'Android App 密钥', en: 'Android app key', it: 'chiave per l’app Android' }
+    const expected: Record<AuthPageLocale, string> = { zh: '这是 Android App 密钥', en: 'This is an Android app key', it: 'Questa è una chiave per l’app Android', ja: 'これは Android アプリ用のキーです', ko: '이것은 Android 앱 키입니다', es: 'Esta es una clave de la app de Android', fr: 'Il s’agit d’une clé de l’app Android', de: 'Dies ist ein Schlüssel der Android-App' }
     expect(form.status.value).toContain(expected[locale])
     expect(form.requests).toEqual([])
   })

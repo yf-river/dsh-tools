@@ -375,6 +375,16 @@ export function cpolarWindowsSystemTool(name: 'powershell.exe' | 'tar.exe'): str
     : win32.join(root, 'System32', name)
 }
 
+/**
+ * Alias for callers outside the cpolar flow.
+ *
+ * Any Windows built-in tool invoked by bare name inherits whatever the user's
+ * PATH resolves first. `tar.exe` is the dangerous one: a GNU tar earlier on the
+ * PATH reads an absolute `C:\…` argument as the remote host `C`, so the
+ * extraction fails with `tar: Cannot connect to C: resolve failed`.
+ */
+export const windowsSystemTool = cpolarWindowsSystemTool
+
 function safeCommandDetails(error: unknown): SafeCommandDetails {
   if (error === null || typeof error !== 'object') return {}
   let descriptors: PropertyDescriptorMap
@@ -471,11 +481,26 @@ export async function extractWindowsMsiBinary(msi: string, destination: string, 
     if (stdout.trim() !== 'DSH_MSI_CABINET_READY') throw new Error('invalid cabinet reader output')
   })
   await cpolarWindowsExtractionStep('file', async () => {
-    const entries = await readdir(extracted)
+    // Each failure gets its own code: a missing directory, a missing member and a failed promotion
+    // are different faults, and a bare ENOENT from any of them read identically in a report.
+    // Only an absent path is described by these codes. A permission, descriptor or I/O failure is a
+    // different fault and must keep its own errno, or the report explains the one case it is not.
+    const absentOrThrow = async <T>(operation: () => Promise<T>, code: string, message: string): Promise<T> => {
+      try {
+        return await operation()
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') throw error
+        throw Object.assign(new Error(message), { code, cause: error })
+      }
+    }
+    const entries = await absentOrThrow(() => readdir(extracted),
+      'CABINET_DIRECTORY_MISSING', 'the extracted cabinet directory is missing')
     if (entries.length !== 1 || entries[0] !== metadata.member) throw new Error('unexpected cabinet members')
     const binary = join(extracted, metadata.member)
-    const info = await lstat(binary)
+    const info = await absentOrThrow(() => lstat(binary),
+      'CABINET_MEMBER_MISSING', 'the cabinet member was not written')
     if (!info.isFile() || info.isSymbolicLink() || info.size !== expectedBytes) throw new Error('invalid extracted binary')
-    await copyFile(binary, join(destination, executableName))
+    await absentOrThrow(() => copyFile(binary, join(destination, executableName)), 'BINARY_PROMOTE_FAILED',
+      'the extracted binary could not be promoted')
   })
 }

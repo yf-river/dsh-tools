@@ -11,8 +11,9 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import { downloadPinnedArtifact } from './component-download.js'
+import { downloadPinnedArtifact, COMPONENT_TOTAL_BUDGET_MS } from './component-download.js'
 import { assertManagedParents, ensureManagedDirectory, removeManagedPaths, removeManagedTree, replaceManagedDirectory } from './managed-files.js'
+import { windowsSystemTool } from './windows-msi-extract.js'
 
 /**
  * Pinned cloudflared components fetched only after an explicit user action.
@@ -47,6 +48,8 @@ interface CloudflaredArchive {
 
 /** Upper bound for `tar -t` output; a pinned release listing is a few lines. */
 const MAX_ARCHIVE_LIST_BYTES = 1024 * 1024
+/** How long the stream may deliver nothing before the attempt is abandoned. */
+const IDLE_TIMEOUT_MS = 120_000
 const MAX_ARCHIVE_ENTRIES = 256
 const DOWNLOAD_TIMEOUT_MS = 300_000
 
@@ -148,11 +151,23 @@ export interface CloudflaredComponentStatus {
   readonly errorCode?: string
 }
 
+/** What a caller may add to an install. */
+export interface CloudflaredInstallOptions {
+  /** Aborting this stops the install, as closing the panel used to by accident. */
+  readonly signal?: AbortSignal
+  /** Reports bytes received so far, for a progress indicator. */
+  readonly onProgress?: (received: number, total: number, attempt?: number) => void
+}
+
 interface CloudflaredComponentManagerOptions {
   readonly stateDirectory: string
   readonly platform?: NodeJS.Platform
   readonly arch?: string
-  readonly fetchArtifact?: (url: string, signal: AbortSignal) => Promise<Uint8Array>
+  readonly fetchArtifact?: (
+    url: string,
+    signal: AbortSignal,
+    onProgress?: (received: number, total: number, attempt?: number) => void,
+  ) => Promise<Uint8Array>
   readonly extractArtifact?: (archive: string, destination: string, member: string) => Promise<void>
 }
 
@@ -224,7 +239,10 @@ export function selectCloudflaredArchiveEntry(entries: readonly string[], member
  * with Windows 10+, macOS, and every supported Linux base.
  */
 async function defaultExtractArtifact(archive: string, destination: string, member: string): Promise<void> {
-  const tar = process.platform === 'win32' ? 'tar.exe' : 'tar'
+  // Resolved through SystemRoot rather than by name: a GNU tar earlier on the
+  // PATH reads the absolute archive path as the remote host `C`, and the
+  // extraction fails with `tar: Cannot connect to C: resolve failed`.
+  const tar = process.platform === 'win32' ? windowsSystemTool('tar.exe') : 'tar'
   const listing = await runCapture(tar, ['-tzf', archive])
   const entries = listing.split(/\r?\n/u).filter(entry => entry.length > 0)
   const selected = selectCloudflaredArchiveEntry(entries, member)
@@ -240,12 +258,17 @@ async function defaultFetchArtifact(
   url: string,
   signal: AbortSignal,
   expectedBytes: number,
+  onProgress?: (received: number, total: number, attempt?: number) => void,
 ): Promise<Uint8Array> {
   return downloadPinnedArtifact({
     url,
     expectedBytes,
     errorPrefix: 'cloudflared',
+    idleTimeoutMs: IDLE_TIMEOUT_MS,
     signal,
+    // Spread rather than assign: the option is declared as a function, so an
+    // explicit `undefined` is a different type under exactOptionalPropertyTypes.
+    ...(onProgress === undefined ? {} : { onProgress }),
   })
 }
 
@@ -266,7 +289,11 @@ export class CloudflaredComponentManager {
   private readonly platform: NodeJS.Platform
   private readonly arch: string
   private readonly release: CloudflaredArtifact | undefined
-  private readonly fetchArtifact: (url: string, signal: AbortSignal) => Promise<Uint8Array>
+  private readonly fetchArtifact: (
+    url: string,
+    signal: AbortSignal,
+    onProgress?: (received: number, total: number, attempt?: number) => void,
+  ) => Promise<Uint8Array>
   private readonly extractArtifact: (archive: string, destination: string, member: string) => Promise<void>
   private installed = false
   private errorCode: string | undefined
@@ -290,7 +317,8 @@ export class CloudflaredComponentManager {
     }
     const release = this.release
     this.fetchArtifact = options.fetchArtifact
-      ?? ((url, signal) => defaultFetchArtifact(url, signal, release?.downloadBytes ?? 0))
+      ?? ((url: string, signal: AbortSignal, onProgress?: (received: number, total: number) => void) =>
+        defaultFetchArtifact(url, signal, release?.downloadBytes ?? 0, onProgress))
     this.extractArtifact = options.extractArtifact ?? defaultExtractArtifact
   }
 
@@ -332,7 +360,7 @@ export class CloudflaredComponentManager {
   }
 
   /** Download, verify, and install the pinned cloudflared executable after explicit confirmation. */
-  install(): Promise<CloudflaredComponentStatus> {
+  install(options: CloudflaredInstallOptions = {}): Promise<CloudflaredComponentStatus> {
     return this.enqueue(async () => {
       const release = this.release
       if (release === undefined) throw new Error('cloudflared_component_unsupported')
@@ -344,10 +372,39 @@ export class CloudflaredComponentManager {
         // The pinned artifact is tens of megabytes, so the transfer budget is
         // larger than a control handshake: a slow but working link must not
         // fail the install.
-        const timeout = setTimeout(() => { controller.abort() }, DOWNLOAD_TIMEOUT_MS)
+        const timeout = setTimeout(() => { controller.abort() }, COMPONENT_TOTAL_BUDGET_MS)
         timeout.unref()
+        // The page can stop the install through its own signal, so an abandoned
+        // transfer is a decision rather than a closed tab.
+        // A named handler: addEventListener returns void, so there is no handle
+        // to keep and the removal below has to name it.
+        let stoppedByCaller = false
+        const stop = (): void => {
+          stoppedByCaller = true
+          controller.abort()
+        }
+        options.signal?.addEventListener('abort', stop)
+        // A signal aborted before this point never fires a listener added now.
+        if (options.signal?.aborted === true) stop()
         let bytes: Uint8Array
-        try { bytes = await this.fetchArtifact(release.downloadUrl, controller.signal) } finally { clearTimeout(timeout) }
+        try {
+          bytes = await this.fetchArtifact(
+            release.downloadUrl,
+            controller.signal,
+            options.onProgress === undefined ? undefined : (received, total) => {
+              options.onProgress?.(received, total)
+            },
+          )
+        } catch (error) {
+          // A caller that asked to stop reads as stopped, not as a timeout; the
+          // other three managers distinguish them and this one did not.
+          if (stoppedByCaller) throw new Error('cloudflared_download_cancelled', { cause: error })
+          if (controller.signal.aborted) throw new Error('cloudflared_download_timeout', { cause: error })
+          throw error
+        } finally {
+          clearTimeout(timeout)
+          options.signal?.removeEventListener('abort', stop)
+        }
         if (bytes.byteLength !== release.downloadBytes) {
           throw new Error('cloudflared_download_size_mismatch')
         }

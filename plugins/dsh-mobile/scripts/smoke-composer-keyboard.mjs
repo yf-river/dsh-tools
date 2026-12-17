@@ -103,7 +103,7 @@ try {
     // an active native surface again when testing its body-level portal rules.
     await page.evaluate(surface => { document.documentElement.classList.toggle('dsh-native-mobile-active', surface === 'native') }, surface)
   }
-  for (const width of [320, 393, 720, 980]) {
+  for (const width of [320, 393, 768, 980]) {
     await withPage({ width }, async page => {
       await mountStyles(page)
       await page.evaluate(() => {
@@ -126,7 +126,7 @@ try {
       })
       const height = () => page.locator('[data-input-scroll]').evaluate(node => node.getBoundingClientRect().height)
       const collapsed = await height()
-      if (width <= 720) assert(collapsed <= 72)
+      if (width <= 768) assert(collapsed <= 72)
       else assert(collapsed > 72)
       await page.locator('#editor').focus()
       assert(await height() > 72)
@@ -135,7 +135,7 @@ try {
       await page.locator('#field').focus()
       assert.equal(await height(), collapsed)
       assert(await page.evaluate(() => document.querySelector('#editor').innerHTML === window.initialDraft))
-      if (width <= 720) {
+      if (width <= 768) {
         for (const selector of ['#stop', '#send']) { const box = await page.locator(selector).boundingBox(); assert(box.width >= 44 && box.height >= 44) }
         await page.locator('#stop').tap()
         assert.equal(await page.evaluate(() => window.stops), 1)
@@ -229,7 +229,7 @@ try {
             assert.equal(await page.locator(selector).evaluate(node => getComputedStyle(node).fontSize), `${Math.max(16, size)}px`)
           }
           const folded = await geometry()
-          assert.equal(folded.height, viewport.width <= 720 ? 72 : expanded.height)
+          assert.equal(folded.height, viewport.width <= 768 ? 72 : expanded.height)
           assert(Math.abs(folded.top - expanded.top) <= 1, `Toolbar anchor moved on portal focus: ${JSON.stringify({ expanded, folded })}`)
           assert.equal(folded.scrollTop, expanded.scrollTop)
           assert.equal(await page.locator('#portal').evaluate(portal => portal.getBoundingClientRect().top), menuTop)
@@ -294,7 +294,7 @@ try {
           if (surface === 'native') {
             const metadataSizes = await page.locator('#editable-hint,#editable-stats').evaluateAll(nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize)))
             assert(metadataSizes.every(value => value === Math.max(16, size)), `Native metadata rules overrode editable fonts: ${metadataSizes}`)
-            if (width <= 720) assert.equal(await page.locator('#static-stats').evaluate(node => getComputedStyle(node).fontSize), '10px')
+            if (width <= 768) assert.equal(await page.locator('#static-stats').evaluate(node => getComputedStyle(node).fontSize), '10px')
           }
           assert.equal(await page.locator('#inherited').evaluate(node => getComputedStyle(node).fontSize), '20px')
         }
@@ -540,5 +540,33 @@ try {
     assert.equal(await page.evaluate(() => window.collapses), 0)
     assert.equal(await focused(page), 'composer-area')
   })
+  // A keyboard-sized layout viewport is what interactive-widget=resizes-content
+  // produces. The full-height shell must keep its bottom-docked composer inside
+  // that viewport instead of leaving it behind the IME.
+  await withPage({ width: 393, height: 844 }, async page => {
+    await page.evaluate(() => {
+      document.body.style.margin = '0'
+      document.body.innerHTML = '<main class="dshm-shell"><div class="dshm-main"><div class="dshm-mainContent"><div style="height:2000px"></div></div><section id="docked-composer" data-composer-card style="flex:none;height:140px">Draft</section></div></main>'
+    })
+    await mountStyles(page, 'shell')
+    const composer = () => page.locator('#docked-composer').boundingBox()
+    const bottom = box => box.y + box.height
+    const portrait = await composer()
+    assert(portrait !== null)
+    assert(Math.abs(bottom(portrait) - 844) <= 1, `Composer did not start at the bottom: ${JSON.stringify(portrait)}`)
+    await page.setViewportSize({ width: 393, height: 440 })
+    await page.waitForFunction(() => window.innerHeight === 440)
+    const keyboard = await composer()
+    assert(keyboard !== null)
+    assert(keyboard.y >= 0 && bottom(keyboard) <= 441, `Composer left the keyboard-sized viewport: ${JSON.stringify(keyboard)}`)
+    assert.equal(Math.round(keyboard.height), Math.round(portrait.height))
+    assert(Math.abs(bottom(keyboard) - 440) <= 1, 'Composer left the bottom edge after the viewport shrank')
+    await page.setViewportSize({ width: 393, height: 844 })
+    await page.waitForFunction(() => window.innerHeight === 844)
+    const restored = await composer()
+    assert(restored !== null)
+    assert(Math.abs(bottom(restored) - 844) <= 1, 'Composer did not follow the restored viewport')
+  })
+
   console.log(`Composer keyboard and editable-font smoke passed (${cases} browser cases).`)
 } finally { await browser.close() }

@@ -49,18 +49,53 @@ function legacyPage(options: { missingReason?: boolean } = {}): Context {
     if (descriptor === undefined) throw new Error(`Native AbortController.${name} was not found`)
     Object.defineProperty(controller.prototype, name, descriptor)
   }
-  const page = createContext({ AbortSignal: signal, AbortController: controller, DOMException, Event, EventTarget })
+  // URLSearchParams is available in every WebView that can run the DSH client. Keeping it in the
+  // fixture is required: core-js's URL detection needs it, and without it core-js replaces URL
+  // wholesale (which invalidates the opaque-path fixture below). See the compatibility docs.
+  const page = createContext({ AbortSignal: signal, AbortController: controller, DOMException, Event, EventTarget, URL, URLSearchParams })
   runInContext('var intrinsicIterator = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())); ' +
     'for (var key of Reflect.ownKeys(intrinsicIterator)) { if (key !== Symbol.iterator) delete intrinsicIterator[key]; } ' +
     'delete globalThis.Iterator; delete Promise.withResolvers; ' +
     'delete Object.hasOwn; delete Array.prototype.at; delete String.prototype.at; ' +
     'delete Array.prototype.findLast; delete Array.prototype.findLastIndex; ' +
-    'delete Array.prototype.toSorted; delete Array.prototype.toReversed; delete globalThis.structuredClone;', page)
+    'delete Array.prototype.toSorted; delete Array.prototype.toReversed; delete globalThis.structuredClone; ' +
+    // The reported regression (#450): assistant text never rendered on an Android 12 WebView
+    // because URL.canParse was missing, so the conversation node slot threw while rendering.
+    'delete URL.canParse; delete URL.parse;', page)
   return page
 }
 
 function load(page: Context): void {
   runInContext(bundle, page, { timeout: 5_000 })
+}
+
+const SPECIAL_SCHEMES = new Set(['http:', 'https:', 'file:', 'ftp:', 'ws:', 'wss:'])
+
+function opaqueAuthorityPage(): Context {
+  const protocol = Object.getOwnPropertyDescriptor(URL.prototype, 'protocol')?.get
+  const href = Object.getOwnPropertyDescriptor(URL.prototype, 'href')?.get
+  const hostname = Object.getOwnPropertyDescriptor(URL.prototype, 'hostname')?.get
+  const host = Object.getOwnPropertyDescriptor(URL.prototype, 'host')?.get
+  if (protocol === undefined || href === undefined || hostname === undefined || host === undefined) {
+    throw new Error('Native URL accessors were not found')
+  }
+  const OpaqueURL = class extends URL {}
+  Object.defineProperty(OpaqueURL.prototype, 'protocol', { configurable: true, enumerable: true, get: protocol })
+  Object.defineProperty(OpaqueURL.prototype, 'href', { configurable: true, enumerable: true, get: href })
+  for (const [name, read] of [['hostname', hostname], ['host', host]] as const) {
+    Object.defineProperty(OpaqueURL.prototype, name, {
+      configurable: true,
+      enumerable: true,
+      // An engine that parses a non-special scheme as an opaque path reports no authority at all.
+      get: function (this: URL): string {
+        return SPECIAL_SCHEMES.has(protocol.call(this)) ? read.call(this) : ''
+      },
+    })
+  }
+  // URLSearchParams is present in every WebView that can run the client. Without it core-js's
+  // URL detection fails and it replaces the global URL wholesale, discarding the opaque getters
+  // this fixture installs. Keeping it here makes the fixture model a real opaque-path WebView.
+  return createContext({ AbortSignal, AbortController, DOMException, Event, EventTarget, URL: OpaqueURL, URLSearchParams })
 }
 
 describe('early published-client collection APIs', () => {
@@ -69,7 +104,14 @@ describe('early published-client collection APIs', () => {
     for (const expression of ['Object.hasOwn({}, "field")', '[1].at(-1)', '"text".at(-1)', '[1].findLast(Boolean)', '[1].findLastIndex(Boolean)', '[1].toSorted()', '[1].toReversed()', 'structuredClone({})']) {
       expect(() => runInContext(expression, page)).toThrow()
     }
+    // #450: this threw inside the conversation node slot, so assistant text never mounted.
+    expect(() => runInContext('URL.canParse("https://example.com")', page)).toThrow()
     load(page)
+    expect(runInContext('URL.canParse("https://example.com/a?b=1")', page)).toBe(true)
+    expect(runInContext('URL.canParse("not a url")', page)).toBe(false)
+    expect(runInContext('typeof URL.parse', page)).toBe("function")
+    expect(runInContext('URL.parse("https://example.com/a").pathname', page)).toBe("/a")
+    expect(runInContext('URL.parse("not a url")', page)).toBe(null)
     expect(runInContext('Object.hasOwn(Object.create({ inherited: true }), "inherited")', page)).toBe(false)
     expect(runInContext('Object.hasOwn(Object.assign(Object.create(null), { field: 1 }), "field")', page)).toBe(true)
     expect(runInContext('[[1, 2, 3].at(-1), [1].at(2), "text".at(-1), "text".at(9)]', page)).toEqual([3, undefined, 't', undefined])
@@ -468,5 +510,55 @@ describe('early AbortSignal composition', () => {
     runInContext('delete globalThis.WeakRef; delete globalThis.FinalizationRegistry;', page)
     load(page)
     expect(runInContext('var source = new AbortController(); var removed = 0; source.signal.removeEventListener = function (...args) { removed++; return EventTarget.prototype.removeEventListener.apply(this, args); }; var result = AbortSignal.any([source.signal]); source.abort("fallback"); [result.reason, removed]', page)).toEqual(['fallback', 1])
+  })
+})
+
+describe('custom scheme authority', () => {
+  it('restores the authority that an opaque-path engine drops', () => {
+    const page = opaqueAuthorityPage()
+    // The reported regression (#415): an empty hostname filed the resource record under protocol
+    // "undefined", so the file provider never attached and the preview reported the service as
+    // unavailable.
+    expect(runInContext('new URL("dsh-resource://file/session/s-1/a.txt").hostname', page)).toBe('')
+    load(page)
+    expect(runInContext('new URL("dsh-resource://file/session/s-1/a.txt").hostname', page)).toBe('file')
+    expect(runInContext('new URL("dsh-resource://file/session/s-1/a.txt").host', page)).toBe('file')
+  })
+
+  it('lowercases the written authority and keeps its port', () => {
+    const page = opaqueAuthorityPage()
+    load(page)
+    expect(runInContext('new URL("dsh-resource://FILE:8443/x").hostname', page)).toBe('file')
+    expect(runInContext('new URL("dsh-resource://FILE:8443/x").host', page)).toBe('file:8443')
+  })
+
+  it('leaves an address that carries no authority empty', () => {
+    const page = opaqueAuthorityPage()
+    load(page)
+    expect(runInContext('new URL("dsh-resource:///x").hostname', page)).toBe('')
+    expect(runInContext('new URL("dsh-resource:///x").host', page)).toBe('')
+  })
+
+  it('does not answer for other schemes', () => {
+    const page = opaqueAuthorityPage()
+    load(page)
+    expect(runInContext('new URL("other-scheme://host/x").hostname', page)).toBe('')
+    expect(runInContext('new URL("https://example.com/a").hostname', page)).toBe('example.com')
+  })
+
+  it('leaves an engine that already reports the authority unchanged', () => {
+    const page = createContext({ URL, URLSearchParams })
+    const before = runInContext('Object.getOwnPropertyDescriptor(URL.prototype, "hostname").get', page)
+    load(page)
+    expect(runInContext('Object.getOwnPropertyDescriptor(URL.prototype, "hostname").get', page)).toBe(before)
+    expect(runInContext('new URL("dsh-resource://file/probe").hostname', page)).toBe('file')
+  })
+
+  it('is not installed twice', () => {
+    const page = opaqueAuthorityPage()
+    load(page)
+    const installed = runInContext('Object.getOwnPropertyDescriptor(URL.prototype, "hostname").get', page)
+    load(page)
+    expect(runInContext('Object.getOwnPropertyDescriptor(URL.prototype, "hostname").get', page)).toBe(installed)
   })
 })

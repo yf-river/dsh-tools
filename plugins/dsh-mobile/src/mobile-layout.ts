@@ -27,7 +27,44 @@ export { installComposerReadingMode, readComposerCollapseEnabled, selectActiveSe
 
 interface SessionState {
   readonly current?: string
-  readonly byId: Readonly<Record<string, { readonly blank?: boolean; readonly title?: string; readonly running?: boolean } | undefined>>
+  readonly byId: Readonly<Record<string, {
+    readonly blank?: boolean
+    readonly title?: string
+    readonly running?: boolean
+    // DSH's reference-source map is declaration-merge extensible, so other
+    // sources share this shape; only `mainView` names the main view.
+    readonly retainedBy?: Readonly<Record<string, number>>
+  } | undefined>>
+}
+
+/**
+ * The Session that owns the main view, when the catalog says so unambiguously.
+ *
+ * DSH reports the main view as a per-Session reference count (`retainedBy.mainView`); it
+ * dropped the older `current` field in 0.1.6-alpha.2, so a reader that still asks for
+ * `current` sees no Session at all on every supported release. A catalog that projects no
+ * retention at all is older than that and keeps the legacy field.
+ */
+function selectMainViewSessionId(state: SessionState): string | undefined {
+  let projectsRetention = false
+  let mainId: string | undefined
+  for (const [id, row] of Object.entries(state.byId)) {
+    if (row?.retainedBy === undefined) continue
+    projectsRetention = true
+    if ((row.retainedBy.mainView ?? 0) > 0) {
+      // DSH can hold both references during a switch. Its renderer knows the
+      // previous binding; this catalog alone cannot disambiguate the owners.
+      if (mainId !== undefined) return undefined
+      mainId = id
+    }
+  }
+  return projectsRetention ? mainId : state.current
+}
+
+/** Publish only a known nonblank main-view identity. */
+function selectSessionMarkerId(state: SessionState): string | undefined {
+  const id = selectMainViewSessionId(state)
+  return id !== undefined && state.byId[id]?.blank === false ? id : undefined
 }
 
 interface MobileRootProps {
@@ -74,6 +111,10 @@ interface ThemeSnapshot {
 
 interface LayoutSnapshot {
   readonly sidebarOpen: boolean
+  /** Width of the docked sidebar in the wide band, from the user's drag. */
+  readonly sidebarWidth: number
+  /** Width of the docked right panel, from the user's drag; undefined keeps the default share. */
+  readonly rightbarWidth: number | undefined
   readonly detailsOpen: boolean
   readonly rightbarTrack: boolean
   readonly rightbarFullscreen: boolean
@@ -124,17 +165,72 @@ export const WIDE_LAYOUT_MIN_SHORTER_SIDE_PX = 600
 export { WIDE_LAYOUT_ATTRIBUTE }
 /**
  * Narrow band that still has room for a folded 56px rail beside the
- * conversation: the pre-existing 721-899px phone rule plus any narrow viewport
+ * conversation: the narrow band just above the overlay query plus any narrow viewport
  * that is wide enough for the rail, such as a landscape phone.
  */
-const FOLDED_RAIL_OFFSET_QUERY = '(min-width:721px)'
+const FOLDED_RAIL_OFFSET_QUERY = '(min-width:769px)'
 const RIGHTBAR_MIN_WIDTH_PX = 300
 const RIGHTBAR_MAX_WIDTH_PX = 460
 const RIGHTBAR_CENTER_MIN_WIDTH_PX = 400
 const RIGHTBAR_DEFAULT_RATIO = 0.45
 const SIDEBAR_EXPANDED_WIDTH_PX = 340
 const SIDEBAR_COLLAPSED_WIDTH_PX = 56
+/**
+ * Bounds for the wide band's draggable sidebar width.
+ *
+ * The docked sidebar was a fixed 340px column, so a wide window could not give
+ * the conversation more room by narrowing it (#465). The floor keeps the
+ * workspace rows readable and the ceiling stops the sidebar from swallowing the
+ * conversation on a small tablet.
+ */
+export const SIDEBAR_MIN_WIDTH_PX = 220
+export const SIDEBAR_MAX_WIDTH_PX = 520
+/** localStorage key holding the user's dragged sidebar width, in CSS pixels. */
+export const SIDEBAR_WIDTH_STORAGE_KEY = 'dsh-mobile.sidebarWidth'
 
+/** Clamp a requested sidebar width into the supported range, ignoring garbage. */
+export function resolveSidebarWidth(requested: number | null | undefined): number {
+  if (typeof requested !== 'number' || !Number.isFinite(requested)) return SIDEBAR_EXPANDED_WIDTH_PX
+  return Math.min(SIDEBAR_MAX_WIDTH_PX, Math.max(SIDEBAR_MIN_WIDTH_PX, Math.round(requested)))
+}
+
+/**
+ * Bounds for the docked right panel's draggable width.
+ *
+ * The docked panel was a fixed share of the viewport, so a wide window could not
+ * give the conversation more room by narrowing it (#465). The floor keeps a file
+ * preview readable and the ceiling keeps the conversation usable.
+ */
+export const RIGHTBAR_MIN_DRAG_WIDTH_PX = 300
+export const RIGHTBAR_MAX_DRAG_WIDTH_PX = 760
+/** localStorage key holding the user's dragged right-panel width, in CSS pixels. */
+export const RIGHTBAR_WIDTH_STORAGE_KEY = 'dsh-mobile.rightbarWidth'
+
+/** Clamp a requested right-panel width into the supported range, ignoring garbage. */
+export function resolveRightbarWidth(requested: number | null | undefined): number | undefined {
+  if (typeof requested !== 'number' || !Number.isFinite(requested)) return undefined
+  return Math.min(RIGHTBAR_MAX_DRAG_WIDTH_PX, Math.max(RIGHTBAR_MIN_DRAG_WIDTH_PX, Math.round(requested)))
+}
+
+/** Read the width the user last dragged the docked right panel to. */
+export function readStoredRightbarWidth(): number | undefined {
+  try {
+    const raw = window.localStorage.getItem(RIGHTBAR_WIDTH_STORAGE_KEY)
+    return resolveRightbarWidth(raw === null ? undefined : Number(raw))
+  } catch {
+    return undefined
+  }
+}
+
+/** Read the width the user last dragged the wide sidebar to. */
+export function readStoredSidebarWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)
+    return resolveSidebarWidth(raw === null ? null : Number(raw))
+  } catch {
+    return SIDEBAR_EXPANDED_WIDTH_PX
+  }
+}
 /**
  * The device's shorter side in CSS pixels, independent of rotation and of the
  * soft keyboard. Falls back to the viewport only where `screen` reports nothing
@@ -182,19 +278,31 @@ export function resolveMobileRightbarLayout(
   sidebarOpen: boolean,
   track: boolean,
   fullscreen: boolean,
+  sidebarWidth: number = SIDEBAR_EXPANDED_WIDTH_PX,
+  rightbarWidth?: number,
 ): MobileRightbarLayout {
   const overlayWidth = wideViewport
     ? Math.min(viewportWidth * 0.94, RIGHTBAR_MAX_WIDTH_PX)
     : viewportWidth
-  if (!track || fullscreen || (!wideViewport && sidebarOpen)) {
+  // Only a wide viewport owns a spare grid column to dock into. Below that the
+  // shell declares two columns, so a docked panel would land in an implicit third
+  // one sized by its content and squeeze the conversation for no benefit — the
+  // narrow band keeps the full-width overlay it had before docking existed.
+  if (!track || fullscreen || !wideViewport) {
     return Object.freeze({ docked: false, width: overlayWidth })
   }
-  const sidebarWidth = wideViewport && sidebarOpen
-    ? SIDEBAR_EXPANDED_WIDTH_PX
+  const dockedSidebarWidth = wideViewport && sidebarOpen
+    ? resolveSidebarWidth(sidebarWidth)
     : SIDEBAR_COLLAPSED_WIDTH_PX
-  const available = Math.floor(viewportWidth - sidebarWidth - RIGHTBAR_CENTER_MIN_WIDTH_PX)
+  // The docked panel now occupies a real grid column, so docking costs the
+  // conversation exactly its width. Refuse to dock when the column left over
+  // would be narrower than the readable minimum, and let the overlay carry it.
+  const available = Math.floor(viewportWidth - dockedSidebarWidth - RIGHTBAR_CENTER_MIN_WIDTH_PX)
   if (available < RIGHTBAR_MIN_WIDTH_PX) return Object.freeze({ docked: false, width: overlayWidth })
-  const preferred = Math.min(
+  // A dragged width wins over the viewport share, but never past the room left
+  // beside the conversation.
+  const dragged = resolveRightbarWidth(rightbarWidth)
+  const preferred = dragged ?? Math.min(
     RIGHTBAR_MAX_WIDTH_PX,
     Math.max(RIGHTBAR_MIN_WIDTH_PX, Math.round(viewportWidth * RIGHTBAR_DEFAULT_RATIO)),
   )
@@ -436,7 +544,7 @@ export function resolveMobileLayoutLanguage(
 ): MobileLayoutLanguage {
   return [documentLanguage, ...browserLanguages]
     .map(value => value.trim().toLowerCase().split(/[-_]/u)[0])
-    .find((value): value is MobileLayoutLanguage => value === 'it' || value === 'en' || value === 'zh') ?? 'en'
+    .find((value): value is MobileLayoutLanguage => value === 'it' || value === 'en' || value === 'zh' || value === 'ja' || value === 'ko' || value === 'es' || value === 'fr' || value === 'de') ?? 'en'
 }
 
 class MobileLayoutController {
@@ -445,6 +553,8 @@ class MobileLayoutController {
   // so an explicit user collapse is never reset.
   private snapshot: LayoutSnapshot = Object.freeze({
     sidebarOpen: viewportIsWide(),
+    sidebarWidth: readStoredSidebarWidth(),
+    rightbarWidth: readStoredRightbarWidth(),
     detailsOpen: false,
     rightbarTrack: false,
     rightbarFullscreen: false,
@@ -479,6 +589,36 @@ class MobileLayoutController {
 
   toggleSidebar(): void {
     this.update({ sidebarOpen: !this.snapshot.sidebarOpen })
+  }
+
+  /**
+   * Record a right-panel width dragged by the user and keep it across sessions.
+   * Only the docked panel can drag; the phone overlay keeps the viewport width.
+   */
+  resizeRightbar(width: number): void {
+    const next = resolveRightbarWidth(width)
+    if (next === undefined || next === this.snapshot.rightbarWidth) return
+    this.update({ rightbarWidth: next })
+    try {
+      window.localStorage.setItem(RIGHTBAR_WIDTH_STORAGE_KEY, String(next))
+    } catch {
+      // Storage can be denied (private mode); the in-memory width still applies.
+    }
+  }
+
+  /**
+   * Record a sidebar width dragged by the user and keep it across sessions.
+   * Only the wide band can drag; the narrow drawer keeps its fixed width.
+   */
+  resizeSidebar(width: number): void {
+    const next = resolveSidebarWidth(width)
+    if (next === this.snapshot.sidebarWidth) return
+    this.update({ sidebarWidth: next })
+    try {
+      window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(next))
+    } catch {
+      // Storage can be denied (private mode); the in-memory width still applies.
+    }
   }
 
   openDetails(): void {
@@ -564,6 +704,8 @@ class MobileLayoutController {
     const snapshot = Object.freeze({ ...this.snapshot, ...next })
     if (
       snapshot.sidebarOpen === this.snapshot.sidebarOpen
+      && snapshot.sidebarWidth === this.snapshot.sidebarWidth
+      && snapshot.rightbarWidth === this.snapshot.rightbarWidth
       && snapshot.detailsOpen === this.snapshot.detailsOpen
       && snapshot.rightbarTrack === this.snapshot.rightbarTrack
       && snapshot.rightbarFullscreen === this.snapshot.rightbarFullscreen
@@ -616,26 +758,53 @@ html,body,#root{width:100%;height:100%;overflow:hidden}
 @layer dsh-mobile-layout{
 .dshm-shell{display:grid!important;grid-template-rows:minmax(0,1fr)!important;grid-template-columns:minmax(0,1fr)!important}
 .dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"]{grid-template-columns:auto minmax(0,1fr)!important}
+.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"][data-rightbar-docked=true]{grid-template-columns:auto minmax(0,1fr) var(--dshm-rightbar-width)!important}
 }
-.dshm-main{grid-area:1/1;position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;margin-right:0;overflow:hidden;transition:margin-right var(--ds-transition-duration-slow,190ms) var(--ds-ease-in-out,ease)}
+.dshm-main{grid-area:1/1;position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;margin-right:0;overflow:hidden}
 .dshm-mainContent{position:relative;flex:1;min-width:0;min-height:0;overflow:hidden}
-.dshm-shell[data-rightbar-docked=true] .dshm-main{margin-right:var(--dshm-rightbar-width)}
-.dshm-shell[data-rightbar-docked=true] .dshm-details{position:absolute;width:var(--dshm-rightbar-width);box-shadow:none;padding-top:0}
+.dshm-shell[data-rightbar-docked=true] .dshm-main{margin-right:0}
+.dshm-shell[data-rightbar-docked=true] .dshm-details{position:relative;grid-area:1/3;inset:auto;transform:none;width:var(--dshm-rightbar-width);max-width:var(--dshm-rightbar-width);box-shadow:none;padding-top:0}
 /* Draw above the native absolute panel without consuming its width or
    intercepting controls; only docked mode needs this column separator. */
 .dshm-shell[data-rightbar-docked=true] .dshm-details::after{content:"";position:absolute;inset:0 auto 0 0;width:.5px;background:var(--dsw-alias-border-l4);z-index:11;pointer-events:none}
+/* A docked panel can be dragged wider or narrower instead of holding one share
+   of the viewport (#465). The handle sits on the divider it already draws. */
+.dshm-rightbarResize{display:none}
+.dshm-shell[data-rightbar-docked=true] .dshm-details[data-open=true]>.dshm-rightbarResize{display:block;position:absolute;top:0;left:0;z-index:12;box-sizing:border-box;width:9px!important;height:100%!important;padding:0;border:0;background:transparent;cursor:col-resize;touch-action:none}
+.dshm-rightbarResize::after{position:absolute;inset:0 4px;content:"";border-radius:999px;background:transparent;transition:background-color 120ms ease}
+.dshm-rightbarResize:hover::after,.dshm-rightbarResize:focus-visible::after,.dshm-rightbarResize[data-resizing=true]::after{background:var(--dsw-alias-label-primary-bluish,#2563eb);opacity:.55}
+.dshm-rightbarResize:focus-visible{outline:none}
+.dshm-shell[data-rightbar-docked=true] .dshm-details[data-resizing=true]{transition:none}
 /* The native panel paints itself at 100vw in fullscreen mode. Inside the
    docked overlay (94vw/460px, overflow:hidden) that layout was clipped to the
    right edge of the track, so the header slid out of view and the body showed
    only clipped line tails. A fullscreen panel owns the whole viewport. */
 .dshm-shell[data-rightbar-fullscreen=true] .dshm-details{inset:0;width:100vw;max-width:100vw;box-shadow:none}
 .dshm-main>*,.dshm-main>*>*{min-width:0}
-.dshm-drawer{position:fixed;z-index:70;inset:0 auto 0 0;box-sizing:border-box;width:56px;max-width:100%;padding-top:env(safe-area-inset-top);overflow:hidden;background-color:Canvas;background-image:linear-gradient(var(--dsw-alias-bg-layer-1,#f8fafc),var(--dsw-alias-bg-layer-1,#f8fafc));box-shadow:none;will-change:width;transition:width 240ms cubic-bezier(.22,1,.36,1),box-shadow 240ms ease}
+/* The drawer's width is deliberately not transitioned. Animating the width
+   reflows the whole sidebar subtree on every frame — a virtualized session list
+   plus workspace rows — which is what made opening the sidebar feel sluggish on
+   phones since 0.1.0. The width snaps to its final value and the motion comes
+   from the content slide and the shadow, which the compositor can handle. */
+.dshm-drawer{position:fixed;z-index:70;inset:0 auto 0 0;box-sizing:border-box;width:56px;max-width:100%;padding-top:env(safe-area-inset-top);overflow:hidden;background-color:Canvas;background-image:linear-gradient(var(--dsw-alias-bg-layer-1,#f8fafc),var(--dsw-alias-bg-layer-1,#f8fafc));box-shadow:none;transition:box-shadow 240ms ease}
 .dshm-drawer[data-open=true]{width:min(88vw,340px);box-shadow:18px 0 46px rgb(15 23 42 / 18%)}
 .dshm-drawer[data-open=false]{pointer-events:auto;visibility:visible}
-.dshm-drawer>*{width:100%!important;height:100%!important;transform:translateX(-6px);opacity:.94;transition:transform 220ms cubic-bezier(.22,1,.36,1),opacity 160ms ease-out}
-.dshm-drawer[data-open=true]>*{transform:translateX(0);opacity:1}
-.dshm-drawer[data-open=false]>*{width:56px!important}
+/* Slide the sidebar content only while opening or closing. A resting transform
+   would make this child the containing block for stock fixed-position surfaces
+   inside the sidebar and let the drawer's overflow clip them (issue #413: the
+   Cordis plugin panel anchors itself to the viewport to escape that clip). */
+.dshm-drawer>*{width:100%!important;height:100%!important;opacity:.94;transition:opacity 160ms ease-out}
+.dshm-drawer[data-open=true]>*{opacity:1;animation:dshm-drawer-slide-open 220ms cubic-bezier(.22,1,.36,1)}
+.dshm-drawer[data-open=false]>*{width:56px!important;animation:dshm-drawer-slide-closed 220ms cubic-bezier(.22,1,.36,1)}
+@keyframes dshm-drawer-slide-open{from{transform:translateX(-6px)}to{transform:translateX(0)}}
+@keyframes dshm-drawer-slide-closed{from{transform:translateX(0)}to{transform:translateX(-6px)}}
+/* The Cordis plugin panel opens from the sidebar footer as a stock fixed surface
+   (position:fixed, width:420px, anchored from its trigger) so the sidebar's
+   overflow cannot clip it. On phones the drawer must give it real containment:
+   span the viewport instead of the desktop width, sit above our drawer but below
+   the stock floating slot layer (300), and cap the height so its body scrolls
+   (issue #413). */
+.dshm-shell:not([${WIDE_LAYOUT_ATTRIBUTE}="1"]) [data-cordis-panel]{position:fixed!important;inset:auto 8px max(8px,env(safe-area-inset-bottom)) 8px!important;width:auto!important;max-width:min(420px,calc(100vw - 16px))!important;max-height:min(60vh,calc(100dvh - 96px))!important;overflow-y:auto!important;z-index:210!important}
 /* Folded icon rail: on narrow viewports the drawer is fixed, so give the main
    content the same 56px offset the wide grid already provides. The width floor
    keeps phone-width headers on their own inset; the band itself is the root
@@ -690,27 +859,37 @@ body:has(.dshm-shell) :is(input,textarea,[contenteditable=true],[contenteditable
 .dshm-shell [data-question-key]>section>footer>:last-child button{width:100%;min-height:44px}
 .dshm-shell [data-plan-review-key]>section>div:last-child{display:grid!important;grid-template-columns:1fr;gap:8px!important;padding:8px 12px 10px!important}
 .dshm-shell [data-plan-review-key]>section>div:last-child>div:last-child{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:8px!important}
-.dshm-shell [data-plan-review-key]>section>div:last-child>div:last-child>button:first-child{grid-column:1/-1}
 .dshm-shell [data-plan-review-key]>section>div:last-child button{width:100%;min-height:44px}
 }
 /* Wide band: the shell carries the decision, so these rules follow the same
    device+viewport test as the JS. An absent attribute is the narrow default. */
 .dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"]{grid-template-columns:auto minmax(0,1fr)}
+.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"][data-rightbar-docked=true]{grid-template-columns:auto minmax(0,1fr) var(--dshm-rightbar-width)}
 /* The wide drawer is a static grid column, not an overlay: it occupies its own
    track and never overlaps the conversation. Keeping a z-index here made it
    outrank the conversation column, so a dialog a plugin mounts inside the
    composer's own stacking context lost its left edge behind the opaque rail.
    A static column needs no layer, so it stays in normal flow order. */
 .dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-drawer{position:static;grid-area:1/1;box-shadow:none;z-index:auto}
-.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-drawer[data-open=true]{width:340px;box-shadow:none}
+.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-drawer[data-open=true]{width:var(--dshm-sidebar-width,340px);box-shadow:none}
 .dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-drawer[data-open=false]{width:56px}
+/* A wide band lets the user drag the docked sidebar narrower or wider instead
+   of living with one fixed 340px column (#465). The handle is a thin invisible
+   strip on the drawer's trailing edge: it only exists in the wide band while
+   the drawer is open, so the phone drawer keeps its own gestures. */
+.dshm-sidebarResize{display:none}
+.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-drawer[data-open=true]>.dshm-sidebarResize{display:block;position:fixed;top:0;left:calc(var(--dshm-sidebar-width,340px) - 9px);z-index:80;box-sizing:border-box;width:9px!important;height:100dvh!important;padding:0;border:0;background:transparent;cursor:col-resize;touch-action:none}
+.dshm-sidebarResize::after{position:absolute;inset:0 4px;content:"";border-radius:999px;background:transparent;transition:background-color 120ms ease}
+.dshm-sidebarResize:hover::after,.dshm-sidebarResize:focus-visible::after,.dshm-sidebarResize[data-resizing=true]::after{background:var(--dsw-alias-label-primary-bluish,#2563eb);opacity:.55}
+.dshm-sidebarResize:focus-visible{outline:none}
+.dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-drawer[data-resizing=true]{transition:none}
 /* The conversation column outranks that column so an in-shell modal opened from
    it is not clipped by the navigation rail. It stays below the scrim (65), the
    detail panel (80) and the shell overlay (90), so a modal shell surface still
    dims and covers it. Only the wide grid needs this: on a phone the drawer is a
    floating overlay and must keep covering the conversation. */
 .dshm-shell[${WIDE_LAYOUT_ATTRIBUTE}="1"] .dshm-main{grid-area:1/2;z-index:1}
-@media(prefers-reduced-motion:reduce){.dshm-drawer,.dshm-details,.dshm-scrim,.dshm-drawer>*,.dshm-main{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.dshm-drawer,.dshm-details,.dshm-scrim,.dshm-drawer>*,.dshm-main{transition:none!important}.dshm-drawer>*{animation:none!important}}
 /* Touch adaptation changes control boxes, not invisible hit regions. Root opt-out
    retains pane geometry too; nested opt-out preserves a widget's own controls.
    DSH's plugin cards open through a cardTitle/cardOpen button whose ::after
@@ -719,7 +898,7 @@ body:has(.dshm-shell) :is(input,textarea,[contenteditable=true],[contenteditable
 @media(pointer:coarse){
 .dshm-main[data-dsh-panel="1"] .dshm-mainContent:has(>[data-slot="main"]>:not([data-dsh-adapt="off"])):not(:has(>[data-slot="main"]>[data-dsh-adapt="off"])){overflow-y:auto;overscroll-behavior:contain}
 .dshm-main[data-dsh-panel="1"] .dshm-mainContent>[data-slot="main"]>:not([data-dsh-adapt="off"]){max-width:100%;box-sizing:border-box}
-.dshm-main[data-dsh-panel="1"] [data-slot="main"]>:not([data-dsh-adapt="off"]) :is(button,[role="button"],select,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]):not([type=color]):not([type=file]):not([type=image])):not([role="switch"],[role="checkbox"],[role="radio"],[role="slider"],button[class*="_cardTitle"][class*="_cardOpen"],[data-dsh-adapt="off"],[data-dsh-adapt="off"] *){min-width:44px!important;min-height:44px!important}
+.dshm-main[data-dsh-panel="1"] [data-slot="main"]>:not([data-dsh-adapt="off"]) :is(button,[role="button"],select,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]):not([type=color]):not([type=file]):not([type=image])):not([role="switch"],[role="checkbox"],[role="radio"],[role="slider"],button[class*="_cardOpen"],[data-dsh-adapt="off"],[data-dsh-adapt="off"] *){min-width:44px!important;min-height:44px!important}
 .dshm-main[data-dsh-panel="1"] [data-slot="main"]>:not([data-dsh-adapt="off"]) :is(button,[role="button"],a):not([data-dsh-adapt="off"],[data-dsh-adapt="off"] *){touch-action:manipulation}
 }
 /* Reading mode (issue #194): after scrolling down a long conversation the
@@ -793,6 +972,8 @@ function MobileAppFrame(props: MobileRootProps & {
     state.sidebarOpen,
     state.rightbarTrack,
     state.rightbarFullscreen,
+    state.sidebarWidth,
+    state.rightbarWidth,
   )
   const rightbarDocked = state.detailsOpen && rightbar.docked
   // DSH reports a fullscreen panel through the layout service; the overlay has
@@ -808,10 +989,15 @@ function MobileAppFrame(props: MobileRootProps & {
   const language = resolveMobileLayoutLanguage(documentLanguage, browserLanguages)
   const messages = MOBILE_LAYOUT_MESSAGES[language]
   const scrimOpen = !rightbarFullWidth && isMobileScrimOpen(state.sidebarOpen, state.detailsOpen && !rightbarDocked, wideViewport)
+  // The active Session is the main-view owner that holds real content. DSH dropped the
+  // `current` field this used to read in 0.1.6-alpha.2, so on every supported release the
+  // old selector found no Session and silently disabled details, prefetch and reading mode.
   const activeSessionId = props.useSessions(session => {
-    const current = session.current
-    return current !== undefined && session.byId[current]?.blank === false ? current : undefined
+    const id = selectMainViewSessionId(session)
+    return id !== undefined && session.byId[id]?.blank === false ? id : undefined
   })
+  // Do not enable legacy details, prefetch or reading mode from the new marker.
+  const sessionMarkerId = props.useSessions(selectSessionMarkerId)
   const hasSession = activeSessionId !== undefined
 
   // Warm DSH session-query's prepared-session cache for the session the user just
@@ -913,9 +1099,12 @@ function MobileAppFrame(props: MobileRootProps & {
 
   // Mirror the stock layout: project the current session title into the
   // browser tab, restoring the product title when no session is selected.
-  const sessionTitle = props.useSessions(session =>
-    session.current === undefined ? undefined : session.byId[session.current]?.title,
-  )
+  // The stock layout reads the main-view owner without excluding a blank Session, so the
+  // title of a freshly created conversation is projected as well.
+  const sessionTitle = props.useSessions(session => {
+    const id = selectMainViewSessionId(session)
+    return id === undefined ? undefined : session.byId[id]?.title
+  })
   useEffect(() => {
     const productTitle = document.title
     if (sessionTitle !== undefined) document.title = `${sessionTitle} — ${productTitle}`
@@ -1032,14 +1221,18 @@ function MobileAppFrame(props: MobileRootProps & {
     // depends on `screen`, which CSS cannot read. It is part of the first render,
     // so a tablet never paints the drawer band and then reflows.
     [WIDE_LAYOUT_ATTRIBUTE]: wideViewport ? '1' : '0',
-    'data-rightbar-docked': rightbarDocked,
-    'data-rightbar-fullscreen': rightbarFullscreen,
+    // Written as explicit strings: React would stringify a boolean here, but then
+    // the value the stylesheet matches would depend on React's coercion rather than
+    // on the decision made above. Keep the marker and the resolver in step.
+    'data-rightbar-docked': rightbarDocked ? 'true' : 'false',
+    // Match the stock AppFrame contract: a present marker means fullscreen.
+    'data-rightbar-fullscreen': rightbarFullscreen ? 'true' : undefined,
     style: { '--dshm-rightbar-width': `${rightbar.width}px` },
   },
     createElement('main', {
       className: 'dshm-main',
-      'data-dsh-mobile-session': activeSessionId,
-      ...(rightbarFullWidth ? { inert: '', 'aria-hidden': true } : {}),
+      'data-dsh-mobile-session': sessionMarkerId,
+      ...(rightbarFullWidth ? { inert: 'true', 'aria-hidden': true } : {}),
       // Legacy dsh-web community plugins use semantic pane attributes as their
       // compatibility path when the stock CSS-module column names are absent.
       'data-pane': 'conversation',
@@ -1070,7 +1263,7 @@ function MobileAppFrame(props: MobileRootProps & {
       className: 'dshm-scrim',
       // A persistent wide sidebar needs no dimming; the scrim only covers
       // the narrow overlay drawer and the details panel.
-      'data-open': scrimOpen,
+      'data-open': scrimOpen ? 'true' : 'false',
       'aria-hidden': !scrimOpen,
       onClick: () => {
         if (!scrimOpen) return
@@ -1083,27 +1276,93 @@ function MobileAppFrame(props: MobileRootProps & {
       'aria-label': messages.workspaceNavigation,
       className: 'dshm-drawer',
       'data-pane': 'sidebar',
-      'data-open': state.sidebarOpen,
+      'data-open': state.sidebarOpen ? 'true' : 'false',
       // The phone adapter promotes the whale toggle to a fixed high layer.
       // Remove that entire navigation surface while the right modal owns focus.
       'data-right-modal': state.detailsOpen && !rightbarDocked,
-      ...(state.detailsOpen && !rightbarDocked ? { inert: '', 'aria-hidden': true } : {}),
+      ...(state.detailsOpen && !rightbarDocked ? { inert: 'true', 'aria-hidden': true } : {}),
       // Community rows collapse their label when an ancestor carries this marker.
       ...(state.sidebarOpen ? {} : { 'data-sidebar-collapsed': '' }),
+      style: { '--dshm-sidebar-width': `${state.sidebarWidth}px` },
       onClickCapture: closeDrawerAfterSessionAction,
-    }, props.renderSlot('sidebar', {
-      collapsed: !state.sidebarOpen,
-      width: state.sidebarOpen ? 340 : 56,
-    })),
+    }, [
+      props.renderSlot('sidebar', {
+        collapsed: !state.sidebarOpen,
+        width: state.sidebarOpen ? state.sidebarWidth : 56,
+      }),
+      createElement('button', {
+        type: 'button',
+        className: 'dshm-sidebarResize',
+        'aria-label': messages.resizeSidebar,
+        title: messages.resizeSidebar,
+        tabIndex: -1,
+        onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+          if (!wideViewport || !state.sidebarOpen) return
+          event.preventDefault()
+          const startX = event.clientX
+          const startWidth = state.sidebarWidth
+          const target = event.currentTarget
+          target.dataset.resizing = 'true'
+          const drawer = target.parentElement
+          drawer?.setAttribute('data-resizing', 'true')
+          const move = (moveEvent: PointerEvent): void => {
+            props.controller.resizeSidebar(startWidth + moveEvent.clientX - startX)
+          }
+          const finish = (): void => {
+            delete target.dataset.resizing
+            drawer?.removeAttribute('data-resizing')
+            window.removeEventListener('pointermove', move)
+            window.removeEventListener('pointerup', finish)
+            window.removeEventListener('pointercancel', finish)
+          }
+          window.addEventListener('pointermove', move)
+          window.addEventListener('pointerup', finish)
+          window.addEventListener('pointercancel', finish)
+        },
+      }),
+    ]),
     createElement('aside', {
       'aria-hidden': !state.detailsOpen,
       className: 'dshm-details',
-      'data-open': state.detailsOpen,
-      ...(state.detailsOpen ? {} : { inert: '' }),
+      'data-open': state.detailsOpen ? 'true' : 'false',
+      ...(state.detailsOpen ? {} : { inert: 'true' }),
     }, [
       // DSH 0.1.3 and earlier bind details to a Session. Newer DSH owns the
       // Session decision inside its root-scoped rightbar occupant, so that
       // occupant must stay mounted even while no Session is selected.
+      // The docked panel's width follows the user's drag, so the conversation and
+      // the divider move together instead of the panel covering the column.
+      createElement('button', {
+        type: 'button',
+        className: 'dshm-rightbarResize',
+        'aria-label': messages.resizeRightbar,
+        title: messages.resizeRightbar,
+        tabIndex: -1,
+        onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+          if (!rightbarDocked) return
+          event.preventDefault()
+          const startX = event.clientX
+          const startWidth = rightbar.width
+          const target = event.currentTarget
+          target.dataset.resizing = 'true'
+          const panel = target.parentElement
+          panel?.setAttribute('data-resizing', 'true')
+          const move = (moveEvent: PointerEvent): void => {
+            // Dragging the left edge leftwards makes the panel wider.
+            props.controller.resizeRightbar(startWidth + startX - moveEvent.clientX)
+          }
+          const finish = (): void => {
+            delete target.dataset.resizing
+            panel?.removeAttribute('data-resizing')
+            window.removeEventListener('pointermove', move)
+            window.removeEventListener('pointerup', finish)
+            window.removeEventListener('pointercancel', finish)
+          }
+          window.addEventListener('pointermove', move)
+          window.addEventListener('pointerup', finish)
+          window.addEventListener('pointercancel', finish)
+        },
+      }),
       hasSession ? props.renderSlot('details', {}) : undefined,
       props.renderSlot('rightbar', {
         width: rightbar.width,

@@ -37,6 +37,101 @@ afterEach(async () => {
 })
 
 describe('pinned component download', () => {
+  it('reports a caller cancellation under the name the caller gave it', async () => {
+    // A real server that accepts the connection and never answers, driven by a real abort with a
+    // reason. Stubbing fetch here would hide exactly the hop this test is about.
+    const holding = createServer(() => { /* deliberately never respond */ })
+    await new Promise<void>(resolve => { holding.listen(0, '127.0.0.1', resolve) })
+    try {
+      const address = holding.address()
+      if (address === null || typeof address === 'string') throw new Error('no port')
+      const controller = new AbortController()
+      const pending = downloadPinnedArtifact({
+        url: `http://127.0.0.1:${String(address.port)}/component`,
+        expectedBytes: 4,
+        errorPrefix: 'caddy',
+        signal: controller.signal,
+        idleTimeoutMs: 10_000,
+      })
+      setTimeout(() => { controller.abort(new Error('caddy_component_closed')) }, 40)
+      // The component's own code, not a generic AbortError: the catch around this has to be able
+      // to tell a shutdown from a deadline.
+      await expect(pending).rejects.toThrow('caddy_component_closed')
+    } finally {
+      await new Promise<void>(resolve => { holding.close(() => { resolve() }) })
+    }
+  })
+
+  it('abandons a request that never answers, instead of waiting for the total budget', async () => {
+    // A host that connects and then stays silent: without a deadline on the wait itself, the
+    // only ending was the install budget, which is minutes away and reported as a timeout
+    // long after the user gave up.
+    let aborted = false
+    vi.stubGlobal('fetch', (_url: string | URL, init?: RequestInit) => {
+      init?.signal?.addEventListener('abort', () => { aborted = true }, { once: true })
+      return new Promise<Response>(() => {})
+    })
+    await expect(downloadPinnedArtifact({
+      url: 'https://example.test/artifact',
+      expectedBytes: 4,
+      errorPrefix: 'tool',
+      signal: new AbortController().signal,
+      idleTimeoutMs: 25,
+    })).rejects.toThrow('tool_download_timeout')
+    expect(aborted).toBe(true)
+  })
+
+  it('puts the same deadline on the redirect hop', async () => {
+    // The second request is a separate connection to the asset host and has the same
+    // exposure: it can hang just as long as the first.
+    let calls = 0
+    let aborted = false
+    vi.stubGlobal('fetch', (_url: string | URL, init?: RequestInit) => {
+      calls += 1
+      if (calls === 1) {
+        return Promise.resolve(new Response(null, {
+          status: 302,
+          headers: { location: 'https://release-assets.githubusercontent.com/x?sig=1' },
+        }))
+      }
+      init?.signal?.addEventListener('abort', () => { aborted = true }, { once: true })
+      return new Promise<Response>(() => {})
+    })
+    await expect(downloadPinnedArtifact({
+      url: 'https://example.test/artifact',
+      expectedBytes: 4,
+      errorPrefix: 'tool',
+      signal: new AbortController().signal,
+      idleTimeoutMs: 25,
+    })).rejects.toThrow('tool_download_timeout')
+    expect(calls).toBe(2)
+    expect(aborted).toBe(true)
+  })
+
+  it('reports the transfer as it arrives, so the page can show it', async () => {
+    // Without this the install is one opaque request that can run for minutes,
+    // which is what made people close the panel and abort it.
+    stubFetch([response(200, { 'content-length': String(BYTES.byteLength) })])
+    const seen: Array<[number, number]> = []
+    const bytes = await downloadPinnedArtifact({
+      url: URL_PINNED,
+      expectedBytes: BYTES.byteLength,
+      errorPrefix: 'tool',
+      signal: new AbortController().signal,
+      onProgress: (received, total) => { seen.push([received, total]) },
+    })
+
+    expect(bytes).toEqual(BYTES)
+    expect(seen.length).toBeGreaterThan(0)
+    // Monotonic, and it ends precisely at the declared size.
+    let previous = 0
+    for (const [received] of seen) {
+      expect(received).toBeGreaterThanOrEqual(previous)
+      previous = received
+    }
+    expect(previous).toBe(BYTES.byteLength)
+  })
+
   it.each([
     { status: 404, headers: {}, code: 'tool_download_http_404' },
     { status: 200, headers: { 'content-length': '99' }, code: 'tool_download_size_mismatch' },
@@ -256,6 +351,63 @@ describe('pinned component download', () => {
     })
     expect([...bytes]).toEqual([...BYTES])
     expect(call).toBe(2)
+  })
+
+  it('does not fail a transfer that is slow but still delivering', async () => {
+    // A total-duration budget asks for a minimum speed; a link below it failed even
+    // though data was arriving. The idle window re-arms on every chunk, so a slow
+    // stream that keeps delivering finishes.
+    const chunks = 6
+    let sent = 0
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-length': String(chunks) })
+      const timer = setInterval(() => {
+        if (sent === chunks) { clearInterval(timer); response.end(); return }
+        response.write(Buffer.from([sent]))
+        sent += 1
+      }, 60)
+      response.on('close', () => { clearInterval(timer) })
+    })
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', resolve)
+    })
+    const address = server.address()
+    if (address === null || typeof address === 'string') throw new Error('fixture listener has no TCP address')
+    try {
+      // Six chunks at 60 ms is 360 ms in total, well past the 150 ms idle window,
+      // but no single gap ever reaches it.
+      const bytes = await downloadPinnedArtifact({
+        url: `http://127.0.0.1:${String(address.port)}/artifact`,
+        expectedBytes: chunks,
+        errorPrefix: 'test',
+        signal: new AbortController().signal,
+        idleTimeoutMs: 150,
+      })
+      expect(bytes.byteLength).toBe(chunks)
+    } finally {
+      server.closeAllConnections()
+      if (server.listening) await new Promise<void>(resolve => { server.close(() => resolve()) })
+    }
+  })
+
+  it('fails a transfer that stops delivering, with its own timeout code', async () => {
+    // The stream opens, delivers nothing and never closes: exactly the case the
+    // idle window exists to catch, and it must not read as a bare AbortError.
+    // A fetch stub is used because a real server that writes no body leaves
+    // fetch() itself pending, before the transfer logic is reached.
+    const stalled = new ReadableStream<Uint8Array>({
+      start() { /* deliberately never enqueue or close */ },
+      cancel() { /* let the reader be discarded */ },
+    })
+    stubFetch([new Response(stalled, { status: 200, headers: { 'content-length': '4' } })])
+    await expect(downloadPinnedArtifact({
+      url: URL_PINNED,
+      expectedBytes: 4,
+      errorPrefix: 'test',
+      signal: new AbortController().signal,
+      idleTimeoutMs: 120,
+    })).rejects.toThrow('test_download_timeout')
   })
 
   it('does not retry a verdict', async () => {

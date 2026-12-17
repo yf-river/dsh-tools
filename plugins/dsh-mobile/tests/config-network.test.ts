@@ -15,6 +15,45 @@ const stateFile = join(tmpdir(), 'dsh-mobile-access-config-test.json')
 const controlFile = join(tmpdir(), 'dsh-mobile-access-control-test.json')
 
 describe('gateway configuration', () => {
+  const upstreamBase = { stateFile, tls: { mode: 'disabled' as const } }
+
+  it.each(['http://127.0.0.1:28000', 'http://[::1]:28000'])('keeps ordinary loopback upstream %s valid without runtime trust', upstreamOrigin => {
+    expect(parseGatewayConfig({ ...upstreamBase, upstreamOrigin }).upstreamOrigin.origin).toBe(upstreamOrigin)
+  })
+
+  it.each(['http://192.168.50.23:28000', 'http://10.20.30.40:28000', 'http://[2001:db8::23]:28000'])('requires runtime trust for non-loopback upstream %s', upstreamOrigin => {
+    expect(() => parseGatewayConfig({ ...upstreamBase, upstreamOrigin })).toThrow(/upstreamOrigin/u)
+    expect(() => parseGatewayConfig({ ...upstreamBase, upstreamOrigin, trustedUpstreamOrigin: upstreamOrigin })).toThrow(/upstreamOrigin/u)
+    expect(parseGatewayConfig({ ...upstreamBase, upstreamOrigin }, upstreamOrigin).upstreamOrigin.origin).toBe(upstreamOrigin)
+  })
+
+  it.each([
+    'http://192.168.50.24:28000',
+    'http://192.168.50.23:28001',
+    'http://[2001:db8::23]:28000',
+    'https://192.168.50.23:28000',
+  ])('does not widen runtime trust beyond the exact active origin to %s', upstreamOrigin => {
+    expect(() => parseGatewayConfig({ ...upstreamBase, upstreamOrigin }, 'http://192.168.50.23:28000')).toThrow(/upstreamOrigin/u)
+  })
+
+  it.each([
+    'https://192.168.50.23:28000',
+    'http://192.168.50.23',
+    'http://192.168.50.23:80',
+    'http://192.168.50.23:65536',
+    'http://user@192.168.50.23:28000',
+    'http://user:password@192.168.50.23:28000',
+    'http://192.168.50.23:28000/path',
+    'http://192.168.50.23:28000/?query=value',
+    'http://192.168.50.23:28000/#fragment',
+    'http://gateway.example.com:28000',
+    'http://0.0.0.0:28000',
+    'http://[::]:28000',
+  ])('keeps upstream URL restrictions even with matching runtime trust for %s', upstreamOrigin => {
+    const trusted = URL.parse(upstreamOrigin)?.origin ?? upstreamOrigin
+    expect(() => parseGatewayConfig({ ...upstreamBase, upstreamOrigin }, trusted)).toThrow(/upstreamOrigin/u)
+  })
+
   it('keeps additional management networks opt-in, validated and independent of gateway access', () => {
     const base = { stateFile, controlFile, initiallyEnabled: false, tls: { mode: 'disabled' as const } }
     expect(parseGatewayConfig(base).adminAllowedCidrs).toEqual([])
@@ -69,13 +108,28 @@ describe('gateway configuration', () => {
       ['localhost'], ['9.134.129.0/24'], ['9.134.129.162:8080'], ['9.134.129.162', '9.134.129.162'],
       Array.from({ length: 33 }, (_, index) => `10.0.0.${index}`)]) {
       expect(() => parseGatewayConfig({ ...base, adminAllowedHosts })).toThrow()
+
+    }
+  })
+
+  it('keeps the total request receive deadline finite and independent of upstream inactivity', () => {
+    const base = { stateFile, controlFile, initiallyEnabled: false, tls: { mode: 'disabled' as const } }
+    expect(parseGatewayConfig({ ...base, upstreamTimeoutMs: 1_000 }).requestReceiveTimeoutMs).toBe(300_000)
+    for (const requestReceiveTimeoutMs of [1_000, 600_000, 3_600_000]) {
+      expect(parseGatewayConfig(Config({ ...base, requestReceiveTimeoutMs }))).toMatchObject({
+        requestReceiveTimeoutMs, upstreamTimeoutMs: 30_000, upstreamApiTimeoutMs: 0,
+      })
+    }
+    for (const requestReceiveTimeoutMs of [0, 999, 1_000.5, '600000', 3_600_001]) {
+      expect(() => parseGatewayConfig({ ...base, requestReceiveTimeoutMs })).toThrow(/requestReceiveTimeoutMs/u)
+
     }
   })
 
   it('keeps WebSocket compression opt-in and freezes validated paths and budgets', () => {
     const base = { stateFile, controlFile, initiallyEnabled: false, tls: { mode: 'disabled' as const } }
-    // The live path is compressed by default; an explicit empty list opts out.
-    expect(parseGatewayConfig(base).websocketCompression.paths).toEqual(['/api/remote.mux'])
+    // This fork passes compressed frames through untouched; an explicit list compresses only those paths.
+    expect(parseGatewayConfig(base).websocketCompression.paths).toEqual([])
     expect(parseGatewayConfig({ ...base, websocketCompression: { paths: [] } }).websocketCompression.paths).toEqual([])
     const paths = ['/api/remote.mux', '/api/remote.mux']
     const value = Config({ ...base, websocketCompression: { paths, maxMessageBytes: 2048, maxQueuedBytes: 4096 } })
@@ -162,11 +216,14 @@ describe('gateway configuration', () => {
       controlFile: undefined as never,
       initiallyEnabled: false,
     })).toThrow(/controlFile missing required value/)
-    expect(() => Config({
-      stateFile,
-      controlFile,
-      initiallyEnabled: undefined as never,
-    })).toThrow(/initiallyEnabled missing required value/)
+  })
+
+  it('defaults a missing first-run switch to off while preserving explicit choices', () => {
+    const base = { stateFile, controlFile }
+    expect(Config({ ...base, initiallyEnabled: undefined as never }).initiallyEnabled).toBe(false)
+    expect(Config({ ...base, initiallyEnabled: false }).initiallyEnabled).toBe(false)
+    expect(Config({ ...base, initiallyEnabled: true }).initiallyEnabled).toBe(true)
+    expect(() => Config({ ...base, initiallyEnabled: 'on' as never })).toThrow()
   })
 
   it('derives the listener port and sole authority from a public HTTPS origin', () => {

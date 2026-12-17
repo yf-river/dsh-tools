@@ -56,6 +56,13 @@ export interface PluginConfig {
   listenPort?: number
   upstreamOrigin?: string
   publicAuthorities?: string[]
+  /**
+   * Extra exact authorities that reach the same listener, declared by the setup
+   * materializer (a loopback tunnel the administrator runs themselves). They add
+   * permitted names only: every one still has to match the listener port, and the
+   * Origin/CSRF/CIDR checks are unchanged.
+   */
+  additionalAuthorities?: string[]
   allowedCidrs?: string[]
   /** Extra direct management peers; every non-loopback request still requires DSH authentication. */
   adminAllowedCidrs?: string[]
@@ -70,6 +77,8 @@ export interface PluginConfig {
   customScriptFile?: string
   /** Internal dedicated mobile layout browser bundle. */
   mobileLayoutFile?: string
+  /** Internal Remote graph follower browser bundle for DSH hosts without the plugin event route. */
+  mobileGraphFollowerFile?: string
   /** Standalone browser compatibility bundle used before DSH boot. */
   mobileCompatibilityFile?: string
   /** Optional application-phase client package ids omitted only from the mobile boot graph. */
@@ -106,6 +115,8 @@ export interface PluginConfig {
   maxActiveRequests?: number
   maxWebSockets?: number
   maxBodyBytes?: number
+  /** Total time to receive an inbound HTTP request, including its body. */
+  requestReceiveTimeoutMs?: number
   /** Transport, upload, static-response and WebSocket-handshake idle timeout. */
   upstreamTimeoutMs?: number
   /** Authenticated /api response and established DSH plugin-event stream idle timeout; zero disables it. */
@@ -124,6 +135,8 @@ export interface ResolvedGatewayConfig {
   readonly listenPort: number
   readonly upstreamOrigin: URL
   readonly authorities: readonly AuthoritySpec[]
+  /** Extra exact authorities declared by the setup materializer (a loopback tunnel). */
+  readonly additionalAuthorities: readonly AuthoritySpec[]
   readonly allowedCidrs: readonly ParsedCidr[]
   readonly adminAllowedCidrs: readonly ParsedCidr[]
   readonly adminAllowedHosts: readonly string[]
@@ -133,6 +146,7 @@ export interface ResolvedGatewayConfig {
   readonly customCssFile: string
   readonly customScriptFile: string
   readonly mobileLayoutFile: string
+  readonly mobileGraphFollowerFile: string
   readonly mobileCompatibilityFile: string
   readonly excludedClientModules: readonly string[]
   readonly websocketCompression: ResolvedWebSocketCompressionConfig
@@ -156,6 +170,7 @@ export interface ResolvedGatewayConfig {
   readonly maxActiveRequests: number
   readonly maxWebSockets: number
   readonly maxBodyBytes: number
+  readonly requestReceiveTimeoutMs: number
   readonly upstreamTimeoutMs: number
   readonly upstreamApiTimeoutMs: number
   readonly catalogCache: boolean
@@ -181,6 +196,7 @@ export const Config: z<PluginConfig> = z.object({
   listenPort: z.natural().max(65535),
   upstreamOrigin: z.string(),
   publicAuthorities: z.array(String).default(undefined as unknown as string[]),
+  additionalAuthorities: z.array(String).default(undefined as unknown as string[]),
   allowedCidrs: z.array(String).default(undefined as unknown as string[]),
   adminAllowedCidrs: z.array(String).default([]),
   adminAllowedHosts: z.array(String).default([]),
@@ -189,6 +205,7 @@ export const Config: z<PluginConfig> = z.object({
   customCssFile: z.string().hidden(),
   customScriptFile: z.string().hidden(),
   mobileLayoutFile: z.string().hidden(),
+  mobileGraphFollowerFile: z.string().hidden(),
   mobileCompatibilityFile: z.string().hidden(),
   excludedClientModules: z.array(String).default([]),
   websocketCompression: z.object({
@@ -201,7 +218,9 @@ export const Config: z<PluginConfig> = z.object({
   }),
   instanceId: z.string().hidden(),
   pairingCaFile: z.string().hidden(),
-  initiallyEnabled: z.boolean().hidden().required(),
+  // Older patches may omit this first-run hint. Match the bundled disabled
+  // default without replacing an existing control-file decision.
+  initiallyEnabled: z.boolean().hidden().default(false),
   tls: z.object({
     mode: z.union([z.const('provided'), z.const('disabled')]),
     certFile: z.string(),
@@ -219,6 +238,7 @@ export const Config: z<PluginConfig> = z.object({
   maxActiveRequests: z.natural(),
   maxWebSockets: z.natural(),
   maxBodyBytes: z.natural(),
+  requestReceiveTimeoutMs: z.natural().min(1_000).max(3_600_000),
   upstreamTimeoutMs: z.natural(),
   upstreamApiTimeoutMs: z.natural(),
   catalogCache: z.boolean(),
@@ -324,7 +344,7 @@ export function parseControlFile(value: unknown): string {
   return absoluteFile(value, 'controlFile')
 }
 
-function parseUpstream(value: unknown): URL {
+function parseUpstream(value: unknown, trustedUpstreamOrigin?: string): URL {
   const source = value ?? 'http://127.0.0.1:3080'
   if (typeof source !== 'string') throw new Error('upstreamOrigin must be a string')
   let url: URL
@@ -333,12 +353,15 @@ function parseUpstream(value: unknown): URL {
   } catch {
     throw new Error('upstreamOrigin must be an HTTP origin of a local interface address')
   }
-  if (url.protocol !== 'http:' || url.username !== '' || url.password !== ''
+  // Only the embedding plugin can supply the active WebServer origin. This is
+  // deliberately not a config property or a general private-network allowlist.
+  const isBoundOrigin = url.origin === trustedUpstreamOrigin
+    && isIP(url.hostname.replace(/^\[|\]$/gu, '')) !== 0
+    && url.hostname !== '0.0.0.0' && url.hostname !== '[::]'
+  if (url.protocol !== 'http:' || (!isLocalInterfaceAddress(url.hostname) && !isBoundOrigin)
+    || url.username !== '' || url.password !== ''
     || url.pathname !== '/' || url.search !== '' || url.hash !== '' || url.port === '') {
-    throw new Error('upstreamOrigin must be an HTTP origin of a local interface address with an explicit port and no path or credentials')
-  }
-  if (!isLocalInterfaceAddress(url.hostname)) {
-    throw new Error('upstreamOrigin must be an HTTP origin of a local interface address')
+    throw new Error('upstreamOrigin must be an HTTP origin of a local interface address or active DSH origin with an explicit port and no path or credentials')
   }
   return url
 }
@@ -385,8 +408,8 @@ function parseTls(value: PluginConfig['tls'], listenHost: string): TlsConfig {
   })
 }
 
-/** Parse configuration and reject unsafe topology, credential, and resource combinations. */
-export function parseGatewayConfig(raw: unknown): ResolvedGatewayConfig {
+/** Parse configuration; the optional trusted origin comes only from the embedding WebServer. */
+export function parseGatewayConfig(raw: unknown, trustedUpstreamOrigin?: string): ResolvedGatewayConfig {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('mobile-access config must be an object')
   const value = raw as PluginConfig
   const publicOrigin = parsePublicOrigin(value.publicOrigin)
@@ -399,7 +422,7 @@ export function parseGatewayConfig(raw: unknown): ResolvedGatewayConfig {
   const listenHost = value.listenHost ?? (publicOrigin === undefined ? '127.0.0.1' : '0.0.0.0')
   if (isIP(listenHost) === 0) throw new Error('listenHost must be an IP literal')
   const listenPort = publicOrigin?.port ?? integer(value.listenPort, 'listenPort', 3443, 0, 65535)
-  const upstreamOrigin = parseUpstream(value.upstreamOrigin)
+  const upstreamOrigin = parseUpstream(value.upstreamOrigin, trustedUpstreamOrigin)
   const tls = parseTls(value.tls, listenHost)
   if (publicOrigin !== undefined && tls.mode !== 'provided') {
     throw new Error('publicOrigin requires TLS')
@@ -416,7 +439,36 @@ export function parseGatewayConfig(raw: unknown): ResolvedGatewayConfig {
     }
     authorities = authoritySources.map(parseAuthority)
   }
-  for (const authority of authorities) {
+  // An empty list is the normal "off" value the setup materializer always emits, so it
+  // must stay valid; a non-array must not slip through as one, which is what a plain
+  // `?? []` would allow. stringArray alone rejects [] as well as non-arrays.
+  const additionalInput = value.additionalAuthorities
+  if (additionalInput !== undefined && !Array.isArray(additionalInput)) {
+    throw new Error('additionalAuthorities must be an array')
+  }
+  const additionalAuthorities = additionalInput === undefined || additionalInput.length === 0
+    ? []
+    : stringArray(additionalInput, 'additionalAuthorities').map(parseAuthority)
+  // The field exists to accept a tunnel the administrator runs on their own loopback.
+  // Enforcing that here keeps a future caller from widening it into arbitrary names.
+  for (const authority of additionalAuthorities) {
+    const host = authority.hostname.replace(/^\[|\]$/gu, '')
+    if (!isLoopbackAddress(host)) {
+      throw new Error('additionalAuthorities may only name a loopback address')
+    }
+  }
+  // The declared public authorities keep the strict rule: their port is the listener port, so
+  // an omitted port can never turn into a wildcard. Kept apart from the loopback additions,
+  // which are allowed their own port (see below).
+  const declaredAuthorities = authorities
+  if (additionalAuthorities.length > 0) {
+    if (publicOrigin === undefined && (value.publicAuthorities === undefined || value.publicAuthorities.length === 0)
+      && isLoopbackAddress(listenHost)) {
+      throw new Error('additionalAuthorities requires a declared public authority')
+    }
+    authorities = [...authorities, ...additionalAuthorities]
+  }
+  for (const authority of declaredAuthorities) {
     if (listenPort === 0 && authority.port !== undefined) {
       throw new Error('explicit public authority ports require a non-zero listenPort')
     }
@@ -424,6 +476,10 @@ export function parseGatewayConfig(raw: unknown): ResolvedGatewayConfig {
       throw new Error('every explicit public authority port must equal listenPort')
     }
   }
+  // A local tunnel forwards raw bytes to this listener, so the client's Host may carry the port
+  // the tunnel visitor is bound to rather than the listener port. Loopback names may therefore
+  // declare their own port, or none to mean listenPort; the name is already constrained to
+  // loopback above, so this cannot widen the accepted set to a public name or a wildcard port.
   if (new Set(authorities.map(entry => `${entry.hostname}:${String(entry.port ?? listenPort)}`)).size !== authorities.length) {
     throw new Error('publicAuthorities must not contain duplicates')
   }
@@ -454,6 +510,7 @@ export function parseGatewayConfig(raw: unknown): ResolvedGatewayConfig {
     listenPort,
     upstreamOrigin,
     authorities: Object.freeze(authorities),
+    additionalAuthorities: Object.freeze(additionalAuthorities),
     allowedCidrs: Object.freeze(allowedCidrs),
     adminAllowedCidrs: Object.freeze(adminAllowedCidrs),
     adminAllowedHosts,
@@ -468,6 +525,9 @@ export function parseGatewayConfig(raw: unknown): ResolvedGatewayConfig {
     mobileLayoutFile: value.mobileLayoutFile === undefined
       ? fileURLToPath(new URL('./mobile-layout.js', import.meta.url))
       : absoluteFile(value.mobileLayoutFile, 'mobileLayoutFile'),
+    mobileGraphFollowerFile: value.mobileGraphFollowerFile === undefined
+      ? fileURLToPath(new URL('./mobile-graph-follower.js', import.meta.url))
+      : absoluteFile(value.mobileGraphFollowerFile, 'mobileGraphFollowerFile'),
     mobileCompatibilityFile: value.mobileCompatibilityFile === undefined
       ? fileURLToPath(new URL('./mobile-compat.js', import.meta.url))
       : absoluteFile(value.mobileCompatibilityFile, 'mobileCompatibilityFile'),
@@ -491,6 +551,7 @@ export function parseGatewayConfig(raw: unknown): ResolvedGatewayConfig {
     maxActiveRequests: integer(value.maxActiveRequests, 'maxActiveRequests', 32, 1, 1024),
     maxWebSockets: integer(value.maxWebSockets, 'maxWebSockets', 16, 1, 256),
     maxBodyBytes: integer(value.maxBodyBytes, 'maxBodyBytes', 160 * 1024 * 1024, 1024, 256 * 1024 * 1024),
+    requestReceiveTimeoutMs: integer(value.requestReceiveTimeoutMs, 'requestReceiveTimeoutMs', 300_000, 1_000, 3_600_000),
     upstreamTimeoutMs: integer(value.upstreamTimeoutMs, 'upstreamTimeoutMs', 30_000, 1_000, 300_000),
     upstreamApiTimeoutMs: integer(value.upstreamApiTimeoutMs, 'upstreamApiTimeoutMs', 0, 0, 2_147_483_647),
     catalogCache: booleanValue(value.catalogCache, 'catalogCache', true),

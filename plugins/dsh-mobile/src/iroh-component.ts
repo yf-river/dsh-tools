@@ -4,14 +4,17 @@
  * private storage. A verified independent companion copy can be reused without
  * downloading. Enabling the channel alone never downloads a component.
  */
+import { parseJsonText } from './json-file.js'
 import { createHash } from 'node:crypto'
 import { chmod, lstat, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
-import { downloadPinnedArtifact } from './component-download.js'
+import { downloadPinnedArtifact, COMPONENT_TOTAL_BUDGET_MS } from './component-download.js'
 import { ensureIrohDirectory, removeIrohTree, renameIrohPath } from './iroh-files.js'
 import { resolveIrohSidecarAt } from './iroh-manifest.js'
 
-export const IROH_VERSION = '0.1.0-alpha.1'
+/** How long the stream may deliver nothing before the attempt is abandoned. */
+const IDLE_TIMEOUT_MS = 120_000
+export const IROH_VERSION = '0.1.0-alpha.2'
 export const IROH_DOWNLOAD_PAGE = 'https://www.npmjs.com/package/dsh-mobile-iroh'
 export const IROH_RELEASE_PAGE = 'https://github.com/saya-ch/dsh-mobile-iroh/releases'
 
@@ -29,22 +32,36 @@ export interface IrohArtifact {
 }
 
 // Only independently verified official assets enter this source-owned catalog.
-// The bytes are the companion 0.1.0-alpha.1 release payloads, served verbatim
+// The bytes are the companion 0.1.0-alpha.2 release payloads, served verbatim
 // by the npm CDN; the SHA-256 pins make the mirror irrelevant to trust.
 export const IROH_COMPONENT_RELEASES: Readonly<Record<string, IrohArtifact>> = Object.freeze({
   'linux-x64': Object.freeze({
     version: IROH_VERSION, platform: 'linux', arch: 'x64', executableName: 'dsh-mobile-iroh-host-linux-x64',
-    downloadUrl: 'https://unpkg.com/dsh-mobile-iroh@0.1.0-alpha.1/native/dsh-mobile-iroh-host-linux-x64',
+    downloadUrl: 'https://unpkg.com/dsh-mobile-iroh@0.1.0-alpha.2/native/dsh-mobile-iroh-host-linux-x64',
     downloadBytes: 24451352, executableBytes: 24451352,
     downloadSha256: 'be391dfba3f0f1323d4fe9989e56a0554ceaf74e00a44acdf4a3bfd163bdcab5',
     executableSha256: 'be391dfba3f0f1323d4fe9989e56a0554ceaf74e00a44acdf4a3bfd163bdcab5',
   }),
   'win32-x64': Object.freeze({
     version: IROH_VERSION, platform: 'win32', arch: 'x64', executableName: 'dsh-mobile-iroh-host-win32-x64.exe',
-    downloadUrl: 'https://unpkg.com/dsh-mobile-iroh@0.1.0-alpha.1/native/dsh-mobile-iroh-host-win32-x64.exe',
-    downloadBytes: 14865920, executableBytes: 14865920,
-    downloadSha256: '883987c636a379dc999a7f15fd1f9addbb7d28f430ed1f952ad5a610c37cc032',
-    executableSha256: '883987c636a379dc999a7f15fd1f9addbb7d28f430ed1f952ad5a610c37cc032',
+    downloadUrl: 'https://unpkg.com/dsh-mobile-iroh@0.1.0-alpha.2/native/dsh-mobile-iroh-host-win32-x64.exe',
+    downloadBytes: 14861312, executableBytes: 14861312,
+    downloadSha256: '38d32e37e535ae5c7174008057326fe1afdb1859650871043f02622099fc6cfa',
+    executableSha256: '38d32e37e535ae5c7174008057326fe1afdb1859650871043f02622099fc6cfa',
+  }),
+  'darwin-x64': Object.freeze({
+    version: IROH_VERSION, platform: 'darwin', arch: 'x64', executableName: 'dsh-mobile-iroh-host-darwin-x64',
+    downloadUrl: 'https://unpkg.com/dsh-mobile-iroh@0.1.0-alpha.2/native/dsh-mobile-iroh-host-darwin-x64',
+    downloadBytes: 18084584, executableBytes: 18084584,
+    downloadSha256: '2420851d31239e8a4f875370debc774ac82a89567445d96a64e6725ee15bd596',
+    executableSha256: '2420851d31239e8a4f875370debc774ac82a89567445d96a64e6725ee15bd596',
+  }),
+  'darwin-arm64': Object.freeze({
+    version: IROH_VERSION, platform: 'darwin', arch: 'arm64', executableName: 'dsh-mobile-iroh-host-darwin-arm64',
+    downloadUrl: 'https://unpkg.com/dsh-mobile-iroh@0.1.0-alpha.2/native/dsh-mobile-iroh-host-darwin-arm64',
+    downloadBytes: 17632400, executableBytes: 17632400,
+    downloadSha256: 'e6106f481f8a1c1e2cb9d83e6e0bc91aaca1ce6d468556d387fcdc394f36ad29',
+    executableSha256: 'e6106f481f8a1c1e2cb9d83e6e0bc91aaca1ce6d468556d387fcdc394f36ad29',
   }),
 })
 
@@ -61,6 +78,14 @@ export interface IrohComponentStatus {
   readonly errorCode?: string
 }
 
+/** What a caller may add to an install. */
+export interface IrohInstallOptions {
+  /** Aborting this stops the install, as closing the panel used to by accident. */
+  readonly signal?: AbortSignal
+  /** Reports bytes received so far, for a progress indicator. */
+  readonly onProgress?: (received: number, total: number, attempt?: number) => void
+}
+
 export interface IrohComponentManagerOptions {
   readonly stateDirectory: string
   readonly platform?: NodeJS.Platform
@@ -69,7 +94,11 @@ export interface IrohComponentManagerOptions {
   readonly locateCompanionRoots?: () => readonly string[]
   /** Instance-local release metadata for tests or a verified immutable release. */
   readonly artifact?: IrohArtifact
-  readonly fetchArtifact?: (url: string, signal: AbortSignal) => Promise<Uint8Array>
+  readonly fetchArtifact?: (
+    url: string,
+    signal: AbortSignal,
+    onProgress?: (received: number, total: number, attempt?: number) => void,
+  ) => Promise<Uint8Array>
   readonly resolveSidecar?: (companionRoot: string, platform: string, arch: string) => Promise<string>
 }
 
@@ -90,7 +119,11 @@ export class IrohComponentManager {
   private readonly locateCompanionRoots: () => readonly string[]
   private readonly resolveSidecar: (companionRoot: string, platform: string, arch: string) => Promise<string>
   private readonly artifact: IrohArtifact | undefined
-  private readonly fetchArtifact: (url: string, signal: AbortSignal) => Promise<Uint8Array>
+  private readonly fetchArtifact: (
+    url: string,
+    signal: AbortSignal,
+    onProgress?: (received: number, total: number, attempt?: number) => void,
+  ) => Promise<Uint8Array>
   private readonly componentRoot: string
   private readonly componentStorage: string
   private readonly executablePath: string
@@ -116,7 +149,16 @@ export class IrohComponentManager {
     this.locateCompanionRoots = options.locateCompanionRoots ?? (() => [])
     this.resolveSidecar = options.resolveSidecar ?? resolveIrohSidecarAt
     this.fetchArtifact = options.fetchArtifact
-      ?? ((url, signal) => downloadPinnedArtifact({ url, signal, expectedBytes: artifact?.downloadBytes ?? 0, errorPrefix: 'iroh', redirectHosts: ['unpkg.com'] }))
+      ?? ((url: string, signal: AbortSignal, onProgress?: (received: number, total: number) => void) =>
+        downloadPinnedArtifact({
+          url,
+          signal,
+          expectedBytes: artifact?.downloadBytes ?? 0,
+          errorPrefix: 'iroh',
+       idleTimeoutMs: IDLE_TIMEOUT_MS,
+          redirectHosts: ['unpkg.com'],
+          ...(onProgress === undefined ? {} : { onProgress }),
+        }))
     this.componentRoot = join(this.stateDirectory, 'components', 'iroh')
     this.componentStorage = join(this.componentRoot, artifact?.version ?? IROH_VERSION)
     this.executablePath = join(this.componentStorage, artifact?.executableName ?? (this.platform === 'win32' ? 'dsh-mobile-iroh-host-win32-x64.exe' : 'dsh-mobile-iroh-host-linux-x64'))
@@ -163,7 +205,7 @@ export class IrohComponentManager {
    * promoting it. A companion that exists but fails verification is reported
    * instead of being silently replaced by a download.
    */
-  async install(): Promise<IrohComponentStatus> {
+  async install(options: IrohInstallOptions = {}): Promise<IrohComponentStatus> {
     return this.enqueue(async () => {
       const artifact = this.artifact
       if (artifact === undefined) throw new Error('iroh_platform_unsupported')
@@ -185,7 +227,7 @@ export class IrohComponentManager {
       }
       let bytes: Uint8Array
       try {
-        bytes = await this.downloadArtifact(artifact)
+        bytes = await this.downloadArtifact(artifact, options)
       } catch (error) {
         // Transport faults (DNS, reset, proxy) carry no stable code of their
         // own; report them as a download failure instead of a generic 500 so
@@ -253,7 +295,7 @@ export class IrohComponentManager {
         const stat = await lstat(executable)
         let version = ''
         try {
-          const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as { name?: unknown; version?: unknown }
+          const pkg = parseJsonText(await readFile(join(root, 'package.json'), 'utf8')) as { name?: unknown; version?: unknown }
           if (pkg.name === 'dsh-mobile-iroh' && typeof pkg.version === 'string') version = pkg.version
         } catch { /* version stays empty */ }
         return { executable, version, valid: true }
@@ -269,17 +311,32 @@ export class IrohComponentManager {
     return undefined
   }
 
-  private async downloadArtifact(artifact: IrohArtifact): Promise<Uint8Array> {
+  private async downloadArtifact(artifact: IrohArtifact, options: IrohInstallOptions = {}): Promise<Uint8Array> {
     const controller = new AbortController()
-    const timeout = setTimeout(() => { controller.abort(new Error('iroh_download_timeout')) }, 600_000)
+    const timeout = setTimeout(() => { controller.abort(new Error('iroh_download_timeout')) }, COMPONENT_TOTAL_BUDGET_MS)
     timeout.unref()
+    let stoppedByCaller = false
+    // A named handler: addEventListener returns void, so there is no handle to
+    // keep and the removal below has to name it.
+    const stop = (): void => {
+      stoppedByCaller = true
+      controller.abort()
+    }
+    options.signal?.addEventListener('abort', stop)
+    // A signal aborted before this point never fires a listener added now.
+    if (options.signal?.aborted === true) stop()
     try {
-      const bytes = await this.fetchArtifact(artifact.downloadUrl, controller.signal)
+      const bytes = await this.fetchArtifact(artifact.downloadUrl, controller.signal, options.onProgress)
       if (bytes.byteLength !== artifact.downloadBytes) throw new Error('iroh_download_size_mismatch')
       if (digestBytes(bytes) !== artifact.downloadSha256) throw new Error('iroh_download_hash_mismatch')
       return bytes
+    } catch (error) {
+      // A caller that asked to stop should read as stopped, not as a timeout.
+      if (stoppedByCaller) throw new Error('iroh_download_cancelled', { cause: error })
+      throw error
     } finally {
       clearTimeout(timeout)
+      options.signal?.removeEventListener('abort', stop)
     }
   }
 
