@@ -3321,10 +3321,12 @@ window.__ModuleLoader__.load({
 			}
 			return out;
 		}
-		function Pinboard({ useWorkspaces, useSessions, useSessionStatus, open, openSessionMenu, useStore, actions, pin, unpin, home, renderSlot, t }) {
+		function Pinboard({ useWorkspaces, useSessions, useSessionStatus, open, openSessionMenu, useStore, actions, pin, unpin, home, renderSlot, layoutReady, t }) {
 			const pinnedSessionIds = useWorkspaces((state) => state.pinnedSessionIds);
 			const archivedSessionIds = useWorkspaces((state) => state.archivedSessionIds);
+			const workspacePhase = useWorkspaces((state) => state.phase);
 			const byId = useSessions((state) => state.byId);
+			const sessionPhase = useSessions((state) => state.phase);
 			/* `runningChildCount` reads exactly two fields; select only those so the
 			   board does not re-render on every unrelated session-list change. */
 			const projectionsBySession = useSessions((state) => state.projectionsBySession);
@@ -3338,6 +3340,7 @@ window.__ModuleLoader__.load({
 			const order = useStore((s) => s.pinboardOrder ?? []);
 			const groups = useStore((s) => s.pinboardGroups ?? []);
 			const members = useStore((s) => s.pinboardGroupMembers ?? {});
+			const slotMemory = useStore((s) => s.pinboardSlotMemory ?? {});
 			const looseCollapsed = useStore((s) => s.looseCollapsed === true);
 			const [dragging, setDragging] = react.useState(null);
 			/* The drag source also lives in a ref: `onDrop` runs on a later event than
@@ -3364,16 +3367,24 @@ window.__ModuleLoader__.load({
 			   several Sessions run at once. */
 			const statuses = useSessionStatus((s) => s);
 			const archived = (0, react.useMemo)(() => new Set(archivedSessionIds), [archivedSessionIds]);
-			/* Clean the layout once the pin set is actually known.
-			   Running this while the layout record loads is unsafe: the pin set is a
-			   separate Host snapshot that has not necessarily arrived yet, and an
-			   empty `pinnedSessionIds` makes every entry look dead — a whole board
-			   was wiped that way. Guarding on a non-empty pin set means the cleanup
-			   only ever runs against real data, and `done` keeps it to one attempt
-			   per mount. */
+			/* The two layout effects below may only write once the board has real data:
+			   the pin set, the archive set and every Session summary (sealed-parent
+			   lookup) must be Host-confirmed, and the shared layout itself must have
+			   answered at least once so a stale localStorage copy is never pushed
+			   over a newer Host record. */
+			const boardReady = layoutReady === true && pinnedSessionIds.length > 0 && workspacePhase === "ready" && sessionPhase === "ready";
+			/* Clean the layout once the pin set, the archive set and every Session
+			   summary are known. Waiting only for a non-empty pin set was not
+			   enough: the pin set can arrive before the Session list, and then a
+			   sealed parent volume still in the layout looks dead and is dropped
+			   before its successor can prove it is an ancestor — the live volume
+			   falls to the end of the ungrouped bucket. boardReady is the one gate
+			   both this cleanup and the order backfill share, and it also waits for
+			   the Host layout itself so neither pushes a local snapshot the Host
+			   has not answered yet. done keeps this to one attempt per mount. */
 			const prunedRef = react.useRef(false);
 			react.useEffect(() => {
-				if (prunedRef.current || pinnedSessionIds.length === 0) return;
+				if (prunedRef.current || pinnedSessionIds.length === 0 || !boardReady) return;
 				prunedRef.current = true;
 				const before = { pinboardOrder: order, pinboardGroups: groups, pinboardGroupMembers: members };
 				const pruned = prunePinboardLayout(before, pinnedSessionIds, byId, archived);
@@ -3381,20 +3392,71 @@ window.__ModuleLoader__.load({
 				   untouched when nothing had to be dropped. */
 				if (pruned === before) return;
 				actions.replacePinboardLayout(pruned);
-			}, [pinnedSessionIds, byId, archived, order, groups, members, actions]);
+			}, [boardReady, pinnedSessionIds, byId, archived, order, groups, members, actions]);
 			/* Pin every visible row's position into the record. Rows the record does
 			   not mention are drawn after the recorded ones in Host pin-set order, and
 			   that order shifts whenever a Session is pinned or unpinned — so such a
 			   row could change place across a reload without the user touching it.
 			   Recording the order the board draws right now makes the record the one
-			   source of truth, and settles once nothing is missing. */
+			   source of truth, and settles once nothing is missing. This also waits
+			   for boardReady: before the Host layout arrives, a locally missing id is
+			   only "missing from this browser", and appending it would write the
+			   stale local order over the Host's. */
 			react.useEffect(() => {
-				if (pinnedSessionIds.length === 0) return;
+				if (pinnedSessionIds.length === 0 || !boardReady) return;
 				const recorded = new Set(order);
+				/* The same ancestor-to-live redirect the board renders with: a sealed
+				   conversation keeps its retired ancestor id recorded, and the live
+				   volume must take that slot over in place. Appending the live id
+				   instead would leave both ids in the Host record and move the row
+				   to the end. */
+				const pinned = new Set(pinnedSessionIds);
+				const successors = new Map();
+				const adopted = new Set();
+				for (const id of pinnedSessionIds) {
+					for (const volume of previousVolumes(id, byId, archived)) {
+						if (pinned.has(volume.id) || successors.has(volume.id)) continue;
+						if (adopted.has(id)) continue;
+						successors.set(volume.id, id);
+						adopted.add(id);
+					}
+				}
+				const replaced = new Map();
+				for (const [volumeId, liveId] of successors) {
+					if (recorded.has(volumeId)) replaced.set(volumeId, liveId);
+				}
 				const missing = pinnedSessionIds.filter((id) => !recorded.has(id));
-				if (missing.length === 0) return;
-				actions.replacePinboardLayout({ pinboardOrder: [...order, ...missing] });
-			}, [pinnedSessionIds, order, actions]);
+				if (replaced.size === 0 && missing.length === 0) return;
+				const nextOrder = [];
+				const seen = new Set();
+				for (const id of order) {
+					const target = replaced.get(id) ?? id;
+					if (seen.has(target)) continue;
+					seen.add(target);
+					nextOrder.push(target);
+				}
+				for (const id of missing) {
+					const target = replaced.get(id) ?? id;
+					if (seen.has(target)) continue;
+					seen.add(target);
+					nextOrder.push(target);
+				}
+				const next = { pinboardOrder: nextOrder };
+				if (replaced.size > 0) {
+					next.pinboardGroupMembers = Object.fromEntries(Object.entries(members).map(([group, ids]) => {
+						const out = [];
+						for (const id of ids ?? []) {
+							const target = replaced.get(id) ?? id;
+							if (!out.includes(target)) out.push(target);
+						}
+						return [group, out];
+					}).filter(([, ids]) => ids.length > 0));
+					const nextSlots = {};
+					for (const [id, slot] of Object.entries(slotMemory)) nextSlots[replaced.get(id) ?? id] = slot;
+					next.pinboardSlotMemory = nextSlots;
+				}
+				actions.replacePinboardLayout(next);
+			}, [boardReady, pinnedSessionIds, order, members, slotMemory, byId, archived, actions]);
 			const rows = (0, react.useMemo)(() => {
 				const projected = [];
 				for (const sessionId of pinnedSessionIds) {
@@ -4950,8 +5012,9 @@ window.__ModuleLoader__.load({
 		* @param props - composed slot props (shell owner share + store + injected actions).
 		* @returns the region element tree.
 		*/
-		function WorkspaceBrowser({ wide, usePanelInfo, expandSidebar, useSessions, useSessionStatus, useRemoteAccess, useSessionAccess, useWorkspaceAccess, useWorkspaces, useStore, actions, pin, unpin, startSession, open, requestSessionRename, notifyArchivedNotOpenable, renameWorkspace, useWorkspaceActionRequest, settleWorkspaceAction, deleteWorkspace, insertWorkspaceBefore, unarchiveSession, createWorkspace, searchSessions, searchResultLimit, useDirectoryFlow, useHostInfo, useShortcuts, useWorkspaceShortcuts, requestSearch, requestAddWorkspace, closeAddWorkspace, setDirectoryBusy, renderSlot, openSessionMenu, openWorkspaceMenu, useContextMenuTarget, useContextMenu, t }) {
+		function WorkspaceBrowser({ wide, usePanelInfo, expandSidebar, useSessions, useSessionStatus, useRemoteAccess, useSessionAccess, useWorkspaceAccess, useWorkspaces, useStore, actions, pin, unpin, startSession, open, requestSessionRename, notifyArchivedNotOpenable, renameWorkspace, useWorkspaceActionRequest, settleWorkspaceAction, deleteWorkspace, insertWorkspaceBefore, unarchiveSession, createWorkspace, searchSessions, searchResultLimit, useDirectoryFlow, useHostInfo, useShortcuts, useWorkspaceShortcuts, requestSearch, requestAddWorkspace, closeAddWorkspace, setDirectoryBusy, renderSlot, openSessionMenu, openWorkspaceMenu, useContextMenuTarget, useContextMenu, usePinboardLayoutReady, t }) {
 			const home = useHostInfo((info) => info.home);
+			const layoutReady = usePinboardLayoutReady((ready) => ready);
 			const shortcuts = useShortcuts((rows) => rows);
 			const searchShortcut = shortcuts.find((row) => row.id === "session.search");
 			const addShortcut = shortcuts.find((row) => row.id === "workspace.add");
@@ -5441,6 +5504,7 @@ window.__ModuleLoader__.load({
 								unpin,
 								home,
 								renderSlot,
+								layoutReady,
 								t
 							}) : (0, react_jsx_runtime.jsx)(RailPinEntry, {
 								useWorkspaces,
@@ -7328,7 +7392,7 @@ window.__ModuleLoader__.load({
 				...state.pinboardSlotMemory === void 0 ? {} : { pinboardSlotMemory: nextSlots }
 			};
 		}
-		function installPinboardLayoutSync(ctx, instance) {
+		function installPinboardLayoutSync(ctx, instance, setLayoutReady) {
 			const pick = (state) => {
 				const out = {};
 				for (const key of PINBOARD_LAYOUT_KEYS) {
@@ -7339,8 +7403,13 @@ window.__ModuleLoader__.load({
 			let sending = false;
 			let queued = false;
 			let disposed = false;
+			let loaded = false;
 			const push = () => {
-				if (disposed) return;
+				/* Until the Host record has been read once, this browser only knows its
+				   own localStorage copy. Pushing then would overwrite a newer Host
+				   layout (another device, or a seal migration) with stale data — the
+				   exact race that scrambled positions during restarts. */
+				if (disposed || !loaded) return;
 				if (sending) {
 					/* One in-flight save at a time: a burst of drags must not race
 					   renames on the Host, and the last state wins. */
@@ -7377,49 +7446,80 @@ window.__ModuleLoader__.load({
 				};
 			}
 			instance.actions = wrapped;
-			void fetch(PINBOARD_LAYOUT_ROUTE, { credentials: "same-origin" })
-				.then((response) => response.ok ? response.json() : void 0)
-				.then((layout) => {
-					if (disposed || layout === void 0 || layout === null) return;
-					const current = instance.getSnapshot();
-					/* An empty Host record is a first run, not a deletion. Adopting it
-					   verbatim would wipe the groups this browser already has, which is
-					   the one irreversible outcome here — so a record with no groups and
-					   no members is treated as "nothing to adopt" and the local layout
-					   is *uploaded* instead, seeding the shared record from the device
-					   that actually had the groups. */
-					/* These must match the record's own field names. Reading `groups` /
-					   `members` here made every record look empty, so a device with any
-					   local groups always took the "seed the Host" branch and pushed its
-					   own layout instead of adopting the shared one. */
-					const hostGroups = Array.isArray(layout.pinboardGroups) ? layout.pinboardGroups : [];
-					const hostMembers = layout.pinboardGroupMembers !== null && typeof layout.pinboardGroupMembers === "object" ? layout.pinboardGroupMembers : {};
-					const hostEmpty = hostGroups.length === 0 && Object.keys(hostMembers).length === 0;
-					const localGroups = Array.isArray(current.pinboardGroups) ? current.pinboardGroups : [];
-					const localMembers = current.pinboardGroupMembers ?? {};
-					const localHasWork = localGroups.length > 0 || Object.keys(localMembers).length > 0;
-					if (hostEmpty && localHasWork) {
-						/* Seed the Host from this browser; keep what the board already shows. */
-						push();
+			let retryTimer;
+			let waitResolve;
+			const waitBeforeRetry = (attempt) => new Promise((resolve) => {
+				waitResolve = resolve;
+				retryTimer = setTimeout(resolve, Math.min(500 * (2 ** attempt), 10000));
+			});
+			const adopt = (layout) => {
+				const current = instance.getSnapshot();
+				/* An empty Host record is a first run, not a deletion. Adopting it
+				   verbatim would wipe the groups this browser already has, which is
+				   the one irreversible outcome here — so a record with no groups and
+				   no members is treated as "nothing to adopt" and the local layout
+				   is *uploaded* instead, seeding the shared record from the device
+				   that actually had the groups. This branch only runs after a
+				   successful GET, so a failed or slow read can no longer seed the
+				   Host with stale local data. */
+				/* These must match the record's own field names. Reading `groups` /
+				   `members` here made every record look empty, so a device with any
+				   local groups always took the "seed the Host" branch and pushed its
+				   own layout instead of adopting the shared one. */
+				const hostGroups = Array.isArray(layout.pinboardGroups) ? layout.pinboardGroups : [];
+				const hostMembers = layout.pinboardGroupMembers !== null && typeof layout.pinboardGroupMembers === "object" ? layout.pinboardGroupMembers : {};
+				const hostEmpty = hostGroups.length === 0 && Object.keys(hostMembers).length === 0;
+				const localGroups = Array.isArray(current.pinboardGroups) ? current.pinboardGroups : [];
+				const localMembers = current.pinboardGroupMembers ?? {};
+				const localHasWork = localGroups.length > 0 || Object.keys(localMembers).length > 0;
+				loaded = true;
+				if (hostEmpty && localHasWork) {
+					/* Seed the Host from this browser; keep what the board already shows. */
+					setLayoutReady();
+					push();
+					return;
+				}
+				const next = { ...current };
+				let changed = false;
+				for (const key of PINBOARD_LAYOUT_KEYS) {
+					const incoming = layout[key];
+					if (incoming === void 0) continue;
+					next[key] = incoming;
+					changed = true;
+				}
+				if (changed) {
+					/* The instance has no public `set`: replay through the store the
+					   factory exposes, which is the same object the actions mutate. */
+					instance.store.set(next);
+				}
+				setLayoutReady();
+			};
+			const load = async () => {
+				let attempt = 0;
+				while (!disposed) {
+					try {
+						const response = await fetch(PINBOARD_LAYOUT_ROUTE, { credentials: "same-origin" });
+						if (!response.ok) throw new Error(`pinned-sessions: layout read failed (${response.status})`);
+						const layout = await response.json();
+						if (disposed) return;
+						if (layout === null || typeof layout !== "object" || Array.isArray(layout)) throw new Error("pinned-sessions: invalid layout record");
+						adopt(layout);
 						return;
+					} catch {
+						/* A restart drops or refuses the read; retry until the Host answers
+						   so the board eventually adopts the shared record instead of
+						   falling back to the browser's stale copy. */
+						if (disposed) return;
+						await waitBeforeRetry(attempt);
+						attempt += 1;
 					}
-					const next = { ...current };
-					let changed = false;
-					for (const key of PINBOARD_LAYOUT_KEYS) {
-						const incoming = layout[key];
-						if (incoming === void 0) continue;
-						next[key] = incoming;
-						changed = true;
-					}
-					if (changed) {
-						/* The instance has no public `set`: replay through the store the
-						   factory exposes, which is the same object the actions mutate. */
-						instance.store.set(next);
-					}
-				})
-				.catch(() => void 0);
+				}
+			};
+			void load();
 			return () => {
 				disposed = true;
+				if (retryTimer !== void 0) clearTimeout(retryTimer);
+				if (waitResolve !== void 0) waitResolve();
 				instance.actions = original;
 			};
 		}
@@ -7431,7 +7531,11 @@ window.__ModuleLoader__.load({
 			const workspaces = ctx.get("workspaces");
 			const viewHandle = createWorkspaceViewStore();
 			const viewInstance = viewHandle.create();
-			ctx.effect(() => installPinboardLayoutSync(ctx, viewInstance), "pinned-sessions: shared board layout");
+			const layoutReady = (0, _deepseek_ai_dsh_client_store.createSnapshotStore)(false);
+			ctx.effect(() => {
+				layoutReady.set(false);
+				return installPinboardLayoutSync(ctx, viewInstance, () => layoutReady.set(true));
+			}, "pinned-sessions: shared board layout");
 			const viewStore = {
 				...viewHandle,
 				create: () => viewInstance
@@ -7724,7 +7828,8 @@ window.__ModuleLoader__.load({
 					directoryFlow: browserFlowSource,
 					hostInfo,
 					workspaceShortcuts: shortcutControls.state,
-					shortcuts: ctx.shortcuts.catalog
+					shortcuts: ctx.shortcuts.catalog,
+					pinboardLayoutReady: layoutReady
 				}
 			});
 			const pickerInjected = () => ({
