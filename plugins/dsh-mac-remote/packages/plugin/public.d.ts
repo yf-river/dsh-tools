@@ -6,6 +6,8 @@ export interface Config {
   serverUrl?: string
   deviceName?: string
   terminal?: { enabled?: boolean }
+  keepAwake?: boolean
+  remotePlugins?: boolean
   loopback?: { ports?: number[] }
   lan?: {
     enabled?: boolean
@@ -27,7 +29,7 @@ export interface Config {
   }
 }
 
-export declare const name: 'dsh-desktop-remote'
+export declare const name: 'dsh-mac-remote'
 export declare const Config: unknown
 export declare function apply(ctx: Context, config?: Config | Volatile<Config>): void
 export declare function runCli(args?: readonly string[]): Promise<number>

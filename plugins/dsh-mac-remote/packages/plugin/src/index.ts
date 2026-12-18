@@ -33,6 +33,10 @@ import { runHmrSafe, type HmrContextLike } from './hmr-safe-settings.js'
 import { CuaClientSupervisor } from './cua/supervisor.js'
 import { CuaHostRegistrar } from './cua/host.js'
 import { ensureCuaMcpProfile } from './cua/profile.js'
+import { KeepAwakeSupervisor } from './keep-awake.js'
+import type { ClientModulesLike } from './client-plugins-bridge.js'
+import { createPluginApiForwarder } from './plugin-api-forward.js'
+import { registerRemotePluginProxyRoute } from './remote-plugin-proxy-route.js'
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
@@ -271,6 +275,12 @@ async function activate(
         () => (ctx.get('webServer') as DshWebServerPortLike | undefined)?.port,
         peer,
       ),
+      () => ctx.get('clientModules') as ClientModulesLike | undefined,
+      peer => createPluginApiForwarder(
+        () => ctx.get('connection') as PluginRouteConnectionLike | undefined,
+        () => (ctx.get('webServer') as DshWebServerPortLike | undefined)?.port,
+        peer,
+      ),
     )
 
     let clientRuntime: ClientModeRuntime | undefined
@@ -346,6 +356,13 @@ async function activate(
   }
   let { supervisor: cuaClient, registrar: cuaHost } = createCua(config)
   let cuaConfig = config
+  const keepAwake = new KeepAwakeSupervisor(logger)
+  const syncKeepAwake = (effective: ResolvedConfig): void => {
+    const shouldRun = effective.enabled && effective.keepAwake
+      && (effective.role === 'client' || effective.role === 'both')
+    keepAwake.setEnabled(shouldRun)
+  }
+  syncKeepAwake(config)
   const controlRuntime = new PluginControlRuntime(config, defaultIdentityDirectory, settingsBinding, clientRuntime, runtime, replaceServer,
     enabled => remoteTools.setEnabled(enabled))
   controlRuntime.setCuaStatusProvider(() => ({
@@ -353,6 +370,7 @@ async function activate(
     ...(cuaHost === undefined ? {} : { host: cuaHost.status() }),
     ...(cuaClient === undefined ? {} : { client: { ...cuaClient.status(), logs: cuaClient.recentLogs() } }),
   }))
+  controlRuntime.setKeepAwakeStatusProvider(() => ({ ...keepAwake.status(), enabled: cuaConfig.enabled && cuaConfig.keepAwake }))
   const hmr = ctx.get('hmr', false) as HmrContextLike | undefined
   const scheduleExternalSettings = (): void => {
     // Never await runtime replacement from Loader reconciliation: shutdown can
@@ -386,6 +404,9 @@ async function activate(
     if (previousHost !== undefined && previousHost !== cuaHost) previousHost.stop()
   }
   controlRuntime.setCuaSyncHandler(synchronizeCua)
+  controlRuntime.setConfigSyncHandler(() => {
+    syncKeepAwake(resolveConfig(settingsBinding?.get() ?? readConfig()))
+  })
   ctx.effect(() => ownerContext.on('loader/volatile-update', () => {
     if (controlRuntime.acceptsExternalSettingsUpdate()) scheduleExternalSettings()
   }), 'dsh-mac-remote volatile settings observer')
@@ -410,6 +431,7 @@ async function activate(
         clientClose,
         Promise.resolve().then(() => cuaClient?.stop()),
         Promise.resolve().then(() => cuaHost?.stop()),
+        Promise.resolve().then(() => keepAwake.dispose()),
         Promise.resolve().then(() => runtime.close()),
       ])
       const failure = results.find(result => result.status === 'rejected')
@@ -444,6 +466,19 @@ async function activate(
     }
     return closeRuntime
   }, 'dsh-mac-remote lifecycle')
+
+  ctx.effect(() => registerRemotePluginProxyRoute({
+    webServer,
+    connection,
+    readBundle: async (path, signal) => {
+      const runtime = clientRuntime
+      if (runtime === undefined) throw new Error('Remote client runtime is unavailable.')
+      const status = runtime.status()
+      if (status.mode !== 'remote' || status.connected !== true) throw new Error('No Remote Host is selected.')
+      return runtime.readRemotePluginBundle(path, signal)
+    },
+    logger,
+  }), 'dsh-mac-remote remote plugin proxy')
 
   let suspendStarted = false
   const suspendForUpstream = (): void => {

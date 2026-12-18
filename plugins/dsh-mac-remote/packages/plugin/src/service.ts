@@ -29,6 +29,7 @@ import { ServerCredentialStore } from './server-credentials.js'
 import { HarnessRemoteBridge } from './harness-remote-bridge.js'
 import type { PluginRouteDispatcher } from './plugin-route-bridge.js'
 import { PluginRouteBridge } from './plugin-route-bridge.js'
+import { ClientPluginsBridge, type ClientModulesLike, type PluginApiDispatcher } from './client-plugins-bridge.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'
 import { loadNodeRtcFactory } from './werift-rtc.js'
 import type { AuthenticatedPeerChannel } from './types.js'
@@ -92,6 +93,8 @@ export class HostPluginRuntime {
     /** PTY-backed terminal provider from the Host `subprocess` service, when present. */
     private readonly terminalSpawner?: RemoteTerminalSpawner,
     private readonly pluginRoutes?: (peer?: unknown) => PluginRouteDispatcher | undefined,
+    private readonly clientModules?: () => ClientModulesLike | undefined,
+    private readonly pluginApiDispatcher?: (peer?: unknown) => PluginApiDispatcher | undefined,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
@@ -131,6 +134,9 @@ export class HostPluginRuntime {
       // plugin is activated.
       const dispatcher = this.pluginRoutes?.(peerGateway?.peer)
       const pluginRoute = dispatcher === undefined ? undefined : new PluginRouteBridge(dispatcher, this.logger)
+      const clientPlugins = this.clientModules === undefined
+        ? undefined
+        : new ClientPluginsBridge(this.clientModules, this.pluginApiDispatcher?.(peerGateway?.peer), this.logger)
       return new RpcRouter(
         undefined,
         this.logger,
@@ -149,6 +155,7 @@ export class HostPluginRuntime {
           threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           sessionId => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
         ), undefined, context.transportMode),
+        clientPlugins,
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {
@@ -496,6 +503,7 @@ export class HostPluginRuntime {
     if (this.localGateway?.supportsCarrier && this.terminalEnabled) capabilities.push('harness.terminal.v1')
     if (this.fileViewerHost?.() !== undefined) capabilities.push('fileviewer.read.v1')
     if (this.pluginRoutes?.() !== undefined) capabilities.push('plugin.route.v1')
+    if (this.clientModules?.() !== undefined) capabilities.push('clientplugins.v1')
     if (this.codex.isAvailable()) capabilities.push('codex.appserver.v1', 'codex.appserver.transfer.v1')
     // Protocol support is stable during background warmup; workspaceTypes reports readiness.
     if (this.acp.enabledBackends().length > 0) {

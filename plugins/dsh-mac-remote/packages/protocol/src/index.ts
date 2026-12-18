@@ -165,6 +165,9 @@ export const rpcMethods = [
   'acp.session.cancel',
   'acp.session.set_mode',
   'plugin.route.call',
+  'clientplugins.graph',
+  'clientplugins.bundle',
+  'clientplugins.fetchApi',
 ] as const
 
 export const remoteEvents = [

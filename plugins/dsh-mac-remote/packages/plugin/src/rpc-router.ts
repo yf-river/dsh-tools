@@ -17,6 +17,7 @@ import type { AcpPeerBridge } from './acp/peer-bridge.js'
 import { RpcError, safeErrorCode } from './safe-error.js'
 import type { WorkspaceUploadHost } from './workspace-upload.js'
 import type { PluginRouteBridge } from './plugin-route-bridge.js'
+import type { ClientPluginsBridge } from './client-plugins-bridge.js'
 
 export { RpcError } from './safe-error.js'
 
@@ -55,6 +56,9 @@ const apiMethods = new Set([
   'agent.acp.transfer.read',
   'agent.acp.transfer.close',
   'plugin.route.call',
+  'clientplugins.graph',
+  'clientplugins.bundle',
+  'clientplugins.fetchApi',
   'workspace.upload.open',
   'workspace.upload.chunk',
   'workspace.upload.commit',
@@ -70,6 +74,7 @@ export const HOST_CAPABILITIES = [
   'codex.appserver.transfer.v1',
   'agent.acp.v1',
   'agent.acp.transfer.v1',
+  'clientplugins.v1',
 ] as const
 
 export class RpcRouter {
@@ -87,6 +92,7 @@ export class RpcRouter {
     private readonly workspaceTypes?: () => readonly RemoteWorkspaceTypeDescription[],
     private readonly pluginRoute?: PluginRouteBridge,
     private readonly workspaceUpload?: WorkspaceUploadHost,
+    private readonly clientPlugins?: ClientPluginsBridge,
   ) {}
 
   async closePeerStreams(): Promise<void> {
@@ -215,6 +221,13 @@ export class RpcRouter {
         return this.workspaceUpload.call(method, params)
       }
       case 'plugin.route.call': return this.requirePluginRoute().call(params)
+      case 'clientplugins.graph': {
+        if (this.clientPlugins === undefined) throw new RpcError('FEATURE_NOT_SUPPORTED', 'This Host does not provide client plugins.')
+        emptyParamsSchema.parse(params)
+        return this.clientPlugins.graph()
+      }
+      case 'clientplugins.bundle': return this.requireClientPlugins().bundle(params)
+      case 'clientplugins.fetchApi': return this.requireClientPlugins().fetchApi(params)
       default: throw new RpcError('METHOD_NOT_FOUND', 'The requested method does not exist.')
     }
   }
@@ -238,6 +251,11 @@ export class RpcRouter {
       throw new RpcError('FEATURE_NOT_SUPPORTED', 'Agent ACP is disabled or unavailable on this Host.')
     }
     return this.acp
+  }
+
+  private requireClientPlugins(): ClientPluginsBridge {
+    if (this.clientPlugins === undefined) throw new RpcError('FEATURE_NOT_SUPPORTED', 'This Host does not provide client plugins.')
+    return this.clientPlugins
   }
 
   private requirePluginRoute(): PluginRouteBridge {

@@ -15,6 +15,7 @@ export function remoteHostFeatures(clientVersion?: string): RemoteHostFeatures {
     antigravity: false,
     opencode: false,
     pluginRoute: false,
+    clientPlugins: false,
   }
 }
 
@@ -71,5 +72,6 @@ export async function probeRemoteHostFeatures(
     ...(capabilities.has('agent.acp.antigravity.model-load.v1') ? { acpModelLoadsSession: true } : {}),
     ...(workspaceTypes === undefined ? {} : { workspaceTypes }),
     pluginRoute: capabilities.has('plugin.route.v1'),
+    clientPlugins: capabilities.has('clientplugins.v1'),
   }
 }

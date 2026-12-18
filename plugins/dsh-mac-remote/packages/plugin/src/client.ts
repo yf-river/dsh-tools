@@ -5,6 +5,7 @@ import { unwrapControlResult } from './client/control-result.js'
 import { pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { messageOf } from './client/presentation.js'
 import { createRemotePluginOptions } from './client/settings.js'
+import type { UiPrimitives } from './client/ui.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
 import type {
   ClientReact,
@@ -30,6 +31,8 @@ import {
 import type { StatusFeed } from './status-stream.js'
 import { createStatusFeed } from './status-stream.js'
 import { subscribeRemoteRecovery } from './client-recovery.js'
+import { RemoteClientPlugins } from './client/remote-plugins.js'
+import { installRemotePluginApiFetch } from './client/remote-plugin-fetch.js'
 
 declare global {
   interface Window {
@@ -79,8 +82,9 @@ window.__ModuleLoader__.load({
   factory: require => {
     const module = { exports: {} as Record<string, unknown> }
     const React = require('react') as ClientReact
-    const RemotePluginOptions = createRemotePluginOptions(React)
-    const RemoteWorkspaceAction = createRemoteWorkspaceAction(React)
+    const ui = require('@deepseek-ai/dsh-client-ui-primitives') as UiPrimitives
+    const RemotePluginOptions = createRemotePluginOptions(React, ui)
+    const RemoteWorkspaceAction = createRemoteWorkspaceAction(React, ui)
     const RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React)
     let openHarnessSettings: ((page?: string) => void) | undefined
     function RemoteSettingsLauncher(props: { openSettings?: (page?: string) => void }): unknown {
@@ -124,8 +128,10 @@ window.__ModuleLoader__.load({
       // The factory must not patch browser globals. Own this wrapper under the
       // same activation as the slots so disable/re-enable cannot leave a stale
       // Remote authority in another plugin's fetch chain.
+      let remotePluginsSynced = false
       if (typeof window.fetch === 'function' && typeof document !== 'undefined') {
         ctx.effect(() => installClientPluginRouteFetch(window, document.baseURI, ctx.sessions), 'dsh-mac-remote: plugin route fetch')
+        ctx.effect(() => installRemotePluginApiFetch(window, document.baseURI, () => remotePluginsSynced && statusFeed.getSnapshot()?.mode === 'remote'), 'dsh-mac-remote: remote plugin api fetch')
       }
 
       const t = ctx.locale.bind(localeNamespace)
@@ -177,6 +183,17 @@ window.__ModuleLoader__.load({
         }
       }, 'dsh-mac-remote: hide local browser entry in remote mode')
       ctx.effect(() => subscribeRemoteRecovery(statusFeed, () => ctx.connection.reconnect?.()), 'dsh-mac-remote: carrier recovery')
+      ctx.effect(() => {
+        const sync = new RemoteClientPlugins({
+          readModules: () => ctx.get<{ entries: { sync(graph: unknown): Promise<void> } }>('modules'),
+          readGraph: () => control<{ graph: unknown }>('clientPlugins.graph'),
+          readConfig: () => statusFeed.getSnapshot()?.remotePluginsEnabled !== false,
+          feed: statusFeed,
+          onError: error => console.warn('dsh-mac-remote: remote client plugins failed to load:', error),
+          onState: state => { remotePluginsSynced = state.status === 'remote' },
+        })
+        return sync.start()
+      }, 'dsh-mac-remote: remote client plugins')
       ctx.effect(() => {
         let disposed = false
         let unsubscribeWorkspaces: (() => void) | undefined

@@ -15,6 +15,10 @@ export interface Config {
   deviceName?: string
   terminal?: { enabled?: boolean }
   remoteTools?: { enabled?: boolean }
+  /** Keep this Mac awake (prevent idle sleep) while Remote runs in client role. Default: true. */
+  keepAwake?: boolean
+  /** Load the connected Host's client plugins into the Remote page. Default: true. */
+  remotePlugins?: boolean
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
   lan?: {
@@ -108,6 +112,8 @@ export interface ResolvedConfig {
   }
   terminal: { enabled: boolean }
   remoteTools?: { enabled: boolean }
+  keepAwake: boolean
+  remotePlugins: boolean
   hostControl?: { enabled: boolean }
   loopback: { ports: number[] }
   lan: ResolvedLanConfig
@@ -138,6 +144,8 @@ const entryConfigSchema = s.object({
   deviceName: s.string(),
   terminal: s.object({ enabled: s.boolean() }),
   remoteTools: s.object({ enabled: s.boolean() }),
+  keepAwake: s.boolean(),
+  remotePlugins: s.boolean(),
   hostControl: s.object({ enabled: s.boolean() }),
   loopback: s.object({ ports: s.array(s.number()) }),
   lan: s.object({
@@ -242,6 +250,8 @@ const configSchema = z.object({
   deviceName: z.string().trim().min(1).max(80).optional(),
   terminal: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   remoteTools: z.object({ enabled: z.boolean().optional() }).strict().optional(),
+  keepAwake: z.boolean().optional(),
+  remotePlugins: z.boolean().optional(),
   hostControl: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   loopback: z.object({ ports: z.array(z.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
   lan: lanSchema.optional(),
@@ -289,6 +299,8 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_DESKTOP_REMOTE_TERMINAL_ENABLED === undefined || env.DSH_DESKTOP_REMOTE_TERMINAL_ENABLED === 'true') },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
+    keepAwake: parsed.keepAwake ?? true,
+    remotePlugins: parsed.remotePlugins ?? true,
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     lan: {
       enabled: parsed.lan?.enabled ?? false,

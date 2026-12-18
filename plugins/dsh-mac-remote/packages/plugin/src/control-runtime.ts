@@ -63,12 +63,20 @@ export class PluginControlRuntime {
   private statusNotice?: 'UPSTREAM_CONFLICT'
   private cuaStatusProvider?: () => Record<string, unknown>
   private cuaSyncHandler?: () => void
+  private keepAwakeStatusProvider?: () => Record<string, unknown>
+  private configSyncHandler?: () => void
 
   /** Attach the CUA status snapshot included in `status` and `cua.status`. */
   setCuaStatusProvider(provider: () => Record<string, unknown>): void { this.cuaStatusProvider = provider }
 
   /** Reconcile CUA supervisors after a settings synchronization applied a new config. */
   setCuaSyncHandler(handler: () => void): void { this.cuaSyncHandler = handler }
+
+  /** Attach the keep-awake status snapshot included in `status`. */
+  setKeepAwakeStatusProvider(provider: () => Record<string, unknown>): void { this.keepAwakeStatusProvider = provider }
+
+  /** Reconcile non-CUA supervisors after a settings change applied a new config. */
+  setConfigSyncHandler(handler: () => void): void { this.configSyncHandler = handler }
 
   setExternalSettingsScheduler(schedule: () => void): void { this.scheduleExternalSettings = schedule }
 
@@ -110,6 +118,7 @@ export class PluginControlRuntime {
         this.config = next
         await this.onRemoteToolsChanged?.(next.enabled && (next.remoteTools?.enabled ?? true))
         this.cuaSyncHandler?.()
+        this.configSyncHandler?.()
         this.lanConfigError = undefined
       } catch {
         // The official write is committed. Do not silently undo it or dispatch through
@@ -423,6 +432,7 @@ export class PluginControlRuntime {
       await this.authorizeOwnedRole(current.serverUrl, currentRole, role)
     }
     await this.replaceSettings({ ...current, role })
+    this.configSyncHandler?.()
     return this.settingsView()
   }
 
@@ -432,18 +442,23 @@ export class PluginControlRuntime {
     if (value.remoteToolsEnabled !== undefined && typeof value.remoteToolsEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The Remote Tools switch must be a boolean.')
     if (value.terminalEnabled !== undefined && typeof value.terminalEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The terminal switch must be a boolean.')
     if (value.ports !== undefined && (!Array.isArray(value.ports) || value.ports.some((port) => !Number.isInteger(port)))) throw new ClientModeError('INVALID_MESSAGE', 'Loopback ports must be integers.')
-    if (value.terminalEnabled === undefined && value.remoteToolsEnabled === undefined && value.ports === undefined) throw new ClientModeError('INVALID_MESSAGE', 'A development setting is required.')
+    if (value.keepAwakeEnabled !== undefined && typeof value.keepAwakeEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The keep-awake switch must be a boolean.')
+    if (value.remotePluginsEnabled !== undefined && typeof value.remotePluginsEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The remote plugins switch must be a boolean.')
+    if (value.terminalEnabled === undefined && value.remoteToolsEnabled === undefined && value.ports === undefined && value.keepAwakeEnabled === undefined && value.remotePluginsEnabled === undefined) throw new ClientModeError('INVALID_MESSAGE', 'A development setting is required.')
     const current = editableConfig(this.currentConfig())
     const next = resolveConfig({ ...current,
       terminal: { enabled: value.terminalEnabled === undefined ? (current.terminal?.enabled ?? true) : value.terminalEnabled },
       remoteTools: { enabled: value.remoteToolsEnabled === undefined ? (current.remoteTools?.enabled ?? true) : value.remoteToolsEnabled },
       loopback: { ports: value.ports === undefined ? (current.loopback?.ports ?? []) : value.ports },
+      keepAwake: value.keepAwakeEnabled === undefined ? (current.keepAwake ?? true) : value.keepAwakeEnabled,
+      remotePlugins: value.remotePluginsEnabled === undefined ? (current.remotePlugins ?? true) : value.remotePluginsEnabled,
     })
     await this.replaceSettings(editableConfig(next))
     this.config = { ...next, serverUrl: undefined }
     if (value.remoteToolsEnabled !== undefined) await this.onRemoteToolsChanged?.(value.remoteToolsEnabled)
     if (value.terminalEnabled !== undefined) this.host?.setTerminalEnabled?.(value.terminalEnabled)
     if (value.ports !== undefined) this.host?.setLoopbackPorts?.(value.ports)
+    this.configSyncHandler?.()
     return this.settingsView()
   }
 
@@ -657,6 +672,7 @@ export class PluginControlRuntime {
       throw new ClientModeError('LAN_CONFIG_APPLY_FAILED', 'Pairing was saved but the profile could not be applied; restart DSH to retry.')
     }
     this.cuaSyncHandler?.()
+    this.configSyncHandler?.()
     return { paired: true, hostId: patch.lan.hosts.at(-1)?.id, lanPort: decoded.lanPort, cuaPort: decoded.cuaPort }
   }
 
@@ -684,7 +700,17 @@ export class PluginControlRuntime {
 
   private withCua(view: Record<string, unknown>): Record<string, unknown> {
     const cua = this.cuaStatusProvider?.()
-    return cua === undefined ? view : { ...view, cua }
+    const keepAwake = this.keepAwakeStatusProvider?.()
+    return {
+      ...view,
+      remotePluginsEnabled: this.remotePluginsEnabled(),
+      ...(cua === undefined ? {} : { cua }),
+      ...(keepAwake === undefined ? {} : { keepAwake }),
+    }
+  }
+
+  private remotePluginsEnabled(): boolean {
+    return (this.settings === undefined ? this.config : this.currentConfig()).remotePlugins !== false
   }
 
   private hostOnlyStatus(): Record<string, unknown> {
@@ -718,6 +744,8 @@ function editableConfig(config: ResolvedConfig): Config {
     role: config.role,
     terminal: config.terminal,
     remoteTools: config.remoteTools,
+    keepAwake: config.keepAwake,
+    remotePlugins: config.remotePlugins,
     hostControl: config.hostControl ?? { enabled: true },
     loopback: config.loopback,
     forceRelay: config.forceRelay,

@@ -510,6 +510,8 @@ function config(): ResolvedConfig {
   return {
     lan: resolveConfig({}, {}).lan,
     terminal: { enabled: false },
+    keepAwake: false,
+    remotePlugins: true,
     loopback: { ports: [] },
     enabled: true,
     role: 'host',
@@ -521,6 +523,7 @@ function config(): ResolvedConfig {
     reconnect: { enabled: false, initialDelayMs: 100, maxDelayMs: 1_000, jitter: 0 },
     codex: { enabled: false, binary: 'codex' },
     cursor: { enabled: false, binary: 'agent' },
+    cua: resolveConfig({}, {}).cua,
   }
 }
 

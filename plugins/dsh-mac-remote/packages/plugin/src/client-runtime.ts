@@ -155,6 +155,9 @@ export class ClientModeRuntime {
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
       localCodexAvailable: (...args) => owner.codexStreamBridge.localCodexAvailable(...args),
       pluginRoute: (...args) => owner.pluginRoute(...args),
+      clientPluginsGraph: (...args) => owner.clientPluginsGraph(...args),
+      clientPluginsBundle: (...args) => owner.clientPluginsBundle(...args),
+      clientPluginsFetchApi: (...args) => owner.clientPluginsFetchApi(...args),
       openCodexStream: (...args) => owner.codexStreamBridge.openCodexStream(...args),
       nextCodexFrames: (...args) => owner.codexStreamBridge.nextCodexFrames(...args),
       closeCodexStream: (...args) => owner.codexStreamBridge.closeCodexStream(...args),
@@ -394,6 +397,20 @@ export class ClientModeRuntime {
     }
     if (targetDeviceId === undefined || targetDeviceId.length === 0) {
       throw new ClientModeError('INVALID_MESSAGE', 'A targetDeviceId is required for remote mode.')
+    }
+    // The workspace picker may already have established the carrier through a
+    // read-only list call. Activating that same Host must not handshake again.
+    if (this.connected?.target.deviceId === targetDeviceId) {
+      const current = this.connected
+      this.assertRemoteCompatible(current)
+      await this.closePreview()
+      await this.closeCodexVirtual()
+      this.assertRemoteCurrent(current, signal)
+      await this.closeCursorVirtual()
+      this.assertRemoteCurrent(current, signal)
+      this.selectRemoteTarget(current)
+      this.logger.info('Harness target switched', { mode: 'remote', targetDeviceId: shortId(current.target.deviceId) })
+      return this.status()
     }
     signal = this.beginSelection(signal)
     const lifetime = this.remoteLifetime.signal
@@ -793,6 +810,36 @@ export class ClientModeRuntime {
       throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The selected Remote Host does not support remote file viewing.')
     }
     return remote.client.rpc('fileviewer.call', { endpoint, payload }, signal)
+  }
+
+  private requireConnectedRemote(feature: 'clientPlugins'): ConnectedRemote {
+    const remote = this.connected
+    if (remote === undefined || this.status().mode !== 'remote') {
+      throw new ClientModeError('REMOTE_NOT_CONNECTED', 'No Remote Host is selected.', true)
+    }
+    if (remote.features[feature] !== true) {
+      throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The connected Host does not support remote client plugins.')
+    }
+    return remote
+  }
+
+  private async clientPluginsGraph(signal?: AbortSignal): Promise<unknown> {
+    const remote = this.requireConnectedRemote('clientPlugins')
+    return remote.client.rpc('clientplugins.graph', {}, signal)
+  }
+
+  async readRemotePluginBundle(path: string, signal?: AbortSignal): Promise<unknown> {
+    return this.clientPluginsBundle(path, signal)
+  }
+
+  private async clientPluginsBundle(path: string, signal?: AbortSignal): Promise<unknown> {
+    const remote = this.requireConnectedRemote('clientPlugins')
+    return remote.client.rpc('clientplugins.bundle', { path }, signal)
+  }
+
+  private async clientPluginsFetchApi(request: { method: string; path: string; contentType?: string; body?: string }, signal?: AbortSignal): Promise<unknown> {
+    const remote = this.requireConnectedRemote('clientPlugins')
+    return remote.client.rpc('clientplugins.fetchApi', request, signal)
   }
 
   private async pluginRoute(route: string, body: unknown, signal: AbortSignal): Promise<PluginRouteCallResult> {

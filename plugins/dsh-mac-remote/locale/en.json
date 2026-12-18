@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DSH Desktop Remote",
+    "title": "DSH Mac Remote",
     "description": "Open another computer's native Harness UI and working environment from Remote DSH in the sidebar. Install on both computers, enable the Host's local LAN listener, then import its connection URL and select a workspace to continue sessions, use tools and handle approvals. Listening is off by default. Initial token exchange is plain HTTP; subsequent business traffic uses Noise IK encryption. Use only trusted networks. Terminals run as the Host OS user; previews require explicit port authorization. The same window can also open CodeX and ACP agent workspaces installed on the Host (Cursor, Claude, Antigravity, Pi, OpenCode), including their sessions, approvals and supported files/terminals."
   }
 }

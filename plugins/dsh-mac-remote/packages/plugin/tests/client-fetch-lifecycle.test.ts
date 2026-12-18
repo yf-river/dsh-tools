@@ -38,8 +38,13 @@ it('keeps module registration and factory materialization free of fetch authorit
   expect(target.fetch).toBe(original)
   expect(definition).toBeDefined()
   const React = await import('react')
+  const primitives = {
+    Button: () => null, Input: () => null, Switch: () => null, SegmentedControl: () => null,
+    Menu: () => null, Tag: () => null, StateDot: () => null, Checkbox: () => null,
+  }
   const exports = definition!.factory(id => {
     if (id === 'react') return React
+    if (id === '@deepseek-ai/dsh-client-ui-primitives') return primitives
     throw new Error(`Unexpected module request: ${id}`)
   }) as { apply: unknown }
   expect(typeof exports.apply).toBe('function')

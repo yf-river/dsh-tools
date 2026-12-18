@@ -52,6 +52,8 @@ export interface CuaStatus {
 export interface RemoteStatus {
   mode: 'local' | 'remote'
   cua?: CuaStatus
+  keepAwake?: { enabled: boolean; supported: boolean; running: boolean; pid?: number; lastError?: string }
+  remotePluginsEnabled?: boolean
   backend?: 'harness' | 'codex' | 'cursor' | 'antigravity' | 'pi' | 'opencode' | 'claude'
   target?: { deviceId: string; name: string }
   workspaceSelection?: RemoteWorkspaceSelection
@@ -79,6 +81,7 @@ export interface RemoteStatus {
     fileViewer: boolean
     terminal?: boolean
     pluginRoute?: boolean
+    clientPlugins?: boolean
     codex?: boolean
     cursor?: boolean
     antigravity?: boolean
@@ -229,6 +232,8 @@ interface PluginSettings {
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
   remoteTools?: { enabled?: boolean }
+  keepAwake?: boolean
+  remotePlugins?: boolean
   forceRelay?: boolean
   logLevel?: 'debug' | 'info' | 'warn' | 'error'
   reconnect?: boolean | {

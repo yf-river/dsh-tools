@@ -171,4 +171,15 @@ describe('LAN runtime authenticated selection and recovery', () => {
     expect(reloaded.trustedPeer(s.host.deviceId)?.publicKey).toBe(originalKey)
     await expect(s.gateway.invoke(query)).resolves.toBe('local')
   })
+
+  it('activates a Host whose carrier was already opened by the workspace picker without a second handshake', async () => {
+    const s = await setup()
+    await expect(s.runtime.listRemoteDirectory(s.configuredId)).resolves.toEqual('remote')
+    expect(s.accepted).toHaveLength(1)
+    await expect(s.runtime.setMode('remote', s.configuredId)).resolves.toMatchObject({
+      mode: 'remote', connected: true, connectedTargetDeviceId: s.configuredId,
+    })
+    expect(s.accepted).toHaveLength(1)
+    await expect(s.gateway.invoke(query)).resolves.toBe('remote')
+  })
 })

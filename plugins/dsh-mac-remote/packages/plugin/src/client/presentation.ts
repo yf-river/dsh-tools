@@ -165,19 +165,6 @@ export function connectionErrorMessage(code: string, t: Translate): string {
   return t('connectionUnexpected')
 }
 
-export function connectionStatusLabel(status: RemoteStatus['host'] | undefined, t: Translate): string {
-  if (status === undefined) return t('checkingConnection')
-  if (status.online) return t('online')
-  if (!status.reconnecting) return t('offline')
-  return t(status.lastActiveAt === undefined && status.error === undefined ? 'connecting' : 'reconnecting')
-}
-
-export function connectionStatusClass(status: RemoteStatus['host'] | undefined): string {
-  if (status?.online) return ' isOnline'
-  if (status?.reconnecting) return ' isReconnecting'
-  return status === undefined ? '' : ' isOffline'
-}
-
 export function messageOf(reason: unknown): string { return reason instanceof Error ? reason.message : String(reason) }
 
 export function formatPlatform(value: string): string {

@@ -5,6 +5,7 @@ import { pendingWorkspaceSelectionKey } from './navigation.js'
 import { connectedClientModeLabel, connectedProgress, connectionErrorMessage, formatPlatform, messageOf } from './presentation.js'
 import { createRemoteProgressView, runConnectHostProgress } from './progress.js'
 import { createLanSettingsPanel } from './settings.js'
+import type { UiPrimitives } from './ui.js'
 import type {
   ClientReact,
   CodexWorkspaceView,
@@ -16,9 +17,10 @@ import type {
   RemoteWorkspaceView,
 } from './types.js'
 
-export function createRemoteWorkspaceAction(React: ClientReact) {
+export function createRemoteWorkspaceAction(React: ClientReact, ui: UiPrimitives) {
+  const { Button } = ui
   const RemoteProgressView = createRemoteProgressView(React)
-  const LanSettingsPanel = createLanSettingsPanel(React)
+  const LanSettingsPanel = createLanSettingsPanel(React, ui)
   function RemoteWorkspaceAction(props: {
     wide: boolean
     control: <T>(endpoint: string, payload?: unknown) => Promise<T>
@@ -265,6 +267,11 @@ export function createRemoteWorkspaceAction(React: ClientReact) {
         setPath('')
         setAddingWorkspace(false)
         setDirectory(undefined)
+        // Enter remote mode immediately. DSH itself restores the last session
+        // and recent workspace from the Host, giving the same UI as the Web
+        // instead of stopping at a workspace picker after every connect.
+        await props.control<RemoteStatus>('mode.set', { mode: 'remote', targetDeviceId: host.deviceId })
+        window.location.reload()
       } catch (reason) {
         setError(connectionErrorMessageFor(reason, t))
         throw reason
@@ -693,31 +700,31 @@ export function createRemoteWorkspaceAction(React: ClientReact) {
         React.createElement('header', { className: 'dshDesktopRemotePageHeader' },
           React.createElement('div', { className: 'dshDesktopRemotePageIntro' },
             React.createElement('div', { className: 'dshDesktopRemotePageTitleRow' },
-              React.createElement('strong', null, selectedHost?.name ?? t('remoteTitle')),
-              selectedHost === undefined ? React.createElement('a', {
-                className: 'dshDesktopRemoteStarLink',
-                href: 'https://github.com/cjb1234567/dsh-desktop-remote',
-                target: '_blank',
-                rel: 'noreferrer',
-              }, t('starProject')) : null),
+              React.createElement('strong', null, selectedHost?.name ?? t('remoteTitle'))),
             React.createElement('p', null, selectedHostDetails ?? t('remoteDescription'))),
           React.createElement('div', { className: 'dshDesktopRemotePageActions' },
-            selectedHost === undefined ? null : React.createElement('button', {
-              type: 'button',
+            selectedHost === undefined ? null : React.createElement(Button, {
+              variant: 'ghost', size: 'sm',
               className: 'dshDesktopRemotePageBack',
               disabled: busy || panelBusy,
               title: t('backToHosts'),
               onClick: chooseAnotherHost,
             }, t('backToHosts')),
-            React.createElement('button', {
-              type: 'button',
-              className: 'dshDesktopRemotePageRefresh',
+            React.createElement(Button, {
+              variant: 'ghost', size: 'sm',
+              className: 'dshDesktopRemotePageRefresh dshDesktopRemoteHeaderIconButton',
               disabled: busy || panelBusy,
               title: t('refreshRemote'),
               'aria-label': t('refreshRemote'),
+              icon: React.createElement('svg', { viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6' })),
               onClick: () => { setPanelRefreshKey(value => value + 1); void refreshRemote() },
-            }, t('refreshRemoteShort')),
-            React.createElement('button', { type: 'button', className: 'dshDesktopRemotePageClose', disabled: busy || panelBusy, onClick: () => setOpen(false), 'aria-label': t('close') }, '×'))),
+            }),
+            React.createElement(Button, {
+              variant: 'ghost', size: 'sm',
+              className: 'dshDesktopRemotePageClose dshDesktopRemoteHeaderIconButton',
+              disabled: busy || panelBusy, onClick: () => setOpen(false), 'aria-label': t('close'), title: t('close'),
+              icon: React.createElement('svg', { viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'm6 6 12 12M18 6 6 18' })),
+            }))),
         React.createElement('main', { className: 'dshDesktopRemotePageBody' },
           status?.mode === 'remote' ? React.createElement('button', {
             type: 'button',
@@ -783,12 +790,14 @@ export function createRemoteWorkspaceAction(React: ClientReact) {
                             directory.crumbs.map(crumb => React.createElement('button', {
                               type: 'button', key: crumb.path, disabled: busy || crumb.path === directory.path,
                               onClick: () => void browseDirectory(crumb.path),
-                            }, crumb.path === directory.home ? '⌂' : crumb.name))),
+                            }, crumb.path === directory.home
+                              ? React.createElement('svg', { viewBox: '0 0 24 24', width: 15, height: 15, fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'm3 11 9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5' }))
+                              : crumb.name))),
                           React.createElement('div', { className: 'dshDesktopRemoteFolderList' }, directory.entries.filter(entry => !entry.hidden).length === 0
                             ? React.createElement('p', null, t('emptyDirectory'))
                             : directory.entries.filter(entry => !entry.hidden).map(entry => React.createElement('button', {
                               type: 'button', key: entry.path, disabled: busy || panelBusy, onClick: () => void browseDirectory(entry.path),
-                            }, React.createElement('span', { 'aria-hidden': true }, '▱'), React.createElement('span', null, entry.name)))),
+                            }, React.createElement('svg', { className: 'dshDesktopRemoteFolderIcon', viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z' })), React.createElement('span', null, entry.name)))),
                           directory.truncated ? React.createElement('small', null, t('directoryTruncated')) : null))
                     : React.createElement('div', { className: 'dshDesktopRemoteWorkspaceLists' },
                       React.createElement(React.Fragment, null,
@@ -809,7 +818,7 @@ export function createRemoteWorkspaceAction(React: ClientReact) {
                             'aria-controls': workspaceListId,
                             'aria-label': t('showAllWorkspaces'),
                             onClick: () => setShowAllWorkspaces(true),
-                          }, React.createElement('span', { 'aria-hidden': true }, '…')))),
+                          }, React.createElement('svg', { className: 'dshDesktopRemoteWorkspaceMoreChevron', viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'm4 6 4 4 4-4' }))))),
                       !codexAvailable ? null : React.createElement('section', { className: 'dshDesktopRemoteCodexWorkspaceGroup' },
                         React.createElement('div', {
                           id: codexWorkspaceHeadingId,
@@ -859,7 +868,7 @@ export function createRemoteWorkspaceAction(React: ClientReact) {
                           'aria-controls': codexWorkspaceListId,
                           'aria-label': t('showAllCodexWorkspaces'),
                           onClick: () => setShowAllCodexWorkspaces(true),
-                        }, React.createElement('span', { 'aria-hidden': true }, '…'))),
+                        }, React.createElement('svg', { className: 'dshDesktopRemoteWorkspaceMoreChevron', viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'm4 6 4 4 4-4' })))),
                       !cursorAvailable ? null : React.createElement('section', { className: 'dshDesktopRemoteCodexWorkspaceGroup' },
                         React.createElement('div', {
                           id: cursorWorkspaceHeadingId,
@@ -913,7 +922,7 @@ export function createRemoteWorkspaceAction(React: ClientReact) {
                           'aria-controls': cursorWorkspaceListId,
                           'aria-label': t('showAllCursorWorkspaces'),
                           onClick: () => setShowAllCursorWorkspaces(true),
-                        }, React.createElement('span', { 'aria-hidden': true }, '…'))),
+                        }, React.createElement('svg', { className: 'dshDesktopRemoteWorkspaceMoreChevron', viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'm4 6 4 4 4-4' })))),
                       !antigravityAvailable ? null : React.createElement('section', { className: 'dshDesktopRemoteCodexWorkspaceGroup' },
                         React.createElement('div', {
                           id: antigravityWorkspaceHeadingId,
@@ -967,7 +976,7 @@ export function createRemoteWorkspaceAction(React: ClientReact) {
                           'aria-controls': antigravityWorkspaceListId,
                           'aria-label': t('showAllAntigravityWorkspaces'),
                           onClick: () => setShowAllAntigravityWorkspaces(true),
-                        }, React.createElement('span', { 'aria-hidden': true }, '…'))),
+                        }, React.createElement('svg', { className: 'dshDesktopRemoteWorkspaceMoreChevron', viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'm4 6 4 4 4-4' })))),
                       !piAvailable ? null : React.createElement('section', { className: 'dshDesktopRemoteCodexWorkspaceGroup' },
                         React.createElement('div', {
                           id: piWorkspaceHeadingId,
@@ -1019,7 +1028,7 @@ export function createRemoteWorkspaceAction(React: ClientReact) {
                           'aria-controls': piWorkspaceListId,
                           'aria-label': t('showAllPiWorkspaces'),
                           onClick: () => setShowAllPiWorkspaces(true),
-                        }, React.createElement('span', { 'aria-hidden': true }, '…'))),
+                        }, React.createElement('svg', { className: 'dshDesktopRemoteWorkspaceMoreChevron', viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'm4 6 4 4 4-4' })))),
                       !opencodeAvailable ? null : React.createElement('section', { className: 'dshDesktopRemoteCodexWorkspaceGroup' },
                         React.createElement('div', {
                           id: opencodeWorkspaceHeadingId,
@@ -1073,7 +1082,7 @@ export function createRemoteWorkspaceAction(React: ClientReact) {
                           'aria-controls': opencodeWorkspaceListId,
                           'aria-label': t('showAllOpencodeWorkspaces'),
                           onClick: () => setShowAllOpencodeWorkspaces(true),
-                        }, React.createElement('span', { 'aria-hidden': true }, '…'))),
+                        }, React.createElement('svg', { className: 'dshDesktopRemoteWorkspaceMoreChevron', viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'm4 6 4 4 4-4' })))),
                       !claudeAvailable ? null : React.createElement('section', { className: 'dshDesktopRemoteCodexWorkspaceGroup' },
                         React.createElement('div', {
                           id: claudeWorkspaceHeadingId,
@@ -1127,7 +1136,7 @@ export function createRemoteWorkspaceAction(React: ClientReact) {
                           'aria-controls': claudeWorkspaceListId,
                           'aria-label': t('showAllClaudeWorkspaces'),
                           onClick: () => setShowAllClaudeWorkspaces(true),
-                        }, React.createElement('span', { 'aria-hidden': true }, '…')))),
+                        }, React.createElement('svg', { className: 'dshDesktopRemoteWorkspaceMoreChevron', viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, React.createElement('path', { d: 'm4 6 4 4 4-4' }))))),
                   React.createElement('footer', { className: 'dshDesktopRemoteOpenBar' },
                     React.createElement('div', null, React.createElement('span', null, t('currentDirectory')), React.createElement('strong', null, path || '—')),
                     React.createElement('button', {

@@ -22711,7 +22711,7 @@ var require_x509_cjs = __commonJS({
       }
       toJSON() {
         var _a4;
-        const json2 = [];
+        const json3 = [];
         for (const rdn of this.asn) {
           const jsonItem = {};
           for (const attr of rdn) {
@@ -22719,9 +22719,9 @@ var require_x509_cjs = __commonJS({
             (_a4 = jsonItem[type]) !== null && _a4 !== void 0 ? _a4 : jsonItem[type] = [];
             jsonItem[type].push(attr.value.anyValue ? `#${pvtsutils.Convert.ToHex(attr.value.anyValue)}` : attr.value.toString());
           }
-          json2.push(jsonItem);
+          json3.push(jsonItem);
         }
-        return json2;
+        return json3;
       }
       fromString(data2) {
         const asn = new asn1X509.Name();
@@ -55823,27 +55823,27 @@ var require_stringifyString = __commonJS({
       return true;
     }
     function doubleQuotedString(value, ctx) {
-      const json2 = JSON.stringify(value);
+      const json3 = JSON.stringify(value);
       if (ctx.options.doubleQuotedAsJSON)
-        return json2;
+        return json3;
       const { implicitKey } = ctx;
       const minMultiLineLength = ctx.options.doubleQuotedMinMultiLineLength;
       const indent = ctx.indent || (containsDocumentMarker(value) ? "  " : "");
       let str = "";
       let start = 0;
-      for (let i = 0, ch = json2[i]; ch; ch = json2[++i]) {
-        if (ch === " " && json2[i + 1] === "\\" && json2[i + 2] === "n") {
-          str += json2.slice(start, i) + "\\ ";
+      for (let i = 0, ch = json3[i]; ch; ch = json3[++i]) {
+        if (ch === " " && json3[i + 1] === "\\" && json3[i + 2] === "n") {
+          str += json3.slice(start, i) + "\\ ";
           i += 1;
           start = i;
           ch = "\\";
         }
         if (ch === "\\")
-          switch (json2[i + 1]) {
+          switch (json3[i + 1]) {
             case "u":
               {
-                str += json2.slice(start, i);
-                const code = json2.substr(i + 2, 4);
+                str += json3.slice(start, i);
+                const code = json3.substr(i + 2, 4);
                 switch (code) {
                   case "0000":
                     str += "\\0";
@@ -55873,23 +55873,23 @@ var require_stringifyString = __commonJS({
                     if (code.substr(0, 2) === "00")
                       str += "\\x" + code.substr(2);
                     else
-                      str += json2.substr(i, 6);
+                      str += json3.substr(i, 6);
                 }
                 i += 5;
                 start = i + 1;
               }
               break;
             case "n":
-              if (implicitKey || json2[i + 2] === '"' || json2.length < minMultiLineLength) {
+              if (implicitKey || json3[i + 2] === '"' || json3.length < minMultiLineLength) {
                 i += 1;
               } else {
-                str += json2.slice(start, i) + "\n\n";
-                while (json2[i + 2] === "\\" && json2[i + 3] === "n" && json2[i + 4] !== '"') {
+                str += json3.slice(start, i) + "\n\n";
+                while (json3[i + 2] === "\\" && json3[i + 3] === "n" && json3[i + 4] !== '"') {
                   str += "\n";
                   i += 2;
                 }
                 str += indent;
-                if (json2[i + 2] === " ")
+                if (json3[i + 2] === " ")
                   str += "\\";
                 i += 1;
                 start = i + 1;
@@ -55899,7 +55899,7 @@ var require_stringifyString = __commonJS({
               i += 1;
           }
       }
-      str = start ? str + json2.slice(start) : json2;
+      str = start ? str + json3.slice(start) : json3;
       return implicitKey ? str : foldFlowLines.foldFlowLines(str, indent, foldFlowLines.FOLD_QUOTED, getFoldOptions(ctx, false));
     }
     function singleQuotedString(value, ctx) {
@@ -58321,11 +58321,11 @@ var require_Document = __commonJS({
           throw new Error(`With a null YAML version, the { schema: Schema } option is required`);
       }
       // json & jsonArg are only used from toJSON()
-      toJS({ json: json2, jsonArg, mapAsMap, maxAliasCount, onAnchor, reviver } = {}) {
+      toJS({ json: json3, jsonArg, mapAsMap, maxAliasCount, onAnchor, reviver } = {}) {
         const ctx = {
           anchors: /* @__PURE__ */ new Map(),
           doc: this,
-          keep: !json2,
+          keep: !json3,
           mapAsMap: mapAsMap === true,
           mapKeyWarned: false,
           maxAliasCount: typeof maxAliasCount === "number" ? maxAliasCount : 100
@@ -77675,13 +77675,13 @@ function initializeContext(params) {
     external: params?.external ?? void 0
   };
 }
-function handleUnrepresentable(schema, ctx, json2, params, message) {
+function handleUnrepresentable(schema, ctx, json3, params, message) {
   const result = typeof ctx.unrepresentable === "function" ? ctx.unrepresentable({ zodSchema: schema, path: params.path, message }) : ctx.unrepresentable;
   if (result === "any")
     return false;
   if (result === void 0 || result === "throw")
     throw new Error(message);
-  Object.assign(json2, result);
+  Object.assign(json3, result);
   return true;
 }
 function processSchema(schema, ctx, _params = { path: [], schemaPath: [] }) {
@@ -77917,12 +77917,12 @@ function foldObjects(members2) {
   }
   return folded;
 }
-function foldIntersection(json2) {
-  const allOf = json2.allOf;
+function foldIntersection(json3) {
+  const allOf = json3.allOf;
   if (!Array.isArray(allOf) || allOf.length < 2)
     return;
   for (const key of FOLDABLE_KEYS)
-    if (key in json2)
+    if (key in json3)
       return;
   const unions = allOf.filter((m) => UNION_KEYS.some((k) => Array.isArray(m[k])));
   let folded = null;
@@ -77941,8 +77941,8 @@ function foldIntersection(json2) {
   }
   if (!folded)
     return;
-  delete json2.allOf;
-  assignProps(json2, folded);
+  delete json3.allOf;
+  assignProps(json3, folded);
 }
 function finalize(ctx, schema) {
   const root = ctx.seen.get(schema);
@@ -78024,20 +78024,20 @@ function finalize(ctx, schema) {
     if (ctx.intersections.length) {
       const carriers = /* @__PURE__ */ new Map();
       for (const seen of ctx.seen.values()) {
-        for (const json2 of [seen.schema, seen.def]) {
-          const allOf = json2?.allOf;
+        for (const json3 of [seen.schema, seen.def]) {
+          const allOf = json3?.allOf;
           if (!Array.isArray(allOf))
             continue;
           const existing = carriers.get(allOf);
           if (existing)
-            existing.push(json2);
+            existing.push(json3);
           else
-            carriers.set(allOf, [json2]);
+            carriers.set(allOf, [json3]);
         }
       }
       for (const allOf of ctx.intersections) {
-        for (const json2 of carriers.get(allOf) ?? [])
-          foldIntersection(json2);
+        for (const json3 of carriers.get(allOf) ?? [])
+          foldIntersection(json3);
       }
     }
   }
@@ -78272,29 +78272,29 @@ var exactPatterns = /* @__PURE__ */ new Map([
 ]);
 var exactPattern = (p) => exactPatterns.get(p) ?? p;
 var stringProcessor = (schema, ctx, _json, _params) => {
-  const json2 = _json;
-  json2.type = "string";
+  const json3 = _json;
+  json3.type = "string";
   const { minimum, maximum, format, patterns, contentEncoding, laxFormat } = aggregateChecks(schema);
   if (typeof minimum === "number")
-    json2.minLength = minimum;
+    json3.minLength = minimum;
   if (typeof maximum === "number")
-    json2.maxLength = maximum;
+    json3.maxLength = maximum;
   if (format) {
-    json2.format = formatMap[format] ?? format;
-    if (json2.format === "")
-      delete json2.format;
+    json3.format = formatMap[format] ?? format;
+    if (json3.format === "")
+      delete json3.format;
     if (format === "time" || laxFormat) {
-      delete json2.format;
+      delete json3.format;
     }
   }
   if (contentEncoding)
-    json2.contentEncoding = contentEncoding;
+    json3.contentEncoding = contentEncoding;
   if (patterns && patterns.size > 0) {
     const patternList = [...patterns].map(exactPattern);
     if (patternList.length === 1)
-      json2.pattern = patternList[0].source;
+      json3.pattern = patternList[0].source;
     else if (patternList.length > 1) {
-      json2.allOf = [
+      json3.allOf = [
         ...patternList.map((regex) => ({
           ...ctx.target === "draft-07" || ctx.target === "draft-04" || ctx.target === "openapi-3.0" ? { type: "string" } : {},
           pattern: regex.source
@@ -78304,31 +78304,31 @@ var stringProcessor = (schema, ctx, _json, _params) => {
   }
 };
 var numberProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const { minimum, maximum, multipleOf, exclusiveMaximum, exclusiveMinimum, isInt } = aggregateChecks(schema);
-  json2.type = isInt ? "integer" : "number";
+  json3.type = isInt ? "integer" : "number";
   const exMin = typeof exclusiveMinimum === "number" && exclusiveMinimum >= (minimum ?? Number.NEGATIVE_INFINITY);
   const exMax = typeof exclusiveMaximum === "number" && exclusiveMaximum <= (maximum ?? Number.POSITIVE_INFINITY);
   const legacy = ctx.target === "draft-04" || ctx.target === "openapi-3.0";
   if (exMin) {
     if (legacy) {
-      json2.minimum = exclusiveMinimum;
-      json2.exclusiveMinimum = true;
+      json3.minimum = exclusiveMinimum;
+      json3.exclusiveMinimum = true;
     } else {
-      json2.exclusiveMinimum = exclusiveMinimum;
+      json3.exclusiveMinimum = exclusiveMinimum;
     }
   } else if (typeof minimum === "number") {
-    json2.minimum = minimum;
+    json3.minimum = minimum;
   }
   if (exMax) {
     if (legacy) {
-      json2.maximum = exclusiveMaximum;
-      json2.exclusiveMaximum = true;
+      json3.maximum = exclusiveMaximum;
+      json3.exclusiveMaximum = true;
     } else {
-      json2.exclusiveMaximum = exclusiveMaximum;
+      json3.exclusiveMaximum = exclusiveMaximum;
     }
   } else if (typeof maximum === "number") {
-    json2.maximum = maximum;
+    json3.maximum = maximum;
   }
   if (multipleOf) {
     const divisors = /* @__PURE__ */ new Set();
@@ -78336,75 +78336,75 @@ var numberProcessor = (schema, ctx, _json, params) => {
       if (Number.isFinite(divisor) && divisor !== 0)
         divisors.add(Math.abs(divisor));
       else
-        handleUnrepresentable(schema, ctx, json2, params, `A multipleOf divisor of ${divisor} cannot be represented in JSON Schema`);
+        handleUnrepresentable(schema, ctx, json3, params, `A multipleOf divisor of ${divisor} cannot be represented in JSON Schema`);
     }
     const [first2, ...rest] = divisors;
     if (first2 !== void 0)
-      json2.multipleOf = first2;
+      json3.multipleOf = first2;
     if (rest.length)
-      json2.allOf = [...json2.allOf ?? [], ...rest.map((m) => ({ multipleOf: m }))];
+      json3.allOf = [...json3.allOf ?? [], ...rest.map((m) => ({ multipleOf: m }))];
   }
 };
-var booleanProcessor = (_schema, _ctx, json2, _params) => {
-  json2.type = "boolean";
+var booleanProcessor = (_schema, _ctx, json3, _params) => {
+  json3.type = "boolean";
 };
-var bigintProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "BigInt cannot be represented in JSON Schema");
+var bigintProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "BigInt cannot be represented in JSON Schema");
 };
-var symbolProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Symbols cannot be represented in JSON Schema");
+var symbolProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Symbols cannot be represented in JSON Schema");
 };
-var nullProcessor = (_schema, ctx, json2, _params) => {
+var nullProcessor = (_schema, ctx, json3, _params) => {
   if (ctx.target === "openapi-3.0") {
-    json2.type = "string";
-    json2.nullable = true;
-    json2.enum = [null];
+    json3.type = "string";
+    json3.nullable = true;
+    json3.enum = [null];
   } else {
-    json2.type = "null";
+    json3.type = "null";
   }
 };
-var undefinedProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Undefined cannot be represented in JSON Schema");
+var undefinedProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Undefined cannot be represented in JSON Schema");
 };
-var voidProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Void cannot be represented in JSON Schema");
+var voidProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Void cannot be represented in JSON Schema");
 };
-var neverProcessor = (_schema, _ctx, json2, _params) => {
-  json2.not = {};
+var neverProcessor = (_schema, _ctx, json3, _params) => {
+  json3.not = {};
 };
 var anyProcessor = (_schema, _ctx, _json, _params) => {
 };
 var unknownProcessor = (_schema, _ctx, _json, _params) => {
 };
-var dateProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Date cannot be represented in JSON Schema");
+var dateProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Date cannot be represented in JSON Schema");
 };
-var enumProcessor = (schema, _ctx, json2, _params) => {
+var enumProcessor = (schema, _ctx, json3, _params) => {
   const def = schema._zod.def;
   const values = getEnumValues(def.entries);
   if (values.length === 0) {
-    json2.not = {};
+    json3.not = {};
     return;
   }
   if (values.every((v) => typeof v === "number"))
-    json2.type = "number";
+    json3.type = "number";
   if (values.every((v) => typeof v === "string"))
-    json2.type = "string";
-  json2.enum = values;
+    json3.type = "string";
+  json3.enum = values;
 };
-var literalProcessor = (schema, ctx, json2, params) => {
+var literalProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   if (def.values.length === 0) {
-    json2.not = {};
+    json3.not = {};
     return;
   }
   const vals = [];
   for (const val of def.values) {
     if (val === void 0) {
-      if (handleUnrepresentable(schema, ctx, json2, params, "Literal `undefined` cannot be represented in JSON Schema"))
+      if (handleUnrepresentable(schema, ctx, json3, params, "Literal `undefined` cannot be represented in JSON Schema"))
         return;
     } else if (typeof val === "bigint") {
-      if (handleUnrepresentable(schema, ctx, json2, params, "BigInt literals cannot be represented in JSON Schema"))
+      if (handleUnrepresentable(schema, ctx, json3, params, "BigInt literals cannot be represented in JSON Schema"))
         return;
       vals.push(Number(val));
     } else {
@@ -78414,37 +78414,37 @@ var literalProcessor = (schema, ctx, json2, params) => {
   if (vals.length === 0) {
   } else if (vals.length === 1) {
     const val = vals[0];
-    json2.type = val === null ? "null" : typeof val;
+    json3.type = val === null ? "null" : typeof val;
     if (ctx.target === "draft-04" || ctx.target === "openapi-3.0") {
-      json2.enum = [val];
+      json3.enum = [val];
     } else {
-      json2.const = val;
+      json3.const = val;
     }
   } else {
     if (vals.every((v) => typeof v === "number"))
-      json2.type = "number";
+      json3.type = "number";
     if (vals.every((v) => typeof v === "string"))
-      json2.type = "string";
+      json3.type = "string";
     if (vals.every((v) => typeof v === "boolean"))
-      json2.type = "boolean";
+      json3.type = "boolean";
     if (vals.every((v) => v === null))
-      json2.type = "null";
-    json2.enum = vals;
+      json3.type = "null";
+    json3.enum = vals;
   }
 };
-var nanProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "NaN cannot be represented in JSON Schema");
+var nanProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "NaN cannot be represented in JSON Schema");
 };
-var templateLiteralProcessor = (schema, _ctx, json2, _params) => {
-  const _json = json2;
+var templateLiteralProcessor = (schema, _ctx, json3, _params) => {
+  const _json = json3;
   const pattern = schema._zod.pattern;
   if (!pattern)
     throw new Error("Pattern not found in template literal");
   _json.type = "string";
   _json.pattern = pattern.source;
 };
-var fileProcessor = (schema, _ctx, json2, _params) => {
-  const _json = json2;
+var fileProcessor = (schema, _ctx, json3, _params) => {
+  const _json = json3;
   _json.type = "string";
   _json.format = "binary";
   _json.contentEncoding = "binary";
@@ -78462,34 +78462,34 @@ var fileProcessor = (schema, _ctx, json2, _params) => {
   else
     _json.anyOf = mime.map((m) => ({ contentMediaType: m }));
 };
-var successProcessor = (_schema, _ctx, json2, _params) => {
-  json2.type = "boolean";
+var successProcessor = (_schema, _ctx, json3, _params) => {
+  json3.type = "boolean";
 };
-var customProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Custom types cannot be represented in JSON Schema");
+var customProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Custom types cannot be represented in JSON Schema");
 };
-var functionProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Function types cannot be represented in JSON Schema");
+var functionProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Function types cannot be represented in JSON Schema");
 };
-var transformProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Transforms cannot be represented in JSON Schema");
+var transformProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Transforms cannot be represented in JSON Schema");
 };
-var mapProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Map cannot be represented in JSON Schema");
+var mapProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Map cannot be represented in JSON Schema");
 };
-var setProcessor = (schema, ctx, json2, params) => {
-  handleUnrepresentable(schema, ctx, json2, params, "Set cannot be represented in JSON Schema");
+var setProcessor = (schema, ctx, json3, params) => {
+  handleUnrepresentable(schema, ctx, json3, params, "Set cannot be represented in JSON Schema");
 };
 var arrayProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
   const { minimum, maximum } = aggregateChecks(schema);
   if (typeof minimum === "number")
-    json2.minItems = minimum;
+    json3.minItems = minimum;
   if (typeof maximum === "number")
-    json2.maxItems = maximum;
-  json2.type = "array";
-  json2.items = processSchema(def.element, ctx, {
+    json3.maxItems = maximum;
+  json3.type = "array";
+  json3.items = processSchema(def.element, ctx, {
     ...params,
     path: [...params.path, "items"]
   });
@@ -78505,17 +78505,17 @@ function inputOptin(schema) {
   return schema._zod.optin;
 }
 var objectProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
   const shape = def.shape;
   const symbolKeys = Object.getOwnPropertySymbols(shape);
-  if (symbolKeys.length && handleUnrepresentable(schema, ctx, json2, params, "Symbol keys cannot be represented in JSON Schema")) {
+  if (symbolKeys.length && handleUnrepresentable(schema, ctx, json3, params, "Symbol keys cannot be represented in JSON Schema")) {
     return;
   }
-  json2.type = "object";
-  json2.properties = {};
+  json3.type = "object";
+  json3.properties = {};
   for (const key in shape) {
-    assignProp(json2.properties, key, processSchema(shape[key], ctx, {
+    assignProp(json3.properties, key, processSchema(shape[key], ctx, {
       ...params,
       path: [...params.path, "properties", key]
     }));
@@ -78528,21 +78528,21 @@ var objectProcessor = (schema, ctx, _json, params) => {
     }
   }
   if (requiredKeys.length > 0) {
-    json2.required = requiredKeys;
+    json3.required = requiredKeys;
   }
   if (def.catchall?._zod.def.type === "never") {
-    json2.additionalProperties = false;
+    json3.additionalProperties = false;
   } else if (!def.catchall) {
     if (ctx.io === "output")
-      json2.additionalProperties = false;
+      json3.additionalProperties = false;
   } else if (def.catchall) {
-    json2.additionalProperties = processSchema(def.catchall, ctx, {
+    json3.additionalProperties = processSchema(def.catchall, ctx, {
       ...params,
       path: [...params.path, "additionalProperties"]
     });
   }
 };
-var unionProcessor = (schema, ctx, json2, params) => {
+var unionProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   const isExclusive = def.inclusive === false;
   const options = def.options.map((x, i) => processSchema(x, ctx, {
@@ -78550,12 +78550,12 @@ var unionProcessor = (schema, ctx, json2, params) => {
     path: [...params.path, isExclusive ? "oneOf" : "anyOf", i]
   }));
   if (isExclusive) {
-    json2.oneOf = options;
+    json3.oneOf = options;
   } else {
-    json2.anyOf = options;
+    json3.anyOf = options;
   }
 };
-var intersectionProcessor = (schema, ctx, json2, params) => {
+var intersectionProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   const a = processSchema(def.left, ctx, {
     ...params,
@@ -78570,13 +78570,13 @@ var intersectionProcessor = (schema, ctx, json2, params) => {
     ...isSimpleIntersection(a) ? a.allOf : [a],
     ...isSimpleIntersection(b) ? b.allOf : [b]
   ];
-  json2.allOf = allOf;
+  json3.allOf = allOf;
   ctx.intersections.push(allOf);
 };
 var tupleProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
-  json2.type = "array";
+  json3.type = "array";
   const prefixPath = ctx.target === "draft-2020-12" ? "prefixItems" : "items";
   const restPath = ctx.target === "draft-2020-12" ? "items" : ctx.target === "openapi-3.0" ? "items" : "additionalItems";
   const prefixItems = def.items.map((x, i) => processSchema(x, ctx, {
@@ -78598,70 +78598,70 @@ var tupleProcessor = (schema, ctx, _json, params) => {
   const maxItems = def.items.length;
   const isClosed = !def.rest;
   if (ctx.target === "draft-2020-12") {
-    json2.prefixItems = prefixItems;
+    json3.prefixItems = prefixItems;
     if (isClosed) {
-      json2.items = false;
+      json3.items = false;
     } else if (rest) {
-      json2.items = rest;
+      json3.items = rest;
     }
     if (minItems > 0)
-      json2.minItems = minItems;
+      json3.minItems = minItems;
     if (isClosed)
-      json2.maxItems = maxItems;
+      json3.maxItems = maxItems;
   } else if (ctx.target === "openapi-3.0") {
-    json2.items = {
+    json3.items = {
       anyOf: prefixItems
     };
     if (rest) {
-      json2.items.anyOf.push(rest);
+      json3.items.anyOf.push(rest);
     }
     if (minItems > 0)
-      json2.minItems = minItems;
+      json3.minItems = minItems;
     if (isClosed)
-      json2.maxItems = maxItems;
+      json3.maxItems = maxItems;
   } else {
-    json2.items = prefixItems;
+    json3.items = prefixItems;
     if (isClosed) {
-      json2.additionalItems = false;
+      json3.additionalItems = false;
     } else if (rest) {
-      json2.additionalItems = rest;
+      json3.additionalItems = rest;
     }
     if (minItems > 0)
-      json2.minItems = minItems;
+      json3.minItems = minItems;
     if (isClosed)
-      json2.maxItems = maxItems;
+      json3.maxItems = maxItems;
   }
   const { minimum, maximum } = aggregateChecks(schema);
   if (typeof minimum === "number")
-    json2.minItems = minimum;
+    json3.minItems = minimum;
   if (typeof maximum === "number")
-    json2.maxItems = maximum;
+    json3.maxItems = maximum;
 };
-function stringifyKeyNames(bySchema, json2, visited) {
-  if (json2.$ref) {
-    if (visited.has(json2))
-      return json2;
-    visited.add(json2);
-    const def = bySchema.get(json2)?.def;
+function stringifyKeyNames(bySchema, json3, visited) {
+  if (json3.$ref) {
+    if (visited.has(json3))
+      return json3;
+    visited.add(json3);
+    const def = bySchema.get(json3)?.def;
     if (!def)
-      return json2;
+      return json3;
     const inlined = stringifyKeyNames(bySchema, def, visited);
-    return inlined === def ? json2 : inlined;
+    return inlined === def ? json3 : inlined;
   }
   for (const keyword of ["anyOf", "oneOf"]) {
-    const branches = json2[keyword];
+    const branches = json3[keyword];
     if (!Array.isArray(branches))
       continue;
     const mapped = branches.map((branch) => stringifyKeyNames(bySchema, branch, visited));
     if (mapped.some((branch, i) => branch !== branches[i]))
-      json2 = { ...json2, [keyword]: mapped };
+      json3 = { ...json3, [keyword]: mapped };
   }
-  const types21 = Array.isArray(json2.type) ? json2.type : [json2.type];
+  const types21 = Array.isArray(json3.type) ? json3.type : [json3.type];
   const numericType = !types21.includes("string") && types21.some((t) => t === "number" || t === "integer");
-  const values = json2.enum ?? (json2.const !== void 0 ? [json2.const] : void 0);
+  const values = json3.enum ?? (json3.const !== void 0 ? [json3.const] : void 0);
   if (!numericType && !values?.some((v) => typeof v === "number"))
-    return json2;
-  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id: id6, ...rest } = json2;
+    return json3;
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id: id6, ...rest } = json3;
   if (rest.enum)
     rest.enum = rest.enum.map((v) => typeof v === "number" ? String(v) : v);
   else if (typeof rest.const === "number")
@@ -78701,9 +78701,9 @@ function rewriteKeyNames(ctx) {
   }
 }
 var recordProcessor = (schema, ctx, _json, params) => {
-  const json2 = _json;
+  const json3 = _json;
   const def = schema._zod.def;
-  json2.type = "object";
+  json3.type = "object";
   const keyType = def.keyType;
   const patterns = aggregateChecks(keyType).patterns;
   if (def.mode === "loose" && patterns && patterns.size > 0) {
@@ -78711,13 +78711,13 @@ var recordProcessor = (schema, ctx, _json, params) => {
       ...params,
       path: [...params.path, "patternProperties", "*"]
     });
-    json2.patternProperties = {};
+    json3.patternProperties = {};
     for (const pattern of patterns) {
-      assignProp(json2.patternProperties, exactPattern(pattern).source, valueSchema);
+      assignProp(json3.patternProperties, exactPattern(pattern).source, valueSchema);
     }
   } else {
     if (ctx.target === "draft-07" || ctx.target === "draft-2020-12") {
-      json2.propertyNames = processSchema(def.keyType, ctx, {
+      json3.propertyNames = processSchema(def.keyType, ctx, {
         ...params,
         path: [...params.path, "propertyNames"]
       });
@@ -78729,7 +78729,7 @@ var recordProcessor = (schema, ctx, _json, params) => {
       }
       pending.push(schema);
     }
-    json2.additionalProperties = processSchema(def.valueType, ctx, {
+    json3.additionalProperties = processSchema(def.valueType, ctx, {
       ...params,
       path: [...params.path, "additionalProperties"]
     });
@@ -78739,19 +78739,19 @@ var recordProcessor = (schema, ctx, _json, params) => {
   if (keyValues && !def.partial && !omittableOnInput) {
     const validKeyValues = [...keyValues].filter((v) => typeof v === "string" || typeof v === "number");
     if (validKeyValues.length > 0) {
-      json2.required = validKeyValues.map(String);
+      json3.required = validKeyValues.map(String);
     }
   }
 };
-var nullableProcessor = (schema, ctx, json2, params) => {
+var nullableProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   const inner = processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   if (ctx.target === "openapi-3.0") {
     seen.ref = def.innerType;
-    json2.nullable = true;
+    json3.nullable = true;
   } else {
-    json2.anyOf = [inner, { type: "null" }];
+    json3.anyOf = [inner, { type: "null" }];
   }
 };
 var nonoptionalProcessor = (schema, ctx, _json, params) => {
@@ -78761,7 +78761,7 @@ var nonoptionalProcessor = (schema, ctx, _json, params) => {
   seen.ref = def.innerType;
 };
 var UNREPRESENTABLE_DEFAULT = Symbol();
-function serializeDefaultValue(value, schema, ctx, json2, params) {
+function serializeDefaultValue(value, schema, ctx, json3, params) {
   let unrepresentable = false;
   const serialized = JSON.stringify(value, (_, val) => {
     if (typeof val !== "bigint")
@@ -78771,30 +78771,30 @@ function serializeDefaultValue(value, schema, ctx, json2, params) {
   });
   if (!unrepresentable)
     return JSON.parse(serialized);
-  handleUnrepresentable(schema, ctx, json2, params, "BigInt defaults cannot be represented in JSON Schema");
+  handleUnrepresentable(schema, ctx, json3, params, "BigInt defaults cannot be represented in JSON Schema");
   return UNREPRESENTABLE_DEFAULT;
 }
-var defaultProcessor = (schema, ctx, json2, params) => {
+var defaultProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
-  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json2, params);
+  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json3, params);
   if (value !== UNREPRESENTABLE_DEFAULT)
-    json2.default = value;
+    json3.default = value;
 };
-var prefaultProcessor = (schema, ctx, json2, params) => {
+var prefaultProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
   if (ctx.io !== "input")
     return;
-  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json2, params);
+  const value = serializeDefaultValue(def.defaultValue, schema, ctx, json3, params);
   if (value !== UNREPRESENTABLE_DEFAULT)
-    json2._prefault = value;
+    json3._prefault = value;
 };
-var catchProcessor = (schema, ctx, json2, params) => {
+var catchProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
@@ -78803,10 +78803,10 @@ var catchProcessor = (schema, ctx, json2, params) => {
   try {
     catchValue = def.catchValue(void 0);
   } catch {
-    handleUnrepresentable(schema, ctx, json2, params, "Dynamic catch values are not supported in JSON Schema");
+    handleUnrepresentable(schema, ctx, json3, params, "Dynamic catch values are not supported in JSON Schema");
     return;
   }
-  json2.default = catchValue;
+  json3.default = catchValue;
 };
 var pipeProcessor = (schema, ctx, _json, params) => {
   const def = schema._zod.def;
@@ -78816,12 +78816,12 @@ var pipeProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = innerType;
 };
-var readonlyProcessor = (schema, ctx, json2, params) => {
+var readonlyProcessor = (schema, ctx, json3, params) => {
   const def = schema._zod.def;
   processSchema(def.innerType, ctx, params);
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
-  json2.readOnly = true;
+  json3.readOnly = true;
 };
 var promiseProcessor = (schema, ctx, _json, params) => {
   const def = schema._zod.def;
@@ -79463,7 +79463,7 @@ var _ZodString = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodString.init(inst, def);
     ZodType.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => stringProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => stringProcessor(inst, ctx, json3, params);
   },
   /* @__PURE__ */ util_exports.derived({
     format: (inst) => aggregateChecks(inst).format ?? null,
@@ -79822,7 +79822,7 @@ var ZodNumber = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodNumber.init(inst, def);
     ZodType.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => numberProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => numberProcessor(inst, ctx, json3, params);
     inst.isFinite = true;
   },
   /* @__PURE__ */ util_exports.derived({
@@ -79912,7 +79912,7 @@ function uint32(params) {
 var ZodBoolean = /* @__PURE__ */ $constructor("ZodBoolean", (inst, def) => {
   $ZodBoolean.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => booleanProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => booleanProcessor(inst, ctx, json3, params);
 });
 function boolean2(params) {
   return _boolean(ZodBoolean, params);
@@ -79922,7 +79922,7 @@ var ZodBigInt = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodBigInt.init(inst, def);
     ZodType.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => bigintProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => bigintProcessor(inst, ctx, json3, params);
   },
   /* @__PURE__ */ util_exports.derived({
     minValue: (inst) => aggregateChecks(inst).minimum ?? null,
@@ -79980,7 +79980,7 @@ function uint64(params) {
 var ZodSymbol = /* @__PURE__ */ $constructor("ZodSymbol", (inst, def) => {
   $ZodSymbol.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => symbolProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => symbolProcessor(inst, ctx, json3, params);
 });
 function symbol(params) {
   return _symbol(ZodSymbol, params);
@@ -79988,7 +79988,7 @@ function symbol(params) {
 var ZodUndefined = /* @__PURE__ */ $constructor("ZodUndefined", (inst, def) => {
   $ZodUndefined.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => undefinedProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => undefinedProcessor(inst, ctx, json3, params);
 });
 function _undefined3(params) {
   return _undefined2(ZodUndefined, params);
@@ -79996,7 +79996,7 @@ function _undefined3(params) {
 var ZodNull = /* @__PURE__ */ $constructor("ZodNull", (inst, def) => {
   $ZodNull.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nullProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nullProcessor(inst, ctx, json3, params);
 });
 function _null3(params) {
   return _null2(ZodNull, params);
@@ -80004,7 +80004,7 @@ function _null3(params) {
 var ZodAny = /* @__PURE__ */ $constructor("ZodAny", (inst, def) => {
   $ZodAny.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => anyProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => anyProcessor(inst, ctx, json3, params);
 });
 function any() {
   return _any(ZodAny);
@@ -80012,7 +80012,7 @@ function any() {
 var ZodUnknown = /* @__PURE__ */ $constructor("ZodUnknown", (inst, def) => {
   $ZodUnknown.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => unknownProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => unknownProcessor(inst, ctx, json3, params);
 });
 function unknown() {
   return _unknown(ZodUnknown);
@@ -80020,7 +80020,7 @@ function unknown() {
 var ZodNever = /* @__PURE__ */ $constructor("ZodNever", (inst, def) => {
   $ZodNever.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => neverProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => neverProcessor(inst, ctx, json3, params);
 });
 function never(params) {
   return _never(ZodNever, params);
@@ -80028,7 +80028,7 @@ function never(params) {
 var ZodVoid = /* @__PURE__ */ $constructor("ZodVoid", (inst, def) => {
   $ZodVoid.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => voidProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => voidProcessor(inst, ctx, json3, params);
 });
 function _void2(params) {
   return _void(ZodVoid, params);
@@ -80038,7 +80038,7 @@ var ZodDate = /* @__PURE__ */ $constructor(
   (inst, def) => {
     $ZodDate.init(inst, def);
     ZodType.init(inst, def);
-    inst._zod.processJSONSchema = (ctx, json2, params) => dateProcessor(inst, ctx, json2, params);
+    inst._zod.processJSONSchema = (ctx, json3, params) => dateProcessor(inst, ctx, json3, params);
     inst.min = (value, params) => inst.check(_gte(value, params));
     inst.max = (value, params) => inst.check(_lte(value, params));
   },
@@ -80060,7 +80060,7 @@ var ZodArray = /* @__PURE__ */ $constructor("ZodArray", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodArray.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => arrayProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => arrayProcessor(inst, ctx, json3, params);
   inst.element = def.element;
 }, {
   min(n, params) {
@@ -80090,7 +80090,7 @@ var ZodObject = /* @__PURE__ */ $constructor("ZodObject", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodObjectJIT.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => objectProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => objectProcessor(inst, ctx, json3, params);
   util_exports.installLazyProp(inst, "shape", (self2) => self2._zod.def.shape, false);
 }, {
   keyof() {
@@ -80163,7 +80163,7 @@ function looseObject(shape, params) {
 var ZodUnion = /* @__PURE__ */ $constructor("ZodUnion", (inst, def) => {
   $ZodUnion.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => unionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => unionProcessor(inst, ctx, json3, params);
   inst.options = def.options;
 });
 function union(options, params) {
@@ -80176,7 +80176,7 @@ function union(options, params) {
 var ZodXor = /* @__PURE__ */ $constructor("ZodXor", (inst, def) => {
   ZodUnion.init(inst, def);
   $ZodXor.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => unionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => unionProcessor(inst, ctx, json3, params);
   inst.options = def.options;
 });
 function xor(options, params) {
@@ -80202,7 +80202,7 @@ function discriminatedUnion(discriminator, options, params) {
 var ZodIntersection = /* @__PURE__ */ $constructor("ZodIntersection", (inst, def) => {
   $ZodIntersection.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => intersectionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => intersectionProcessor(inst, ctx, json3, params);
 });
 function intersection(left, right) {
   return new ZodIntersection({
@@ -80215,7 +80215,7 @@ var ZodTuple = /* @__PURE__ */ $constructor("ZodTuple", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodTuple.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => tupleProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => tupleProcessor(inst, ctx, json3, params);
 }, {
   rest(rest) {
     return this.clone({
@@ -80248,7 +80248,7 @@ var ZodRecord = /* @__PURE__ */ $constructor("ZodRecord", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodRecord.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => recordProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => recordProcessor(inst, ctx, json3, params);
   inst.keyType = def.keyType;
   inst.valueType = def.valueType;
 });
@@ -80290,7 +80290,7 @@ var ZodMap = /* @__PURE__ */ $constructor("ZodMap", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodMap.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => mapProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => mapProcessor(inst, ctx, json3, params);
   inst.keyType = def.keyType;
   inst.valueType = def.valueType;
   inst.min = (...args) => inst.check(_minSize(...args));
@@ -80310,7 +80310,7 @@ var ZodSet = /* @__PURE__ */ $constructor("ZodSet", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodSet.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => setProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => setProcessor(inst, ctx, json3, params);
   inst.min = (...args) => inst.check(_minSize(...args));
   inst.nonempty = (params) => inst.check(_minSize(1, params));
   inst.max = (...args) => inst.check(_maxSize(...args));
@@ -80326,7 +80326,7 @@ function set(valueType, params) {
 var ZodEnum = /* @__PURE__ */ $constructor("ZodEnum", (inst, def) => {
   $ZodEnum.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => enumProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => enumProcessor(inst, ctx, json3, params);
   inst.enum = def.entries;
   inst.options = [...inst._zod.values];
   const keys = new Set(Object.keys(def.entries));
@@ -80379,7 +80379,7 @@ function nativeEnum(entries, params) {
 var ZodLiteral = /* @__PURE__ */ $constructor("ZodLiteral", (inst, def) => {
   $ZodLiteral.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => literalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => literalProcessor(inst, ctx, json3, params);
   inst.values = new Set(def.values);
   Object.defineProperty(inst, "value", {
     get() {
@@ -80400,7 +80400,7 @@ function literal(value, params) {
 var ZodFile = /* @__PURE__ */ $constructor("ZodFile", (inst, def) => {
   $ZodFile.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => fileProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => fileProcessor(inst, ctx, json3, params);
   inst.min = (size2, params) => inst.check(_minSize(size2, params));
   inst.max = (size2, params) => inst.check(_maxSize(size2, params));
   inst.mime = (types21, params) => inst.check(_mime(Array.isArray(types21) ? types21 : [types21], params));
@@ -80412,7 +80412,7 @@ var ZodTransform = /* @__PURE__ */ $constructor("ZodTransform", (inst, def) => {
   _ensureDefaultMemoizer();
   $ZodTransform.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => transformProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => transformProcessor(inst, ctx, json3, params);
   inst._zod.parse = (payload, _ctx) => {
     if (_ctx.direction === "backward") {
       throw new $ZodEncodeError(inst.constructor.name);
@@ -80451,7 +80451,7 @@ function transform(fn) {
 var ZodOptional = /* @__PURE__ */ $constructor("ZodOptional", (inst, def) => {
   $ZodOptional.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => optionalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => optionalProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function optional(innerType) {
@@ -80463,7 +80463,7 @@ function optional(innerType) {
 var ZodExactOptional = /* @__PURE__ */ $constructor("ZodExactOptional", (inst, def) => {
   $ZodExactOptional.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => optionalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => optionalProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function exactOptional(innerType) {
@@ -80475,7 +80475,7 @@ function exactOptional(innerType) {
 var ZodNullable = /* @__PURE__ */ $constructor("ZodNullable", (inst, def) => {
   $ZodNullable.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nullableProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nullableProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function nullable(innerType) {
@@ -80490,7 +80490,7 @@ function nullish2(innerType) {
 var ZodDefault = /* @__PURE__ */ $constructor("ZodDefault", (inst, def) => {
   $ZodDefault.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => defaultProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => defaultProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
   inst.removeDefault = inst.unwrap;
 });
@@ -80506,7 +80506,7 @@ function _default2(innerType, defaultValue) {
 var ZodPrefault = /* @__PURE__ */ $constructor("ZodPrefault", (inst, def) => {
   $ZodPrefault.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => prefaultProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => prefaultProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function prefault(innerType, defaultValue) {
@@ -80521,7 +80521,7 @@ function prefault(innerType, defaultValue) {
 var ZodNonOptional = /* @__PURE__ */ $constructor("ZodNonOptional", (inst, def) => {
   $ZodNonOptional.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nonoptionalProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nonoptionalProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function nonoptional(innerType, params) {
@@ -80534,7 +80534,7 @@ function nonoptional(innerType, params) {
 var ZodSuccess = /* @__PURE__ */ $constructor("ZodSuccess", (inst, def) => {
   $ZodSuccess.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => successProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => successProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function success(innerType) {
@@ -80546,7 +80546,7 @@ function success(innerType) {
 var ZodCatch = /* @__PURE__ */ $constructor("ZodCatch", (inst, def) => {
   $ZodCatch.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => catchProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => catchProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
   inst.removeCatch = inst.unwrap;
 });
@@ -80560,7 +80560,7 @@ function _catch2(innerType, catchValue) {
 var ZodNaN = /* @__PURE__ */ $constructor("ZodNaN", (inst, def) => {
   $ZodNaN.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => nanProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => nanProcessor(inst, ctx, json3, params);
 });
 function nan(params) {
   return _nan(ZodNaN, params);
@@ -80568,7 +80568,7 @@ function nan(params) {
 var ZodPipe = /* @__PURE__ */ $constructor("ZodPipe", (inst, def) => {
   $ZodPipe.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => pipeProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => pipeProcessor(inst, ctx, json3, params);
   inst.in = def.in;
   inst.out = def.out;
 });
@@ -80610,7 +80610,7 @@ var ZodPreprocess = /* @__PURE__ */ $constructor("ZodPreprocess", (inst, def) =>
 var ZodReadonly = /* @__PURE__ */ $constructor("ZodReadonly", (inst, def) => {
   $ZodReadonly.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => readonlyProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => readonlyProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function readonly(innerType) {
@@ -80622,7 +80622,7 @@ function readonly(innerType) {
 var ZodTemplateLiteral = /* @__PURE__ */ $constructor("ZodTemplateLiteral", (inst, def) => {
   $ZodTemplateLiteral.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => templateLiteralProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => templateLiteralProcessor(inst, ctx, json3, params);
 });
 function templateLiteral(parts, params) {
   return new ZodTemplateLiteral({
@@ -80634,7 +80634,7 @@ function templateLiteral(parts, params) {
 var ZodLazy = /* @__PURE__ */ $constructor("ZodLazy", (inst, def) => {
   $ZodLazy.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => lazyProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => lazyProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.getter();
 });
 function lazy(getter) {
@@ -80646,7 +80646,7 @@ function lazy(getter) {
 var ZodPromise = /* @__PURE__ */ $constructor("ZodPromise", (inst, def) => {
   $ZodPromise.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => promiseProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => promiseProcessor(inst, ctx, json3, params);
   inst.unwrap = () => inst._zod.def.innerType;
 });
 function promise(innerType) {
@@ -80658,7 +80658,7 @@ function promise(innerType) {
 var ZodFunction = /* @__PURE__ */ $constructor("ZodFunction", (inst, def) => {
   $ZodFunction.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => functionProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => functionProcessor(inst, ctx, json3, params);
 });
 function _function(params) {
   return new ZodFunction({
@@ -80670,7 +80670,7 @@ function _function(params) {
 var ZodCustom = /* @__PURE__ */ $constructor("ZodCustom", (inst, def) => {
   $ZodCustom.init(inst, def);
   ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json2, params) => customProcessor(inst, ctx, json2, params);
+  inst._zod.processJSONSchema = (ctx, json3, params) => customProcessor(inst, ctx, json3, params);
 });
 function check(fn) {
   const ch = new $ZodCheck({
@@ -81888,7 +81888,10 @@ var rpcMethods = [
   "acp.session.respond_permission",
   "acp.session.cancel",
   "acp.session.set_mode",
-  "plugin.route.call"
+  "plugin.route.call",
+  "clientplugins.graph",
+  "clientplugins.bundle",
+  "clientplugins.fetchApi"
 ];
 var errorCodes = [
   // Protocol / Version
@@ -87070,7 +87073,8 @@ function remoteHostFeatures(clientVersion) {
     cursor: false,
     antigravity: false,
     opencode: false,
-    pluginRoute: false
+    pluginRoute: false,
+    clientPlugins: false
   };
 }
 async function probeRemoteHostFeatures(client, clientVersion) {
@@ -87120,7 +87124,8 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     claude,
     ...capabilities.has("agent.acp.antigravity.model-load.v1") ? { acpModelLoadsSession: true } : {},
     ...workspaceTypes === void 0 ? {} : { workspaceTypes },
-    pluginRoute: capabilities.has("plugin.route.v1")
+    pluginRoute: capabilities.has("plugin.route.v1"),
+    clientPlugins: capabilities.has("clientplugins.v1")
   };
 }
 
@@ -93303,13 +93308,13 @@ async function fetchLanHost(host, timeoutMs, signal) {
     } finally {
       await reader.cancel().catch(() => void 0);
     }
-    let json2;
+    let json3;
     try {
-      json2 = JSON.parse(text);
+      json3 = JSON.parse(text);
     } catch {
       throw lanError("INVALID_MESSAGE");
     }
-    const facts = lanHostFactsSchema.safeParse(json2);
+    const facts = lanHostFactsSchema.safeParse(json3);
     if (!facts.success) throw lanError("INVALID_MESSAGE");
     return facts.data;
   } finally {
@@ -94900,6 +94905,24 @@ var ClientControl = class {
         if (remote !== void 0) return ok(await remote.client.rpc("codex.app.respond", value, signal));
         const host = this.context.requireLocalCodex();
         return ok(await host.codexRespond(value, signal));
+      }
+      if (endpoint === "clientPlugins.graph") return ok(await this.context.clientPluginsGraph(signal));
+      if (endpoint === "clientPlugins.bundle") {
+        const value = record3(payload);
+        if (typeof value.path !== "string" || !value.path.startsWith("/plugins/")) throw new ClientModeError("INVALID_MESSAGE", "A plugin bundle path is required.");
+        return ok(await this.context.clientPluginsBundle(value.path, signal));
+      }
+      if (endpoint === "clientPlugins.fetchApi") {
+        const value = record3(payload);
+        if (typeof value.method !== "string" || typeof value.path !== "string" || !value.path.startsWith("/api/") && !value.path.startsWith("/plugin/")) throw new ClientModeError("INVALID_MESSAGE", "A plugin API request is required.");
+        if (value.contentType !== void 0 && typeof value.contentType !== "string") throw new ClientModeError("INVALID_MESSAGE", "The plugin API content type must be a string.");
+        if (value.body !== void 0 && typeof value.body !== "string") throw new ClientModeError("INVALID_MESSAGE", "The plugin API body must be a string.");
+        return ok(await this.context.clientPluginsFetchApi({
+          method: value.method,
+          path: value.path,
+          ...value.contentType === void 0 ? {} : { contentType: value.contentType },
+          ...value.body === void 0 ? {} : { body: value.body }
+        }, signal));
       }
       if (endpoint === "plugin.route") {
         const value = record3(payload);
@@ -98759,10 +98782,10 @@ function boundedHistory(records, hasMore, throughSeq) {
   const selected = [];
   let budget = 48e3;
   for (const row of [...records].reverse()) {
-    const event = record7(row.event), json2 = JSON.stringify(row);
-    if (selected.length > 0 && json2.length > budget) break;
-    const text = json2.slice(0, Math.min(budget, 16e3));
-    selected.unshift({ seq: Number(event.seq), type: String(event.type), json: text, truncated: text.length < json2.length });
+    const event = record7(row.event), json3 = JSON.stringify(row);
+    if (selected.length > 0 && json3.length > budget) break;
+    const text = json3.slice(0, Math.min(budget, 16e3));
+    selected.unshift({ seq: Number(event.seq), type: String(event.type), json: text, truncated: text.length < json3.length });
     budget -= text.length;
     if (budget <= 0) break;
   }
@@ -99124,6 +99147,8 @@ var entryConfigSchema = s2.object({
   deviceName: s2.string(),
   terminal: s2.object({ enabled: s2.boolean() }),
   remoteTools: s2.object({ enabled: s2.boolean() }),
+  keepAwake: s2.boolean(),
+  remotePlugins: s2.boolean(),
   hostControl: s2.object({ enabled: s2.boolean() }),
   loopback: s2.object({ ports: s2.array(s2.number()) }),
   lan: s2.object({
@@ -99219,6 +99244,8 @@ var configSchema = external_exports.object({
   deviceName: external_exports.string().trim().min(1).max(80).optional(),
   terminal: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   remoteTools: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
+  keepAwake: external_exports.boolean().optional(),
+  remotePlugins: external_exports.boolean().optional(),
   hostControl: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   loopback: external_exports.object({ ports: external_exports.array(external_exports.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
   lan: lanSchema.optional(),
@@ -99262,6 +99289,8 @@ function resolveConfig(input4 = {}, env = process.env) {
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_DESKTOP_REMOTE_TERMINAL_ENABLED === void 0 || env.DSH_DESKTOP_REMOTE_TERMINAL_ENABLED === "true") },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
+    keepAwake: parsed.keepAwake ?? true,
+    remotePlugins: parsed.remotePlugins ?? true,
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     lan: {
       enabled: parsed.lan?.enabled ?? false,
@@ -101186,15 +101215,15 @@ function toArrayBuffer2(data2) {
   return data2.buffer.slice(data2.byteOffset, data2.byteOffset + data2.byteLength);
 }
 function normalizeNativeCandidate(candidate) {
-  const json2 = typeof candidate.toJSON === "function" ? candidate.toJSON() : {
+  const json3 = typeof candidate.toJSON === "function" ? candidate.toJSON() : {
     candidate: candidate.candidate,
     sdpMid: candidate.sdpMid,
     sdpMLineIndex: candidate.sdpMLineIndex,
     usernameFragment: candidate.usernameFragment
   };
   return {
-    ...json2,
-    sdpMLineIndex: normalizeSdpMLineIndex(json2.sdpMLineIndex)
+    ...json3,
+    sdpMLineIndex: normalizeSdpMLineIndex(json3.sdpMLineIndex)
   };
 }
 function normalizeNativeMessageData(data2) {
@@ -101451,6 +101480,9 @@ var ClientModeRuntime = class {
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
       localCodexAvailable: (...args) => owner.codexStreamBridge.localCodexAvailable(...args),
       pluginRoute: (...args) => owner.pluginRoute(...args),
+      clientPluginsGraph: (...args) => owner.clientPluginsGraph(...args),
+      clientPluginsBundle: (...args) => owner.clientPluginsBundle(...args),
+      clientPluginsFetchApi: (...args) => owner.clientPluginsFetchApi(...args),
       openCodexStream: (...args) => owner.codexStreamBridge.openCodexStream(...args),
       nextCodexFrames: (...args) => owner.codexStreamBridge.nextCodexFrames(...args),
       closeCodexStream: (...args) => owner.codexStreamBridge.closeCodexStream(...args),
@@ -101719,6 +101751,18 @@ var ClientModeRuntime = class {
     }
     if (targetDeviceId === void 0 || targetDeviceId.length === 0) {
       throw new ClientModeError("INVALID_MESSAGE", "A targetDeviceId is required for remote mode.");
+    }
+    if (this.connected?.target.deviceId === targetDeviceId) {
+      const current = this.connected;
+      this.assertRemoteCompatible(current);
+      await this.closePreview();
+      await this.closeCodexVirtual();
+      this.assertRemoteCurrent(current, signal);
+      await this.closeCursorVirtual();
+      this.assertRemoteCurrent(current, signal);
+      this.selectRemoteTarget(current);
+      this.logger.info("Harness target switched", { mode: "remote", targetDeviceId: shortId(current.target.deviceId) });
+      return this.status();
     }
     signal = this.beginSelection(signal);
     const lifetime = this.remoteLifetime.signal;
@@ -102069,6 +102113,31 @@ var ClientModeRuntime = class {
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Remote Host does not support remote file viewing.");
     }
     return remote.client.rpc("fileviewer.call", { endpoint, payload }, signal);
+  }
+  requireConnectedRemote(feature) {
+    const remote = this.connected;
+    if (remote === void 0 || this.status().mode !== "remote") {
+      throw new ClientModeError("REMOTE_NOT_CONNECTED", "No Remote Host is selected.", true);
+    }
+    if (remote.features[feature] !== true) {
+      throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The connected Host does not support remote client plugins.");
+    }
+    return remote;
+  }
+  async clientPluginsGraph(signal) {
+    const remote = this.requireConnectedRemote("clientPlugins");
+    return remote.client.rpc("clientplugins.graph", {}, signal);
+  }
+  async readRemotePluginBundle(path, signal) {
+    return this.clientPluginsBundle(path, signal);
+  }
+  async clientPluginsBundle(path, signal) {
+    const remote = this.requireConnectedRemote("clientPlugins");
+    return remote.client.rpc("clientplugins.bundle", { path }, signal);
+  }
+  async clientPluginsFetchApi(request, signal) {
+    const remote = this.requireConnectedRemote("clientPlugins");
+    return remote.client.rpc("clientplugins.fetchApi", request, signal);
   }
   async pluginRoute(route, body, signal) {
     const remote = this.connected;
@@ -105661,9 +105730,9 @@ var RemoteTerminalState = class {
   }
 };
 var RemoteTerminalController = class {
-  constructor(shared, spawn8, enabled, scopeError) {
+  constructor(shared, spawn9, enabled, scopeError) {
     this.shared = shared;
-    this.spawn = spawn8;
+    this.spawn = spawn9;
     this.enabled = enabled;
     this.scopeError = scopeError;
   }
@@ -110094,6 +110163,8 @@ var PluginControlRuntime = class {
   statusNotice;
   cuaStatusProvider;
   cuaSyncHandler;
+  keepAwakeStatusProvider;
+  configSyncHandler;
   /** Attach the CUA status snapshot included in `status` and `cua.status`. */
   setCuaStatusProvider(provider) {
     this.cuaStatusProvider = provider;
@@ -110101,6 +110172,14 @@ var PluginControlRuntime = class {
   /** Reconcile CUA supervisors after a settings synchronization applied a new config. */
   setCuaSyncHandler(handler) {
     this.cuaSyncHandler = handler;
+  }
+  /** Attach the keep-awake status snapshot included in `status`. */
+  setKeepAwakeStatusProvider(provider) {
+    this.keepAwakeStatusProvider = provider;
+  }
+  /** Reconcile non-CUA supervisors after a settings change applied a new config. */
+  setConfigSyncHandler(handler) {
+    this.configSyncHandler = handler;
   }
   setExternalSettingsScheduler(schedule) {
     this.scheduleExternalSettings = schedule;
@@ -110141,6 +110220,7 @@ var PluginControlRuntime = class {
         this.config = next;
         await this.onRemoteToolsChanged?.(next.enabled && (next.remoteTools?.enabled ?? true));
         this.cuaSyncHandler?.();
+        this.configSyncHandler?.();
         this.lanConfigError = void 0;
       } catch {
         const client = this.client;
@@ -110412,6 +110492,7 @@ var PluginControlRuntime = class {
       await this.authorizeOwnedRole(current.serverUrl, currentRole, role);
     }
     await this.replaceSettings({ ...current, role });
+    this.configSyncHandler?.();
     return this.settingsView();
   }
   async setDevelopment(payload) {
@@ -110420,19 +110501,24 @@ var PluginControlRuntime = class {
     if (value.remoteToolsEnabled !== void 0 && typeof value.remoteToolsEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The Remote Tools switch must be a boolean.");
     if (value.terminalEnabled !== void 0 && typeof value.terminalEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The terminal switch must be a boolean.");
     if (value.ports !== void 0 && (!Array.isArray(value.ports) || value.ports.some((port) => !Number.isInteger(port)))) throw new ClientModeError("INVALID_MESSAGE", "Loopback ports must be integers.");
-    if (value.terminalEnabled === void 0 && value.remoteToolsEnabled === void 0 && value.ports === void 0) throw new ClientModeError("INVALID_MESSAGE", "A development setting is required.");
+    if (value.keepAwakeEnabled !== void 0 && typeof value.keepAwakeEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The keep-awake switch must be a boolean.");
+    if (value.remotePluginsEnabled !== void 0 && typeof value.remotePluginsEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The remote plugins switch must be a boolean.");
+    if (value.terminalEnabled === void 0 && value.remoteToolsEnabled === void 0 && value.ports === void 0 && value.keepAwakeEnabled === void 0 && value.remotePluginsEnabled === void 0) throw new ClientModeError("INVALID_MESSAGE", "A development setting is required.");
     const current = editableConfig(this.currentConfig());
     const next = resolveConfig({
       ...current,
       terminal: { enabled: value.terminalEnabled === void 0 ? current.terminal?.enabled ?? true : value.terminalEnabled },
       remoteTools: { enabled: value.remoteToolsEnabled === void 0 ? current.remoteTools?.enabled ?? true : value.remoteToolsEnabled },
-      loopback: { ports: value.ports === void 0 ? current.loopback?.ports ?? [] : value.ports }
+      loopback: { ports: value.ports === void 0 ? current.loopback?.ports ?? [] : value.ports },
+      keepAwake: value.keepAwakeEnabled === void 0 ? current.keepAwake ?? true : value.keepAwakeEnabled,
+      remotePlugins: value.remotePluginsEnabled === void 0 ? current.remotePlugins ?? true : value.remotePluginsEnabled
     });
     await this.replaceSettings(editableConfig(next));
     this.config = { ...next, serverUrl: void 0 };
     if (value.remoteToolsEnabled !== void 0) await this.onRemoteToolsChanged?.(value.remoteToolsEnabled);
     if (value.terminalEnabled !== void 0) this.host?.setTerminalEnabled?.(value.terminalEnabled);
     if (value.ports !== void 0) this.host?.setLoopbackPorts?.(value.ports);
+    this.configSyncHandler?.();
     return this.settingsView();
   }
   async setCodex(payload) {
@@ -110633,6 +110719,7 @@ var PluginControlRuntime = class {
       throw new ClientModeError("LAN_CONFIG_APPLY_FAILED", "Pairing was saved but the profile could not be applied; restart DSH to retry.");
     }
     this.cuaSyncHandler?.();
+    this.configSyncHandler?.();
     return { paired: true, hostId: patch.lan.hosts.at(-1)?.id, lanPort: decoded.lanPort, cuaPort: decoded.cuaPort };
   }
   pairingCodeView() {
@@ -110658,7 +110745,16 @@ var PluginControlRuntime = class {
   }
   withCua(view) {
     const cua = this.cuaStatusProvider?.();
-    return cua === void 0 ? view : { ...view, cua };
+    const keepAwake = this.keepAwakeStatusProvider?.();
+    return {
+      ...view,
+      remotePluginsEnabled: this.remotePluginsEnabled(),
+      ...cua === void 0 ? {} : { cua },
+      ...keepAwake === void 0 ? {} : { keepAwake }
+    };
+  }
+  remotePluginsEnabled() {
+    return (this.settings === void 0 ? this.config : this.currentConfig()).remotePlugins !== false;
   }
   hostOnlyStatus() {
     return {
@@ -110692,6 +110788,8 @@ function editableConfig(config2) {
     role: config2.role,
     terminal: config2.terminal,
     remoteTools: config2.remoteTools,
+    keepAwake: config2.keepAwake,
+    remotePlugins: config2.remotePlugins,
     hostControl: config2.hostControl ?? { enabled: true },
     loopback: config2.loopback,
     forceRelay: config2.forceRelay,
@@ -111588,6 +111686,9 @@ var apiMethods = /* @__PURE__ */ new Set([
   "agent.acp.transfer.read",
   "agent.acp.transfer.close",
   "plugin.route.call",
+  "clientplugins.graph",
+  "clientplugins.bundle",
+  "clientplugins.fetchApi",
   "workspace.upload.open",
   "workspace.upload.chunk",
   "workspace.upload.commit",
@@ -111601,10 +111702,11 @@ var HOST_CAPABILITIES = [
   "codex.appserver.v1",
   "codex.appserver.transfer.v1",
   "agent.acp.v1",
-  "agent.acp.transfer.v1"
+  "agent.acp.transfer.v1",
+  "clientplugins.v1"
 ];
 var RpcRouter = class {
-  constructor(maxPending = 128, logger2, fileViewer, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload) {
+  constructor(maxPending = 128, logger2, fileViewer, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, clientPlugins) {
     this.maxPending = maxPending;
     this.logger = logger2;
     this.fileViewer = fileViewer;
@@ -111616,6 +111718,7 @@ var RpcRouter = class {
     this.workspaceTypes = workspaceTypes;
     this.pluginRoute = pluginRoute;
     this.workspaceUpload = workspaceUpload;
+    this.clientPlugins = clientPlugins;
   }
   active = 0;
   async closePeerStreams() {
@@ -111766,6 +111869,15 @@ var RpcRouter = class {
       }
       case "plugin.route.call":
         return this.requirePluginRoute().call(params);
+      case "clientplugins.graph": {
+        if (this.clientPlugins === void 0) throw new RpcError("FEATURE_NOT_SUPPORTED", "This Host does not provide client plugins.");
+        emptyParamsSchema.parse(params);
+        return this.clientPlugins.graph();
+      }
+      case "clientplugins.bundle":
+        return this.requireClientPlugins().bundle(params);
+      case "clientplugins.fetchApi":
+        return this.requireClientPlugins().fetchApi(params);
       default:
         throw new RpcError("METHOD_NOT_FOUND", "The requested method does not exist.");
     }
@@ -111787,6 +111899,10 @@ var RpcRouter = class {
       throw new RpcError("FEATURE_NOT_SUPPORTED", "Agent ACP is disabled or unavailable on this Host.");
     }
     return this.acp;
+  }
+  requireClientPlugins() {
+    if (this.clientPlugins === void 0) throw new RpcError("FEATURE_NOT_SUPPORTED", "This Host does not provide client plugins.");
+    return this.clientPlugins;
   }
   requirePluginRoute() {
     if (this.pluginRoute === void 0) {
@@ -113682,6 +113798,80 @@ function isCompactSnapshot(value) {
   return value !== null && typeof value === "object" && value.type === "snapshot";
 }
 
+// src/client-plugins-bridge.ts
+var MAX_BUNDLE_BYTES = 3 * 1024 * 1024;
+var MAX_API_RESPONSE_BYTES = 1024 * 1024;
+var PLUGIN_PATH_PATTERN = /^\/plugins\/[A-Za-z0-9@._~!$&'()*+,;=:%/?-]+$/;
+var API_PATH_PATTERN = /^\/(?:api|plugin)\/[A-Za-z0-9@._~!$&'()*+,;=:%/-]+(?:\?[A-Za-z0-9@._~!$&'()*+,;=:%/?-]*)?$/;
+var bundleSchema = external_exports.object({ path: external_exports.string().min(1).max(4096) }).strict();
+var apiSchema = external_exports.object({
+  method: external_exports.enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]),
+  path: external_exports.string().min(1).max(4096),
+  contentType: external_exports.string().max(256).optional(),
+  body: external_exports.string().max(MAX_SECURE_MESSAGE_BYTES).optional()
+}).strict();
+function hasTraversal(value) {
+  return value.split("/").some((segment) => segment === ".." || segment === ".");
+}
+var ClientPluginsBridge = class {
+  constructor(readModules, dispatchApi, logger2) {
+    this.readModules = readModules;
+    this.dispatchApi = dispatchApi;
+    this.logger = logger2;
+  }
+  async graph() {
+    const modules = this.readModules();
+    if (modules === void 0) throw new RpcError("FEATURE_NOT_SUPPORTED", "This Host does not provide client plugins.");
+    return { graph: modules.graph() };
+  }
+  async bundle(input4) {
+    const parsed = bundleSchema.safeParse(input4);
+    if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "The plugin bundle request is invalid.");
+    const { path } = parsed.data;
+    if (!path.startsWith("/plugins/") || !PLUGIN_PATH_PATTERN.test(path) || hasTraversal(path)) {
+      throw new RpcError("INVALID_MESSAGE", "Only plugin bundle paths are allowed.");
+    }
+    const modules = this.readModules();
+    if (modules === void 0) throw new RpcError("FEATURE_NOT_SUPPORTED", "This Host does not provide client plugins.");
+    const startedAt = performance.now();
+    let response;
+    try {
+      response = await modules.fetchBundle(new Request(`http://dsh.internal${path}`, { method: "GET" }));
+    } catch (error62) {
+      this.logger?.warn("client plugin bundle fetch failed", { path });
+      throw error62;
+    }
+    const contentType2 = response.headers.get("content-type") ?? "application/octet-stream";
+    if (response.status !== 200) return { status: response.status, contentType: contentType2, body: "" };
+    const buffer2 = Buffer.from(await response.arrayBuffer());
+    if (buffer2.byteLength > MAX_BUNDLE_BYTES) {
+      throw new RpcError("RESPONSE_TOO_LARGE", "The plugin bundle exceeds the remote transfer limit.");
+    }
+    this.logger?.debug("client plugin bundle served", {
+      path,
+      bytes: buffer2.byteLength,
+      durationMs: Math.round(performance.now() - startedAt)
+    });
+    return { status: 200, contentType: contentType2, body: buffer2.toString("base64") };
+  }
+  async fetchApi(input4) {
+    const parsed = apiSchema.safeParse(input4);
+    if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "The plugin API request is invalid.");
+    const { method, path, contentType: contentType2, body } = parsed.data;
+    if (!path.startsWith("/api/") && !path.startsWith("/plugin/") || !API_PATH_PATTERN.test(path) || hasTraversal(path)) {
+      throw new RpcError("INVALID_MESSAGE", "Only plugin API paths are allowed.");
+    }
+    if (this.dispatchApi === void 0) {
+      throw new RpcError("FEATURE_NOT_SUPPORTED", "This Host cannot forward plugin API requests.");
+    }
+    const result = await this.dispatchApi({ method, path, ...contentType2 === void 0 ? {} : { contentType: contentType2 }, ...body === void 0 ? {} : { body } }, AbortSignal.timeout(3e4));
+    if (Buffer.byteLength(result.body, "utf8") > MAX_API_RESPONSE_BYTES) {
+      throw new RpcError("RESPONSE_TOO_LARGE", "The plugin API response exceeds the remote transfer limit.");
+    }
+    return result;
+  }
+};
+
 // src/service.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { existsSync as existsSync4 } from "node:fs";
@@ -113705,7 +113895,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 
 // src/service.ts
 var HostPluginRuntime = class {
-  constructor(config2, identities, logger2, localGateway, fileViewerHost, terminalSpawner, pluginRoutes) {
+  constructor(config2, identities, logger2, localGateway, fileViewerHost, terminalSpawner, pluginRoutes, clientModules, pluginApiDispatcher) {
     this.config = config2;
     this.identities = identities;
     this.logger = logger2;
@@ -113713,6 +113903,8 @@ var HostPluginRuntime = class {
     this.fileViewerHost = fileViewerHost;
     this.terminalSpawner = terminalSpawner;
     this.pluginRoutes = pluginRoutes;
+    this.clientModules = clientModules;
+    this.pluginApiDispatcher = pluginApiDispatcher;
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
     this.codex = new CodexRemoteDomain(config2.codex, logger2);
@@ -113746,6 +113938,7 @@ var HostPluginRuntime = class {
       );
       const dispatcher = this.pluginRoutes?.(peerGateway?.peer);
       const pluginRoute = dispatcher === void 0 ? void 0 : new PluginRouteBridge(dispatcher, this.logger);
+      const clientPlugins = this.clientModules === void 0 ? void 0 : new ClientPluginsBridge(this.clientModules, this.pluginApiDispatcher?.(peerGateway?.peer), this.logger);
       return new RpcRouter(
         void 0,
         this.logger,
@@ -113763,7 +113956,8 @@ var HostPluginRuntime = class {
           () => harnessSessionGeneration(this.harnessVersion) === "v3" || isDshV03OrNewer(this.harnessVersion),
           (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           (sessionId) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId)
-        ), void 0, context.transportMode)
+        ), void 0, context.transportMode),
+        clientPlugins
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
@@ -114088,6 +114282,7 @@ var HostPluginRuntime = class {
     if (this.localGateway?.supportsCarrier && this.terminalEnabled) capabilities.push("harness.terminal.v1");
     if (this.fileViewerHost?.() !== void 0) capabilities.push("fileviewer.read.v1");
     if (this.pluginRoutes?.() !== void 0) capabilities.push("plugin.route.v1");
+    if (this.clientModules?.() !== void 0) capabilities.push("clientplugins.v1");
     if (this.codex.isAvailable()) capabilities.push("codex.appserver.v1", "codex.appserver.transfer.v1");
     if (this.acp.enabledBackends().length > 0) {
       capabilities.push("agent.acp.v1", "agent.acp.transfer.v1", "agent.acp.workspace-files.v1");
@@ -114210,15 +114405,15 @@ function createPluginRouteDispatcher(readConnection, readPort, peer) {
       if (response.status === 401) cookie = void 0;
     }
     const text = await response.text();
-    let json2 = null;
+    let json3 = null;
     if (text !== "") {
       try {
-        json2 = JSON.parse(text);
+        json3 = JSON.parse(text);
       } catch {
-        json2 = text;
+        json3 = text;
       }
     }
-    return { status: response.status, json: json2 };
+    return { status: response.status, json: json3 };
   };
 }
 function withSignal(pending, signal) {
@@ -115696,6 +115891,224 @@ var CuaHostRegistrar = class {
   }
 };
 
+// src/keep-awake.ts
+import { spawn as spawn8 } from "node:child_process";
+var DEFAULT_ARGS = ["-i", "-s"];
+var KeepAwakeSupervisor = class {
+  constructor(logger2, options = {}) {
+    this.logger = logger2;
+    this.spawnFn = options.spawn ?? spawn8;
+    this.platform = options.platform ?? process.platform;
+    this.command = options.command ?? "caffeinate";
+    this.args = options.args ?? DEFAULT_ARGS;
+  }
+  child;
+  wanted = false;
+  disposed = false;
+  lastError;
+  spawnFn;
+  platform;
+  command;
+  args;
+  /** Whether this platform supports the keep-awake process. */
+  get supported() {
+    return this.platform === "darwin";
+  }
+  status() {
+    return {
+      enabled: this.wanted,
+      supported: this.supported,
+      running: this.child !== void 0 && this.child.exitCode === null && !this.child.killed,
+      ...this.child?.pid === void 0 ? {} : { pid: this.child.pid },
+      ...this.lastError === void 0 ? {} : { lastError: this.lastError }
+    };
+  }
+  /** Start or stop the keep-awake process to match `enabled`. Safe to call repeatedly. */
+  setEnabled(enabled) {
+    this.wanted = enabled;
+    if (this.disposed) return;
+    if (enabled) this.ensureRunning();
+    else this.stopChild();
+  }
+  /** Stop the child and refuse future starts. */
+  dispose() {
+    this.disposed = true;
+    this.wanted = false;
+    this.stopChild();
+  }
+  ensureRunning() {
+    if (!this.supported) return;
+    if (this.child !== void 0 && this.child.exitCode === null && !this.child.killed) return;
+    this.lastError = void 0;
+    let child;
+    try {
+      child = this.spawnFn(this.command, [...this.args], { stdio: "ignore" });
+    } catch (error62) {
+      this.lastError = error62 instanceof Error ? error62.message : String(error62);
+      this.logger?.warn("keep-awake process could not start", { code: "KEEP_AWAKE_START_FAILED" });
+      return;
+    }
+    this.child = child;
+    child.once("error", (error62) => {
+      if (this.child === child) this.child = void 0;
+      this.lastError = error62 instanceof Error ? error62.message : String(error62);
+      this.logger?.warn("keep-awake process failed", { code: "KEEP_AWAKE_FAILED" });
+    });
+    child.once("exit", () => {
+      if (this.child === child) this.child = void 0;
+      if (this.wanted && !this.disposed) {
+        this.lastError = "exited unexpectedly";
+        this.ensureRunning();
+      }
+    });
+  }
+  stopChild() {
+    const child = this.child;
+    this.child = void 0;
+    if (child === void 0) return;
+    try {
+      child.kill();
+    } catch {
+    }
+  }
+};
+
+// src/plugin-api-forward.ts
+function createPluginApiForwarder(readConnection, readPort, peer) {
+  let cookie;
+  return async (request, signal) => {
+    signal.throwIfAborted();
+    const connection = readConnection();
+    const handler = connection?.createSharedFetchHandler?.("/api");
+    const hasBody = request.method !== "GET" && request.method !== "HEAD" && request.body !== void 0;
+    const headers = {};
+    if (hasBody) headers["content-type"] = request.contentType ?? "application/json";
+    let response;
+    if (handler !== void 0) {
+      response = await withSignal2(handler.fetch(new Request(`http://127.0.0.1${request.path}`, {
+        method: request.method,
+        headers,
+        ...hasBody ? { body: request.body } : {},
+        signal
+      }), peer), signal);
+    } else {
+      const port = readPort();
+      if (connection?.authenticatedUrl === void 0 || typeof port !== "number") {
+        return { status: 503, contentType: "application/json", body: JSON.stringify({ ok: false, error: { code: "gateway/unavailable", message: "The local plugin route carrier is unavailable." } }) };
+      }
+      const origin = `http://127.0.0.1:${port}`;
+      if (cookie === void 0) {
+        const launch = await fetch(connection.authenticatedUrl(`${origin}/`), { redirect: "manual", signal });
+        const setCookie = typeof launch.headers.getSetCookie === "function" ? launch.headers.getSetCookie() : [];
+        cookie = setCookie.map((item) => item.split(";", 1)[0]).join("; ") || void 0;
+      }
+      response = await fetch(`${origin}${request.path}`, {
+        method: request.method,
+        headers: { ...headers, ...cookie === void 0 ? {} : { cookie } },
+        ...hasBody ? { body: request.body } : {},
+        signal
+      });
+      if (response.status === 401) cookie = void 0;
+    }
+    return {
+      status: response.status,
+      contentType: response.headers.get("content-type") ?? "application/json",
+      body: await response.text()
+    };
+  };
+}
+function withSignal2(pending, signal) {
+  return new Promise((resolve6, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    void pending.then(resolve6, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+// src/remote-plugin-proxy-route.ts
+import { createHash as createHash6 } from "node:crypto";
+var REMOTE_PLUGIN_PROXY_PREFIX = "/dsh-mac-remote-plugins";
+function isRecord22(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function json2(res, status2, body) {
+  res.writeHead(status2, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+function registerRemotePluginProxyRoute(options) {
+  const { webServer, connection } = options;
+  if (webServer === void 0) return async () => void 0;
+  let disposed = false;
+  const dispose = webServer.register({
+    kind: "prefix",
+    path: REMOTE_PLUGIN_PROXY_PREFIX,
+    handler: async (req, res) => {
+      if (disposed) {
+        json2(res, 503, { error: "proxy-disposed" });
+        return;
+      }
+      const rejection = connection?.requestRejection?.(req);
+      if (rejection !== void 0) {
+        res.writeHead(rejection);
+        res.end(rejection === 401 ? "unauthorized" : "forbidden");
+        return;
+      }
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        res.writeHead(405, { allow: "GET, HEAD" });
+        res.end("method not allowed");
+        return;
+      }
+      const url2 = new URL(req.url ?? "/", "http://dsh.internal");
+      if (!url2.pathname.startsWith(`${REMOTE_PLUGIN_PROXY_PREFIX}/`)) {
+        json2(res, 404, { error: "not-found" });
+        return;
+      }
+      const path = `/${url2.pathname.slice(REMOTE_PLUGIN_PROXY_PREFIX.length + 1)}${url2.search}`;
+      if (!path.startsWith("/plugins/") || path.split("/").some((segment) => segment === ".." || segment === ".")) {
+        json2(res, 400, { error: "invalid-path" });
+        return;
+      }
+      try {
+        const result = await options.readBundle(path, AbortSignal.timeout(3e4));
+        if (!isRecord22(result) || typeof result.status !== "number" || typeof result.contentType !== "string" || typeof result.body !== "string") {
+          json2(res, 502, { error: "invalid-proxy-response" });
+          return;
+        }
+        if (result.status !== 200) {
+          res.writeHead(result.status === 404 ? 404 : 502, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+          res.end(result.status === 404 ? "not found" : "remote plugin bundle unavailable");
+          return;
+        }
+        const bytes = Buffer.from(result.body, "base64");
+        const etag = `"${createHash6("sha1").update(bytes).digest("hex")}"`;
+        const headers = {
+          "content-type": result.contentType,
+          "content-length": String(bytes.byteLength),
+          "cache-control": "no-cache",
+          "x-content-type-options": "nosniff",
+          etag
+        };
+        if (req.headers["if-none-match"] === etag) {
+          res.writeHead(304, { etag, "cache-control": "no-cache" });
+          res.end();
+          return;
+        }
+        res.writeHead(200, headers);
+        res.end(req.method === "HEAD" ? void 0 : bytes);
+      } catch (error62) {
+        options.logger.warn("remote plugin bundle proxy failed", { code: error62 instanceof Error ? error62.name : "unknown" });
+        if (!res.headersSent) json2(res, 502, { error: "remote-plugin-bundle-unavailable" });
+        else res.end();
+      }
+    }
+  });
+  return async () => {
+    disposed = true;
+    await dispose();
+  };
+}
+
 // src/remote-file-content-provider.ts
 var REMOTE_FILE_SAVE_AS_MAX_BYTES = 100 * 1024 * 1024;
 var REMOTE_FILE_FAST_SAVE_AS_MAX_BYTES = 1024 * 1024 * 1024;
@@ -115930,6 +116343,12 @@ async function activate(ctx, readConfig, entryId, tuiBinding, ownerContext = ctx
         () => ctx.get("connection"),
         () => ctx.get("webServer")?.port,
         peer
+      ),
+      () => ctx.get("clientModules"),
+      (peer) => createPluginApiForwarder(
+        () => ctx.get("connection"),
+        () => ctx.get("webServer")?.port,
+        peer
       )
     );
     let clientRuntime2;
@@ -115997,6 +116416,12 @@ async function activate(ctx, readConfig, entryId, tuiBinding, ownerContext = ctx
   };
   let { supervisor: cuaClient, registrar: cuaHost } = createCua(config2);
   let cuaConfig = config2;
+  const keepAwake = new KeepAwakeSupervisor(logger2);
+  const syncKeepAwake = (effective) => {
+    const shouldRun = effective.enabled && effective.keepAwake && (effective.role === "client" || effective.role === "both");
+    keepAwake.setEnabled(shouldRun);
+  };
+  syncKeepAwake(config2);
   const controlRuntime = new PluginControlRuntime(
     config2,
     defaultIdentityDirectory,
@@ -116011,6 +116436,7 @@ async function activate(ctx, readConfig, entryId, tuiBinding, ownerContext = ctx
     ...cuaHost === void 0 ? {} : { host: cuaHost.status() },
     ...cuaClient === void 0 ? {} : { client: { ...cuaClient.status(), logs: cuaClient.recentLogs() } }
   }));
+  controlRuntime.setKeepAwakeStatusProvider(() => ({ ...keepAwake.status(), enabled: cuaConfig.enabled && cuaConfig.keepAwake }));
   const hmr = ctx.get("hmr", false);
   const scheduleExternalSettings = () => {
     void runHmrSafe(async () => {
@@ -116040,6 +116466,9 @@ async function activate(ctx, readConfig, entryId, tuiBinding, ownerContext = ctx
     if (previousHost !== void 0 && previousHost !== cuaHost) previousHost.stop();
   };
   controlRuntime.setCuaSyncHandler(synchronizeCua);
+  controlRuntime.setConfigSyncHandler(() => {
+    syncKeepAwake(resolveConfig(settingsBinding?.get() ?? readConfig()));
+  });
   ctx.effect(() => ownerContext.on("loader/volatile-update", () => {
     if (controlRuntime.acceptsExternalSettingsUpdate()) scheduleExternalSettings();
   }), "dsh-mac-remote volatile settings observer");
@@ -116061,6 +116490,7 @@ async function activate(ctx, readConfig, entryId, tuiBinding, ownerContext = ctx
         clientClose,
         Promise.resolve().then(() => cuaClient?.stop()),
         Promise.resolve().then(() => cuaHost?.stop()),
+        Promise.resolve().then(() => keepAwake.dispose()),
         Promise.resolve().then(() => runtime.close())
       ]);
       const failure5 = results.find((result) => result.status === "rejected");
@@ -116095,6 +116525,18 @@ async function activate(ctx, readConfig, entryId, tuiBinding, ownerContext = ctx
     }
     return closeRuntime;
   }, "dsh-mac-remote lifecycle");
+  ctx.effect(() => registerRemotePluginProxyRoute({
+    webServer,
+    connection,
+    readBundle: async (path, signal) => {
+      const runtime2 = clientRuntime;
+      if (runtime2 === void 0) throw new Error("Remote client runtime is unavailable.");
+      const status2 = runtime2.status();
+      if (status2.mode !== "remote" || status2.connected !== true) throw new Error("No Remote Host is selected.");
+      return runtime2.readRemotePluginBundle(path, signal);
+    },
+    logger: logger2
+  }), "dsh-mac-remote remote plugin proxy");
   let suspendStarted = false;
   const suspendForUpstream = () => {
     if (closed || suspendStarted) return;

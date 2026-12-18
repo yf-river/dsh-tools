@@ -6,6 +6,7 @@ import type { RemoteFileViewerBridge } from '../src/file-viewer-bridge.js'
 import type { SafeLogger } from '../src/logging.js'
 import { RpcRouter } from '../src/rpc-router.js'
 import type { PluginRouteBridge } from '../src/plugin-route-bridge.js'
+import { ClientPluginsBridge } from '../src/client-plugins-bridge.js'
 import type { CodexPeerBridge } from '../src/codex/peer-bridge.js'
 
 describe('RpcRouter', () => {
@@ -304,6 +305,20 @@ describe('RpcRouter', () => {
     const disabled = createRouter()
     const unavailable = await disabled.handle(createRpcRequest('plugin.route.call', { route: 'api/bot', body: {} }))
     expect(unavailable).toMatchObject({ type: 'rpc.error', payload: { code: 'FEATURE_NOT_SUPPORTED' } })
+  })
+})
+
+describe('RpcRouter client plugin bridge', () => {
+  it('routes graph and bundle requests and advertises the capability', async () => {
+    const modules = { graph: () => ({ rev: 'r1', entries: [], batches: [] }), fetchBundle: async () => new Response('x', { headers: { 'content-type': 'text/javascript' } }) }
+    const bridge = new ClientPluginsBridge(() => modules, async () => ({ status: 200, contentType: 'application/json', body: '{}' }))
+    const router = new RpcRouter(undefined, undefined, undefined, undefined, () => ['clientplugins.v1'], undefined, undefined, undefined, undefined, undefined, undefined, bridge)
+    const graph = await router.handle(createRpcRequest('clientplugins.graph', {}))
+    expect(graph).toMatchObject({ type: 'rpc.response', payload: { result: { graph: { rev: 'r1' } } } })
+    const api = await router.handle(createRpcRequest('clientplugins.fetchApi', { method: 'GET', path: '/api/x' }))
+    expect(api).toMatchObject({ type: 'rpc.response', payload: { result: { status: 200 } } })
+    const bad = await router.handle(createRpcRequest('clientplugins.fetchApi', { method: 'TRACE', path: '/api/x' }))
+    expect(bad).toMatchObject({ type: 'rpc.error', payload: { code: 'INVALID_MESSAGE' } })
   })
 })
 

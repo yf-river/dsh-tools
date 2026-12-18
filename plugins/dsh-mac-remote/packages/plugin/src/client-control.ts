@@ -46,6 +46,9 @@ export interface ClientControlContext {
   readonly requireLocalCodex: () => Required<Pick<HostAuthorizationControl, "codexCall" | "codexRespond" | "codexOpenStream" | "codexCloseStream">>
   readonly localCodexAvailable: () => boolean
   readonly pluginRoute: (route: string, body: unknown, signal: AbortSignal) => Promise<PluginRouteCallResult>
+  readonly clientPluginsGraph: (signal?: AbortSignal) => Promise<unknown>
+  readonly clientPluginsBundle: (path: string, signal?: AbortSignal) => Promise<unknown>
+  readonly clientPluginsFetchApi: (request: { method: string; path: string; contentType?: string; body?: string }, signal?: AbortSignal) => Promise<unknown>
   readonly openCodexStream: (payload: unknown, signal?: AbortSignal) => Promise<unknown>
   readonly nextCodexFrames: (payload: unknown, signal?: AbortSignal) => Promise<unknown>
   readonly closeCodexStream: (payload: unknown) => Promise<unknown>
@@ -280,6 +283,23 @@ export class ClientControl {
         if (remote !== undefined) return ok(await remote.client.rpc('codex.app.respond', value, signal))
         const host = this.context.requireLocalCodex()
         return ok(await host.codexRespond(value, signal))
+      }
+      if (endpoint === 'clientPlugins.graph') return ok(await this.context.clientPluginsGraph(signal))
+      if (endpoint === 'clientPlugins.bundle') {
+        const value = record(payload)
+        if (typeof value.path !== 'string' || !value.path.startsWith('/plugins/')) throw new ClientModeError('INVALID_MESSAGE', 'A plugin bundle path is required.')
+        return ok(await this.context.clientPluginsBundle(value.path, signal))
+      }
+      if (endpoint === 'clientPlugins.fetchApi') {
+        const value = record(payload)
+        if (typeof value.method !== 'string' || typeof value.path !== 'string' || (!value.path.startsWith('/api/') && !value.path.startsWith('/plugin/'))) throw new ClientModeError('INVALID_MESSAGE', 'A plugin API request is required.')
+        if (value.contentType !== undefined && typeof value.contentType !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'The plugin API content type must be a string.')
+        if (value.body !== undefined && typeof value.body !== 'string') throw new ClientModeError('INVALID_MESSAGE', 'The plugin API body must be a string.')
+        return ok(await this.context.clientPluginsFetchApi({
+          method: value.method, path: value.path,
+          ...(value.contentType === undefined ? {} : { contentType: value.contentType }),
+          ...(value.body === undefined ? {} : { body: value.body }),
+        }, signal))
       }
       if (endpoint === 'plugin.route') {
         const value = record(payload)

@@ -17,6 +17,11 @@ describe('plugin config', () => {
     expect(resolveConfig({}, { DSH_DESKTOP_REMOTE_TERMINAL_ENABLED: 'false' }).terminal.enabled).toBe(false)
   })
 
+  it('keeps the Mac awake by default while allowing an explicit opt-out', () => {
+    expect(resolveConfig({}, {}).keepAwake).toBe(true)
+    expect(resolveConfig({ keepAwake: false }, {}).keepAwake).toBe(false)
+  })
+
   it('keeps Remote Tools enabled by default while allowing an explicit opt-out', () => {
     expect(resolveConfig({}, {}).remoteTools?.enabled).toBe(true)
     expect(resolveConfig({ remoteTools: { enabled: false } }, {}).remoteTools?.enabled).toBe(false)
@@ -68,6 +73,12 @@ describe('plugin config', () => {
     expect(resolveConfig({ serverUrl: 'http://192.168.1.20:8080' }).serverUrl).toBe('http://192.168.1.20:8080')
     expect(resolveConfig({ serverUrl: 'http://100.79.68.68:8080' }).serverUrl).toBe('http://100.79.68.68:8080')
     expect(normalizeServerUrl('https://REMOTE.example.com/')).toBe('https://remote.example.com')
+  })
+
+  it('enables remote client plugins by default and allows turning them off', () => {
+    expect(resolveConfig({}, {}).remotePlugins).toBe(true)
+    expect(resolveConfig({ remotePlugins: false }, {}).remotePlugins).toBe(false)
+    expect(resolveConfig({ remotePlugins: true }, {}).remotePlugins).toBe(true)
   })
 
   it('rejects an inverted reconnect range', () => {

@@ -42,6 +42,7 @@ export interface RemoteHostFeatures {
   acpModelLoadsSession?: boolean
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
   pluginRoute: boolean
+  clientPlugins?: boolean
 }
 
 export interface CodexLoopbackStream {

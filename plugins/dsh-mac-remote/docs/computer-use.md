@@ -84,7 +84,7 @@ dsh-mac-remote join <配对码> --profile <你的 Desktop profile>
 
 1. 重启 DSH Desktop。插件启动后会自动拉起内置网关与一条 SSH 隧道（同时带 `-L` 和 `-R`），在设置页 Computer Use 卡片里能看到网关、隧道和服务器注册状态。
 2. 第一次打开桌面上出现的权限提示时，到“系统设置 → 隐私与安全性”给 `DSH Computer Use.app` 勾选“辅助功能”和“屏幕录制”。
-3. 回到 DSH Desktop：侧栏 Remote DSH 里会出现已保存的 Host，点连接即可看到服务器会话和工作区；服务器 8080 的会话会自动拥有 `mcp__mac_cua__*` 工具。
+3. 回到 DSH Desktop：侧栏 Remote DSH 里会出现已保存的 Host，点连接后直接进入远程模式，界面与网页端一致（自动恢复上次会话和最近工作区，不再停在选工作区的弹窗）；服务器 8080 的会话会自动拥有 `mcp__mac_cua__*` 工具。
 
 ## 3. 验收
 
