@@ -91,7 +91,22 @@ describe('RemoteClientPlugins', () => {
     const stop = syncClient.start()
     await vi.waitFor(() => expect(syncClient.snapshot().status).toBe('error'))
     expect(sync).not.toHaveBeenCalled()
-    expect(syncClient.snapshot().message).toContain('different versions')
+    expect(syncClient.snapshot().message).toContain('different major.minor versions')
+    stop()
+  })
+
+  it('accepts another release candidate or patch within the same major.minor series', async () => {
+    const sync = vi.fn(async (_graph: unknown) => undefined)
+    const stateFeed = feed(remoteStatus())
+    const syncClient = new RemoteClientPlugins({
+      readModules: () => ({ entries: { sync } }),
+      readGraph: async () => ({ graph: { ...remoteGraph, release: { version: '0.3.0-rc.3', commit: 'other' } } }),
+      readConfig: () => true,
+      feed: stateFeed.feed,
+    })
+    const stop = syncClient.start()
+    await vi.waitFor(() => expect(syncClient.snapshot().status).toBe('remote'))
+    expect(sync).toHaveBeenCalledTimes(1)
     stop()
   })
 })

@@ -21,6 +21,18 @@ export interface RemotePluginSyncState {
   entries?: number
 }
 
+function releaseSeries(release: BootGraph['release']): string | undefined {
+  const match = release?.version.match(/^(\d+\.\d+)/)
+  return match?.[1]
+}
+
+function compatibleRelease(local: BootGraph['release'], remote: BootGraph['release']): boolean {
+  if (local === undefined || remote === undefined) return true
+  const localSeries = releaseSeries(local)
+  const remoteSeries = releaseSeries(remote)
+  return localSeries === undefined || remoteSeries === undefined || localSeries === remoteSeries
+}
+
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
@@ -84,7 +96,7 @@ export class RemoteClientPlugins {
     }
     const key = `${status?.connectedTargetDeviceId ?? ''}:${status?.recoveryGeneration ?? 0}:${status?.connected === true}`
     this.lastMode = 'remote'
-    if (key === this.lastRemoteKey && this.state.status === 'remote') return
+    if (key === this.lastRemoteKey && (this.state.status === 'remote' || this.state.status === 'syncing')) return
     this.lastRemoteKey = key
     this.setState({ status: 'syncing' })
     this.enqueue(async () => {
@@ -93,9 +105,8 @@ export class RemoteClientPlugins {
         if (this.disposed) return
         const remoteGraph = readBootGraph((remoteRaw as { graph?: unknown } | undefined)?.graph ?? remoteRaw)
         if (remoteGraph === undefined) throw new Error('The Host returned an invalid client plugin graph.')
-        if (this.localRelease !== undefined && remoteGraph.release !== undefined
-          && (remoteGraph.release.version !== this.localRelease.version || remoteGraph.release.commit !== this.localRelease.commit)) {
-          this.setState({ status: 'error', message: 'The Remote Host and this DSH app are different versions; remote plugins were not loaded.' })
+        if (!compatibleRelease(this.localRelease, remoteGraph.release)) {
+          this.setState({ status: 'error', message: 'The Remote Host and this DSH app use different major.minor versions; remote plugins were not loaded.' })
           return
         }
         const merged = buildRemoteClientGraph(this.localGraph!, remoteGraph, REMOTE_PLUGIN_PROXY_BASE)
