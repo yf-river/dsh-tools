@@ -477,7 +477,7 @@ window.__ModuleLoader__.load({
         try { const right = ctxRef.current && typeof ctxRef.current.get === 'function' ? ctxRef.current.get('sidebarRight') : null; if (right && typeof right.openTab === 'function') right.openTab(STATUS_KIND) } catch (error) { /* sidebar optional */ }
         return () => { alive = false }
       }, [])
-      useEffect(() => { if (chatEnd.current) chatEnd.current.scrollIntoView({ block: 'end' }) }, [chatData.messages && chatData.messages.length, chatData.running, chatData.streamText, sending])
+      useEffect(() => { if (tab === 'chat' && chatEnd.current) chatEnd.current.scrollIntoView({ block: 'end' }) }, [tab, chatData.messages && chatData.messages.length, chatData.running, chatData.streamText, sending])
       useEffect(() => { if (state && !insight && !insightErr) loadInsight() }, [state !== null])
       useEffect(() => { const t = setInterval(() => setNowTick(Date.now()), 30000); return () => clearInterval(t) }, [])
       const hasRunning = !!(state && state.tasks && state.tasks.some(t => t.state === 'doing' && (t.flag === 'run' || t.flagText === '等外部' || t.waitAt)))
@@ -610,6 +610,13 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dspa-rail-row' }, h('h3', null, a.title), h('span', { className: 'dspa-badge wait' }, '待你审批')),
           h('p', { className: 'rec-line' }, '会改变外部或他人可见状态，需要你点头 · ' + (a.expires || '') + '前有效'),
           h('div', { className: 'dspa-actions' }, h('button', { type: 'button', className: 'dspa-btn primary small', onClick: () => switchTab('approvals') }, '看内容并批准'), h('button', { type: 'button', className: 'dspa-btn small', onClick: () => run('reject', { id: a.id }, '已驳回') }, '驳回'))))
+        const stalledItems = stalled.map((t) => h('div', { key: t.id, className: 'dspa-rail-card compact stalled' },
+          h('div', { className: 'dspa-rail-row' }, h('h3', null, t.title), h('span', { className: 'dspa-badge wait' }, t.flagText || '卡住了')),
+          h('p', { className: 'rec-line' }, t.error || t.sub || t.flagText || 'Worker 没能正常做完'),
+          h('div', { className: 'dspa-actions' },
+            h('button', { type: 'button', className: 'dspa-btn primary small', onClick: () => run('rerunTask', { id: t.id }, '已重新执行') }, '重新执行'),
+            h('button', { type: 'button', className: 'dspa-btn small', onClick: () => { setSelectedTask(t.id); switchTab('tasks') } }, '看详情'),
+            h('button', { type: 'button', className: 'dspa-btn small', onClick: () => run('shelveTask', { id: t.id }, '已搁置') }, '先搁置'))))
         const verifyItems = aiVer.map((t) => h('div', { key: t.id, className: 'dspa-rail-card compact verify' },
           h('div', { className: 'dspa-rail-row' }, h('h3', null, t.title), h('span', { className: 'dspa-badge done' }, '待你验收')),
           h('p', { className: 'rec-line' }, t.sub || '做完了，等你点头'),
@@ -622,6 +629,8 @@ window.__ModuleLoader__.load({
           humans.length === 0 && approvalItems.length === 0 ? h('p', { key: 'human-empty', className: 'dspa-rail-empty' }, '现在没有要你决定的事。') : h(React.Fragment, { key: 'human-list' }, humanItems, approvalItems),
           h('div', { key: 'sec-run', className: 'dspa-rail-sec' }, h('span', { className: 'dspa-rail-sec-title' }, 'AI 正在做'), h('span', { className: 'dspa-rail-sec-count' }, aiRun.length + ' 项')),
           aiRun.length === 0 ? h('p', { key: 'run-empty', className: 'dspa-rail-empty' }, '现在没有在跑的事。') : h(React.Fragment, { key: 'run-list' }, runningItems),
+          h('div', { key: 'sec-stalled', className: 'dspa-rail-sec' }, h('span', { className: 'dspa-rail-sec-title' }, '卡住了'), h('span', { className: 'dspa-rail-sec-count' }, stalled.length + ' 件')),
+          stalled.length === 0 ? h('p', { key: 'stalled-empty', className: 'dspa-rail-empty' }, '没有卡住的任务。') : h(React.Fragment, { key: 'stalled-list' }, stalledItems),
           h('div', { key: 'sec-verify', className: 'dspa-rail-sec' }, h('span', { className: 'dspa-rail-sec-title' }, '等你验收'), h('span', { className: 'dspa-rail-sec-count' }, aiVer.length + ' 项')),
           aiVer.length === 0 ? h('p', { key: 'verify-empty', className: 'dspa-rail-empty' }, '没有等你验收的东西。') : h(React.Fragment, { key: 'verify-list' }, verifyItems))
       }
@@ -760,7 +769,9 @@ window.__ModuleLoader__.load({
 
       const todayView = () => {
         const leadTitle = deciding && heldByGate ? (quiet ? '安静时段，先不打扰你' : '今天提醒到上限了，先不打扰你') : deciding ? '今天要你定 ' + deciding + ' 件事' : '现在没有要你定的事'
+        const humanOpen = humanOpenOf(state)
         const parts = []
+        if (humanOpen.length) parts.push(humanOpen.length + ' 件等你处理')
         if (verifying.length) parts.push(verifying.length + ' 件等你验收')
         if (running.length) parts.push(running.length + ' 件在后台跑')
         const fullTitle = leadTitle + (parts.length ? '，' + parts.join('，') : '')
@@ -810,6 +821,16 @@ window.__ModuleLoader__.load({
               h('h3', null, a.title),
               h('p', { className: 'rec-line' }, a.reason + ' · ' + (a.expires || '') + '前有效'),
               h('div', { className: 'dspa-actions' }, h('button', { type: 'button', className: 'dspa-btn primary small', onClick: () => switchTab('approvals') }, '看内容并批准')))) : null,
+            humanOpen.length ? h('div', { className: 'dspa-card compact ask' },
+              h('span', { className: 'dspa-eyebrow' }, '等你处理 · ' + humanOpen.length + ' 件'),
+              humanOpen.map((t) => h('div', { key: 'h' + t.id, style: { padding: '8px 0', borderTop: '1px solid var(--p-line)' } },
+                h('h3', { style: { margin: '0 0 4px' } }, t.title),
+                t.detail ? h('p', { className: 'rec-line' }, t.detail) : null,
+                h('div', { className: 'dspa-actions' }, (t.options && t.options.length ? t.options : [{ value: 'ok', label: '知道了' }]).map((o) => h('button', { key: o.value, type: 'button', className: 'dspa-btn small' + (o.value === t.recommend ? ' primary' : ''), onClick: () => humanAnswer(t, o.value) }, o.label)))))) : null,
+            stalled.length ? h('div', { className: 'dspa-today-running' },
+              h('span', { className: 'dspa-eyebrow' }, '卡住了 ' + stalled.length + ' 件'),
+              stalled.map((t) => h('div', { key: t.id, className: 'dspa-running-line' },
+                h('i', { className: 'dspa-dot' }), h('span', null, t.title), h('small', null, t.error || t.sub || t.flagText)))) : null,
             verifying.map((t) => h('div', { key: t.id, className: 'dspa-card compact verify' },
               h('span', { className: 'dspa-eyebrow' }, '做完了 · 等你验收'),
               h('h3', null, t.title),
