@@ -1,0 +1,11 @@
+# 秘书（dsh-personal-agent）：单窗口对话 + 旁侧状态屏的个人 Agent 界面。
+# 模型固定走 codebuddy / deepseek-v4.1-flash / low；状态落在 DSH_HOME/personal-agent/state.json。
+- insert:
+    - id: dsh-personal-agent
+      name: '@yf-river/dsh-personal-agent'
+      config:
+        provider: codebuddy
+        model: deepseek-v4.1-flash
+        reasoningEffort: low
+        workspace: /data/ida/ai/secretary-workspace
+        preset: ptc
