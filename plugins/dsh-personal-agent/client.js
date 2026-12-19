@@ -47,6 +47,11 @@ window.__ModuleLoader__.load({
       '.dspa-rail-card.parked{border-style:dashed;background:var(--p-surface)}',
       '.dspa-rail-card.verify{background:var(--p-surface);border-style:solid}',
       '.dspa-rail-card.stalled{border-color:#e8a08a;background:#fff4ef}',
+      '.dspa-today-human{display:flex;flex-direction:column;gap:10px}',
+      '.dspa-today-human-card{border:1px solid var(--p-line);background:var(--p-surface);border-radius:14px;padding:12px 14px}',
+      '.dspa-today-human-card h3{margin:0 0 4px;font-size:14px;font-weight:600;line-height:1.5}',
+      '.dspa-today-human-card .rec-line{font-size:12px;color:var(--p-muted);margin:0 0 8px;line-height:1.65}',
+      '.dspa-rail-sec-title{font-size:12px;font-weight:600;color:var(--p-ink2);letter-spacing:.03em}',
       '.dspa-rail-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}',
       '.dspa-rail-card h3{margin:0;font-size:14px;font-weight:600;line-height:1.45}',
       '.dspa-rail-card p{margin:3px 0 0;font-size:12px;color:var(--p-muted);line-height:1.6}',
@@ -307,9 +312,12 @@ window.__ModuleLoader__.load({
       '.dspa-step-flag{flex:none}',
       '.dspa-step-args{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8;min-width:0}',
       '.dspa-live .dspa-answer{opacity:.95}',
-      '@media (max-width:640px){.dspa-composer-hint{display:none}.dspa-empty-chat h2{font-size:22px}}',
+      '@media (max-width:640px){.dspa-composer-hint{display:none}.dspa-usage-chip{display:none}.dspa-empty-chat h2{font-size:22px}}',
 '@media (max-width:980px){.dspa-app-chat{height:auto;min-height:100%}.dspa-app-chat .dspa-stage{overflow:visible}.dspa-split{flex-direction:column;height:auto;min-height:0}.dspa-chat-pane{height:64vh}.dspa-rail-wrap{width:auto!important;flex:1 1 auto!important;height:auto!important}.dspa-rail{width:auto!important;height:auto;max-height:none}.dspa-resizer{display:none}}',
-      '@media (prefers-reduced-motion:reduce){.dspa-root *{transition:none!important}}'
+      '.dspa-thinking .dots span{animation:none;opacity:.55}',
+      '.dspa-thinking .dots span:nth-child(2){opacity:.8}',
+      '.dspa-thinking .dots span:nth-child(3){opacity:1}',
+      '@media (prefers-reduced-motion:reduce){.dspa-root *{transition:none!important;animation:none!important}}'
     ].join('')
 
     function pad2(n) { return (n < 10 ? '0' : '') + n }
@@ -477,7 +485,7 @@ window.__ModuleLoader__.load({
         try { const right = ctxRef.current && typeof ctxRef.current.get === 'function' ? ctxRef.current.get('sidebarRight') : null; if (right && typeof right.openTab === 'function') right.openTab(STATUS_KIND) } catch (error) { /* sidebar optional */ }
         return () => { alive = false }
       }, [])
-      useEffect(() => { if (tab === 'chat' && chatEnd.current) chatEnd.current.scrollIntoView({ block: 'end' }) }, [tab, chatData.messages && chatData.messages.length, chatData.running, chatData.streamText, sending])
+      useEffect(() => { if (tab !== 'chat') return; const scroll = () => { const sc = document.querySelector('.dspa-chat-scroll'); if (sc) sc.scrollTop = sc.scrollHeight; else if (chatEnd.current) chatEnd.current.scrollIntoView({ block: 'end' }) }; scroll(); const raf = requestAnimationFrame(scroll); return () => cancelAnimationFrame(raf) }, [tab, chatData.messages && chatData.messages.length, chatData.running, chatData.streamText, sending])
       useEffect(() => { if (state && !insight && !insightErr) loadInsight() }, [state !== null])
       useEffect(() => { const t = setInterval(() => setNowTick(Date.now()), 30000); return () => clearInterval(t) }, [])
       const hasRunning = !!(state && state.tasks && state.tasks.some(t => t.state === 'doing' && (t.flag === 'run' || t.flagText === '等外部' || t.waitAt)))
@@ -821,10 +829,10 @@ window.__ModuleLoader__.load({
               h('h3', null, a.title),
               h('p', { className: 'rec-line' }, a.reason + ' · ' + (a.expires || '') + '前有效'),
               h('div', { className: 'dspa-actions' }, h('button', { type: 'button', className: 'dspa-btn primary small', onClick: () => switchTab('approvals') }, '看内容并批准')))) : null,
-            humanOpen.length ? h('div', { className: 'dspa-card compact ask' },
+            humanOpen.length ? h('div', { className: 'dspa-today-human' },
               h('span', { className: 'dspa-eyebrow' }, '等你处理 · ' + humanOpen.length + ' 件'),
-              humanOpen.map((t) => h('div', { key: 'h' + t.id, style: { padding: '8px 0', borderTop: '1px solid var(--p-line)' } },
-                h('h3', { style: { margin: '0 0 4px' } }, t.title),
+              humanOpen.map((t) => h('div', { key: 'h' + t.id, className: 'dspa-today-human-card' },
+                h('h3', null, t.title),
                 t.detail ? h('p', { className: 'rec-line' }, t.detail) : null,
                 h('div', { className: 'dspa-actions' }, (t.options && t.options.length ? t.options : [{ value: 'ok', label: '知道了' }]).map((o) => h('button', { key: o.value, type: 'button', className: 'dspa-btn small' + (o.value === t.recommend ? ' primary' : ''), onClick: () => humanAnswer(t, o.value) }, o.label)))))) : null,
             stalled.length ? h('div', { className: 'dspa-today-running' },
@@ -1013,7 +1021,7 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'dspa-kind' }, m.dir ? '文件夹' : (m.category ? catLabel(m.category).replace('/default', '') : '记忆')),
                 m.score !== undefined ? h('span', { className: 'dspa-basis-tag' }, '相关度 ' + Math.round(m.score * 100) + '%') : null),
               h('p', null, m.name),
-              m.abstract ? h('p', { className: 'dspa-ov-abs' }, m.abstract) : null,
+              m.abstract && !/Directory abstract is not ready/i.test(m.abstract) ? h('p', { className: 'dspa-ov-abs' }, m.abstract) : null,
               m.dir
                 ? h('button', { type: 'button', className: 'dspa-btn small', onClick: () => loadOv({ query: '', category: m.uri.replace('viking' + '://user/default/memories/', ''), offset: 0 }) }, '打开这个文件夹')
                 : h('div', { className: 'dspa-actions' },
