@@ -4,7 +4,7 @@
 
 For development, enter the absolute path of a local checkout under **Add plugin**; it installs as a `link:`. Client changes still need a restart. `lib/picker.js` is served fresh on every request, so it doesn't.
 
-After a change run `npm test` (54 test files, see Tests below). CI (`.github/workflows/ci.yml`) runs `npm test` on macOS for pushes and PRs (a first failure is retried once automatically) and again on Windows, then packs the plugin and installs it in a fresh DSH (pinned 0.3.0-rc.1 and rc.2 plus latest and next resolved once and deduplicated) to see that it boots without errors; a scheduled run does the same every day. Changes limited to the docs, the READMEs and llms.txt don't trigger it. CI also runs the focused `--compat-smoke` browser check with the same artifact against each of those hosts. Run the other end-to-end cases locally as needed.
+After a change run `npm test` (55 test files, see Tests below). CI (`.github/workflows/ci.yml`) runs `npm test` on macOS for pushes and PRs (a first failure is retried once automatically) and again on Windows, then packs the plugin and installs it in a fresh DSH (pinned 0.3.0-rc.1 and rc.2 plus latest and next resolved once and deduplicated) to see that it boots without errors; a scheduled run does the same every day. Changes limited to the docs, the READMEs and llms.txt don't trigger it. CI also runs the focused `--compat-smoke` browser check with the same artifact against each of those hosts. Run the other end-to-end cases locally as needed.
 
 ## Architecture
 
@@ -38,13 +38,13 @@ The plugin has no third-party dependencies, and every file under `lib/` opens wi
 **Entry points and the separately switchable rows** (one row each in `cordis.patch.yml`, one switch each on the DSH Plugins page)
 
 - `lib/index.js` — the studio proper and the server entry: the `ui-design` skill provider, every route, the auto-discovery wiring (`session/event`, `agent/pre-step`, `agent/assistant-stream`), and the phone preview and public link routes; the tool definitions are re-exported from `lib/tools/`
-- `lib/tools/` — the 14 tools the model uses, in four files by purpose, with what they share in `shared.js`:
+- `lib/tools/` — the 15 tools the model uses, in four files by purpose, with what they share in `shared.js`:
   - `preview.js` — `preview_page`, `read_design_changes`, and the short component catalog (the last line of a `preview_page` / `check_design` result)
-  - `inspect.js` — `check_design`, `look_design`, the "shared parts differ across screens" comparison, and locating a style rule to its source line
+  - `inspect.js` — `check_design`, `look_design`, `walk_design`, the "shared parts differ across screens" comparison, and locating a style rule to its source line
   - `handoff.js` — `handoff_design`, `compare_design` (including the step that asks you to confirm before rendering an embedded project)
   - `assets.js` — `extract_design_system`, `save_frame`, `find_photos`, `find_icons`, `use_icons`, `find_components`, `use_fonts`, `pick_style`
   - `shared.js` — the `studio` object the rows use to talk to each other, the reference image folder, getting the current session, turning parameters into JSON Schema, saving screenshots into DSH's attachment store
-- `lib/tool.js` — exposes 14 tools per session via `tools.include` on DSH 0.3.x (starting with 0.3.0-rc.1) and `tools.register` on earlier hosts. New regular chats default to off, Design mode to on
+- `lib/tool.js` — exposes 15 tools per session via `tools.include` on DSH 0.3.x (starting with 0.3.0-rc.1) and `tools.register` on earlier hosts. New regular chats default to off, Design mode to on
 - `lib/skill.js` — registers the `ui-design` skill
 - `lib/auto.js` — open previews automatically
 - `lib/default-on.js` — opt in to enabling Design Studio in all new chats
@@ -83,6 +83,8 @@ The plugin has no third-party dependencies, and every file under `lib/` opens wi
 
 - `lib/browser.js` — the headless browser: finds the local Chrome / Edge / Chromium / Brave, talks over `--remote-debugging-pipe` (no port opened), temporary profile, closes itself when idle
 - `lib/look.js` — measuring and shooting for `check_design` / `look_design`: picking screens, parsing sizes, opening a page per size to measure problems and metrics, choosing serious problems for close-up crops (2 at most), shooting the top / scrolled to the bottom / the whole page in parts / one element (the WeChat capsule is drawn into mini program shots), scaling the long edge to about 1024 pixels, and formatting the text handed to the model
+- `lib/walk.js` — headless interaction walkthrough for `walk_design`: builds a visible-interactive-element inventory, runs scoped steps (click / type / key / scroll / hover / wait) through CDP input events, compares per-step page state, collects page errors, runs visual regression against a local baseline (only crops diff regions when over threshold), and formats the pass/fail list
+- `lib/visual.js` — visual regression helpers: baseline PNG storage under `~/.dsh/cache/dsh-design-studio/baselines/<hash>/`, PNG header validation, in-browser canvas pixel diff (returns percent and up to 6 diff boxes), and diff-region JPEG crops
 - `lib/system.js` — design guidelines: collects colors / fonts / radii / shadows / components from the live page, scans the project folder, clusters colors by OKLab to assign roles (contrast counts too), writes tokens.css / components.css / the specimen / DESIGN.md, the library (the default set) and the section added to the skill
 - `lib/handoff.js` — build as code: recognizes an existing project (nine frameworks it can hand off to, and it also detects the likes of Taro, Nuxt, Svelte, Astro, Angular and React Native), the handoff notes and screenshots, the pixel comparison of `compare_design` (difference computed in the headless browser, contiguous difference blocks found, the composite image); `lib/handoff-embedded.js` — embedded project detection and the LVGL / QML handoff notes, icon export (A8 arrays and PNGs)
 - `lib/embedded-shot.js`, `lib/embedded-trust.js`, `lib/embedded/` — rendering an embedded UI on the computer: LVGL compiles a shooting program with gcc / clang (`lvgl_shot.c`), QML renders offscreen with PySide6 (`qml_shot.py`); only projects inside the workspace, a copy is what gets compiled, and you confirm in the sidebar

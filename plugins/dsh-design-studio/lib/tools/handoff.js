@@ -15,12 +15,12 @@ import { REFS_DIR, designFor, fitted, keepImages, resolvePath, specToJsonSchema,
 export const handoffTool = {
   name: 'handoff_design',
   description:
-    '将预览设计整理为交接包（生成 handoff/HANDOFF.md 与各屏截图），用于转成 React/Vue/小程序/LVGL/QML 等真实项目代码。须先调 preview_page。',
+    '生成交接包 HANDOFF.md 与各屏截图，转成 React/Vue/小程序等真实代码。须先 preview_page。',
   parameters: specToJsonSchema({
-    framework: { type: 'string', enum: ['same', ...Object.keys(FRAMEWORKS)], description: '目标框架（same 沿用现有工程），不填自动推断' },
-    dest: { type: 'string', description: '目标项目目录，不填自动选用现有工程或新建目录' },
-    batch: { type: 'integer', minimum: 1, description: `截图批次（每批最多 ${HANDOFF_BATCH_SIZE} 屏），默认 1` },
-    screens: { type: 'array', items: { type: 'string' }, description: `指定本批截屏名，最多 ${HANDOFF_BATCH_SIZE} 屏` },
+    framework: { type: 'string', enum: ['same', ...Object.keys(FRAMEWORKS)], description: '目标框架，same 沿用现有' },
+    dest: { type: 'string', description: '目标目录' },
+    batch: { type: 'integer', minimum: 1, description: `批次，每批最多 ${HANDOFF_BATCH_SIZE} 屏` },
+    screens: { type: 'array', items: { type: 'string' }, description: `本批截屏名，最多 ${HANDOFF_BATCH_SIZE} 屏` },
   }),
   output: {
     schema: {
@@ -106,15 +106,15 @@ function systemOfDir(root) {
 export const compareTool = {
   name: 'compare_design',
   description:
-    '逐像素比对实现页与设计稿，返回拼图、差异占比与元素清单（目标 <3%）。支持本机 URL、HTML、LVGL/QML 工程目录或截图文件。',
+    '逐像素比对实现页与设计稿，返回拼图和差异（目标 <3%）。',
   parameters: specToJsonSchema({
-    url: { type: 'string', required: true, description: '本机 URL/端口、HTML、LVGL/QML 目录或截图文件' },
-    screen: { type: 'string', description: '对比屏名，默认当前屏' },
-    state: { type: 'string', description: '对比指定状态，默认默认状态' },
+    url: { type: 'string', required: true, description: 'URL/端口、HTML、LVGL/QML 目录或截图' },
+    screen: { type: 'string', description: '屏名，默认当前屏' },
+    state: { type: 'string', description: '状态名' },
     size: { type: 'string', description: '尺寸如 375x667，默认设计尺寸' },
     at: { type: 'string', enum: ['top', 'bottom'], description: 'top 顶屏（默认）或 bottom 底部' },
-    dark: { type: 'boolean', description: '对比深色模式' },
-    whole: { type: 'boolean', description: '套外壳时填 true 对比整屏，默认只比 main 槽位' },
+    dark: { type: 'boolean', description: '深色模式' },
+    whole: { type: 'boolean', description: '套外壳时比整屏' },
   }),
   output: {
     schema: {

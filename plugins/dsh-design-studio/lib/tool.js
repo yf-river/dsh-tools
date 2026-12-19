@@ -1,8 +1,8 @@
 /**
- * dsh-design-studio/tool：把 preview_page、read_design_changes、check_design、look_design、extract_design_system、handoff_design、compare_design、find_photos、find_icons、use_icons、find_components、use_fonts、pick_style、save_frame 共 14 个工具挂给模型。
+ * dsh-design-studio/tool：把 preview_page、read_design_changes、check_design、look_design、walk_design、extract_design_system、handoff_design、compare_design、find_photos、find_icons、use_icons、find_components、use_fonts、pick_style、save_frame 共 15 个工具挂给模型。
  * 放在 bundle 顶层 → 所有模式都能用；放进设计模式 → 只挂在那个模式里。工具本身见 index.js
  */
-import { studio, readDesignChangesTool, previewTool, checkTool, lookTool, systemTool, handoffTool, compareTool, photoTool, findIconsTool, useIconsTool, findComponentsTool, fontTool, styleTool, frameTool } from './index.js'
+import { studio, readDesignChangesTool, previewTool, checkTool, lookTool, walkTool, systemTool, handoffTool, compareTool, photoTool, findIconsTool, useIconsTool, findComponentsTool, fontTool, styleTool, frameTool } from './index.js'
 
 export const name = 'dsh-design-studio-tool'
 export const inject = ['tools']
@@ -26,6 +26,7 @@ export function apply(ctx) {
   // 截的图要存进 DSH 的附件库（ctx.get('attachments')），把这一行的 ctx 带进去
   reg(checkTool, true)
   reg(lookTool, true)
+  reg(walkTool, true)
   reg(systemTool, true)
   reg(handoffTool, true)
   reg(compareTool, true)

@@ -26,7 +26,7 @@ export function startsNewDesign(message) {
 
 const DESIGN_TAG = /〔(?:选中元素|选中区域|设计变量|参考图|设计屏|再出两版|设计交接|标注)〕|\[(?:Selected (?:element|area)|Design (?:screen|variable|handoff)|Reference image)\]/i
 const PAGE_REQUEST = /(?:改|调整|优化|完善|继续|交接|做进|检查|导出|按).{0,26}(?:设计|界面|画布|首页|详情|页面|当前屏|这屏|原型|选中)|(?:设计|界面|画布|首页|详情|页面|这屏|原型).{0,20}(?:改|调整|优化|完善|继续|交接|做进|检查|导出)|\b(?:edit|update|tweak|change|continue|handoff|implement|export|check)\b.{0,45}\b(?:design|screen|page|canvas|prototype|home|selection)\b/i
-const DESIGN_TOOLS = new Set(['preview_page', 'check_design', 'look_design', 'compare_design', 'handoff_design', 'read_design_changes'])
+const DESIGN_TOOLS = new Set(['preview_page', 'check_design', 'look_design', 'walk_design', 'compare_design', 'handoff_design', 'read_design_changes'])
 
 export function relevantDesign(user, snap, messages = []) {
   if (!snap.target || startsNewDesign(user)) return false

@@ -18,11 +18,11 @@ import { keepImages, resolvePath, specToJsonSchema, studio, toolSession, withIma
 export const systemTool = {
   name: 'extract_design_system',
   description:
-    '从官网、项目目录或 HTML 提取品牌设计规范（配色/字体/圆角/组件）存入规范库并生成样张与 tokens.css。',
+    '从官网、项目或 HTML 提取品牌设计规范（配色/字体/圆角/组件）存库并生成 tokens.css。',
   parameters: specToJsonSchema({
-    sources: { type: 'array', items: { type: 'string' }, required: true, description: '1–5 个网址、项目目录或 HTML 路径' },
-    name: { type: 'string', description: '规范/品牌名，默认自动猜测' },
-    default: { type: 'boolean', description: '设为默认规范，默认 true' },
+    sources: { type: 'array', items: { type: 'string' }, required: true, description: '1–5 个网址、目录或 HTML' },
+    name: { type: 'string', description: '规范名，默认自动' },
+    default: { type: 'boolean', description: '设为默认，默认 true' },
   }),
   output: {
     schema: {
@@ -57,7 +57,7 @@ export const systemTool = {
 export const frameTool = {
   name: 'save_frame',
   description:
-    '校验并保存自定义外壳（含 frame.json 与 data-slot 页面）到外壳库，先读 ui-design 的 references/frames.md。',
+    '校验并保存自定义外壳（frame.json 与 data-slot 页面），先读 ui-design 的 references/frames.md。',
   parameters: specToJsonSchema({
     dir: { type: 'string', required: true, description: '外壳目录路径（含 frame.json）' },
   }),
@@ -105,12 +105,12 @@ const ORIENT = { landscape: '横图', portrait: '竖图', square: '方图' }
 /** find_photos 工具：从自带照片库按描述找图，复制进设计目录（图用本地文件，分享、导出、离线预览都带得走） */
 export const photoTool = {
   name: 'find_photos',
-  description: '从内置图库搜配图并复制到设计目录 assets/，返回相对路径；用户给了照片时优先用用户的。',
+  description: '从内置图库搜配图到设计目录 assets/；有用户照片优先用用户的。',
   parameters: specToJsonSchema({
-    query: { type: 'string', required: true, description: '中英文画面描述，如「民宿 卧室」' },
+    query: { type: 'string', required: true, description: '画面描述，如「民宿 卧室」' },
     dir: { type: 'string', description: '设计目录，默认当前预览目录' },
     count: { type: 'number', description: `数量 1–${MAX_PHOTOS}，默认 3` },
-    ratio: { type: 'string', enum: Object.keys(ORIENT), description: 'landscape/portrait/square' },
+    ratio: { type: 'string', enum: Object.keys(ORIENT), description: '横/竖/方' },
   }),
   output: {
     schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string' } }, required: ['text'] },
@@ -162,9 +162,9 @@ export const photoTool = {
 
 export const findIconsTool = {
   name: 'find_icons',
-  description: '离线按中英文关键词查找单色图标，返回可交给 use_icons 的 id。内置图标随时可用。',
+  description: '按中英文关键词查单色图标，返回可交给 use_icons 的 id。',
   parameters: specToJsonSchema({
-    query: { type: 'string', required: true, description: '例如 温控、返回、battery、shopping cart' },
+    query: { type: 'string', required: true, description: '如 温控、返回、battery、cart' },
     set: { type: 'string', enum: ['tabler', 'phosphor'] },
     weight: { type: 'string', enum: ['outline', 'filled', 'regular', 'bold', 'fill'] },
     count: { type: 'integer', minimum: 1, maximum: 30, default: 12 },
@@ -179,10 +179,10 @@ export const findIconsTool = {
 
 export const useIconsTool = {
   name: 'use_icons',
-  description: '把 find_icons 返回的图标合并到设计目录的 icons.svg，返回 HTML 引用方式。扩展图标首次使用需要下载。',
+  description: '把 find_icons 的图标合并到设计目录 icons.svg，返回 HTML 引用方式。',
   parameters: specToJsonSchema({
     ids: { type: 'array', required: true, items: { type: 'string' }, minItems: 1, maxItems: 24 },
-    dir: { type: 'string', description: '设计文件夹，默认当前预览的设计目录。' },
+    dir: { type: 'string', description: '设计目录，默认当前预览目录' },
   }),
   output: photoTool.output,
   async execute(args, exec) {
@@ -213,7 +213,7 @@ export const useIconsTool = {
 /** find_components 工具：离线检索内置交互/动效组件，传 id 提取精简源码 */
 export const findComponentsTool = {
   name: 'find_components',
-  description: '查内置交互动效组件，或传 id 取精简源码融入 tokens.css。',
+  description: '查内置交互动效组件，或传 id 取精简源码。',
   parameters: specToJsonSchema({
     query: { type: 'string', description: '关键词' },
     category: { type: 'string', enum: MOTION_CATS },
@@ -279,11 +279,11 @@ const fontMenu = () => {
 export const fontTool = {
   name: 'use_fonts',
   description:
-    '引入免费可商用字体到设计目录 dsh-fonts/ 并写 @font-face（普通界面用系统字体即可；传未知字体名可列全部可用字体）。',
+    '引入免费字体到 dsh-fonts/ 并写 @font-face；传未知字体名可列可用字体。',
   parameters: specToJsonSchema({
-    font: { type: 'string', required: true, description: '中英文字体名，如「思源宋体」「Smiley Sans」' },
-    var: { type: 'string', description: '顺便绑定的 CSS 变量如 --font-display' },
-    file: { type: 'string', description: '相对设计目录的现有 .css 或 .html 文件，默认 tokens.css' },
+    font: { type: 'string', required: true, description: '字体名，如「思源宋体」' },
+    var: { type: 'string', description: 'CSS 变量如 --font-display' },
+    file: { type: 'string', description: '现有 .css/.html，默认 tokens.css' },
     dir: { type: 'string', description: '设计目录，默认当前预览目录' },
   }),
   output: {
@@ -370,9 +370,9 @@ export const fontTool = {
 /** pick_style 工具：用户没定风格时按题材给风格灵感（模型自己定，消费类题目总落回米色暖调；给了具体配色它照做得很好） */
 export const styleTool = {
   name: 'pick_style',
-  description: '可选灵感：按题材给参考卡，已有原创配色可不调用。',
+  description: '可选灵感：按题材给参考卡。',
   parameters: specToJsonSchema({
-    subject: { type: 'string', required: true, description: '设计题材（用户原话）' },
+    subject: { type: 'string', required: true, description: '题材（用户原话）' },
     kind: { type: 'string', enum: KINDS, description: '设计类型' },
     count: { type: 'number', description: '方向数 1–3，默认 1' },
   }),

@@ -11,20 +11,20 @@ import { specToJsonSchema, studio } from './shared.js'
 export const previewTool = {
   name: 'preview_page',
   description:
-    '在右侧「设计工作台」实时预览本机 HTML 设计稿或开发服务器（后续改动自动刷新，无需重复调用）。新画或改设计稿前先加载 ui-design 技能；直接改已有前端代码未要求先画设计稿时不主动新建设计稿；仅把回答做成一页且有 show_page 时改用 show_page。',
+    '在设计台实时预览 HTML 设计稿或开发服务器。新画或改稿前先加载 ui-design 技能；回答做成一页且有 show_page 时改用 show_page。',
   parameters: specToJsonSchema({
-    target: { type: 'string', required: true, description: '本机 HTML 绝对路径，或开发服务器地址/端口（如 5173）' },
+    target: { type: 'string', required: true, description: 'HTML 路径或开发服务器端口（如 5173）' },
     kind: {
       type: 'string',
       enum: KINDS,
-      description: '设计类型（详见 ui-design 技能类型表），默认 web',
+      description: '类型，默认 web',
     },
-    size: { type: 'string', description: '画幅 WxH，如 1080x1920，默认按类型' },
-    devices: { type: 'array', items: { type: 'string' }, description: '初始响应式设备视口列表，如 ["390x844","820x1180"]' },
+    size: { type: 'string', description: '画幅 WxH' },
+    devices: { type: 'array', items: { type: 'string' }, description: '设备视口' },
     screens: {
       type: 'array',
       items: { type: 'string' },
-      description: '开发服务器要并排展示的路由，如 ["/","/login"]',
+      description: '开发服务器路由',
     },
   }),
   output: {

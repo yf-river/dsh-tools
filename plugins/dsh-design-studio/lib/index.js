@@ -98,7 +98,7 @@ import { implRefill, implRoot, isDesignFile, keepImpl, runCompare } from './tool
 
 export { studio } from './tools/shared.js'
 export { previewTool, readDesignChangesTool } from './tools/preview.js'
-export { checkTool, lookTool } from './tools/inspect.js'
+export { checkTool, lookTool, walkTool } from './tools/inspect.js'
 export { compareTool, handoffTool, implRefill, implRoot, isDesignFile } from './tools/handoff.js'
 export { findComponentsTool, findIconsTool, fontTool, frameTool, photoTool, styleTool, systemTool, useIconsTool } from './tools/assets.js'
 

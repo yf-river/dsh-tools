@@ -10,13 +10,15 @@ import { statesOfFile, expandStates, splitStateNames, withState } from '../state
 import { partDrift, formatDrift } from '../drift.js'
 import { lintDesign, formatDesignLint } from '../lint-design.js'
 import { compLine, compNotes } from './preview.js'
+import { walkScreen, formatWalk, parseSteps } from '../walk.js'
+import { scaleFor } from '../look.js'
 import { designFor, fitted, keepImages, specToJsonSchema, studio, toolSession, withImages } from './shared.js'
 
 /** check_design 工具：在无头浏览器里按真实尺寸量每一屏（没有浏览器就让右侧栏量），问题清单和测量数字交回给模型 */
 export const checkTool = {
   name: 'check_design',
   description:
-    `无头浏览器按真实尺寸检测预览设计的溢出、叠字、对比度、栏位遮挡、报错与缺资源（严重问题最多附 ${MAX_CROPS} 张局部图）。须先调 preview_page。`,
+    `按真实尺寸检测溢出、叠字、对比度、遮挡、报错、缺资源（严重问题附 ${MAX_CROPS} 张图）。须先 preview_page。`,
   parameters: specToJsonSchema({
     screens: { type: 'array', items: { type: 'string' }, description: '指定屏名或路由（可用 ?state= 状态）；不填全量' },
     sizes: { type: 'array', items: { type: 'string' }, description: '指定尺寸如 ["375x667"]，最多 4 种；不填按页面设备' },
@@ -120,13 +122,13 @@ export const checkTool = {
 export const lookTool = {
   name: 'look_design',
   description:
-    `无头浏览器真实渲染截图用于视觉验收（默认截当前聚焦屏，一次最多 ${MAX_SHOTS} 张）。须先调 preview_page。`,
+    `真实渲染截图（默认当前聚焦屏，最多 ${MAX_SHOTS} 张）。须先 preview_page。`,
   parameters: specToJsonSchema({
-    screens: { type: 'array', items: { type: 'string' }, description: `屏名或路由（支持 ?state=），最多 ${MAX_SHOTS} 屏；不填默认聚焦屏` },
-    size: { type: 'string', description: '尺寸如 375x667 或宽度 375；不填按设计尺寸' },
-    at: { type: 'string', enum: ['top', 'bottom', 'full'], description: 'top 顶屏（默认）、bottom 底部、full 整页' },
-    selector: { type: 'string', description: '仅截指定 CSS 选择器元素' },
-    dark: { type: 'boolean', description: '按深色模式截图' },
+    screens: { type: 'array', items: { type: 'string' }, description: `屏名或路由（支持 ?state=），最多 ${MAX_SHOTS} 屏；默认聚焦屏` },
+    size: { type: 'string', description: '尺寸如 375x667 或宽度 375；默认设计尺寸' },
+    at: { type: 'string', enum: ['top', 'bottom', 'full'], description: 'top 顶屏、bottom 底部、full 整页' },
+    selector: { type: 'string', description: '只截该选择器元素' },
+    dark: { type: 'boolean', description: '深色模式' },
   }),
   output: {
     schema: {
@@ -409,3 +411,79 @@ function roundNote(id, targetKey, turns = 0, rows) {
 
 /** check_design 上次量出来的问题（复查时比修好了几个、新出了几个）；只记最近 20 套会话里的设计 */
 const lastChecks = new Map()
+
+/** walk_design 工具：按给定步骤在无头浏览器里真实操作当前预览的设计（默认当前聚焦屏） */
+export const walkTool = {
+  name: 'walk_design',
+  description: '按 steps 在无头浏览器真实点击/输入/按键/滚动，返回问题和失败截图；不给 steps 列出可交互元素。须先 preview_page。',
+  parameters: specToJsonSchema({
+    screens: { type: 'array', items: { type: 'string' }, description: '屏名或路由，最多 3 屏' },
+    size: { type: 'string', description: '尺寸如 375x667' },
+    steps: {
+      type: 'array',
+      description: '步骤数组：{action:click|type|key|scroll|hover|wait, selector?, text?, key?, deltaY?, expectText?, expectSelector?, expectGone?}',
+      items: { type: 'object', additionalProperties: true },
+    },
+    dark: { type: 'boolean', description: '深色模式' },
+    visual: { type: 'string', enum: ['auto', 'save', 'compare', 'off'], description: '视觉回归：auto 有基准就比、无基准且通过就存；save 存；compare 只比；off 关' },
+    visualThreshold: { type: 'number', description: '视觉差异超此百分比才附差异局部图，默认 1' },
+    images: { type: 'boolean', description: '强制附差异局部图' },
+  }),
+  output: {
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { text: { type: 'string' }, images: { type: 'array', items: { type: 'object' } } },
+      required: ['text'],
+    },
+    render: (_args, value) => withImages(value),
+  },
+  async execute(args, exec, ctx) {
+    const id = toolSession(exec, '走查')
+    const a = args || {}
+    if (!studio.tracker.snapshot(id).url) return { text: '还没有在预览的页面：先用 preview_page 打开设计文件，再走查。' }
+    const design = designFor(id)
+    const { snap, kind } = design
+    const b = studio.browser
+    if (!b || !b.available()) return { text: '这台电脑上没有可用的无头浏览器，「走查」需要真实浏览器点击（可在工作台「更多 → 无头浏览器」配置浏览器路径）。' }
+    const explicit = Array.isArray(a.screens) && a.screens.length > 0
+    const names = explicit ? a.screens : [(snap.screens || []).find((s) => s.key === snap.focus || s.label === snap.focus)?.key || snap.focus].filter(Boolean)
+    const pick = pickScreens(snap, names, 3)
+    if (!pick.list.length) return { text: `没找到要走查的屏：${pick.missing.join('、')}。现在有：${(snap.screens || []).map((x) => x.key).join('、') || snap.focus}` }
+    const want = a.size ? sizeOf(a.size, kind) : await fitted(b, design, names)
+    if (!want) return { text: `认不出尺寸「${String(a.size).slice(0, 20)}」：写成 375x667，或只写宽度 375。` }
+    const { steps, more } = parseSteps(a.steps)
+    const scale = scaleFor(want[0], want[1])
+    const visual = ['auto', 'save', 'compare', 'off'].includes(a.visual) ? a.visual : 'auto'
+    const visualThreshold = typeof a.visualThreshold === 'number' && a.visualThreshold >= 0 && a.visualThreshold <= 100 ? a.visualThreshold : 1
+    const targetKey = snap.targetKey || ''
+    let rows
+    try {
+      rows = []
+      for (const sc of pick.list) {
+        try {
+          rows.push(await walkScreen(b, { screen: sc, w: want[0], h: want[1], scale, steps, dark: !!a.dark, targetKey, visual, visualThreshold, forceImages: a.images === true }))
+        } catch (e) {
+          if (isBrowserFailure(e)) throw e
+          rows.push({ key: sc.key, label: sc.label || sc.key, w: want[0], h: want[1], results: [], inventory: null, error: String(e?.message || e).slice(0, 180), shots: [] })
+        }
+      }
+    } catch (e) {
+      return { text: `无头浏览器走查失败：${String(e?.message || e).slice(0, 180)}` }
+    }
+    const bad = rows.reduce((n, r) => n + r.results.filter((x) => !x.ok).length, 0) + rows.filter((r) => r.error).length
+    const lines = [formatWalk(rows, { stepsCount: steps.length, more })]
+    const over = rows.some((r) => r.visual && r.visual.status === 'compared' && r.visual.pct > r.visual.threshold)
+    if (steps.length) lines.push(bad ? `共走查 ${rows.reduce((n, r) => n + r.results.length, 0)} 步，发现 ${bad} 个问题：修好源文件后重新走查；截图是失败步骤的真实页面。` : (over ? '步骤全部通过，但视觉差异超过阈值（图片是差异区域局部截图）。' : '全部步骤通过。'))
+    else lines.push('未执行任何步骤：从上面挑本次改动涉及的控件，给出 steps 再调用 walk_design。')
+    if (pick.missing.length) lines.push('没找到的屏：' + pick.missing.join('、'))
+    const text = lines.filter(Boolean).join('\n')
+    const shots = rows.flatMap((r) => r.shots || []).slice(0, 2)
+    if (shots.length) {
+      const kept = await keepImages(ctx, id, shots, true)
+      if (kept.images) return { text, images: kept.images }
+      if (kept.files) return { text: text + '\n（这个 DSH 版本没法把图直接给你，存成了文件：\n' + kept.files.join('\n') + '）' }
+    }
+    return { text }
+  },
+}

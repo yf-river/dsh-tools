@@ -405,6 +405,8 @@ export function createBrowser(opts = {}) {
     let sessionId
     const session = {}
     let unlisten = null
+    let stopErrors = null
+    let stopConsole = null
     const blocked = []
     try {
       await start()
@@ -415,6 +417,20 @@ export function createBrowser(opts = {}) {
         if (session.error) return Promise.reject(session.error)
         return proc === pageProc ? call(m, p, sessionId, ms) : Promise.reject(browserError('browser-transport', 'browser exited'))
       }
+      const pageErrors = []
+      stopErrors = listen('Runtime.exceptionThrown', sessionId, (e) => {
+        if (pageErrors.length >= 30) return
+        const d = e?.exceptionDetails || {}
+        pageErrors.push(String(d.exception?.description || d.text || 'page error').slice(0, 300))
+      })
+      try {
+        await c('Runtime.enable')
+        stopConsole = listen('Runtime.consoleAPICalled', sessionId, (e) => {
+          if (e?.type !== 'error' || pageErrors.length >= 30) return
+          const msg = (e.args || []).map((a) => String(a.value ?? a.description ?? '')).join(' ').trim()
+          if (msg) pageErrors.push(msg.slice(0, 300))
+        })
+      } catch { /* 老浏览器没有 Runtime 也不影响其他能力 */ }
       if (allow || offline) {
         let home = ''
         try { home = new URL(url).origin } catch { home = '' }
@@ -448,6 +464,26 @@ export function createBrowser(opts = {}) {
       ])
       if (session.error) throw session.error
       const page = {
+        errors: pageErrors,
+        click: (x, y, opts = {}) => (async () => {
+          const base = { x, y, button: 'left', clickCount: opts.clickCount || 1, buttons: 1, ...(opts.modifiers ? { modifiers: opts.modifiers } : {}) }
+          await c('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' })
+          await c('Input.dispatchMouseEvent', { type: 'mousePressed', ...base })
+          await c('Input.dispatchMouseEvent', { type: 'mouseReleased', ...base, buttons: 0 })
+          return true
+        })(),
+        hover: (x, y) => c('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' }),
+        scroll: (x, y, deltaY) => c('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY }),
+        type: (text) => c('Input.insertText', { text: String(text) }),
+        key: async (key, opts = {}) => {
+          const code = opts.code || (key.length === 1 ? (key === ' ' ? 'Space' : /[a-z]/i.test(key) ? 'Key' + key.toUpperCase() : key) : ({ Enter: 'Enter', Escape: 'Escape', Tab: 'Tab', Backspace: 'Backspace', ArrowDown: 'ArrowDown', ArrowUp: 'ArrowUp', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight' }[key] || key))
+          const vk = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, ' ': 32 }[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0)
+          const modifiers = opts.modifiers || 0
+          const base = { key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers }
+          await c('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(opts.text ? { text: opts.text } : {}) })
+          await c('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+          return true
+        },
         // 换深浅色媒体（prefers-color-scheme），不重开页面：存外框时浅色、深色都在真的媒体环境下量
         media: (dk) => c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dk ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }] }),
         mouse: (x, y) => c('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }), // 把鼠标挪到页面上某处（测「鼠标停在外框上」用）
@@ -529,6 +565,8 @@ export function createBrowser(opts = {}) {
       })
     } finally {
       if (unlisten) unlisten()
+      if (typeof stopErrors === 'function') stopErrors()
+      if (typeof stopConsole === 'function') stopConsole()
       if (sessionId && sessions.get(sessionId) === session) {
         session.reject = null
         fail(browserError('browser-transport', 'target closed'), sessionId)
