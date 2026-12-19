@@ -541,6 +541,9 @@ window.__ModuleLoader__.load({
         if (r.ok) { showToast('助理默认模型设置已保存：' + msForm.provider + ' / ' + msForm.model + ' / ' + (msForm.reasoningEffort || '默认') + ' / ' + msForm.preset + '；下一条消息和新 Worker 生效'); setModelOpts(null) } else showToast('没保存成功：' + (r.error || ''))
       }
       const saveWorkspace = async () => { const w = wsInput.trim(); if (!w) return; const r = await api('settings', { workspace: w }); if (r.ok) { showToast('工作区已保存：' + w); setWsInput('') } else showToast('没保存成功：' + (r.error || '')) }
+      const openStatusTab = () => {
+        try { const right = ctxRef.current && typeof ctxRef.current.get === 'function' ? ctxRef.current.get('sidebarRight') : null; if (right && typeof right.openTab === 'function') right.openTab(STATUS_KIND) } catch (error) { /* sidebar optional */ }
+      }
       const switchTab = (next) => { setTab(next); api('tab', { tab: next }).catch(() => {}); if (next === 'chat') { openStatusTab(); refreshChat() }  if (next === 'activity') loadInsight(); if (next === 'memory' && !ovState.items.length && !ovState.loading && !ovState.error) loadOv({ query: '', category: '', offset: 0 }); if (next === 'routines') loadSchedules(); if (next === 'gate') loadModelOpts() }
 
       const decide = async (d, value) => {
