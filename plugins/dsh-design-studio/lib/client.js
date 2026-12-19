@@ -112,7 +112,6 @@ window.__ModuleLoader__.load({
       handTool: '平移',
       editElements: '编辑元素',
       interact: '交互',
-      addPicks: '加入对话',
       copyScreens: '复制屏幕',
       pasteScreens: '粘贴屏幕',
       removeScreens: '移除屏幕',
@@ -131,9 +130,7 @@ window.__ModuleLoader__.load({
       replaceFiles: '更新 {n} 项', bringBackFiles: '补回 {n} 项', removeFiles: '移走 {n} 项',
       planFiles: '将恢复（{n}）', planSettings: '显示设置', planMissing: '旧版缺少（{n}）',
       clipFailed: '剪贴板不可用',
-      clearSelection: '清空选择',
       stalePick: '页面已更新，请重新选择',
-      insertedSkip: '已加入对话，{n} 处因页面更新没带上',
       packVersion: '打包第 {n} 版',
       adaptSelected: '适配所选设备',
       brandExtract: '提取并加入对话',
@@ -254,10 +251,7 @@ window.__ModuleLoader__.load({
       restoreTarget: '让「{name}」回到第 {n} 版？',
       restoreBusy: '模型正在写这个设计',
       resetAllData: '将所有屏的试用数据恢复为 mock.json 里的初始数据？',
-      textShared: '文字对所有设备生效',
-      textHeld: '{file} 里的「{text}」还没写回',
       copyPng: '复制图片',
-      discardText: '放弃草稿',
       copyPngFailed: '未能复制图片',
       missingShots: '缺少 {n} 屏：{files}',
       screenListFailed: '未能读取完整屏幕清单',
@@ -292,9 +286,6 @@ window.__ModuleLoader__.load({
       placeholder: '/路径/index.html 或 5173',
       go: '打开',
       pick: '选择',
-      pickAny: '点任意一屏里的元素：改字、样式或问 AI；拖出一块区域直接加入对话',
-      pickOne: '点一个元素：改字、样式或问 AI；拖出一块区域直接加入对话',
-      exitMode: '退出',
       dSelect: '点一个元素：改字、调样式（都不用 AI），或问 AI；拖出一块区域加入对话',
       selBarT: '对「{name}」做什么',
       selText: '改字',
@@ -416,7 +407,6 @@ window.__ModuleLoader__.load({
       chipLook: '风格：{name}',
       chipTokens: '建设计变量',
       pickElems: '{n} 个元素',
-      textAny: '点任意一屏里的文字直接改，回车保存，Esc 退出',
       refPickTip: '选一张参考图，照它的风格改（也可以把图片拖进预览区，或在这里粘贴）',
       refDrop: '松手加为参考图',
       favDrop: '松手存进收藏',
@@ -432,7 +422,6 @@ window.__ModuleLoader__.load({
       refAskNewLay: '照这张参考图的版式和细节来做（布局、间距、组件的样子）；配色和字体以上面的视觉基底为准。',
       refAskDg: '照这张参考图画：先打开参考图看清它的版式和画法（分几层几栏、层名和标题怎么标、卡片和标签的样子、箭头怎么连、编号、字号比例），照着画，配色定在 tokens.css 里；版块之间谁支撑谁、谁对应谁也照它用箭头和标注画出来。内容用我的，别抄图里的字；字要大，贴进 Word 也看得清。',
       refAskDgRe: '照这张参考图重画现在的图表：先打开参考图看清它的版式和画法（分几层几栏、层名和标题怎么标、卡片和标签的样子、箭头怎么连、编号、字号比例），版式、画法和配色都照它改，配色更新到 tokens.css；版块之间谁支撑谁、谁对应谁也照它用箭头和标注画出来。内容不变，别抄图里的字；字要大，贴进 Word 也看得清。',
-      textOne: '点页面里的文字直接改，回车保存，Esc 退出',
       picking: '选择中…',
       canvas: '画布：几屏并排看',
       single: '单页：只看一屏',
@@ -816,19 +805,15 @@ window.__ModuleLoader__.load({
       mkMoved: '设计换了，这次标注没交出去',
       mkNoInput: '没能加入对话，点一下聊天输入框再点「加入对话」',
       textSaved: '已改好，保存到 {file}',
-      edSave: '保存',
       edCancel: '取消',
-      edN: '这次改了 {n} 处',
       edUndo: '撤销',
       edUndoChanged: '这一屏后来又被改过（编辑器或模型），撤销不了了：去版本里找改前那一版',
       textAsk: '把页面上的「{before}」改成「{after}」（{where}；只改这一处文字，别的不动）。\n',
       textAskComp: '这段字在组件 components/{name}.html 里：是这屏 <c-{name}> 传进去的参数，就只改这屏的参数；是组件里写死的字，就改组件（用到它的屏会一起变）。\n',
       styleComp: '这屏用了组件，点「加入对话」修改',
       styleCompN: '用了组件，点「加入对话」',
-      edComp: '这屏用了组件',
       styleAskComp: '这个元素在组件 components/{name}.html 里：所有屏都要改就改组件里的 <style>；只改这一屏就给这屏的 <c-{name}> 加 class 或 data-variant。\n',
       styleEdit: "元素样式：点页面里的元素，拖滑块改字号、颜色、圆角、间距（Esc 退出）",
-      styleAny: '点任意一屏里的元素调整样式，Esc 退出',
       styleOne: '点页面里的元素调整样式，Esc 退出',
       style: "元素样式",
       styleNone: '尚未选中元素',
@@ -1088,6 +1073,8 @@ window.__ModuleLoader__.load({
       waitingLive: '页面正在一段段写出来，写完就能点着改',
       refresh: '刷新',
       external: '在浏览器里打开',
+      newTab: '在新标签页打开设计台',
+      dNewTab: '把整个设计台开到浏览器新标签页里，地方更大，操作和这里一样',
       more: '更多',
       demoShort: "演示",
       // 浮块按钮悬停说明：名字下面这一句
@@ -1962,7 +1949,6 @@ window.__ModuleLoader__.load({
       handTool: 'Pan',
       editElements: 'Edit elements',
       interact: 'Interact',
-      addPicks: 'Add to chat',
       copyScreens: 'Copy screens',
       pasteScreens: 'Paste screens',
       removeScreens: 'Remove screens',
@@ -1981,9 +1967,7 @@ window.__ModuleLoader__.load({
       replaceFiles: 'Replace {n}', bringBackFiles: 'Bring back {n}', removeFiles: 'Remove {n}',
       planFiles: 'Will restore ({n})', planSettings: 'Display settings', planMissing: 'Missing from this version ({n})',
       clipFailed: 'Clipboard unavailable',
-      clearSelection: 'Clear selection',
       stalePick: 'Page changed. Select again.',
-      insertedSkip: 'Added to chat. Skipped {n} {n|selection|selections} (page changed)',
       packVersion: 'Pack version {n}',
       adaptSelected: 'Adapt selected devices',
       brandExtract: 'Extract and add to chat',
@@ -2104,10 +2088,7 @@ window.__ModuleLoader__.load({
       restoreTarget: 'Restore “{name}” to version {n}?',
       restoreBusy: 'The AI is editing this design',
       resetAllData: 'Restore trial data on every screen to the values in mock.json?',
-      textShared: 'Text changes apply to all devices',
-      textHeld: '"{text}" in {file} isn\'t saved yet',
       copyPng: 'Copy image',
-      discardText: 'Discard draft',
       copyPngFailed: 'Could not copy the image',
       missingShots: 'Missing {n} {n|screen|screens}: {files}',
       screenListFailed: 'Could not load the complete screen list',
@@ -2142,9 +2123,6 @@ window.__ModuleLoader__.load({
       placeholder: '/path/index.html or 5173',
       go: 'Open',
       pick: 'Select',
-      pickAny: 'Click an element in any screen to edit its text, style it or ask AI. Drag a region to add it to chat.',
-      pickOne: 'Click an element to edit its text, style it or ask AI. Drag a region to add it to chat.',
-      exitMode: 'Exit',
       dSelect: 'Click an element to edit its text or style (no AI needed) or ask AI. Drag a region to add it to chat',
       selBarT: 'Actions for "{name}"',
       selText: 'Edit text',
@@ -2266,7 +2244,6 @@ window.__ModuleLoader__.load({
       chipLook: 'Style: {name}',
       chipTokens: 'Create design tokens',
       pickElems: '{n} {n|element|elements}',
-      textAny: 'Click text in any screen to edit. Enter saves, Esc exits.',
       refPickTip: 'Pick a reference image to restyle after (or drop / paste an image into the preview)',
       refDrop: 'Drop to use as a reference',
       favDrop: 'Drop to save to favorites',
@@ -2282,7 +2259,6 @@ window.__ModuleLoader__.load({
       refAskNewLay: 'Follow the layout and details of this reference (structure, spacing, component shapes); colors and fonts follow the visual base above.',
       refAskDg: 'Draw this diagram after the reference: open the reference first and study its layout and drawing (how many layers and columns, how layer names and headings are marked, the look of cards and tags, how arrows connect, numbering, type sizes), then follow it; set the colors in tokens.css. Show which block supports or corresponds to which with arrows and labels, as the reference does. Use my content, not the text in the image; keep the text large enough to read in a Word document.',
       refAskDgRe: 'Redraw the current diagram after the reference: open the reference first and study its layout and drawing (how many layers and columns, how layer names and headings are marked, the look of cards and tags, how arrows connect, numbering, type sizes), then change the layout, drawing and colors to match, updating tokens.css. Show which block supports or corresponds to which with arrows and labels, as the reference does. Keep the content, not the text in the image; keep the text large enough to read in a Word document.',
-      textOne: 'Click text to edit. Enter saves, Esc exits.',
       picking: 'Selecting…',
       canvas: 'Canvas: screens side by side',
       single: 'Single: one screen',
@@ -2666,19 +2642,15 @@ window.__ModuleLoader__.load({
       mkMoved: "The design changed, so the annotation was not sent",
       mkNoInput: 'Could not add it to the input. Click the chat input, then Add to chat again',
       textSaved: 'Saved to {file}',
-      edSave: 'Save',
       edCancel: 'Cancel',
-      edN: '{n} {n|edit|edits}',
       edUndo: 'Undo',
       edUndoChanged: 'This screen was changed elsewhere since (an editor or the model), so it can\'t be undone. Find the earlier version in History',
       textAsk: 'Change the text "{before}" to "{after}" on the page ({where}; only this text, nothing else).\n',
       textAskComp: 'This text is inside the component components/{name}.html: if it is a parameter passed by this screen\'s <c-{name}>, change only that parameter; if it is fixed text in the component, edit the component (every screen using it changes too).\n',
       styleComp: 'This screen uses components. Choose “Add to chat” to edit.',
       styleCompN: 'uses components, click "Add to chat"',
-      edComp: 'Uses components',
       styleAskComp: 'This element is inside the component components/{name}.html: to change every screen, edit the <style> in the component; for this screen only, add a class or data-variant to this screen\'s <c-{name}>.\n',
       styleEdit: 'Style: click an element, then drag sliders for size, colors, radius and spacing (Esc to stop)',
-      styleAny: 'Click an element in any screen to style it. Esc exits.',
       styleOne: 'Click an element to style it. Esc exits.',
       style: 'Element style',
       styleNone: 'No element selected',
@@ -2938,6 +2910,8 @@ window.__ModuleLoader__.load({
       waitingLive: 'The page is being written piece by piece. Click to edit once it’s done',
       refresh: 'Reload',
       external: 'Open in browser',
+      newTab: 'Open Design Studio in a new tab',
+      dNewTab: 'Open the whole Design Studio in a browser tab for more room; it works the same way',
       more: 'More',
       demoShort: "Present",
       dMark: 'Draw circles, arrows and notes, added to chat as one image',
@@ -3811,7 +3785,6 @@ window.__ModuleLoader__.load({
       handTool: 'Рука',
       editElements: 'Править элементы',
       interact: 'Интерактив',
-      addPicks: 'Добавить в чат',
       copyScreens: 'Копировать экраны',
       pasteScreens: 'Вставить экраны',
       removeScreens: 'Удалить экраны',
@@ -3834,9 +3807,7 @@ window.__ModuleLoader__.load({
       planSettings: 'Настройки отображения',
       planMissing: 'Нет в этой версии ({n})',
       clipFailed: 'Буфер обмена недоступен',
-      clearSelection: 'Очистить выбор',
       stalePick: 'Страница изменилась. Выберите заново.',
-      insertedSkip: 'Добавлено в чат. Пропущено: {n} (страница изменилась)',
       packVersion: 'Упаковать версию {n}',
       adaptSelected: 'Адаптировать выбранные устройства',
       brandExtract: 'Извлечь и добавить в чат',
@@ -3977,10 +3948,7 @@ window.__ModuleLoader__.load({
       restoreTarget: 'Вернуть «{name}» к версии {n}?',
       restoreBusy: 'ИИ редактирует этот дизайн',
       resetAllData: 'Вернуть данные прототипа на всех экранах к значениям из mock.json?',
-      textShared: 'Изменения текста применяются ко всем устройствам',
-      textHeld: 'Текст «{text}» в {file} ещё не сохранён',
       copyPng: 'Скопировать изображение',
-      discardText: 'Сбросить черновик',
       copyPngFailed: 'Не удалось скопировать изображение',
       missingShots: 'Не хватает экранов ({n}): {files}',
       screenListFailed: 'Не удалось загрузить полный список экранов',
@@ -4015,9 +3983,6 @@ window.__ModuleLoader__.load({
       placeholder: 'путь/index.html или 5173',
       go: 'Открыть',
       pick: 'Выбрать',
-      pickAny: 'Нажмите на элемент любого экрана, чтобы изменить текст, настроить стиль или спросить ИИ. Обведите область, чтобы добавить её в чат.',
-      pickOne: 'Нажмите на элемент, чтобы изменить текст, настроить стиль или спросить ИИ. Обведите область, чтобы добавить её в чат.',
-      exitMode: 'Выйти',
       dSelect: 'Нажмите на элемент, чтобы изменить текст или стиль (без ИИ) либо спросить ИИ. Обведите область, чтобы добавить её в чат.',
       selBarT: 'Действия для «{name}»',
       selText: 'Текст',
@@ -4139,7 +4104,6 @@ window.__ModuleLoader__.load({
       chipLook: 'Стиль: {name}',
       chipTokens: 'Создать переменные дизайна',
       pickElems: 'Элементов: {n}',
-      textAny: 'Нажмите на текст на любом экране, чтобы править. Enter — сохранить, Esc — выйти.',
       refPickTip: 'Выберите референс, по которому менять стиль (или перетащите / вставьте картинку в просмотр)',
       refDrop: 'Отпустите — станет референсом',
       favDrop: 'Отпустите — попадёт в избранное',
@@ -4155,7 +4119,6 @@ window.__ModuleLoader__.load({
       refAskNewLay: 'Повтори раскладку и детали этого референса (структура, отступы, форма компонентов); цвета и шрифты — как в визуальной основе выше.',
       refAskDg: 'Нарисуй эту схему по референсу: сначала открой референс и изучи его раскладку и графику (сколько слоёв и колонок, как отмечены названия слоёв и заголовки, как выглядят карточки и метки, как соединяются стрелки, нумерация, размеры шрифта), затем следуй референсу; цвета задай в tokens.css. Стрелками и подписями покажи, какой блок что поддерживает или чему соответствует, как на референсе. Используй мой контент, а не текст с картинки; сделай текст достаточно крупным, чтобы он читался в документе Word.',
       refAskDgRe: 'Перерисуй текущую схему по референсу: сначала открой референс и изучи его раскладку и графику (сколько слоёв и колонок, как отмечены названия слоёв и заголовки, как выглядят карточки и метки, как соединяются стрелки, нумерация, размеры шрифта), затем приведи раскладку, графику и цвета к референсу, обновив tokens.css. Стрелками и подписями покажи, какой блок что поддерживает или чему соответствует, как на референсе. Сохрани мой контент, а не текст с картинки; сделай текст достаточно крупным, чтобы он читался в документе Word.',
-      textOne: 'Нажмите на текст, чтобы править. Enter — сохранить, Esc — выйти.',
       picking: 'Выбор…',
       canvas: 'Холст: экраны рядом',
       single: 'Один экран: остальные скрыты',
@@ -4545,19 +4508,15 @@ window.__ModuleLoader__.load({
       mkMoved: 'Дизайн изменился, поэтому пометки не отправлены',
       mkNoInput: 'Не удалось вставить в поле ввода. Нажмите на поле чата и снова отправьте',
       textSaved: 'Сохранено в {file}',
-      edSave: 'Сохранить',
       edCancel: 'Отмена',
-      edN: 'Правок: {n}',
       edUndo: 'Отменить',
       edUndoChanged: 'Этот экран с тех пор изменили извне (редактор или модель), поэтому отменить нельзя. Найдите прежнюю версию в разделе «Версии»',
       textAsk: 'Замени на странице текст «{before}» на «{after}» ({where}; только этот текст, больше ничего).\n',
       textAskComp: 'Этот текст лежит в компоненте components/{name}.html: если это параметр, который передаёт <c-{name}> этого экрана, меняй только этот параметр; если это текст, прописанный в компоненте, правь компонент (тогда изменится и каждый экран, который его использует).\n',
       styleComp: 'На этом экране используются компоненты. Чтобы изменить его, нажмите «Добавить в чат».',
       styleCompN: 'используются компоненты, нажмите «Добавить в чат»',
-      edComp: 'Экран на компонентах',
       styleAskComp: 'Этот элемент лежит в компоненте components/{name}.html: чтобы изменить все экраны, правь <style> в компоненте; если нужен только этот экран, добавь класс или data-variant в <c-{name}> этого экрана.\n',
       styleEdit: 'Стиль: нажмите на элемент, затем двигайте ползунки размера, цветов, радиуса и отступов (Esc — выйти)',
-      styleAny: 'Нажмите на элемент на любом экране, чтобы настроить стиль. Esc — выйти.',
       styleOne: 'Нажмите на элемент, чтобы настроить стиль. Esc — выйти.',
       style: 'Стиль элемента',
       styleNone: 'Элемент не выбран',
@@ -4817,6 +4776,8 @@ window.__ModuleLoader__.load({
       waitingLive: 'Страница пишется по частям — когда будет готова, нажмите, чтобы править',
       refresh: 'Обновить',
       external: 'Открыть в браузере',
+      newTab: 'Открыть дизайн-студию в новой вкладке',
+      dNewTab: 'Открыть всю дизайн-студию в отдельной вкладке браузера — там просторнее, работа такая же',
       more: 'Ещё',
       demoShort: 'Показ',
       dMark: 'Рисуйте круги, стрелки и надписи — они добавятся в чат одной картинкой',
@@ -5748,7 +5709,9 @@ window.__ModuleLoader__.load({
     const EASE = 'cubic-bezier(.2,.8,.2,1)'
     const MOTION = { d1: 120, d2: 180, d3: 240, d4: 320, d5: 420, x1: 4, x2: 8, x3: 16 }
     const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false } }
-    const motionMs = ms => reduced() ? MOTION.d1 : ms
+    // 设计台界面精简：默认不要装饰性的出场/滑动/脉冲动画（预览页自己的互动不受影响）
+    const QUIET = true
+    const motionMs = ms => reduced() ? MOTION.d1 : (QUIET ? Math.min(ms, 16) : ms)
     const CSS = `
 .ddp{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);font-family:var(--dsw-font-family,inherit);font-size:12px;container-type:inline-size}
 /* 浮在画布上的几块：上面一排（左上 设计库 + 屏名，右上 外观 体检 交付 更多）、底部中间工具坞、左下视图和类型、右下缩放 */
@@ -7602,6 +7565,9 @@ body[data-ds-dark-theme] .ddp .ddp-cont .wk{background:var(--dd-s2)}
 .ddp .ddp-askwrap{gap:16px}
 .ddp .home-more{z-index:3}
 .ddp .home-more>.ddp-btn{width:32px;height:32px;border-radius:9px;color:var(--dd-t2)}
+.ddp .dd-newtab{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border-radius:9px;color:var(--dd-t2);text-decoration:none;box-sizing:border-box}
+.ddp .dd-newtab svg{width:16px;height:16px}
+.ddp .dd-newtab:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));color:var(--dd-t1)}
 .ddp .home-more .ddp-menu{left:auto;right:0;top:calc(100% + 6px)}
 .ddp .ddp-newveil{position:absolute;inset:0;z-index:20;display:grid;place-items:center;grid-template: minmax(0,1fr) / minmax(0,1fr);padding:12px;box-sizing:border-box;isolation:isolate}
 .ddp .ddp-newveil::before{content:'';position:absolute;inset:0;z-index:-1;background:var(--dd-scrim-color)}
@@ -7884,9 +7850,8 @@ body[data-ds-dark-theme] .ddp .ddp-newpaper .np-seg::before{box-shadow:none}
 /* 首页「＋」菜单分组：组名淡淡一行，组之间一条细线 */
 .ddp .home-menu .mgrp+.mgrp{margin-top:4px;padding-top:4px;border-top:.5px solid var(--dsw-alias-border-l3,var(--dd-line))}
 .ddp .home-menu .mgh{padding:6px 9px 3px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--dd-t3);user-select:none}
-.ddp .ddp-floatchat .attachment>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .ddp .ddp-floatchat .send{margin-left:auto;flex:none;background:var(--dd-au);color:var(--dd-on-au);font-weight:650}
-.ddp .ddp-floatchat{box-sizing:border-box;position:absolute;z-index:11;left:var(--bar-l);bottom:calc(var(--bar-b) + var(--bar-h) + var(--bar-gap));width:var(--bar-w);height:var(--bar-h);display:flex;align-items:center;gap:7px;padding:0 6px 0 8px;border-radius:var(--bar-r);background:var(--dd-glass);backdrop-filter:var(--dd-blur);-webkit-backdrop-filter:var(--dd-blur);box-shadow:var(--dd-ring),var(--dd-sh3)}
+.ddp .ddp-floatchat{box-sizing:border-box;position:absolute;z-index:11;left:var(--bar-l);bottom:calc(var(--bar-b) + var(--bar-h) + var(--bar-gap));width:var(--bar-w);min-height:var(--bar-h);display:flex;align-items:flex-end;gap:7px;padding:6px 6px 6px 10px;border-radius:var(--bar-r);background:var(--dd-glass);backdrop-filter:var(--dd-blur);-webkit-backdrop-filter:var(--dd-blur);box-shadow:var(--dd-ring),var(--dd-sh3)}
 .ddp .ddp-floatchat.home{bottom:var(--bar-b)}
 .ddp .dd-required{margin-inline-start:5px;color:var(--dd-err);font-size:11px}
 .ddp .dd-confirm:modal{position:fixed;inset:auto;left:var(--confirm-x);top:var(--confirm-y);margin:0;translate:-50% -50%;width:min(360px,var(--confirm-width));max-width:none;max-height:var(--confirm-height);padding:0;border:0;border-radius:16px;color:var(--dd-t1);background:var(--dd-s1);box-shadow:var(--dd-ring),var(--dd-sh3)}
@@ -7905,16 +7870,17 @@ body[data-ds-dark-theme] .ddp .ddp-newpaper .np-seg::before{box-shadow:none}
 .ddp:has(>.ddp-floatchat.home) .ddp-stage:has(>.ddp-wait)>.dd-cap{bottom:var(--above)}
 .ddp:has(>.ddp-floatchat.home) .ddp-wait{bottom:calc(var(--above) + var(--bar-h) + var(--bar-gap))}
 .ddp:has(>.ddp-floatchat.home) :is(.ddp-homebd,.ddp-lib>.bd){padding-bottom:calc(var(--above) + var(--bar-gap) + 44px)}
-.ddp .ddp-floatchat .attachments{display:flex;min-width:0;max-width:55%;gap:5px;overflow-x:auto;scrollbar-width:thin}
-.ddp .ddp-floatchat .attachment{display:flex;flex:none;align-items:center;gap:5px;max-width:min(215px,100%);height:calc(var(--bar-h) - 16px);border:0;padding:0 8px;border-radius:99px;background:var(--dd-acc-bg);color:var(--dd-t1);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
 .ddp .ddp-floatchat svg{width:14px;height:14px;flex:none}
-.ddp .ddp-floatchat .attachment svg:last-child{width:12px;color:var(--dd-t2)}
-.ddp .ddp-floatchat input{min-width:0;flex:1;padding:5px 4px;border:0;background:transparent;color:var(--dd-t1);font:inherit;font-size:13px;caret-color:var(--dd-acc)}
-.ddp .ddp-floatchat input:focus{outline:0}
-.ddp .ddp-floatchat:has(input:focus-visible){box-shadow:var(--dd-ring),0 0 0 2px var(--dd-acc-bg),var(--dd-sh3)}
 .ddp .ddp-floatchat .send{width:calc(var(--bar-h) - 12px);height:calc(var(--bar-h) - 12px);display:grid;place-items:center;border:0;border-radius:calc(var(--bar-r) - 6px);cursor:pointer}
+.ddp .ddp-floatchat .ddp-floatinput{flex:1 1 auto;min-width:0;min-height:calc(var(--bar-h) - 16px);max-height:160px;overflow-y:auto;padding:5px 2px;color:var(--dd-t1);font:inherit;font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word;outline:0;caret-color:var(--dd-acc)}
+.ddp .ddp-floatchat .ddp-floatinput[data-empty="true"]::before{content:attr(data-placeholder);color:var(--dd-t3);pointer-events:none}
+.ddp .ddp-floatchat .fp-chip{display:inline-flex;align-items:center;gap:4px;max-width:min(215px,100%);height:calc(var(--bar-h) - 20px);margin:0 2px;padding:0 4px 0 8px;border-radius:99px;background:var(--dd-acc-bg);color:var(--dd-t1);font-size:12px;vertical-align:middle;user-select:none;white-space:nowrap}
+.ddp .ddp-floatchat .fp-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ddp .ddp-floatchat .fp-x{flex:none;display:inline-grid;place-items:center;width:16px;height:16px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--dd-t2);font:inherit;font-size:13px;line-height:1;cursor:pointer}
+.ddp .ddp-floatchat .fp-x:hover{background:var(--dd-f2);color:var(--dd-t1)}
+.ddp .ddp-floatchat:focus-within{box-shadow:var(--dd-ring),0 0 0 2px var(--dd-acc-bg),var(--dd-sh3)}
+
 .ddp .ddp-floatchat .send:disabled{opacity:.45;cursor:default}
-@container (max-width:450px){.ddp .ddp-floatchat .attachments{max-width:48%}}
 @container (max-width:1000px){
   .ddp:has(>.ddp-floatchat.home) .dd-sheet.home{bottom:var(--above)}
 }
@@ -9673,7 +9639,8 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
   .ddp .dd-au>b{animation:none}
 }
 `
-    const STYLE = CSS + CSS_A
+    const QUIET_CSS = QUIET ? '\n.ddp *,.ddp *::before,.ddp *::after{animation:none!important;transition:none!important}\n' : ''
+    const STYLE = CSS + CSS_A + QUIET_CSS
     // 页面不刷新就换了新版插件时，旧版留下的样式要换成新的；卸载时一起拿掉
     function ensureStyle() {
       if (typeof document === 'undefined') return () => {}
@@ -10071,12 +10038,11 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
       if (getHiddenComposer() && hasInput) {
         queueDraft(makeItem())
         if (needsToggleRestore(sid)) ensureStudioEnabled(sid).catch(() => {})
-        say(t(done))
         if (onDone) onDone()
         return true
       }
       if (!needsToggleRestore(sid)) {
-        if (insertInComposer(text, done)) { say(t(done)); if (onDone) onDone(); return true }
+        if (insertInComposer(text, done)) { if (onDone) onDone(); return true }
         if (copy) void copyDraft(text)
         if (onFail) onFail()
         return false
@@ -10085,11 +10051,10 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         if (!isCurrent()) { if (onFail) onFail(); return }
         if (getHiddenComposer() && hasInput) {
           queueDraft(makeItem())
-          say(t(done))
           if (onDone) onDone()
           return
         }
-        if (insertInComposer(text, done)) { say(t(done)); if (onDone) onDone() }
+        if (insertInComposer(text, done)) { if (onDone) onDone() }
         else { if (copy) void copyDraft(text); if (onFail) onFail() }
       }, () => {
         if (!isCurrent()) { if (onFail) onFail(); return }
@@ -10098,21 +10063,44 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
       })
       return false
     }
+    /** 草稿内容是有序片段：标签或文字；老数据 {items,text} 也认，按 items 在前、text 在后 */
+    function draftPartsOf(draft) {
+      if (draft && Array.isArray(draft.parts)) return draft.parts.slice()
+      const out = []
+      for (const item of (draft && draft.items) || []) out.push({ type: 'item', item })
+      if (draft && draft.text) out.push({ type: 'text', value: draft.text })
+      return out
+    }
+    /** 草稿按原顺序拼成发给模型的文字（标签整段和用户的话之间空一行） */
+    function draftMessage(parts) {
+      const chunks = []
+      for (const p of parts) {
+        const t = p.type === 'item' ? String((p.item && p.item.text) || '') : String(p.value || '')
+        if (t.trim()) chunks.push(t.trim())
+      }
+      return chunks.join('\n\n')
+    }
     async function submitLocalDraft({ sid, draft, busy, getDraft, updateDraft, ia, insertInComposer, copyDraft, say, sayErr, t }) {
-      const sentItems = draft.items.slice()
-      const sentSet = new Set(sentItems)
-      const sentText = draft.text
-      const message = [...sentItems.map(item => item.text.trim()), sentText.trim()].filter(Boolean).join('\n\n')
+      const sentParts = draftPartsOf(draft)
+      const sentSet = new Set(sentParts)
+      const legacy = !(draft && Array.isArray(draft.parts))
+      const sentText = (draft && draft.text) || ''
+      const message = draftMessage(sentParts)
       if (!message || draft.sending || busy) return
+      const sentItemSet = new Set(sentParts.filter((p) => p.type === 'item').map((p) => p.item))
       const dropSent = () => {
         const cur = getDraft()
-        const remItems = cur.items.filter(it => !sentSet.has(it))
-        const remText = cur.text === sentText ? '' : cur.text
-        updateDraft({ items: remItems, text: remText })
+        if (Array.isArray(cur.parts)) {
+          updateDraft({ parts: cur.parts.filter((p) => !sentSet.has(p)) })
+        } else {
+          const remItems = (cur.items || []).filter(it => !sentItemSet.has(it) && !sentSet.has(it))
+          const remText = cur.text === sentText ? '' : cur.text
+          updateDraft({ items: remItems, text: remText })
+        }
       }
       updateDraft({ sending: true })
       try {
-        if (sentItems.length > 0) {
+        if (sentParts.some((p) => p.type === 'item')) {
           try { await ensureStudioEnabled(sid) }
           catch { sayErr(t('composerToggleFailed')); return }
         }
@@ -10120,7 +10108,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
           if (await copyDraft(message)) dropSent()
           return
         }
-        // 只移除本次实际提交的条目与文字，保留等待开关期间新加入的草稿。
+        // 只移除本次实际提交的片段，保留等待开关确认期间新加进来的草稿。
         dropSent()
         if (!ia.submit || await ia.submit() === false) say(t('chatRetry'))
       } catch (e) { sayErr(t('failed', { msg: e.message })) }
@@ -12958,7 +12946,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         if (!el) return
         const boxes = [...el.querySelectorAll('.b')]
         const curs = [...el.querySelectorAll('.c')]
-        const s = { boxes, curs, pos: curs.map((_, i) => ({ x: 30 + i * 20, y: 112 })), cur: [], box: [], last: -1, seen: pulse, till: 0, still: typeof el.animate !== 'function' || reduced() }
+        const s = { boxes, curs, pos: curs.map((_, i) => ({ x: 30 + i * 20, y: 112 })), cur: [], box: [], last: -1, seen: pulse, till: 0, still: typeof el.animate !== 'function' || reduced() || QUIET }
         S.current = s
         if (s.still) return
         const STEP = MOTION.d5 + MOTION.d1
@@ -13586,7 +13574,10 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
       // 页面在元素框上方挂着「已选」小标签（贴页面顶时翻到下方）：操作条让开它，不盖住
       const lab = 24 * Math.max(1, k), labBelow = box.top * k < 28 * Math.max(1, k)
       const up = gap + (labBelow ? 0 : lab), down = gap + (labBelow ? lab : 0)
-      if (top - up - h >= pad) return { x, y: Math.round(top - up - h), side: 'above', hidden }
+      // 上方必须在舞台可见区（不钻进顶部工具栏下面被盖住）
+      if (top - up - h >= Math.max(pad, ft + pad)) return { x, y: Math.round(top - up - h), side: 'above', hidden }
+      // 贴顶的元素：操作条放到元素自身里面（不盖住下面的内容），放不下才退回下方
+      if (el.height >= h + gap * 2 && top + gap + h <= limit) return { x, y: Math.round(top + gap), side: 'inside', hidden }
       if (bot + down + h <= limit) return { x, y: Math.round(bot + down), side: 'below', hidden }
       return { x, y: Math.round(Math.max(pad, Math.min(limit - h, top + gap))), side: 'inside', hidden }
     }
@@ -15438,7 +15429,6 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         // 1.0：工具都收进底下一座岛（占灵动条的位置）——上排「画笔标注，七种笔 ｜ 撤销 重做 清掉」，下排「颜色 ｜ 粗细，取消 复制 放进对话」；
         // 岛上面一颗小胶囊说现在这支笔怎么用（只认图标的人也知道该怎么画），头一回再加三步说明
         h('div', { className: 'ddp-mk-bot' },
-          present('mark-coach', coach && h(ToolCoach, { t, tool: 'mark', onClose: onFirstMark })),
           sending ? h('div', { className: 'ddp-mk-how', role: 'status' }, t('mkSending'))
             : null,
           h('div', { className: 'ddp-mk-isl', role: 'toolbar', 'aria-label': t('mkTitle'), onMouseDown: keep },
@@ -16108,7 +16098,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
       }, [message, shown])
       useEffect(() => {
         if (!message) { held.current.clear(); last.current = null; return }
-        if (last.current?.text === message.text && !reduced()) {
+        if (last.current?.text === message.text && !reduced() && !QUIET) {
           bar.current?.animate([{ opacity: 1 }, { opacity: .72 }, { opacity: 1 }], MOTION.d2)
         }
         last.current = message
@@ -17987,9 +17977,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         el.style.top = (tip.up ? tip.y - el.offsetHeight : tip.y) + 'px'
       }, [tip])
       // 说明已经在按钮的 aria-label 里，读屏不用再念一遍
-      return h('div', { ref: anchor, className: 'dd-tip-anchor' }, present('tip', tip && h('div', { ref, className: 'ddp-tipbox' + (tip ? ' on' : ''), 'aria-hidden': 'true' },
-        tip ? h('div', { className: 'nm' }, h('b', null, tip.n), tip.k ? h('kbd', null, tip.k) : null) : null,
-        tip && tip.d ? h('span', null, tip.d) : null), MOTION.d1))
+      return null
     }
 
     /**
@@ -18203,8 +18191,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         el.style.left = Math.max(8, Math.min(W - w - 8, tip.left ? tip.x - 11 : tip.x - w / 2)) + 'px'
         el.style.top = Math.max(4, tip.up ? tip.y - el.offsetHeight : tip.y) + 'px'
       }, [tip])
-      return h('div', { ref: anchor, className: 'dd-tip-anchor' }, present('tip', tip && h('div', { ref, className: 'ddp-tipbox pane' + (tip ? ' on' : '') + (tip && !tip.help ? ' full' : ''), 'aria-hidden': 'true' },
-        tip ? h('span', null, tip.tx) : null), MOTION.d1))
+      return null
     }
 
     function DropMenu({ t, cls, btnCls, title, tip, icon, label, caret, has, open, setOpen, disabled, items, foot, children }) {
@@ -18288,14 +18275,14 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         const duration = motionMs(MOTION.d3)
         const bounds = menu.offsetHeight
         const surface = document.createElement('i')
-        if (!reduced() && bounds > 0) {
+        if (!reduced() && !QUIET && bounds > 0) {
           surface.className = 'dd-pm-surface'
           Object.assign(surface.style, { left: menu.offsetLeft + 'px', top: menu.offsetTop + 'px', width: menu.offsetWidth + 'px', height: bounds + 'px' })
           menu.before(surface)
           menu.classList.add('changing')
           animations.push(surface.animate([{ transform: 'scaleY(' + old.height / bounds + ')' }, { transform: 'none' }], { duration, easing: EASE }))
         }
-        for (const el of menu.children) animations.push(el.animate([reduced() ? { opacity: 0 } : { opacity: 0, transform: 'translateX(' + dx + 'px)' }, { opacity: 1, transform: 'none' }], { duration, easing: EASE }))
+        if (!QUIET) for (const el of menu.children) animations.push(el.animate([reduced() ? { opacity: 0 } : { opacity: 0, transform: 'translateX(' + dx + 'px)' }, { opacity: 1, transform: 'none' }], { duration, easing: EASE }))
         const clear = () => { surface.remove(); menu.classList.remove('changing') }
         let live = true
         Promise.allSettled(animations.map(a => a.finished)).then(() => { if (live) clear() })
@@ -19429,7 +19416,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
     const publicationKey = state => ({ prepared: 'pub_prepared', open: 'pub_submitted', submitted: 'pub_submitted', published: 'pub_published', closed: 'pub_closed', rejected: 'pub_rejected' })[state]
     async function removeListCard(button, remove) {
       const card = button.closest('.ddp-work,.ddp-assetcard,.ddp-fav,.ddp-img,.ddp-url')
-      if (!card?.animate) return remove()
+      if (!card?.animate || QUIET) return remove()
       if (card.inert) return
       const siblings = [...card.parentElement.children].filter(el => el !== card)
       const positions = siblings.map(el => el.getBoundingClientRect())
@@ -19905,7 +19892,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
           const cards = [...page.querySelectorAll('.ddp-newcard,.ddp-recentcard,.ddp-assetcard,.ddp-works>.ddp-work')].slice(0, 6)
           if (!cards.length) return false
           visited.add(route)
-          if (!reduced()) cards.forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(' + MOTION.x2 + 'px)' }, { opacity: 1, transform: 'none' }],
+          if (!reduced() && !QUIET) cards.forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(' + MOTION.x2 + 'px)' }, { opacity: 1, transform: 'none' }],
             { duration: MOTION.d3, delay: i * 30, easing: EASE, fill: 'backwards' }))
           return true
         }
@@ -19982,7 +19969,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
           place(rect)
           placed.current = rect
           if (memory) memory.rect = rect
-          if (from && rect.w && !reduced() && el.animate) {
+          if (from && rect.w && !reduced() && !QUIET && el.animate) {
             const translate = (x,y) => 'translate(' + x + 'px,' + y + 'px)'
             motion.current = el.animate([{ transform: translate(from.x,from.y) + ' scaleX(' + from.w/rect.w + ')' },
               { transform: translate(rect.x,home ? 0 : rect.y) }], { pseudoElement:'::before', duration:MOTION.d4, easing:'cubic-bezier(.22,1,.36,1)' })
@@ -22679,7 +22666,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         if (!dimChanged && !facetChanged) return
         const page = wrap.current?.querySelector(':scope > .ddp-subpages > .ddp-subpage.current')
         filterAnim.current?.cancel()
-        if (!page || reduced() || typeof page.animate !== 'function') return
+        if (!page || reduced() || QUIET || typeof page.animate !== 'function') return
         const dir = filterAt < prev.at ? -1 : 1
         filterAnim.current = page.animate(
           dimChanged
@@ -23646,6 +23633,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
       const [box, setBox] = useState({ w: 0, h: 0 })
       const [cam, setCam] = useState(null)
       const [anim, setAnim] = useState(false)
+      const animOn = QUIET ? false : anim // 安静模式：画布镜头直接到位，不做滑动过渡
       const [drag, setDrag] = useState(false)
       const [moving, setMoving] = useState(null)
       const [marquee, setMarquee] = useState(null)
@@ -23887,7 +23875,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         const first = flipFirst.current
         flipFirst.current = null
         const world = worldRef.current
-        if (world && !reduced()) {
+        if (world && !reduced() && !QUIET) {
           if (first) playFlip(world, first)
           else if (was) {
             // 别的原因重排（加屏、删屏）：镜头有自己的过渡，格子只补世界坐标里的差；上一段没滑完就从当前看到的样子接着滑
@@ -23930,7 +23918,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         const first = flipFirst.current
         if (!first) return
         flipFirst.current = null
-        if (!reduced()) playFlip(world, first)
+        if (!reduced() && !QUIET) playFlip(world, first)
       }, [cam])
 
       // 屏数 / 类型 / 舞台大小变了：用户没自己动过镜头就重新摆好
@@ -24185,7 +24173,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         style: cam ? { backgroundSize: grid + 'px ' + grid + 'px', backgroundPosition: cam.x + 'px ' + cam.y + 'px' } : undefined }),
       cam && L ? h('div', {
         ref: worldRef,
-        className: 'ddp-world' + (anim && cam && glides(cam.z) ? ' anim' : ''),
+        className: 'ddp-world' + (animOn && cam && glides(cam.z) ? ' anim' : ''),
         style: { transform: `translate(${cam.x}px, ${cam.y}px) scale(${z})`, '--z': z },
       }, ...cells, flowSvg, marquee && h('div', { className: 'dd-marquee', style: marquee })) : null,
       // 右下缩放：「43% ▾」，点开是放大 / 缩小 / 适合画布 / 实际大小。
@@ -25507,7 +25495,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         if (route === 'canvas' && prev.route !== 'canvas') {
           const stEl = rootRef.current?.querySelector(':scope > .ddp-stage')
           stageAnimRef.current?.cancel()
-          if (stEl && !reduced() && typeof stEl.animate === 'function') {
+          if (stEl && !reduced() && !QUIET && typeof stEl.animate === 'function') {
             stageAnimRef.current = stEl.animate(
               [{ opacity: 0.08, transform: 'translateX(' + (routeDirRef.current * MOTION.x3) + 'px)' }, { opacity: 1, transform: 'none' }],
               { duration: MOTION.d4, easing: 'cubic-bezier(.22,1,.36,1)' })
@@ -25721,7 +25709,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         const M2 = morphR.current
         const m = M2.from
         M2.from = null
-        if (!m || Date.now() - m.at > 1500) return undefined
+        if (!m || QUIET || Date.now() - m.at > 1500) return undefined
         const opt = { duration: MOTION.d5, easing: EASE }
         let tries = 0
         let raf = 0
@@ -25955,8 +25943,9 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
 
       const say = (text, act, err) => {
         const warn = err === 'warn' // 提醒（没出错，但要你留意）：黄三角，多停一会儿自己走
-        setToast({ text, act: act || null, err: !!err && !warn, warn })
-
+        const realErr = !!err && !warn
+        if (!realErr && !warn) return // 成功 / 普通提示不再弹浮条
+        setToast({ text, act: act || null, err: realErr, warn })
       }
       const sayErr = (text, act) => say(text, act, true) // 没成的事：红三角，不自己走
       const again = (run) => ({ label: t('retry'), run }) // 没成、再来一次可能就成的：消息条上带「重试」
@@ -26250,16 +26239,134 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
       // DSH 能切会话而不卸载右栏。每个未发送的草稿只属于自己的会话。
       const drafts = useRef(new Map())
       const [, renderDraft] = useState(0)
-      const localDraft = drafts.current.get(sid) || { items: [], text: '', sending: false }
-      const updateDraft = (fields, forSid = sid) => {
-        const cur = drafts.current.get(forSid) || { items: [], text: '', sending: false }
-        const d = Object.assign(cur, fields)
-        if (d.items.length || d.text || d.sending) drafts.current.set(forSid, d)
+      const localDraft = drafts.current.get(sid) || { parts: [], sending: false }
+      const localParts = draftPartsOf(localDraft)
+      const updateDraft = (fields, forSid = sid, silent = false) => {
+        const cur = drafts.current.get(forSid) || { parts: [], sending: false }
+        const d = Object.assign({}, cur, fields)
+        if (fields && ('items' in fields || 'text' in fields) && !('parts' in fields)) d.parts = draftPartsOf(Object.assign({}, cur, fields))
+        if (!Array.isArray(d.parts)) d.parts = draftPartsOf(d)
+        if (d.parts.length || d.sending || d.text || (d.items && d.items.length)) drafts.current.set(forSid, d)
         else drafts.current.delete(forSid)
         renderDraft(n => n + 1)
+        if (!silent && forSid === sid) paintFloat(draftPartsOf(d))
       }
       const floatInput = useRef(null)
+      const floatItems = useRef(new Map())
+      const floatSeq = useRef(0)
+      const [floatEmpty, setFloatEmpty] = useState(true)
       const [floatRef, floatHeight] = useHeight()
+
+      function makeFloatChip(id, item) {
+        const chip = document.createElement('span')
+        chip.className = 'fp-chip'
+        chip.setAttribute('contenteditable', 'false')
+        chip.setAttribute('data-fp-item', id)
+        chip.title = item.label || ''
+        const lab = document.createElement('span')
+        lab.className = 'fp-label'
+        lab.textContent = item.label || ''
+        const x = document.createElement('button')
+        x.type = 'button'
+        x.className = 'fp-x'
+        x.setAttribute('data-fp-remove', id)
+        x.setAttribute('aria-label', t('chatRemove', { name: item.label || '' }))
+        x.textContent = '×'
+        chip.appendChild(lab)
+        chip.appendChild(x)
+        return chip
+      }
+      function paintFloat(parts) {
+        const el = floatInput.current
+        if (!el) return
+        el.textContent = ''
+        floatItems.current = new Map()
+        for (const p of parts) {
+          if (p.type === 'item') {
+            const id = 'i' + (++floatSeq.current)
+            floatItems.current.set(id, p.item)
+            el.appendChild(makeFloatChip(id, p.item))
+          } else if (p.value) {
+            el.appendChild(document.createTextNode(p.value))
+          }
+        }
+        setFloatEmpty(!el.textContent)
+      }
+      function readFloat() {
+        const el = floatInput.current
+        const parts = []
+        if (!el) return parts
+        const pushText = (v) => {
+          if (!v) return
+          const last = parts[parts.length - 1]
+          if (last && last.type === 'text') last.value += v
+          else parts.push({ type: 'text', value: v })
+        }
+        const walk = (node) => {
+          for (const n of Array.from(node.childNodes)) {
+            if (n.nodeType === 3) pushText(n.nodeValue || '')
+            else if (n.nodeType === 1) {
+              const id = n.getAttribute && n.getAttribute('data-fp-item')
+              if (id && floatItems.current.has(id)) { parts.push({ type: 'item', item: floatItems.current.get(id) }); continue }
+              if (n.tagName === 'BR') { pushText('\n'); continue }
+              const block = n.tagName === 'DIV' || n.tagName === 'P'
+              if (block && parts.length) pushText('\n')
+              walk(n)
+            }
+          }
+        }
+        walk(el)
+        return parts
+      }
+      function syncFloat() {
+        const parts = readFloat()
+        updateDraft({ parts }, sid, true)
+        setFloatEmpty(!floatInput.current || !floatInput.current.textContent)
+      }
+      function insertFloatItem(item) {
+        const el = floatInput.current
+        if (!el) return
+        const id = 'i' + (++floatSeq.current)
+        floatItems.current.set(id, item)
+        const chip = makeFloatChip(id, item)
+        const sel = window.getSelection()
+        let range = sel && sel.rangeCount ? sel.getRangeAt(0) : null
+        if (!range || !el.contains(range.commonAncestorContainer)) {
+          range = document.createRange()
+          range.selectNodeContents(el)
+          range.collapse(false)
+        }
+        range.deleteContents()
+        range.insertNode(chip)
+        const sp = document.createTextNode(' ')
+        if (chip.parentNode) chip.parentNode.insertBefore(sp, chip.nextSibling)
+        const after = document.createRange()
+        after.setStartAfter(sp)
+        after.collapse(true)
+        try { sel.removeAllRanges(); sel.addRange(after) } catch (_) { /* 选区不可用就算了 */ }
+        el.focus({ preventScroll: true })
+        syncFloat()
+      }
+      function insertFloatText(text) {
+        const el = floatInput.current
+        if (!el) return
+        const sel = window.getSelection()
+        let range = sel && sel.rangeCount ? sel.getRangeAt(0) : null
+        if (!range || !el.contains(range.commonAncestorContainer)) {
+          range = document.createRange()
+          range.selectNodeContents(el)
+          range.collapse(false)
+        }
+        range.deleteContents()
+        const node = document.createTextNode(text)
+        range.insertNode(node)
+        const after = document.createRange()
+        after.setStartAfter(node)
+        after.collapse(true)
+        try { sel.removeAllRanges(); sel.addRange(after) } catch (_) { /* 同上 */ }
+        el.focus({ preventScroll: true })
+        syncFloat()
+      }
       const insert = (text, done = 'inserted', copy = true, opts = null) => {
         const reqSid = sid
         return insertDesignPrompt({
@@ -26271,9 +26378,12 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
           getHiddenComposer: () => hiddenRef.current || isComposerHidden(rootRef.current, reqSid),
           hasInput: !!props.inputActions?.insertText,
           queueDraft: (item) => {
-            const cur = drafts.current.get(reqSid) || { items: [], text: '', sending: false }
-            updateDraft({ items: [...cur.items, item] }, reqSid)
-            floatInput.current?.focus({ preventScroll: true })
+            if (reqSid !== sid) {
+              const cur = drafts.current.get(reqSid) || { parts: [], sending: false }
+              updateDraft({ parts: [...draftPartsOf(cur), { type: 'item', item }] }, reqSid, true)
+              return
+            }
+            insertFloatItem(item)
           },
           insertInComposer,
           copyDraft,
@@ -26286,37 +26396,55 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
           onFail: opts?.onFail,
         })
       }
-      // 恢复分栏时，把待发内容交回左侧草稿；有设计标签且开关未确认开启时先等恢复，切回全屏或切会话立即取消。
+      // 恢复分栏时，把待发内容按原顺序交回左侧草稿；有设计标签且开关未确认开启时先等恢复，切回全屏或切会话立即取消。
       useEffect(() => {
-        if (hiddenComposer || !props.inputActions?.insertText || localDraft.sending || (!localDraft.items.length && !localDraft.text)) return undefined
+        if (hiddenComposer || !props.inputActions?.insertText || localDraft.sending || !localParts.length) return undefined
         let dead = false
         const reqSid = sid
         const flush = () => {
           if (dead || hiddenRef.current || isComposerHidden(rootRef.current, reqSid) || sidRef.current !== reqSid) return
-          const cur = drafts.current.get(reqSid) || { items: [], text: '', sending: false }
-          if (cur.sending || (!cur.items.length && !cur.text)) return
+          const cur = drafts.current.get(reqSid) || { parts: [], sending: false }
+          const parts = draftPartsOf(cur)
+          if (cur.sending || !parts.length) return
           let n = 0
-          for (const item of cur.items) {
-            if (!insertInComposer(item.text, '', false)) break
+          for (const part of parts) {
+            if (part.type === 'item') { if (!insertInComposer(part.item.text, '', false)) break }
+            else if (!insertInComposer(part.value, '', false, false)) break
             n++
           }
-          const movedText = n === cur.items.length && cur.text && insertInComposer(cur.text, '', false, false)
-          if (n || movedText) updateDraft({ items: cur.items.slice(n), text: movedText ? '' : cur.text }, reqSid)
+          if (n) updateDraft({ parts: parts.slice(n) }, reqSid, true)
         }
-        if (localDraft.items.length > 0 && needsToggleRestore(reqSid)) {
+        if (localParts.some((p) => p.type === 'item') && needsToggleRestore(reqSid)) {
           ensureStudioEnabled(reqSid).then(() => { if (!dead && !hiddenRef.current && sidRef.current === reqSid) flush() }, () => { if (!dead && sidRef.current === reqSid) sayErr(t('composerToggleFailed')) })
           return () => { dead = true }
         }
         flush()
         return () => { dead = true }
-      }, [hiddenComposer, sid, props.inputActions, localDraft.sending, localDraft.items.length, localDraft.text])
+      }, [hiddenComposer, sid, props.inputActions, localDraft.sending, localParts.length])
+      useEffect(() => {
+        if (!hiddenComposer) return
+        paintFloat(draftPartsOf(drafts.current.get(sid) || { parts: [], sending: false }))
+      }, [hiddenComposer, sid])
+      useEffect(() => {
+        if (!hiddenComposer || !floatInput.current || typeof window === 'undefined') return
+        const el = floatInput.current
+        const handler = (e) => {
+          const d = e.dataTransfer
+          if (!d) return
+          e.preventDefault()
+          const text = d.getData('text/plain')
+          if (text) insertFloatText(text.replace(/\r\n?/g, '\n'))
+        }
+        el.addEventListener('drop', handler)
+        return () => el.removeEventListener('drop', handler)
+      }, [hiddenComposer, sid])
       const sendLocal = () => {
         const reqSid = sid
         return submitLocalDraft({
           sid: reqSid,
-          draft: localDraft,
+          draft: drafts.current.get(reqSid) || { parts: [], sending: false },
           busy,
-          getDraft: () => drafts.current.get(reqSid) || { items: [], text: '', sending: false },
+          getDraft: () => drafts.current.get(reqSid) || { parts: [], sending: false },
           updateDraft: (fields) => updateDraft(fields, reqSid),
           ia: props.inputActions,
           insertInComposer,
@@ -26327,8 +26455,6 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         })
       }
 
-      // 点选的元素 / 区域：新版 DSH 放成标签，旧版照旧插成字
-      const [pickDraft, setPickDraft] = useScopedDraft(draftBank, sid + '|' + draftSite + '|elements', [])
       // 选择工具：问 AI、拖出的区域直接放进对话（标签）；页面的源码签名先记下，刚点中的不会被判过期
       /** 点中的元素过没过期：那页后来报上来的签名和点中时的不一样，或者那页没了 */
       const pickStale = (payload) => {
@@ -26356,25 +26482,6 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         if (!b) return
         setSelBar(null)
         if (tell) sendSelAct('clear', b)
-      }
-      const sendPicks = () => {
-        if (!pickDraft.length) return
-        const fresh = pickDraft.filter(item => {
-          if (!screens.some(sc => sc.key === (item.screen || item.page))) return false // 2.1.0 存下的旧清单没有 screen，那时 page 就是屏
-          const current = PAGE_SIGS.get(item.at)
-          if (current === '') return false
-          return item.sourceSig && current ? item.sourceSig === current : item.rev === st?.rev
-        })
-        const old = pickDraft.length - fresh.length
-        // 过期的当场清掉：那页重新载过、选中框已经没了，留在清单里会把之后每一次都挡住（#34）
-        if (old) setPickDraft(fresh)
-        if (!fresh.length) return sayErr(t('stalePick'))
-        insert(fresh.map(x=>x.message.trimEnd()).join('\n\n')+'\n','insertedSend',false, {
-          onDone: () => {
-            setPickDraft([])
-            if (old) say(t('insertedSkip', { n: old }), null, 'warn') // 少带了东西：黄三角、多停一会儿，别当成全进去了
-          },
-        })
       }
       const togglePick = () => {
         selFrom.current = ''
@@ -27234,7 +27341,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
       const activeHref = frameOpenHref(activeSc?.url || (ver && focus ? vbase + encodeURIComponent(focus) : url), frameHref, singleId)
       const openUrl = url ? remoteOpenUrl(activeHref, remote, { targetKey, at: ver?.at }) : ''
       // 单页看手机 / 平板时，选择、改字的提示条放在设备上方，给它让出一条（不然压住设备顶边）
-      const hintTop = (picking || textEdit) && !canvas && !inSide && !ver && !demo && (kind !== 'web' || webFit) // 网页按画幅缩放时也和设备一样让出一条（#20）
+      const hintTop = false // 模式提示条已去掉，不再为它让位
       const flows = canvas && !inSide && !picking && !textEdit ? flowsOf(shown, (sc) => (infoOf(ik(sc)) || {}).links, fileTarget) : []
 
       // ── 设计体检：画布上量所有屏，单页量这一屏；问题标在页面上，列在面板里 ──
@@ -28092,8 +28199,10 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
           h('span', { key: 'sp-l', className: 'dd-sp dd-sp-l', 'aria-hidden': true }),
           h(NavTabs, { key: 'nav', t, tab: lib, on: homeVisible, onTab: navTo, canvas: { on: onCanvasView, has: cvHas, name: url ? projName() : '' } }),
           h('span', { key: 'sp-r', className: 'dd-sp dd-sp-r', 'aria-hidden': true }),
+          // 独立标签页入口：已经在这个页里就不再给一个指向自己的链接
+          (typeof location === 'undefined' || location.pathname.indexOf('/dsh-design-studio/app') !== 0) && h('a', { key: 'newtab', className: 'ddp-btn dd-newtab', href: '/dsh-design-studio/app?session=' + encodeURIComponent(sid), target: '_blank', rel: 'noopener noreferrer', ...tipA(t('newTab'), t('dNewTab')) }, h(I.external)),
           homeMore(),
-          h(HoverTip, { key: 'tip' }))
+          )
       }
       // ── 画布浮岛（.dd-cvbar）：只在画布上（开着设计）出现，切到首页 / 素材库 / 我的就收起 ──
       // 外层一整条 pointer-events:none（中间空着的地方照样拖画布、点画布），左右两座毛玻璃浮岛和底下的工具条一个质感：
@@ -28403,13 +28512,37 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
       const floatChat = hiddenComposer && !pal && !mark ? h('form', {
         ref: floatRef, className: 'ddp-floatchat' + (route !== 'canvas' || !url ? ' home' : ''), 'aria-label': t('chatMessage'),
         onSubmit: (e) => { e.preventDefault(); void sendLocal() },
-      }, localDraft.items.length ? h('div', { className: 'attachments' }, ...localDraft.items.map((item, i) =>
-        h('button', { key: i, type: 'button', className: 'attachment', title: item.label, 'aria-label': t('chatRemove', { name: item.label }),
-          disabled: localDraft.sending, onClick: () => updateDraft({ items: localDraft.items.filter((_, j) => i !== j) }) },
-          h(item.icon === 'look' ? I.palette : I.states), h('span', null, item.label), h(I.close)))) : null,
-        h('input', { ref: floatInput, value: localDraft.text, placeholder: t('chatMessage'), 'aria-label': t('chatMessage'), disabled: localDraft.sending,
-          onChange: (e) => updateDraft({ text: e.target.value }), onKeyDown: (e) => { if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault() } }),
-        h('button', { type: 'submit', className: 'send', title: t('chatSend'), 'aria-label': t('chatSend'), disabled: busy || localDraft.sending || (!localDraft.items.length && !localDraft.text.trim()) }, h(I.send))) : null
+        onClick: (e) => {
+          const rm = e.target && e.target.closest ? e.target.closest('[data-fp-remove]') : null
+          if (!rm) return
+          e.preventDefault()
+          const chip = rm.closest('[data-fp-item]')
+          if (!chip) return
+          const id = chip.getAttribute('data-fp-item')
+          if (id) floatItems.current.delete(id)
+          chip.remove()
+          syncFloat()
+          floatInput.current?.focus({ preventScroll: true })
+        },
+      },
+        h('div', {
+          ref: floatInput, className: 'ddp-floatinput', contentEditable: true, suppressContentEditableWarning: true, role: 'textbox', 'aria-multiline': 'true', 'aria-label': t('chatMessage'),
+          'data-placeholder': t('chatMessage'), 'data-empty': floatEmpty ? 'true' : 'false',
+          onInput: () => syncFloat(),
+          onKeyDown: (e) => {
+            if (e.key !== 'Enter') return
+            if (e.nativeEvent && (e.nativeEvent.isComposing || e.keyCode === 229)) return
+            e.preventDefault()
+            if (e.shiftKey) insertFloatText('\n')
+            else void sendLocal()
+          },
+          onPaste: (e) => {
+            e.preventDefault()
+            const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || ''
+            if (text) insertFloatText(text.replace(/\r\n?/g, '\n'))
+          },
+        }),
+        h('button', { type: 'submit', className: 'send', title: t('chatSend'), 'aria-label': t('chatSend'), disabled: busy || localDraft.sending || floatEmpty || !localParts.length }, h(I.send))) : null
       const canvasRefStrip = url && route === 'canvas' && !newOpen && canvasRefs?.sid === sid && canvasRefs.key === targetKey
         ? h('aside', { className: 'ddp-canvas-refs', 'aria-label': t('chipRef') },
           h('div', { className: 'images' }, ...canvasRefs.files.map(f => h('img', { key: f.path, src: f.src, alt: f.name, title: f.name }))),
@@ -28420,7 +28553,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         !pal && !pgMenu && !scrMenu && !implShot && !editing && !htmlOpen && !(modelRender && modelRender.id !== answeredRender) &&
         !impl?.prompt && !st?.loading && (homeVisible || !!url)
       const [onboard, available] = useOnboard(rootRef, ready, tourReplay, homeVisible ? '' : coachTool)
-      const tour = ready && available && (!onboard.welcome || tourReplay) && route === 'home' && !sheet
+      const tour = tourReplay && ready && available && route === 'home' && !sheet // 首次进入不再弹新手引导，只有手动重看才显示
       const coach = ready && available && url && !homeVisible && !tourReplay && coachTool && !onboard.tools[coachTool] ? coachTool : ''
       function finishCoach(tool) {
         if (coach === tool) updateOnboard(s => ({ ...s, tools: { ...s.tools, [tool]: true } }))
@@ -28910,6 +29043,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
         add('external', I.external, t('external'), () => { if (!openUrl) return; const a = document.createElement('a'); a.href = openUrl; a.target = '_blank'; a.rel = 'noreferrer'; a.click() }, { off: !openUrl, kw: kwOf('external') })
         add('guide', I.info, t('guideTitle'), () => setGuide(true), { kw: '怎么用 新手 引导 帮助 快捷键 help guide onboarding shortcuts' })
         add('browser', I.web, t('browserTitle'), () => setBrowserCfg(true), { kw: '无头浏览器 浏览器 路径 chrome edge chromium path browser headless' })
+        add('newtab', I.external, t('newTab'), () => { const a = document.createElement('a'); a.href = '/dsh-design-studio/app?session=' + encodeURIComponent(sid); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.click() }, { kw: '新标签页 独立页 浏览器 大屏 new tab standalone browser full' })
         add('open-folder', I.folder, t('designFolder'), openFolder)
         add('open-html', I.folder, t('openHtml'), openHtml, { kw: kwOf('openHtml') })
         for (const [k, key] of PAL_TABS) add('home:' + (k || 'start'), I.spark, k ? t('cmdHomeTo', { tab: t(key) }) : t('homeBtn'), () => { homeOpen(); if (k) setTimeout(() => toLib(k), 0) }, { kw: kwOf('homeBtn', key) })
@@ -29053,7 +29187,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
               },
               onNew: openNew, onTemplates: () => toLib('templates', ''), onHtml: openHtml,
             }))), h(ToTop, { t, scroll: nav.scroll })) }),
-        h(HoverTip, { key: 'tip' }))
+        )
 
       if (waiting || skeleton) return root(h('div', { className: 'ddp-stage dd-boot', ref: stageCb, 'aria-busy': true },
         skeleton && h(Skeleton, {})))
@@ -29360,12 +29494,6 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
           next ? navBtn(next, 1) : null)
       }
 
-      let chip = null
-      const sideOpen = rightOn // 右边开着面板：提示放在左边那块的中间
-      const side = sideOpen ? ' side' : ''
-      const held = heldText.find(x => x.session === sid && x.target === targetKey)
-      const hintText = picking ? t(canvas || inSide ? 'pickAny' : 'pickOne') : textEdit ? t(inMulti ? 'textShared' : canvas || inSide ? 'textAny' : 'textOne') : styleEdit && !sty ? t(canvas ? 'styleAny' : 'styleOne') : ''
-      if (flash) chip = h('div', { className: 'ddp-chip ok' + side, key: 'ok' }, h(I.check), h('span', null, flash))
 
       return root(
         h('div', { className: 'ddp-stage isl' + (anOn ? ' an3' : '') + (!editing && !implSc && !ver && !demo ? ' dock-row' : '') + (narrow ? ' narrow' : '') + (rightOn ? ' dd-rs' : '') + (pal ? ' dd-palon' : ''), 'data-mode': demo ? 'present' : picking || styleEdit || textEdit ? 'element-edit' : canvas ? 'overview' : interacting ? 'single-interact' : 'single-view', ref: stageCb, tabIndex: -1, style: { ...dockStyle, '--dd-lift': lift + 'px' } },
@@ -29375,31 +29503,9 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
           busy ? h('div', { className: 'ddp-ring' }) : null,
           // 右边开着面板时提示条居中在面板左边那块，别被面板盖住一半
           // 提示只占一个位置：有新消息（toast）时它先让开，消息走了再回来
-          present('editor-hint', picking && pickDraft.length ? h('div', { className:'ddp-hint dd-msg dd-edbar pk' }, h('button',{className:'dd-bt',onClick:sendPicks},t('withDetail', { name: t('addPicks'), detail: pickDraft.length })), h('button',{className:'dd-bt ghost',onClick:()=>setPickDraft([])},t('clearSelection')), h('button',{type:'button',className:'dd-bt ghost',onClick:()=>{ escGuard.current = Date.now() + 450; closeSelBar(true); setPicking(false) }},t('exitMode'))) : held && !toast ? h('div', { className: 'ddp-hint dd-msg dd-tip2 dd-edbar', role: 'status' },
-            h('span', { title: held.message }, t('textHeld', { file: labelOf(screens.find(sc => sc.key === held.key) || { key: held.key, label: held.key }), text: held.text })),
-            h('button', { className: 'dd-bt', onClick: () => { insert(held.message, 'insertedSend', false, { onDone: () => setHeldText(list => list.filter(x => x !== held)) }) } }, t('swPut')),
-            h('button', { className: 'dd-bt ghost', onClick: () => setHeldText(list => list.filter(x => x !== held)) }, t('discardText')))
-          : textEdit && !toast ? h('div', { className: 'ddp-hint dd-msg dd-tip2 dd-edbar mode' + (txOn ? ' on' : ''), role: 'status' },
-            txOn
-              ? h('span', { className: 'ks', key: 'k' }, txComp ? h('span', null, t('edComp')) : null, h('span', null, h('kbd', null, '↵'), txComp || !fileTarget ? h(I.chat) : null, t(txComp || !fileTarget ? 'swPut' : 'edSave')), h('span', null, h('kbd', null, 'Esc'), t('edCancel')))
-              : h('span', { className: 'tx', key: 't', title: hintText }, hintText),
-            txLog.length ? h('i', { className: 'sep' }) : null,
-            txLog.length ? h('span', { className: 'n' }, t('edN', { n: txLog.length })) : null,
-            ...[undoItem, redoItem].map((item, i) => item && !txOn && h('button', {
-              key: i, className: 'dd-bt ghost', title: replayTitle(t, !!i, item), disabled: textHistory.writing, onClick: () => {
-                focusStage()
-                replayText(!!i, item.id)
-              },
-            }, h(i ? I.redo : I.undo), h('span', null, replayLabel(t, !!i, item)))),
-            !txOn ? h('button', { type: 'button', className: 'dd-bt ghost', onClick: () => { escGuard.current = Date.now() + 450; setTextEdit(false) } }, t('exitMode')) : null)
-            : hintText && !toast && !coach ? h('div', { className: 'ddp-hint dd-msg dd-tip2 dd-edbar mode' }, h('span', { className: 'tx', title: hintText }, hintText),
-              h('button', { type: 'button', className: 'dd-bt ghost', onClick: () => { escGuard.current = Date.now() + 450; if (picking) { closeSelBar(true); setPicking(false) } else if (styleEdit) setStyleEdit(false) } }, t('exitMode'))) : null),
           present('sel-bar', selBar && picking ? h(SelBar, { key: selBar.id, t, sel: selBar, stage: stageRef, dock: dockEl, busy, free: fileTarget && !selBar.comp, styleOk: !styleOff && !mark, onAct: onSelAct }) : null, MOTION.d1),
-          present('tool-coach', coach && coach !== 'mark' && h('div', { className: 'dd-coach-slot', style: { bottom: (drawerOn ? drawerH + BAR.gap : 0) + above } },
-            h(ToolCoach, { key: coach, t, tool: coach, onClose: () => finishCoach(coach) }))),
           sheetEl(false),
           present('mark', mark && !markOff ? h(MarkLayer, { coach: coach === 'mark', onFirstMark: () => finishCoach('mark'), history: textHistory, replay: replayText, localChange, key: JSON.stringify([draftSite, view, pageKey, size, inMulti && ids, scope]), bank: draftBank, draftKey: JSON.stringify(['ink', draftSite, view, canvas && !inMulti ? '' : pageKey, size, inMulti && ids, scope]), t, sending: markBusy, frames: markFrames, onCancel: () => { markRun.current++; setMark(false) }, onSend: sendMark, onCopy: canCopyImage() ? copyMark : null }) : null),
-          present('flash', chip),
           present('state-menu', stMenu?.more && stMenu.target === targetKey && canvas && shown.some(s => s.key === stMenu.key)
             ? h(StateMenu, { ownsKey: escHere, key: 'more:' + stMenu.key, t, at: stMenu, name: selection.length > 1 ? t('groupCount',{n:selection.length}) : labelOf(shown.find(s => s.key === stMenu.key)), list: [],
               commands: screenActions(stMenu.key),
@@ -29415,7 +29521,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
           cvBar(),
           palScrim(),
           palEl(),
-          h(HoverTip, { key: 'tip' })))
+          ))
     }
 
     // ── 标题栏按钮：打开预览，顺便在模型开了新页面时把右侧栏弹出来 ──────────
@@ -29623,7 +29729,7 @@ body[data-ds-dark-theme] .ddp .dr-ghost:hover:not(:disabled){background:rgba(0,0
     // 注意：这里是客户端**服务名**（短的），不是包名
     exports.inject = INJECT
     // 测试用
-    exports._test = { isMobileTouch, viewedAway, liveMaxOf, MOBILE_LIVE_MAX, REMOTE_LIVE_MAX, mobileSingleView, remoteOpenUrl, frameOpenHref, safeExternalHref, cspFrameBlocked, Screen, viaDevices, measureDevices, makeCheck, bundleFetch, bundleQ, Skeleton, tplSize, fitScale, FitStage, TrialBar, BrandMark, AssetHeader, Device, demoLayerClass, DEMO_IOS, DEVICE_PRESETS, deviceOptions, deviceBox, PHONE_KIND, ASSET_LOOK, ComposerToggle, toggleStore, ensureStudioEnabled, insertDesignPrompt, submitLocalDraft, isComposerHidden, makeMarkup, SaveWhere, NavTabs, AssetCard, hwStore, inspireStore, KIND_PRESETS, PAPER, DERIVED_LIC, licFrom, postDesign, replayLabel, replayTitle, deviceCount, restoreResult, restoreName, versionCaption, makeExporter, fitForOf, readOnboard, updateOnboard, directionalPage, positionedGrid, selectedPages, screenClip, undoHistory, replayChange, recordChange, designTarget, designIdentity, pageSizes, STYLE, KW_OLD, DG_SUBS, makeDemoNav, implLayout, implAwayUrl, KIND_LIST, KIND_KEY, KIND_SIZE, META_ALIAS, FIXED, SHOW_COLS, FRAME, ASK_KINDS, KIND_ICON: I, pollGap, webFitOf, precheckOf, fitCanvas, layoutOk, fitHOk, autoSize, pulseStep, MarketDetail, liveNavTo, BrowserPanel, QuickPeek, LibraryView, dragKind, droppedOf, pickInfo, pickLabel, pickRanges, pickRule, chipOf, chipRanges, makeT, ZH, EN, RU, formatCheck, formatTweaks, markHit, markPath, STYLES, EMBEDDED_STYLES, EMBED_TOPIC, embedStyles, formatStyle, accentUse, autoStyle, recStyles, styleLook, padInsert, pageOf, pxOf, styleChanges, formatStyleAsk, everyOf, shareOn, takesOf, formatCheckTool, poller, isStrict, usePreview, frameOf, paletteOf, formatRef, layoutRow, keyOfPath, flowsOf, flowLines, parseStates, withState, byStates, stateTitle, stateGoPlan, withHashNext, flowMarks, formatPick, whereOf, parseMeta, sizeOf, layoutGrid, fitCam, autoMax, frameZoom, sizeRef, Canvas, nearestLive, LIVE_MAX, tokenKind, tokenLabel, tokenLabels, fontShort, AnnotPanel, GuidePanel, formatToken, splitTitles, pickColors, hhmm, formatTpl, formatPrep, styleFromTokens, tryOnVars, compUsage, myStyleOf, isZipFile, hoStepOf, motionText, MT_CAT, OpenHtmlPanel, savableStyle, communityVibe, communityStyles, assetRows, homeTabAct, scrollToTop, ToTop, TOP_AT, marketStore, SystemsPanel, SystemEditor, SysPreview, sysCache, sysFormOf, sysPayload, sysMergeForm, sysSyncHexes, sysLeave, sysHoldOf, sysFaceCss, sysLoadFont, SYS_FACES, sysRadiusKey, sysHex, sysInk, sysFontOpts, sysMeta, SYS_RADII, SYS_ROLES, sheetHead, selBarAt, boxOf, SelBar, NEW_KINDS, NEW_GROUPS, newLookOff, newBaseLabel, assetBarCompact, assetBarTight, topNavCompact, topNavCenter, NAV_HYST, NAV_CENTER_GAP, NAV_CENTER_HYST, marketSort, defaultSort, tplStyleInfo, AssetOptions, AssetIndex, IdxPop, IDX_TOP, IDX_ALL, indexFitCount, indexAvail, RESET_RESERVE, BADGE_RESERVE, IDX_HYST, stageTint, swatchesOf, relatedTpls, lookBatch, tplGone, sysFresh, MOD, detailSpecs, tplPhrase, SingleThumb, PaperStack, LiveSplitPreview, splitGeom, cardLive, CARD_LIVE_INTENT, CARD_LIVE_GRACE, CARD_LIVE_PAINT, tplTierOf, tplFrontRank, isCuratedTpl, isMotionTpl, templatePreview, marketCard, WorkThumbs, HomeMore, StylePanel, STYLE_GROUPS, styleKindOf, styleOpenFor, borderPatch, shadowSteps, shareRule, shareSel, styleSeg, styleSub, lhOf, lsOf, sizeMode, showVal }
+    exports._test = { isMobileTouch, viewedAway, liveMaxOf, MOBILE_LIVE_MAX, REMOTE_LIVE_MAX, mobileSingleView, remoteOpenUrl, frameOpenHref, safeExternalHref, cspFrameBlocked, Screen, viaDevices, measureDevices, makeCheck, bundleFetch, bundleQ, Skeleton, tplSize, fitScale, FitStage, TrialBar, BrandMark, AssetHeader, Device, demoLayerClass, DEMO_IOS, DEVICE_PRESETS, deviceOptions, deviceBox, PHONE_KIND, ASSET_LOOK, ComposerToggle, toggleStore, ensureStudioEnabled, insertDesignPrompt, submitLocalDraft, draftPartsOf, draftMessage, isComposerHidden, makeMarkup, SaveWhere, NavTabs, AssetCard, hwStore, inspireStore, KIND_PRESETS, PAPER, DERIVED_LIC, licFrom, postDesign, replayLabel, replayTitle, deviceCount, restoreResult, restoreName, versionCaption, makeExporter, fitForOf, readOnboard, updateOnboard, directionalPage, positionedGrid, selectedPages, screenClip, undoHistory, replayChange, recordChange, designTarget, designIdentity, pageSizes, STYLE, KW_OLD, DG_SUBS, makeDemoNav, implLayout, implAwayUrl, KIND_LIST, KIND_KEY, KIND_SIZE, META_ALIAS, FIXED, SHOW_COLS, FRAME, ASK_KINDS, KIND_ICON: I, pollGap, webFitOf, precheckOf, fitCanvas, layoutOk, fitHOk, autoSize, pulseStep, MarketDetail, liveNavTo, BrowserPanel, QuickPeek, LibraryView, dragKind, droppedOf, pickInfo, pickLabel, pickRanges, pickRule, chipOf, chipRanges, makeT, ZH, EN, RU, formatCheck, formatTweaks, markHit, markPath, STYLES, EMBEDDED_STYLES, EMBED_TOPIC, embedStyles, formatStyle, accentUse, autoStyle, recStyles, styleLook, padInsert, pageOf, pxOf, styleChanges, formatStyleAsk, everyOf, shareOn, takesOf, formatCheckTool, poller, isStrict, usePreview, frameOf, paletteOf, formatRef, layoutRow, keyOfPath, flowsOf, flowLines, parseStates, withState, byStates, stateTitle, stateGoPlan, withHashNext, flowMarks, formatPick, whereOf, parseMeta, sizeOf, layoutGrid, fitCam, autoMax, frameZoom, sizeRef, Canvas, nearestLive, LIVE_MAX, tokenKind, tokenLabel, tokenLabels, fontShort, AnnotPanel, GuidePanel, formatToken, splitTitles, pickColors, hhmm, formatTpl, formatPrep, styleFromTokens, tryOnVars, compUsage, myStyleOf, isZipFile, hoStepOf, motionText, MT_CAT, OpenHtmlPanel, savableStyle, communityVibe, communityStyles, assetRows, homeTabAct, scrollToTop, ToTop, TOP_AT, marketStore, SystemsPanel, SystemEditor, SysPreview, sysCache, sysFormOf, sysPayload, sysMergeForm, sysSyncHexes, sysLeave, sysHoldOf, sysFaceCss, sysLoadFont, SYS_FACES, sysRadiusKey, sysHex, sysInk, sysFontOpts, sysMeta, SYS_RADII, SYS_ROLES, sheetHead, selBarAt, boxOf, SelBar, NEW_KINDS, NEW_GROUPS, newLookOff, newBaseLabel, assetBarCompact, assetBarTight, topNavCompact, topNavCenter, NAV_HYST, NAV_CENTER_GAP, NAV_CENTER_HYST, marketSort, defaultSort, tplStyleInfo, AssetOptions, AssetIndex, IdxPop, IDX_TOP, IDX_ALL, indexFitCount, indexAvail, RESET_RESERVE, BADGE_RESERVE, IDX_HYST, stageTint, swatchesOf, relatedTpls, lookBatch, tplGone, sysFresh, MOD, detailSpecs, tplPhrase, SingleThumb, PaperStack, LiveSplitPreview, splitGeom, cardLive, CARD_LIVE_INTENT, CARD_LIVE_GRACE, CARD_LIVE_PAINT, tplTierOf, tplFrontRank, isCuratedTpl, isMotionTpl, templatePreview, marketCard, WorkThumbs, HomeMore, StylePanel, STYLE_GROUPS, styleKindOf, styleOpenFor, borderPatch, shadowSteps, shareRule, shareSel, styleSeg, styleSub, lhOf, lsOf, sizeMode, showVal }
     return module.exports
   },
 })

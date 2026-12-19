@@ -88,7 +88,7 @@ function check(name, ok, extra = '') {
   check('R5 长文字只在悬停显示，旧样式记录的选择器转为角色',replayLabel?.(zh,true,edit)==='重做改字' &&
     replayTitle?.(en,true,edit)?.includes('Coffee menu') && replayTitle?.(en,false,style)?.toLowerCase().includes('link') &&
     !replayTitle?.(zh,false,style)?.includes('a.go'))
-  check('中英文文案和独立计数', [0, 1, 2].map(n => en('edN', { n })).join(',') === '0 edits,1 edit,2 edits' &&
+  check('中英文文案和独立计数',
     en('checkSum', { n: 1, s: 2 }) === '1 problem in 2 screens' && en('checkSum', { n: 2, s: 1 }) === '2 problems in 1 screen' &&
     en('checkSumOk', { s: 1 }) === '1 screen looks good' && en('checkSumOk', { s: 2 }) === 'All 2 screens look good' &&
     en('xoPages', { n: 1 }) === '1 page' && en('xoSlides', { n: 2 }) === '2 slides' && en('chipCheck', { n: 1 }) === 'Check: 1 problem' && en('xoOver', { n:1 }).startsWith('1 page is') &&
@@ -4052,13 +4052,11 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
     /if \(e\.key === 'Escape' && picking && !e\.isComposing && e\.keyCode !== 229\) \{\n\s*e\.preventDefault\(\)[\s\S]{0,120}stop\(true\)/.test(pk) &&
     pk.includes('down = null\n    dragging = false') && pk.includes("if (selectMode) { selectedEl = null; selNode = null; lastSelSig = '' }") &&
     /post\(\{ type: 'picked', context:pickContext, \.\.\.\(sel \? \{ sel \} : \{\}\)/.test(pk))
-  check('#45 选择元素交互优化：提示胶囊带可点「退出」按钮（带 title、宽度不受 560px 写死截断）、Esc 捕获阶段礼让菜单/弹窗/输入框一次即退并防 450ms 连按穿透误停对话',
-    t('exitMode') === '退出' && en('exitMode') === 'Exit' && !t('pickOne').includes('Esc 退出') &&
+  check('#45 选择元素交互：Esc 捕获阶段礼让菜单/弹窗/输入框一次即退并防 450ms 连按穿透误停对话；模式提示条已移除',
     lf.includes("const escBlocked = (e) => overlayUp() || !escHere(e) ||") &&
     lf.includes("[role=menu]:not([inert] *), dialog[open]") &&
     lf.includes("window.addEventListener('keydown', onKey, true)") && lf.includes('escGuard.current = Date.now() + 450') &&
-    lf.includes("className: 'ddp-hint dd-msg dd-tip2 dd-edbar mode'") && lf.includes("t('exitMode')") &&
-    /\.ddp \.dd-edbar\.mode\{max-width:min\(var\(--bar-w\),calc\(100% - 24px\)\)\}/.test(T.STYLE))
+    !lf.includes("present('editor-hint',") && !lf.includes("present('tool-coach',") && !lf.includes("className: 'ddp-chip ok'"))
   check('#44 checkReq 回传被正式接收（!r.held）才标已做（收起再展开含在途重展及 held 自动重测）& 切设计守卫 & POST 重试 & 按窗口 cid 上报 panelOpen（paneSeen）；新建重置中断在途下载 & sysFresh 比对配色',
     lf.includes("if (r && r.ok !== false && !r.held) { running = false; doneReq.current = reqId; return }") &&
     lf.includes("if (running) { reopenQueued = true; return }") &&
@@ -4080,7 +4078,7 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
     pk.includes('const before = el.scrollTop') && pk.includes('e.preventDefault(); onSelMove(); return') &&
     pk.includes('const innerScrolls = () =>') && pk.includes('if (same && Array.isArray(seed.inner))') && pk.includes('el.scrollTop = s.y') &&
     !/function play\(/.test(pk) && pk.includes('function flashQuiet(els)') && !/setTimeout\(\(\) => play\(/.test(pk) && !/\n\s*play\(c\.els\)/.test(pk))
-  check('选择工具的提示和新手引导讲清三个动作', t('pickOne').includes('改字、样式或问 AI') && t('coachPick').includes('改字、样式或问 AI') && /\.ddp \.dd-selbar\{position:absolute;[^}]*backdrop-filter/.test(T.STYLE) && /\.ddp \.dd-selbar \.fee\{[^}]*var\(--dd-ok-bg\)/.test(T.STYLE))
+  check('选择操作条保留三个动作，浮层提示已移除', /\.ddp \.dd-selbar\{position:absolute;[^}]*backdrop-filter/.test(T.STYLE) && /\.ddp \.dd-selbar \.fee\{[^}]*var\(--dd-ok-bg\)/.test(T.STYLE) && !lf.includes("present('editor-hint',"))
 }
 
 // ── 调样式第 2 波：五组可折叠、按元素智能展开、全展记忆、描边联动、本页 <style> 同类 N 处 ──
@@ -4449,6 +4447,30 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
       insertInComposer: (msg) => { plainSub.push(msg); return true },
       copyDraft: async () => true, say: () => {}, sayErr: () => {}, t,
     })
+    // 4c. 独立页/浮动输入框：内容是有序片段（标签和文字可自由穿插），提交和发送都按原顺序拼
+    const orderDraft = {
+      parts: [
+        { type: 'item', item: item1 },
+        { type: 'text', value: '第一处改大 ' },
+        { type: 'item', item: item2 },
+        { type: 'text', value: '第二处改小' },
+      ],
+      sending: false,
+    }
+    const orderSent = []
+    const sidOrder = 'sOrder_' + Date.now()
+    T.toggleStore(sidOrder).sync(true)
+    await T.submitLocalDraft({
+      sid: sidOrder, draft: orderDraft, busy: false, getDraft: () => orderDraft,
+      updateDraft: (patch) => { Object.assign(orderDraft, patch) },
+      ia: { insertText: () => true, submit: async () => true },
+      insertInComposer: (msg) => { orderSent.push(msg); return true },
+      copyDraft: async () => true, say: () => {}, sayErr: () => {}, t,
+    })
+    check('浮动输入框：标签和文字按原顺序穿插，提交时保持「项1、说明1、项2、说明2」；老数据 items+text 也认得',
+      orderSent.length === 1 && orderSent[0] === item1.text + '\n\n第一处改大\n\n' + item2.text + '\n\n第二处改小' &&
+      T.draftMessage(T.draftPartsOf({ items: [item1], text: '老附言' })) === item1.text + '\n\n老附言',
+      JSON.stringify({ orderSent }))
     const sidEn = 'sTogEn_' + Date.now()
     T.toggleStore(sidEn).sync(true)
     const togEn = runHooks(() => T.ComposerToggle({ sid: sidEn, t: enT })).out
@@ -5060,8 +5082,8 @@ check('画笔标注：橡皮不会擦掉离笔画有段距离的圈/框/箭头',
   const L = cv && kidsOf(cv).find((k) => cls(k).includes('dd-cvbar-l')), R = cv && kidsOf(cv).find((k) => cls(k).includes('dd-cvbar-r'))
   const pm = L && findComp(L, 'PageMenu'), sw = R && findComp(R, 'SwitchMenu')
   const rBtns = R ? kidsOf(R).filter((k) => k.type === 'button') : []
-  check('顶栏：四格顺序「首页,画布,素材库,我的」，左边一格和「＋」一样宽的空位 + 双弹簧（正中），右边只有「＋」；画布上「画布」选中、没有小点',
-    tabs.map(text).join() === '首页,画布,素材库,我的' && canvasKeys === 'bal,sp-l,nav,sp-r,more,tip' && top.props['data-route'] === 'canvas' && cls(top).includes('glass') &&
+  check('顶栏：四格顺序「首页,画布,素材库,我的」，左边一格和「＋」一样宽的空位 + 双弹簧（正中），右边有「在新标签页打开设计台」和「＋」；画布上「画布」选中、没有小点',
+    tabs.map(text).join() === '首页,画布,素材库,我的' && canvasKeys === 'bal,sp-l,nav,sp-r,newtab,more' && top.props['data-route'] === 'canvas' && cls(top).includes('glass') &&
     tabs[1].props['aria-selected'] === true && tabs[1].props.tabIndex === 0 && !tabs[1].props['aria-disabled'] && !cls(tabs[1]).includes('live') && !findEl(tabs[1], (el) => cls(el).includes('dd-navdot')) &&
     tabs.filter((b) => b.props['aria-selected']).length === 1 && tabs.map((b) => b.props['data-tab']).join() === 'home,canvas,assets,mine', canvasKeys)
   check('顶栏：画布上也一个项目 / 换屏 / 分享 / 导出 / 转成代码都没有（全在画布浮岛上）', bare(top))

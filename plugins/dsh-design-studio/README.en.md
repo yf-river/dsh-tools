@@ -133,7 +133,7 @@ In **Build as code**, choose the target, folder and screens. The model follows `
 <details>
 <summary><b>Can I open Design Studio in an ordinary browser tab?</b></summary>
 
-Yes. The same DSH origin serves a full-page entry at `/dsh-design-studio/app?session=<session id>`, and the link in each multi-desktop pane header opens it. The page loads only the Design Studio client, not the rest of the DSH shell; the standalone page has no host conversation composer, so it uses a floating input bar at the bottom instead: Ask AI, text-edit messages that could not be written back, and multi-element results land in that input first, and are sent to the session only after you add a note and press Send. Designs, canvas, panels, versions, and export keep working.
+Yes. The same DSH origin serves a full-page entry at `/dsh-design-studio/app?session=<session id>`. The open-in-new-tab icon at the right of the Design Studio top bar, and the matching link in each multi-desktop pane header, both open it. The page loads only the Design Studio client, not the rest of the DSH shell; the standalone page has no host conversation composer, so it uses a floating input bar at the bottom instead: Ask AI, text-edit messages that could not be written back, and multi-element results land in that input first, and are sent to the session only after you add a note and press Send. The input is one free-form field: element chips and text sit in the order you put them, so you can insert text or a chip at any cursor position; Enter sends and Shift+Enter adds a newline. Designs, canvas, panels, versions, and export keep working.
 </details>
 
 <details>

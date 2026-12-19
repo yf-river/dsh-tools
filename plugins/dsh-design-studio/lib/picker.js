@@ -462,11 +462,24 @@
       ui.tag.append(i)
     }
     ui.tag.style.display = 'block'
-    // 标签按左下角放大：盒子顶 = 框顶 - 22，看上去底边贴着框；上面放不下就放到框下面
-    const fits = r.top - 2 - 20 * K > 4
-    ui.tag.classList.toggle('below', !fits)
-    ui.tag.style.left = Math.max(4, Math.min(r.left, innerWidth - 200 * K)) + 'px'
-    ui.tag.style.top = (fits ? r.top - 22 : Math.min(innerHeight - 22 * K, r.bottom + 4)) + 'px'
+    // 标签依次尝试：框上方 → 框下方 → 框右侧 → 框内左上角，选第一个完整留在视口里且不盖住框的位置
+    const th = 20 * K
+    const tw = (ui.tag.offsetWidth || 120) * K
+    const gap = 4
+    const clampX = (x) => Math.max(4, Math.min(x, innerWidth - tw - 4))
+    const spots = [
+      { side: 'above', x: clampX(r.left), y: r.top - th - gap },
+      { side: 'right', x: r.right + gap, y: r.top },
+      { side: 'left', x: r.left - tw - gap, y: r.top },
+      { side: 'below', x: clampX(r.left), y: r.bottom + gap },
+      { side: 'inside', x: clampX(r.left + 2), y: r.top + 2 },
+    ]
+    const insideView = (s) => s.x >= 4 && s.x + tw <= innerWidth - 4 && s.y >= 4 && s.y + th <= innerHeight - 4
+    const spot = spots.find(insideView) || { side: 'inside', x: clampX(r.left + 2), y: Math.max(4, Math.min(r.top + 2, innerHeight - th - 4)) }
+    ui.tag.classList.toggle('below', spot.side !== 'above')
+    ui.tag.style.transformOrigin = spot.side === 'above' ? '0 100%' : '0 0'
+    ui.tag.style.left = spot.x + 'px'
+    ui.tag.style.top = spot.y + 'px'
   }
 
   function hide() {
@@ -913,6 +926,27 @@
   }
 
   const PX = /^\d+(\.\d+)?px$/
+  /** 给虚线框/闪动框的小标签挑位置：上、右、左、下、框内，第一个完整留在视口里的 */
+  function placeBadge(node, r, pad) {
+    const span = node.querySelector('span')
+    if (!span) return
+    span.style.transformOrigin = '0 0'
+    const tw = (span.offsetWidth || 100) * K
+    const th = (span.offsetHeight || 21) * K
+    const gap = 4
+    const candidates = [
+      { x: r.left - 2, y: r.top - 3 - th },
+      { x: r.left + r.width + gap, y: r.top },
+      { x: r.left - tw - gap, y: r.top },
+      { x: r.left, y: r.top + r.height + gap },
+      { x: r.left + 4, y: r.top + th + gap },
+    ]
+    const ok = (c) => c.x >= scrollX + 4 && c.x + tw <= scrollX + innerWidth - 4 && c.y >= scrollY + 4 && c.y + th <= scrollY + innerHeight - 4
+    const c = candidates.find(ok) || candidates[candidates.length - 1]
+    span.style.left = (c.x - (r.left - pad)) + 'px'
+    span.style.top = (c.y - (r.top - pad)) + 'px'
+    node.classList.remove('below')
+  }
   function frame(node, r, pad, radius) {
     Object.assign(node.style, {
       left: r.left - pad + 'px',
@@ -921,7 +955,7 @@
       height: r.height + pad * 2 + 'px',
     })
     if (radius && PX.test(radius) && radius !== '0px') node.style.borderRadius = `${parseFloat(radius) + pad}px`
-    if (r.top < 28 * K) node.classList.add('below')
+    if (node.querySelector('span')) placeBadge(node, r, pad)
   }
 
   const docRect = (el) => {
