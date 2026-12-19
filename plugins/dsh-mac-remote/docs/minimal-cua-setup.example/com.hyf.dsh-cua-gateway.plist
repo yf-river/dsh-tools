@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.hyf.dsh-cua-gateway</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/huyunfei/.local/bin/dsh-cua-gateway</string>
+    <string>18080</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>DSH_CUA_CONSENT</key><string>allow</string>
+    <key>DSH_CUA_WORKSPACE</key><string>/Users/huyunfei/dsh-cua-workspace</string>
+    <key>DSH_PERMISSION_MODE</key><string>danger-full-access</string>
+    <key>DSH_HOME</key><string>/Users/huyunfei/.dsh</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/Users/huyunfei/Library/Logs/dsh-cua-gateway.log</string>
+  <key>StandardErrorPath</key><string>/Users/huyunfei/Library/Logs/dsh-cua-gateway.log</string>
+</dict>
+</plist>

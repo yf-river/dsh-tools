@@ -22,6 +22,50 @@ describe('createPluginApiForwarder', () => {
     expect(JSON.parse(result.body)).toMatchObject({ ok: false })
   })
 
+  it('falls back to the local HTTP port when the connection carrier answers 404 for a plugin web route', async () => {
+    const original = globalThis.fetch
+    const calls: string[] = []
+    const mock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.endsWith('/?auth=1')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh=abc; Path=/; HttpOnly' } })
+      return Response.json({ version: 1 })
+    })
+    vi.stubGlobal('fetch', mock)
+    try {
+      const fetch = vi.fn(async () => new Response('not found', { status: 404 }))
+      const forwarder = createPluginApiForwarder(() => ({ createSharedFetchHandler: () => ({ fetch }), authenticatedUrl: base => `${base}?auth=1` }), () => 43210)
+      const result = await forwarder({ method: 'GET', path: '/api/pinned-sessions/layout' }, AbortSignal.timeout(1000))
+      expect(fetch).toHaveBeenCalledOnce()
+      expect(result.status).toBe(200)
+      expect(result.body).toBe('{"version":1}')
+      expect(calls).toEqual(['http://127.0.0.1:43210/?auth=1', 'http://127.0.0.1:43210/api/pinned-sessions/layout'])
+    } finally {
+      vi.stubGlobal('fetch', original)
+    }
+  })
+
+  it('uses the launch-url resolver when connection.authenticatedUrl is absent', async () => {
+    const original = globalThis.fetch
+    const calls: string[] = []
+    const mock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      calls.push(url)
+      if (url.includes('token=abc')) return new Response(null, { status: 302, headers: { 'set-cookie': 'dsh=xyz; Path=/; HttpOnly' } })
+      return Response.json({ version: 1 })
+    })
+    vi.stubGlobal('fetch', mock)
+    try {
+      const fetch = vi.fn(async () => new Response('not found', { status: 404 }))
+      const forwarder = createPluginApiForwarder(() => ({ createSharedFetchHandler: () => ({ fetch }) }), () => 43210, undefined, origin => `${origin}/?token=abc`)
+      const result = await forwarder({ method: 'GET', path: '/api/pinned-sessions/layout' }, AbortSignal.timeout(1000))
+      expect(result.status).toBe(200)
+      expect(calls).toEqual(['http://127.0.0.1:43210/?token=abc', 'http://127.0.0.1:43210/api/pinned-sessions/layout'])
+    } finally {
+      vi.stubGlobal('fetch', original)
+    }
+  })
+
   it('uses authenticatedUrl cookies against the local HTTP port', async () => {
     const original = globalThis.fetch
     const calls: Array<{ url: string; init?: RequestInit }> = []

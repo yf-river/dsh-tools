@@ -13,7 +13,7 @@
 - **远端插件界面**：连接后默认加载服务器 Host 的客户端插件（置顶会话、会话密封、重启按钮等），并把这些插件的 `/api/*`、`/plugin/*` 请求与插件包转发到服务器；断开或切回本地时恢复 Mac 本地插件图。配置项 `remotePlugins: false` 可关闭，只保留本机插件。两端 DSH 版本不一致时会跳过远端插件并保留本地界面。
 - **保持清醒**：Mac 侧（role: client）默认用 `caffeinate -i -s` 阻止空闲休眠；配置项 `keepAwake: false` 可关闭，插件设置页可即时切换。
 - **Computer Use 通道**：Mac 侧（role: client）自动托管内置 stdio→HTTP 网关和一条同时带 `-L`（LAN）与 `-R`（CUA）的 SSH 隧道，做健康检查和重连；服务器侧（role: host）自动向 `mcpManager` 注册 `mac_cua` 这个 streamable-http MCP 客户端，会话获得 `mcp__mac_cua__*` 工具。
-最简操作见 [docs/computer-use.md](docs/computer-use.md)（Mac 侧清单）。
+最简操作见 [docs/computer-use.md](docs/computer-use.md)（Mac 侧清单）。如果只需要 8080 Web 操作 Mac、不需要 Remote DSH，见 [docs/minimal-cua-setup.md](docs/minimal-cua-setup.md)。
 
 ## 与上游的主要差异
 

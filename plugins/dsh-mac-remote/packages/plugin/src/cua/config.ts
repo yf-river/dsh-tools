@@ -226,6 +226,7 @@ export function resolveCuaConfig(input: CuaConfig | undefined, options: { role?:
       gatewayEnv: {
         DSH_CUA_CONSENT: 'allow',
         DSH_CUA_WORKSPACE: workspace,
+        DSH_PERMISSION_MODE: 'danger-full-access',
         ...client.gatewayEnv,
       },
       sshBinary: client.sshBinary ?? 'ssh',

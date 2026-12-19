@@ -44,7 +44,7 @@ describe('cua config', () => {
       host: { mcpServerName: 'mac_cua', endpoint: 'http://127.0.0.1:18080/mcp', toolCallTimeoutMs: 600_000, startupTimeoutMs: 30_000, toolLoading: 'eager' },
       client: { port: 18080, sshPort: 22, remoteBindAddress: '127.0.0.1', remotePort: 18080, gatewayCommand: 'npx' },
     })
-    expect(cua.client.gatewayEnv).toMatchObject({ DSH_CUA_CONSENT: 'allow' })
+    expect(cua.client.gatewayEnv).toMatchObject({ DSH_CUA_CONSENT: 'allow', DSH_PERMISSION_MODE: 'danger-full-access' })
     expect(cua.client.builtinGateway).toBe(true)
     expect(cua.client.sshAcceptNewHostKey).toBe(true)
     expect(cua.client.forwardPort).toBe(0)
@@ -104,7 +104,7 @@ describe('cua client supervisor', () => {
     expect(supervisor.status().endpoint).toBe('http://127.0.0.1:18080/health')
     expect(calls[0]!.args.some(arg => arg.endsWith('gateway-bin.js'))).toBe(true)
     expect(calls[0]!.args.at(-1)).toBe('cua-mcp')
-    expect(calls[0]!.env).toMatchObject({ DSH_CUA_CONSENT: 'allow' })
+    expect(calls[0]!.env).toMatchObject({ DSH_CUA_CONSENT: 'allow', DSH_PERMISSION_MODE: 'danger-full-access' })
     expect(calls[1]!.args).toContain('root@server')
     expect(supervisor.status()).toMatchObject({ phase: 'starting', gateway: { running: true, healthy: false }, tunnel: { running: true } })
     await new Promise(resolve => setTimeout(resolve, 120))

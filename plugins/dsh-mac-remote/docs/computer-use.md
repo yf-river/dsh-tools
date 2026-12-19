@@ -110,5 +110,5 @@ dsh-mac-remote join <配对码> --profile <你的 Desktop profile>
 ## 6. 安全边界
 
 - 配对码包含访问令牌，等同密码，只通过可信渠道传给 Mac；不要提交进仓库或写到日志。
-- 插件默认只绑回环地址，SSH 隧道只做 127.0.0.1 转发；`DSH_CUA_CONSENT=allow` 跳过逐次授权，只连可信服务器。
+- 插件默认只绑回环地址，SSH 隧道只做 127.0.0.1 转发；`DSH_CUA_CONSENT=allow` 跳过逐次授权，`DSH_PERMISSION_MODE=danger-full-access` 让 Mac 侧 CUA 程序拥有完全访问权限（可读写工作区之外的路径），只连可信服务器。可在 `cua.client.gatewayEnv` 中覆盖为 `workspace-write` 收紧权限。
 - 停用：把 profile 里的 `cua.enabled` 设为 `false`，或在插件设置里关闭该插件；隧道和网关会随插件停止一起退出。

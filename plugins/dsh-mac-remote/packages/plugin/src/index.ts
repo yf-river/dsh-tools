@@ -112,6 +112,38 @@ const LIVE_FIBER_MAX_STATE = 2
 
 interface DshWebServerPortLike {
   port?: number
+  getOrigin?: () => string
+  protocol?: string
+}
+
+/**
+ * Resolve the Host's launch-token URL for a local plugin web route. Hosts that
+ * expose `connection.authenticatedUrl` use it directly; current DSH publishes
+ * the URL through `webserver/entry-url`, the same public announcement the
+ * token provider uses for its own entry link.
+ */
+function resolveLaunchUrl(ctx: Context, origin: string): string | undefined {
+  const webServer = ctx.get('webServer') as DshWebServerPortLike | undefined
+  if (webServer === undefined || typeof ctx.emit !== 'function') return undefined
+  let boundOrigin: string
+  try {
+    boundOrigin = typeof webServer.getOrigin === 'function' ? new URL(webServer.getOrigin()).origin : new URL(origin).origin
+  } catch {
+    return undefined
+  }
+  const entries: { url?: unknown }[] = []
+  const emit = ctx.emit as unknown as (self: unknown, name: string, baseUrl: string, sink: unknown[]) => void
+  emit.call(ctx, webServer, 'webserver/entry-url', boundOrigin, entries)
+  for (const entry of entries) {
+    if (typeof entry?.url !== 'string') continue
+    try {
+      const url = new URL(entry.url)
+      if (url.origin === boundOrigin && url.pathname === '/' && (url.searchParams.get('token')?.length ?? 0) > 0) return entry.url
+    } catch {
+      // Ignore malformed contributions from other entry-url listeners.
+    }
+  }
+  return undefined
 }
 
 export function apply(ctx: Context, entry: EntryConfig | ConfigShape | undefined = undefined): void {
@@ -280,6 +312,7 @@ async function activate(
         () => ctx.get('connection') as PluginRouteConnectionLike | undefined,
         () => (ctx.get('webServer') as DshWebServerPortLike | undefined)?.port,
         peer,
+        origin => resolveLaunchUrl(ctx, origin),
       ),
     )
 
