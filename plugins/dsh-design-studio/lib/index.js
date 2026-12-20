@@ -88,7 +88,7 @@ import { FRAMEWORKS, detectProject, projectFor, defaultFramework, implUrl, implS
 import { designKey, designNotice, editsNotice, latestUser, noticeMessage, langOf, relevantDesign, startsNewDesign } from './edits.js'
 import { STATE_RE, statesOfFile } from './states.js'
 import { projectDirectory } from './embedded-trust.js'
-import { APP_PATH as STANDALONE_APP_PATH, createStandaloneHandler } from './standalone.js'
+import { APP_PATH as STANDALONE_APP_PATH, createStandaloneHandler, liveSessionOf } from './standalone.js'
 import { MOCK_FILE, MOCK_MAX, mockExpr, mockOfBuf, mockScript, saveMock } from './mock.js'
 import { expandPreview, precheckScreens, dirReader, versionReader, hasCompDir } from './comp-io.js'
 import { REFS_DIR, designFor, resolvePath, studio } from './tools/shared.js'
@@ -2795,10 +2795,11 @@ export function apply(ctx) {
     if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' })
     let body
     try { body = await readBody(req) } catch (e) { return json(res, 400, { error: e.message }) }
-    const session = String(body.session || '')
+    let session = String(body.session || '')
     const text = String(body.text || '')
     if (!session) return json(res, 400, { error: 'missing session' })
     if (!text.trim()) return json(res, 400, { error: 'empty message' })
+    session = await liveSessionOf(ctx, session)
     const controller = ctx && typeof ctx.get === 'function' ? ctx.get('sessionController') : null
     if (!controller || typeof controller.prompt !== 'function') return json(res, 503, { error: 'session unavailable' })
     const requestId = typeof body.requestId === 'string' && body.requestId ? body.requestId : crypto.randomUUID()

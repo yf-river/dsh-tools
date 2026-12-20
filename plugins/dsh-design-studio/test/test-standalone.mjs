@@ -37,6 +37,8 @@ const ctx = {
   get(k) {
     if (k === 'clientModules') return { graph: () => graph }
     if (k === 'sessionController') return sessionController
+    if (k === 'sessionQuery') return sessionQueryMock
+    if (k === 'workspaceRegistry') return registryMock
     return null
   },
   on() {},
@@ -46,6 +48,8 @@ const ctx = {
   },
 }
 let prompts = []
+let sessionQueryMock = null
+let registryMock = null
 const sessionController = {
   prompt(request, signal) {
     if (!signal || typeof signal.throwIfAborted !== 'function') throw new Error('prompt requires a signal')
@@ -155,6 +159,18 @@ if (!askHandler) {
   check('非主人发送：403', guestAsk.status === 403 && prompts.length === 1, `${guestAsk.status}`)
   const noPeerAsk = await askCall({ session: 'session-1', text: 'hi' }, { headers: { host: '192.168.168.226:3080' } })
   check('局域网来源没有 Peer 发送：403', noPeerAsk.status === 403, `${noPeerAsk.status}`)
+
+  // 旧页面仍带着已封卷会话 id 时，应自动转给存活的继任会话
+  sessionQueryMock = { listSessions: async () => [
+    { header: { id: 'session-1' }, live: false },
+    { header: { id: 'session-live', parentSession: 'session-1' }, live: true },
+  ] }
+  registryMock = { archivedSessionIds: ['session-1'] }
+  const mapped = await askCall({ session: 'session-1', text: '继续改标题' }, { peer: owner })
+  check('已封卷会话的发送自动转到继任会话', mapped.status === 200 && prompts.length === 2 && prompts[1]?.sessionId === 'session-live', `${mapped.status} ${prompts[1]?.sessionId}`)
+  sessionQueryMock = null
+  registryMock = null
+
 
   // 独立页携带的 inputActions 会把文字送进这个接口
   const page = await call({ peer: owner })
