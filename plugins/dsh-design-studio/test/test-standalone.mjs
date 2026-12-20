@@ -161,6 +161,21 @@ if (!askHandler) {
   check('独立页给 PreviewTab 传了 inputActions', page.body.includes('inputActions:makeInputActions()') && page.body.includes("fetch('/dsh-design-studio/api/ask'"))
 }
 
+
+// 封卷：独立页拿到旧会话 id 时，应使用仍存活的继任会话
+{
+  const { liveSessionOf } = await import('../lib/standalone.js')
+  const rows = [
+    { header: { id: 'old', origin: undefined }, live: false },
+    { header: { id: 'new', parentSession: 'old', origin: undefined }, live: true },
+    { header: { id: 'fork', parentSession: 'new', origin: undefined }, live: true },
+  ]
+  const fakeCtx = { get: (k) => k === 'sessionQuery' ? { listSessions: async () => rows } : k === 'workspaceRegistry' ? { archivedSessionIds: ['old'] } : null }
+  check('已封卷会话：直接映射到存活的继任会话', await liveSessionOf(fakeCtx, 'old') === 'new')
+  check('未封卷会话：保持原会话 id', await liveSessionOf(fakeCtx, 'new') === 'new')
+  check('普通 fork 不被误跳转', await liveSessionOf(fakeCtx, 'fork') === 'fork')
+}
+
 fs.rmSync(home, { recursive: true, force: true })
 
 console.log(`\n${pass} passed, ${fail} failed`)

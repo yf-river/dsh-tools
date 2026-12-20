@@ -110,6 +110,49 @@ function jsonForScript(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
 }
 
+/**
+ * If a design studio was opened for a sealed (archived) session volume, its
+ * conversation has moved on to the live successor that names it as parent.
+ * Resolve the URL session to that successor so the page keeps sending into the
+ * same conversation instead of writing to an archived log that cannot run.
+ * @param {object} ctx - plugin context, used to read sessionQuery/sessions.
+ * @param {string} session - session id from the page URL.
+ * @returns {Promise<string>} live session id, or the input when no successor.
+ */
+async function liveSessionOf(ctx, session) {
+  try {
+    const q = ctx && typeof ctx.get === 'function' ? ctx.get('sessionQuery') : null
+    if (!q || typeof q.listSessions !== 'function') return session
+    const rows = await q.listSessions()
+    const byId = new Map((rows || []).filter(r => r && r.header).map(r => [r.header.id, r]))
+    const self = byId.get(session)
+    if (!self) return session
+    const reg = ctx && typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : null
+    const archived = new Set((reg && Array.isArray(reg.archivedSessionIds)) ? reg.archivedSessionIds : [])
+    const retired = archived.has(session) || !self.live
+    if (!retired) return session
+    const seen = new Set([session])
+    let cursor = session
+    let live = null
+    for (let i = 0; i < 8; i++) {
+      let next = null
+      for (const row of rows || []) {
+        const h = row && row.header
+        if (!h || h.origin === 'subagent') continue
+        if (h.parentSession !== cursor) continue
+        if (row.live && !archived.has(h.id)) { live = h.id; break }
+        if (!next) next = h.id
+      }
+      if (live || !next || seen.has(next)) break
+      seen.add(next)
+      cursor = next
+    }
+    return live || session
+  } catch (e) {
+    return session
+  }
+}
+
 function langOf(req) {
   const header = String(req?.headers?.['accept-language'] || '').toLowerCase()
   if (header === '') return 'zh'
@@ -200,6 +243,7 @@ export function createStandaloneHandler({ ctx, admit, log }) {
       sendHtml(req, res, 400, errorPage(lang, copy.missingTitle, copy.missingText))
       return
     }
+    session = await liveSessionOf(ctx, session)
     const graph = readGraph(ctx, warn)
     if (!graph || !graphEntries(graph)) {
       sendHtml(req, res, 503, errorPage(lang, copy.noGraphTitle, copy.noGraphText))
@@ -219,4 +263,4 @@ export function createStandaloneHandler({ ctx, admit, log }) {
   }
 }
 
-export { APP_PATH }
+export { APP_PATH, liveSessionOf }
