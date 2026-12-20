@@ -273,6 +273,47 @@ window.__ModuleLoader__.load({
 '.dspa-model-pop .dspa-effort{appearance:none;border:1px solid var(--p-line2);background:transparent;border-radius:999px;padding:3px 10px;font:12px var(--p-sans);color:var(--p-ink2);cursor:pointer}',
 '.dspa-model-pop .dspa-effort.active{background:var(--p-accent);border-color:var(--p-accent);color:#fff}',
 '.dspa-model-pop .dspa-model-hint{font-size:11px;color:var(--p-muted);margin:0}',
+'.dspa-prov-row{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px 2px}',
+'.dspa-prov{appearance:none;border:1px solid var(--p-line2);background:transparent;border-radius:999px;padding:4px 12px;min-height:28px;font:12px var(--p-sans);color:var(--p-ink2);cursor:pointer}',
+'.dspa-prov:hover{border-color:var(--p-ink2)}',
+'.dspa-prov.active{background:var(--p-accent);border-color:var(--p-accent);color:#fff}',
+'.dspa-dd{position:relative;display:inline-flex;min-width:0;max-width:100%}',
+'.dspa-dd-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;max-width:100%;border:1px solid var(--p-line2);background:var(--p-surface);color:var(--p-ink);border-radius:9px;padding:4px 10px;font:13px var(--p-sans);cursor:pointer;text-align:left}',
+'.dspa-dd-trigger:hover,.dspa-dd-trigger[aria-expanded="true"]{border-color:var(--p-accent);color:var(--p-accent)}',
+'.dspa-dd-trigger:disabled{opacity:.5;cursor:default}',
+'.dspa-dd-trigger span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}',
+'.dspa-dd-caret{font-size:10px;color:var(--p-muted);flex:none}',
+'.dspa-dd-menu{position:absolute;left:0;top:calc(100% + 6px);min-width:160px;max-width:min(300px,calc(100vw - 48px));max-height:260px;overflow-y:auto;z-index:45;background:var(--p-surface);border:1px solid var(--p-line2);border-radius:10px;box-shadow:0 12px 28px -12px rgb(27 40 33 / .35);padding:5px;display:flex;flex-direction:column;gap:2px}',
+'.dspa-dd-opt{appearance:none;border:0;background:transparent;border-radius:7px;padding:6px 9px;min-height:30px;font:13px var(--p-sans);color:var(--p-ink);text-align:left;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;white-space:nowrap}',
+'.dspa-dd-opt:hover{background:var(--p-surface2)}',
+'.dspa-dd-opt.active{background:var(--p-accent-soft);color:var(--p-ink);font-weight:600}',
+'.dspa-dd-opt:disabled{opacity:.45;cursor:default}',
+'.dspa-dd-check{font-size:12px;color:var(--p-accent)}',
+'.dspa-stepper{display:inline-flex;align-items:center;border:1px solid var(--p-line2);border-radius:9px;background:#fff;overflow:hidden;flex:none}',
+'.dspa-stepper button{appearance:none;border:0;background:transparent;width:28px;height:30px;font-size:16px;line-height:1;color:var(--p-ink2);cursor:pointer}',
+'.dspa-stepper button:hover{background:var(--p-surface2);color:var(--p-accent)}',
+'.dspa-stepper button:disabled{opacity:.35;cursor:default}',
+'.dspa-stepper-val{min-width:44px;text-align:center;font:13px var(--p-sans);color:var(--p-ink);font-variant-numeric:tabular-nums}',
+'.dspa-switchbtn{appearance:none;border:0;padding:0;position:relative;display:inline-flex;width:38px;height:22px;flex:none;border-radius:999px;background:var(--p-line2);cursor:pointer;transition:background .18s}',
+'.dspa-switchbtn i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .18s;pointer-events:none}',
+'.dspa-switchbtn[aria-checked="true"]{background:var(--p-green)}',
+'.dspa-switchbtn[aria-checked="true"] i{transform:translateX(16px)}',
+'.dspa-switchbtn:focus-visible{outline:2px solid var(--p-accent);outline-offset:2px}',
+'.dspa-dt{position:relative;display:inline-flex}',
+'.dspa-dt-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:45;background:var(--p-surface);border:1px solid var(--p-line2);border-radius:12px;box-shadow:0 12px 30px -12px rgb(27 40 33 / .35);padding:10px;width:min(288px,calc(100vw - 48px));display:flex;flex-direction:column;gap:8px}',
+'.dspa-dt-sec{font-size:11px;color:var(--p-muted);margin:0 0 4px}',
+'.dspa-dt-chips{display:flex;flex-wrap:wrap;gap:5px}',
+'.dspa-dt-chip{appearance:none;border:1px solid var(--p-line2);background:transparent;border-radius:999px;padding:3px 9px;min-height:26px;font:12px var(--p-sans);color:var(--p-ink2);cursor:pointer}',
+'.dspa-dt-chip.active{background:var(--p-accent);border-color:var(--p-accent);color:#fff}',
+'.dspa-dt-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;max-height:122px;overflow-y:auto;padding-right:2px}',
+'.dspa-dt-cell{appearance:none;border:1px solid transparent;background:var(--p-surface2);border-radius:6px;min-height:26px;font:12px var(--p-sans);color:var(--p-ink2);cursor:pointer;font-variant-numeric:tabular-nums}',
+'.dspa-dt-cell:hover{border-color:var(--p-line2)}',
+'.dspa-dt-cell.active{background:var(--p-accent);color:#fff}',
+'.dspa-dt-foot{display:flex;justify-content:space-between;align-items:center;gap:8px}',
+'.dspa-dt-foot .dspa-dt-val{font-size:12px;color:var(--p-muted)}',
+'.dspa-gate-defaults{display:flex;flex-wrap:wrap;gap:8px;align-items:center}',
+'.dspa-gate-defaults .dspa-dd-trigger{min-width:110px}',
+'.dspa-stream-row .dspa-dd{flex:none}',
 '.dspa-flow{display:flex;flex-direction:column;gap:22px;padding:0 0 8px}',
 '.dspa-turn{display:flex;flex-direction:column;gap:16px}',
 '.dspa-turn-user{display:flex;flex-direction:column;align-items:flex-end;gap:5px}',
@@ -369,6 +410,102 @@ window.__ModuleLoader__.load({
       return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
         h('path', { d: 'M5 19V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v12' }),
         h('path', { d: 'M3 19h18M9 19v-5h6v5M9.5 9.5h5' }))
+    }
+
+    function Dropdown({ label, value, options, onChange, disabled, placeholder }) {
+      const [open, setOpen] = useState(false)
+      const ref = useRef(null)
+      useEffect(() => {
+        if (!open) return
+        const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+        const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+        document.addEventListener('pointerdown', onDown, true)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey) }
+      }, [open])
+      const opts = options || []
+      const current = opts.find(o => o.value === value)
+      return h('div', { ref, className: 'dspa-dd' },
+        h('button', { type: 'button', className: 'dspa-dd-trigger', 'aria-haspopup': 'listbox', 'aria-expanded': open ? 'true' : 'false', 'aria-label': label, disabled: !!disabled, onClick: () => setOpen(v => !v) },
+          h('span', null, current ? current.label : (placeholder || '请选择')),
+          h('span', { className: 'dspa-dd-caret', 'aria-hidden': 'true' }, '▾')),
+        open ? h('div', { className: 'dspa-dd-menu', role: 'listbox', 'aria-label': label },
+          opts.map(o => h('button', { key: o.value, type: 'button', role: 'option', 'aria-selected': o.value === value ? 'true' : 'false', className: 'dspa-dd-opt' + (o.value === value ? ' active' : ''), disabled: !!o.disabled, onClick: () => { setOpen(false); if (o.value !== value) onChange(o.value) } },
+            h('span', null, o.label),
+            o.value === value ? h('span', { className: 'dspa-dd-check', 'aria-hidden': 'true' }, '✓') : null))) : null)
+    }
+
+    function NumberStepper({ label, value, min, max, onChange }) {
+      const v = Number(value) || 0
+      const set = (n) => { const x = Math.max(min, Math.min(max, n)); if (x !== v) onChange(x) }
+      return h('span', { className: 'dspa-stepper', role: 'group', 'aria-label': label },
+        h('button', { type: 'button', 'aria-label': (label || '') + '减一', disabled: v <= min, onClick: () => set(v - 1) }, '−'),
+        h('span', { className: 'dspa-stepper-val', 'aria-live': 'polite' }, String(v)),
+        h('button', { type: 'button', 'aria-label': (label || '') + '加一', disabled: v >= max, onClick: () => set(v + 1) }, '+'))
+    }
+
+    function DateTimeField({ label, value, onChange }) {
+      const [open, setOpen] = useState(false)
+      const ref = useRef(null)
+      const parse = (raw) => {
+        if (!raw) return null
+        const d = new Date(raw)
+        return Number.isFinite(d.getTime()) ? d : null
+      }
+      const cur = parse(value)
+      const [day, setDay] = useState(() => { const d = cur || new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() })
+      const [hour, setHour] = useState(() => (cur || new Date()).getHours())
+      const [minute, setMinute] = useState(() => { const m = (cur || new Date()).getMinutes(); return Math.min(55, Math.floor(m / 5) * 5) })
+      useEffect(() => {
+        if (!open) return
+        const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+        const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+        document.addEventListener('pointerdown', onDown, true)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey) }
+      }, [open])
+      const fmt = (d) => (d.getMonth() + 1) + '\u6708' + d.getDate() + '\u65e5 ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())
+      const openIt = () => {
+        const basis = parse(value) || new Date(Date.now() + 3600 * 1000)
+        setDay(new Date(basis.getFullYear(), basis.getMonth(), basis.getDate()).getTime())
+        setHour(basis.getHours())
+        setMinute(Math.min(55, Math.floor(basis.getMinutes() / 5) * 5))
+        setOpen(v => !v)
+      }
+      const now = new Date()
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+      const dayList = []
+      for (let i = 0; i < 7; i++) dayList.push(today + i * 86400000)
+      const dayLabel = (t) => {
+        const diff = Math.round((t - today) / 86400000)
+        if (diff === 0) return '\u4eca\u5929'
+        if (diff === 1) return '\u660e\u5929'
+        if (diff === 2) return '\u540e\u5929'
+        const d = new Date(t)
+        return (d.getMonth() + 1) + '/' + d.getDate()
+      }
+      const commit = () => {
+        const d = new Date(day); d.setHours(hour, minute, 0, 0)
+        onChange(d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + 'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()))
+        setOpen(false)
+      }
+      const sel = new Date(day); sel.setHours(hour, minute, 0, 0)
+      return h('div', { ref, className: 'dspa-dt' },
+        h('button', { type: 'button', className: 'dspa-dd-trigger', 'aria-haspopup': 'dialog', 'aria-expanded': open ? 'true' : 'false', 'aria-label': label, onClick: openIt },
+          h('span', null, cur ? fmt(cur) : '\u9009\u62e9\u65f6\u95f4'),
+          h('span', { className: 'dspa-dd-caret', 'aria-hidden': 'true' }, '\u25be')),
+        open ? h('div', { className: 'dspa-dt-pop', role: 'dialog', 'aria-label': label },
+          h('div', null, h('div', { className: 'dspa-dt-sec' }, '\u65e5\u671f'),
+            h('div', { className: 'dspa-dt-chips' }, dayList.map(t => h('button', { key: t, type: 'button', className: 'dspa-dt-chip' + (t === day ? ' active' : ''), 'aria-pressed': t === day ? 'true' : 'false', onClick: () => setDay(t) }, dayLabel(t))))),
+          h('div', null, h('div', { className: 'dspa-dt-sec' }, '\u5c0f\u65f6'),
+            h('div', { className: 'dspa-dt-grid' }, Array.from({ length: 24 }, (_, i) => h('button', { key: i, type: 'button', className: 'dspa-dt-cell' + (i === hour ? ' active' : ''), 'aria-pressed': i === hour ? 'true' : 'false', onClick: () => setHour(i) }, pad2(i))))),
+          h('div', null, h('div', { className: 'dspa-dt-sec' }, '\u5206\u949f'),
+            h('div', { className: 'dspa-dt-chips' }, [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map(m => h('button', { key: m, type: 'button', className: 'dspa-dt-chip' + (m === minute ? ' active' : ''), 'aria-pressed': m === minute ? 'true' : 'false', onClick: () => setMinute(m) }, pad2(m))))),
+          h('div', { className: 'dspa-dt-foot' },
+            h('span', { className: 'dspa-dt-val' }, '\u9009\uff1a' + fmt(sel)),
+            h('span', { style: { display: 'inline-flex', gap: '6px' } },
+              h('button', { type: 'button', className: 'dspa-btn small', onClick: () => { onChange(''); setOpen(false) } }, '\u6e05\u9664'),
+              h('button', { type: 'button', className: 'dspa-btn primary small', onClick: commit }, '\u786e\u5b9a')))) : null)
     }
 
     const ctxRef = { current: null }
@@ -710,8 +847,9 @@ window.__ModuleLoader__.load({
         const effortNow = sessModel.effort || sessModel.reasoningEffort || (state.modelSettings && state.modelSettings.reasoningEffort) || ''
         const openModelPop = () => { if (!showModelPop) loadModelOpts(); setShowModelPop(!showModelPop) }
         const pickModel = async (patch) => {
-          const provider = (patch && patch.provider) || sessModel.provider || msForm.provider || (modelOpts && modelOpts.current && modelOpts.current.provider) || ''
-          const model = (patch && patch.model) || modelNow
+          const mp = modelOpts && modelOpts.ok ? modelOpts : null
+          const provider = (patch && patch.provider) || msForm.provider || (mp && mp.current && mp.current.provider) || sessModel.provider || ''
+          const model = (patch && patch.model) || msForm.model || modelNow
           const reasoningEffort = patch && patch.reasoningEffort !== undefined ? patch.reasoningEffort : (effortNow || msForm.reasoningEffort || '')
           if (!provider || !model) return
           try {
@@ -723,12 +861,16 @@ window.__ModuleLoader__.load({
           ...(!modelOpts || !modelOpts.ok
             ? [h('p', { key: 'msg', className: 'dspa-model-hint' }, modelOpts && modelOpts.error ? '读不到可选项：' + modelOpts.error : '正在读取可选模型…')]
             : [
-                (modelOpts.providers || []).length > 1 ? h('label', { key: 'prov', style: { display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '12px', color: 'var(--p-muted)' } }, '提供方',
-                  h('select', { 'aria-label': '提供方', value: msForm.provider, style: { minHeight: '32px', border: '1px solid var(--p-line2)', borderRadius: '8px', padding: '4px 8px', font: '13px var(--p-sans)', background: '#fff', color: 'var(--p-ink)' }, onChange: async (e) => { const pv = e.target.value; setMsForm((f) => ({ ...f, provider: pv })); try { const r = await api('modelOptions', { provider: pv }); if (r.ok) setModelOpts(r) } catch {} } }, (modelOpts.providers || []).map(pv => h('option', { key: pv.id, value: pv.id }, pv.name || pv.id)))) : null,
+                (modelOpts.providers || []).length > 1 ? h('div', { key: 'prov' },
+                  h('div', { className: 'dspa-model-group' }, '提供方'),
+                  h('div', { className: 'dspa-prov-row', role: 'group', 'aria-label': '提供方' }, (modelOpts.providers || []).map(pv => {
+                    const active = pv.id === (msForm.provider || modelOpts.current.provider)
+                    return h('button', { key: pv.id, type: 'button', className: 'dspa-prov' + (active ? ' active' : ''), 'aria-pressed': active ? 'true' : 'false', onClick: async () => { if (active) return; setMsForm((f) => ({ ...f, provider: pv.id })); try { const r = await api('modelOptions', { provider: pv.id }); if (r.ok) { setModelOpts(r); setMsForm((f) => ({ ...f, provider: pv.id, model: (r.models[0] && r.models[0].id) || f.model, reasoningEffort: f.reasoningEffort || (r.current && r.current.reasoningEffort) || '' })) } } catch {} } }, pv.name || pv.id)
+                  }))) : null,
                 h('div', { key: 'models' },
                   h('div', { className: 'dspa-model-group' }, '模型'),
                   (modelOpts.models || []).map(m => {
-                    const active = m.id === modelNow || m.id === modelOpts.current.model
+                    const active = m.id === (msForm.model || modelOpts.current.model)
                     return h('button', { key: m.id, type: 'button', className: 'dspa-model-opt' + (active ? ' active' : ''), role: 'menuitemradio', 'aria-checked': active ? 'true' : 'false', title: m.description || m.id, onClick: () => pickModel({ model: m.id }) },
                       h('span', null, m.name || m.id),
                       active ? h('small', null, '当前') : null)
@@ -736,7 +878,7 @@ window.__ModuleLoader__.load({
                 (modelOpts.efforts || []).length ? h('div', { key: 'efforts' },
                   h('div', { className: 'dspa-model-group' }, '思考强度'),
                   h('div', { className: 'dspa-efforts' }, (modelOpts.efforts || []).map(e => {
-                    const active = e.id === (effortNow || modelOpts.current.reasoningEffort || '')
+                    const active = e.id === (msForm.reasoningEffort || effortNow || modelOpts.current.reasoningEffort || '')
                     return h('button', { key: e.id, type: 'button', className: 'dspa-effort' + (active ? ' active' : ''), 'aria-pressed': active ? 'true' : 'false', onClick: () => pickModel({ reasoningEffort: e.id }) }, e.name || e.id)
                   }))) : null,
                 h('p', { key: 'hint', className: 'dspa-model-hint' }, '切换后立即对当前会话生效')
@@ -985,13 +1127,11 @@ window.__ModuleLoader__.load({
                 h('h3', null, t.title),
                 h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', margin: '0 0 8px', fontSize: '13px' } },
                   h('span', { style: { color: 'var(--p-muted)' } }, '主线'),
-                  h('select', { value: t.streamId || '', 'aria-label': '所属主线', onChange: (e) => run('taskSetStream', { id: t.id, streamId: e.target.value }) },
-                    h('option', { value: '' }, '未归类'),
-                    streams.map((st) => h('option', { key: st.id, value: st.id }, st.title))),
+                  h(Dropdown, { label: '所属主线', value: t.streamId || '', placeholder: '未归类', options: [{ value: '', label: '未归类' }].concat(streams.map((st) => ({ value: st.id, label: st.title }))), onChange: (v) => run('taskSetStream', { id: t.id, streamId: v }) }),
                   t.state === 'doing' && t.flagText !== '等外部' ? h('button', { type: 'button', className: 'dspa-link-btn', onClick: () => setWaitForm(waitForm.id === t.id ? { id: '', text: '', at: '' } : { id: t.id, text: t.waitFor || '', at: '' }) }, waitForm.id === t.id ? '收起' : '在等外部？设个提醒') : null),
                 waitForm.id === t.id ? h('form', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', margin: '0 0 10px' }, onSubmit: async (e) => { e.preventDefault(); const at = waitForm.at ? new Date(waitForm.at).getTime() : 0; if (!waitForm.text.trim()) return; await run('setWait', { id: t.id, waitFor: waitForm.text.trim(), waitAt: at }, at ? '到点会在状态屏提醒你复查' : '已记下在等什么'); setWaitForm({ id: '', text: '', at: '' }) } },
                   h('input', { type: 'text', value: waitForm.text, placeholder: '在等什么，如等环境恢复、等评审回复', 'aria-label': '在等什么', onChange: (e) => setWaitForm({ ...waitForm, text: e.target.value }), style: { flex: '1 1 180px' } }),
-                  h('input', { type: 'datetime-local', value: waitForm.at, 'aria-label': '复查时间', onChange: (e) => setWaitForm({ ...waitForm, at: e.target.value }) }),
+                  h(DateTimeField, { label: '复查时间', value: waitForm.at, onChange: (v) => setWaitForm({ ...waitForm, at: v }) }),
                   h('button', { type: 'submit', className: 'dspa-btn primary small' }, '记下并在到点时提醒'),
                   h('button', { type: 'button', className: 'dspa-btn small', onClick: () => setWaitForm({ id: '', text: '', at: '' }) }, '取消')) : null,
                 t.flagText === '等外部' ? h('p', { className: 'dspa-hint', style: { margin: '0 0 8px' } }, '在等：' + (t.waitFor || '外部条件') + '。' + (t.waitAt ? '到 ' + new Date(t.waitAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 会在状态屏提醒你复查。' : '没设复查时间。')) : null,
@@ -1109,9 +1249,8 @@ window.__ModuleLoader__.load({
               h('p', { className: 'dspa-hint', style: { marginTop: '4px' } }, label(r) + (r.nextAt ? ' · 下次 ' + fmtNext(r.nextAt) : '') + (r.lastDelivery ? ' · 上次送达 ' + fmtNext(r.lastDelivery.deliveredAt || r.lastDelivery.scheduledAt) : ' · 尚未送达过'))),
             h('div', { className: 'dspa-routine-side' },
               h('button', { type: 'button', className: 'dspa-btn small', onClick: async () => { const res = await api('scheduleRun', { id: r.id }); if (res.ok) { showToast('已触发一次「' + r.title + '」'); loadSchedules() } else showToast('没跑起来：' + (res.error || '')) } }, '立即运行'),
-              r.status !== 'ended' ? h('label', { className: 'dspa-switch' },
-                h('input', { type: 'checkbox', checked: r.status === 'active', 'aria-label': '开关：' + r.title, onChange: async () => { const res = await api('scheduleEdit', { id: r.id, op: 'toggle', active: r.status !== 'active' }); if (res.ok) { showToast(r.title + (r.status === 'active' ? ' 已暂停' : ' 已恢复')); loadSchedules() } else showToast('没改成：' + (res.error || '')) } }),
-                h('i', null)) : null))))
+              r.status !== 'ended' ? h('button', { type: 'button', role: 'switch', 'aria-checked': r.status === 'active' ? 'true' : 'false', 'aria-label': '开关：' + r.title, className: 'dspa-switchbtn', onClick: async () => { const res = await api('scheduleEdit', { id: r.id, op: 'toggle', active: r.status !== 'active' }); if (res.ok) { showToast(r.title + (r.status === 'active' ? ' 已暂停' : ' 已恢复')); loadSchedules() } else showToast('没改成：' + (res.error || '')) } },
+                h('i', { 'aria-hidden': 'true' })) : null))))
       }
 
       const approvalsView = () => h('div', null,
@@ -1145,8 +1284,8 @@ window.__ModuleLoader__.load({
 
       const gateView = () => {
         const list = state.gate.filter(x => gateFilter === 'all' || x.status === gateFilter)
-        const field = (key, label, min, max) => h('label', { key, className: 'dspa-gate-field' }, label,
-          h('input', { type: 'number', min, max, step: 1, value: g[key], onChange: (e) => { const v = parseInt(e.target.value, 10); if (isNaN(v) || v < min || v > max) return; if (key === 'quietStart' || key === 'quietEnd') setOverride(false); api('settings', { [key]: v }).catch(() => {}) } }))
+        const field = (key, label, min, max) => h('div', { key, className: 'dspa-gate-field' }, label,
+          h(NumberStepper, { label, value: g[key], min, max, onChange: (v) => { if (key === 'quietStart' || key === 'quietEnd') setOverride(false); api('settings', { [key]: v }).catch(() => {}) } }))
         return h('div', null,
           h('div', { className: 'dspa-page-head' }, h('h2', null, '通知记录'), h('p', null, '每条想告诉你的消息都过一遍筛子；为什么说了、为什么没说，都记着')),
           h('div', { className: 'dspa-gate-grid' },
@@ -1183,11 +1322,11 @@ window.__ModuleLoader__.load({
                 field('dailyLimit', '一天最多主动弹', 0, 100),
                 h('div', { style: { marginTop: '10px' } },
                   h('p', { className: 'dspa-gate-note', style: { margin: '0 0 6px' } }, '助理默认模型 / 思考强度 / 模式（对话和 Worker 都用它）'),
-                  modelOpts && modelOpts.ok ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px' } },
-                    h('select', { 'aria-label': '助理默认提供方', value: msForm.provider, onChange: async (e) => { const pv = e.target.value; setMsForm((f) => ({ ...f, provider: pv })); try { const r = await api('modelOptions', { provider: pv }); if (r.ok) { setModelOpts(r); setMsForm((f) => ({ ...f, provider: pv, model: (r.models[0] && r.models[0].id) || f.model, reasoningEffort: f.reasoningEffort || (r.current && r.current.reasoningEffort) || '' })) } } catch {} }, style: { minHeight: '32px' } }, (modelOpts.providers || []).map(p => h('option', { key: p.id, value: p.id }, p.name || p.id))),
-                    h('select', { 'aria-label': '助理默认模型', value: msForm.model, onChange: (e) => setMsForm({ ...msForm, model: e.target.value }), style: { minHeight: '32px' } }, (modelOpts.models || []).map(m => h('option', { key: m.id, value: m.id }, m.name || m.id))),
-                    h('select', { 'aria-label': '助理默认思考强度', value: msForm.reasoningEffort, onChange: (e) => setMsForm({ ...msForm, reasoningEffort: e.target.value }), style: { minHeight: '32px' } }, (modelOpts.efforts || []).map(e => h('option', { key: e.id, value: e.id }, e.name || e.id))),
-                    h('select', { 'aria-label': '助理默认模式', value: msForm.preset, onChange: (e) => setMsForm({ ...msForm, preset: e.target.value }), style: { minHeight: '32px' } }, (modelOpts.presets || []).map(p => h('option', { key: p.id, value: p.id, disabled: !!p.broken }, p.name || p.id))),
+                  modelOpts && modelOpts.ok ? h('div', { className: 'dspa-gate-defaults' },
+                    h(Dropdown, { label: '助理默认提供方', value: msForm.provider, options: (modelOpts.providers || []).map(p => ({ value: p.id, label: p.name || p.id })), onChange: async (pv) => { setMsForm((f) => ({ ...f, provider: pv })); try { const r = await api('modelOptions', { provider: pv }); if (r.ok) { setModelOpts(r); setMsForm((f) => ({ ...f, provider: pv, model: (r.models[0] && r.models[0].id) || f.model, reasoningEffort: f.reasoningEffort || (r.current && r.current.reasoningEffort) || '' })) } } catch {} } }),
+                    h(Dropdown, { label: '助理默认模型', value: msForm.model, options: (modelOpts.models || []).map(m => ({ value: m.id, label: m.name || m.id })), onChange: (v) => setMsForm((f) => ({ ...f, model: v })) }),
+                    h(Dropdown, { label: '助理默认思考强度', value: msForm.reasoningEffort, options: (modelOpts.efforts || []).map(e => ({ value: e.id, label: e.name || e.id })), onChange: (v) => setMsForm((f) => ({ ...f, reasoningEffort: v })) }),
+                    h(Dropdown, { label: '助理默认模式', value: msForm.preset, options: (modelOpts.presets || []).map(p => ({ value: p.id, label: p.name || p.id, disabled: !!p.broken })), onChange: (v) => setMsForm((f) => ({ ...f, preset: v })) }),
                     h('button', { type: 'button', className: 'dspa-btn small', onClick: saveModelSettings }, '保存')) : h('p', { className: 'dspa-gate-note' }, modelOpts && modelOpts.error ? '读不到可选项：' + modelOpts.error : '正在读取可选模型…')),
                 h('div', { className: 'dspa-gate-field dspa-ws-row', style: { marginTop: '8px' } },
                   h('span', null, '秘书工作区（Worker 执行目录）'),
