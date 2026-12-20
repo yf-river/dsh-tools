@@ -104,6 +104,46 @@ export function projectEvents(events) {
   return { messages, running, usage, model, title, lastTurnAt }
 }
 
+/**
+ * Read footer metrics from DSH session projections: output speed, cache hit rate, context occupancy.
+ * @param {object|null} values session projection values
+ * @returns {{tps:number|null,cacheHitPercent:number|null,contextPercent:number|null,contextUsed:number|null,contextWindow:number|null,totalTokens:number|null}}
+ */
+export function metricsOf(values) {
+  const out = { tps: null, cacheHitPercent: null, contextPercent: null, contextUsed: null, contextWindow: null, totalTokens: null }
+  if (!values || typeof values !== 'object') return out
+  const stats = values.sessionStats
+  if (stats && Number(stats.decodeMs) > 0) {
+    const raw = Math.max(0, Number(stats.decodeTokens) || 0) / (Number(stats.decodeMs) / 1000)
+    out.tps = raw >= 10 ? Math.round(raw) : Math.round(raw * 10) / 10
+  }
+  const rawUsage = values.tokenUsage
+  const totals = rawUsage && (rawUsage.totals || rawUsage)
+  if (totals && (totals.cacheReadTokens != null || totals.uncachedInputTokens != null)) {
+    const read = Number(totals.cacheReadTokens) || 0
+    const uncached = Number(totals.uncachedInputTokens) || 0
+    const write = Number(totals.cacheWriteTokens) || 0
+    const output = Number(totals.outputTokens) || 0
+    const denom = uncached + read + write
+    if (denom > 0) {
+      let pct = Math.round(read / denom * 1000) / 10
+      if (pct >= 100 && read < denom) pct = 99.9
+      out.cacheHitPercent = pct
+    }
+    out.totalTokens = denom + output
+  }
+  const pressure = values.contextPressure
+  if (pressure && Number(pressure.contextWindow) > 0) {
+    const used = Number(pressure.projectedTokens != null ? pressure.projectedTokens : pressure.pressureTokens)
+    if (Number.isFinite(used) && used >= 0) {
+      out.contextUsed = used
+      out.contextWindow = Number(pressure.contextWindow)
+      out.contextPercent = Math.min(100, Math.round(used / out.contextWindow * 100))
+    }
+  }
+  return out
+}
+
 /** Accumulate live assistant stream frames into plain text. */
 export function projectStream(frames) {
   let out = ''

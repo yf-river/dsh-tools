@@ -16,7 +16,7 @@ import { findOpenHumanTaskForText, writeLocalSkill, readLocalSkill, deleteLocalS
 import { createDefaultRegistry, pickSkillsFor, decideSink, makeTaskFromSource } from './lib/adapters.mjs'
 import { applyRetroFindings, recordSuggestionFeedback, shouldSkipSuggestion } from './lib/learning.mjs'
 import { buildRetroPrompt, parseRetro } from './lib/retro.mjs'
-import { projectEvents } from './lib/chat.mjs'
+import { projectEvents, metricsOf } from './lib/chat.mjs'
 
 export const name = 'dsh-personal-agent'
 export const inject = ['agents', 'sessionController', 'workspaceRegistry', 'permissionPresets', 'sessionPersistence']
@@ -403,10 +403,17 @@ export function apply(ctx, rawConfig) {
       }
     } catch (error) { logger?.warn?.('secretaryChat events failed: ' + (error?.message || error)) }
     const proj = projectEvents(events)
+    let metrics = null
+    try {
+      if (sc && typeof sc.projections === 'function') {
+        const snap = await sc.projections({ sessionId: sid }, AbortSignal.timeout(4000))
+        if (snap && snap.values) metrics = metricsOf(snap.values)
+      }
+    } catch (error) { logger?.warn?.('secretaryChat metrics failed: ' + (error?.message || error)) }
     const local = (state.chat || []).map((m) => ({ role: m.role === 'user' ? 'user' : 'bot', text: String(m.text || ''), at: Number(m.at) || 0, meta: m.meta || { source: 'command' }, local: true }))
     const messages = proj.messages.concat(local).sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
     const model = proj.model || resolveModelSettings()
-    return { messages, running: proj.running, usage: proj.usage || null, model, streamText: proj.running ? liveStream.text : '', title: proj.title || '人生搭子', lastTurnAt: proj.lastTurnAt || 0 }
+    return { messages, running: proj.running, usage: proj.usage || null, model, metrics, streamText: proj.running ? liveStream.text : '', title: proj.title || '人生搭子', lastTurnAt: proj.lastTurnAt || 0 }
   }
   /** Send one message through the native secretary session; short ledger commands stay local. */
   async function chatSend(message) {
@@ -455,13 +462,30 @@ export function apply(ctx, rawConfig) {
     const provider = String(cur.provider || '').trim(); const model = String(cur.model || '').trim()
     if (!provider || !model) throw Object.assign(new Error('模型和提供方不能为空'), { status: 400 })
     const effort = String(cur.reasoningEffort || '').trim()
-    await mutate((s) => { s.modelSettings = Object.assign({}, s.modelSettings || {}, { provider, model, reasoningEffort: effort }) })
     const sid = state.secretarySessionId
     const sc = ctx.get('sessionController')
-    if (sid && sc && typeof sc.selectModel === 'function') {
-      await sc.selectModel({ sessionId: sid, provider, model, reasoningEffort: effort || undefined })
+    let sessionModel = null
+    if (sid) {
+      try {
+        const snap = sc && typeof sc.projections === 'function' ? await sc.projections({ sessionId: sid }, AbortSignal.timeout(4000)) : null
+        sessionModel = snap && snap.values && snap.values.modelSelection && (snap.values.modelSelection.lastUsed || snap.values.modelSelection.current) || null
+      } catch (error) { logger?.warn?.('selectChatModel model read failed: ' + (error?.message || error)) }
     }
-    return { model: { provider, model, effort } }
+    const merged = Object.assign({}, sessionModel ? { provider: sessionModel.provider || provider, model: sessionModel.model || model, reasoningEffort: sessionModel.reasoningEffort || effort } : { provider, model, reasoningEffort: effort }, sel || {})
+    const next = { provider: String(merged.provider || provider).trim(), model: String(merged.model || model).trim(), reasoningEffort: String(merged.reasoningEffort || '').trim() }
+    await mutate((s) => { s.modelSettings = Object.assign({}, s.modelSettings || {}, next) })
+    if (sid && sc && typeof sc.selectModel === 'function') {
+      try {
+        await sc.selectModel({ sessionId: sid, provider: next.provider, model: next.model, reasoningEffort: next.reasoningEffort || undefined })
+      } catch (error) {
+        if (!next.reasoningEffort) throw error
+        // 所选模型不支持当前思考强度时，退回该模型默认强度，避免切换模型失败。
+        await sc.selectModel({ sessionId: sid, provider: next.provider, model: next.model })
+        next.reasoningEffort = ''
+        await mutate((s) => { s.modelSettings = Object.assign({}, s.modelSettings || {}, { reasoningEffort: '' }) })
+      }
+    }
+    return { model: { provider: next.provider, model: next.model, effort: next.reasoningEffort } }
   }
 
   /** Spawn a real DSH worker session for a task: it gets a title, its own session and a prompt describing the deliverable. */

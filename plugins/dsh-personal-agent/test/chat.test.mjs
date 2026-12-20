@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { projectEvents, projectStream } from '../lib/chat.mjs'
+import { projectEvents, projectStream, metricsOf } from '../lib/chat.mjs'
 
 test('projects user and assistant messages with tool steps and usage', () => {
   const events = [
@@ -49,4 +49,23 @@ test('projectStream accumulates live text chunks', () => {
   ]
   assert.equal(projectStream(chunks), '你好')
   assert.equal(projectStream([{ type: 'chunk', chunk: { type: 'block-end', index: 0, block: { type: 'text', text: '完成' } } }]), '完成')
+})
+
+test('reads footer metrics from session projections', () => {
+  const m = metricsOf({
+    sessionStats: { decodeMs: 11884, decodeTokens: 1030 },
+    tokenUsage: { totals: { uncachedInputTokens: 969, cacheReadTokens: 57216, cacheWriteTokens: 0, outputTokens: 2 } },
+    contextPressure: { pressureTokens: 58185, contextWindow: 1000000 },
+  })
+  assert.equal(m.tps, 87)
+  assert.equal(m.cacheHitPercent, 98.3)
+  assert.equal(m.contextPercent, 6)
+  assert.equal(m.contextUsed, 58185)
+  assert.equal(m.totalTokens, 58187)
+  const none = metricsOf(null)
+  assert.deepEqual(none, { tps: null, cacheHitPercent: null, contextPercent: null, contextUsed: null, contextWindow: null, totalTokens: null })
+  const zero = metricsOf({ tokenUsage: { totals: { uncachedInputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0 } }, contextPressure: { contextWindow: 0 } })
+  assert.equal(zero.cacheHitPercent, null)
+  assert.equal(zero.tps, null)
+  assert.equal(zero.contextPercent, null)
 })

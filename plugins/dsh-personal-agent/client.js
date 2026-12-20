@@ -261,12 +261,18 @@ window.__ModuleLoader__.load({
 '.dspa-resizer:focus-visible{outline:2px solid var(--p-accent);outline-offset:-4px;border-radius:6px}',
 '.dspa-chat-scroll{flex:1;min-height:0;overflow-y:auto;padding:24px 16px 12px;display:flex;flex-direction:column;scrollbar-gutter:stable}',
 '.dspa-chat-col{width:100%;max-width:var(--dspa-read);margin:0 auto;display:flex;flex-direction:column;min-height:0;flex:1 1 auto}',
-'.dspa-model-chip{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--p-muted);background:transparent;border:0;border-radius:8px;padding:4px 8px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}',
-'.dspa-model-chip:hover{background:var(--p-surface2);color:var(--p-ink2)}',
-'.dspa-model-pop{position:absolute;left:0;bottom:calc(100% + 8px);max-width:min(320px,calc(100vw - 48px));z-index:30;background:var(--p-surface);border:1px solid var(--p-line2);border-radius:12px;box-shadow:0 10px 30px -10px rgb(27 40 33 / .3);padding:10px;min-width:280px;display:flex;flex-direction:column;gap:8px}',
-'.dspa-model-pop label{font-size:12px;color:var(--p-muted);display:flex;flex-direction:column;gap:3px}',
-'.dspa-model-pop select{min-height:32px;border:1px solid var(--p-line2);border-radius:8px;padding:4px 8px;font:13px var(--p-sans);background:#fff;color:var(--p-ink)}',
-'.dspa-model-pop .row{display:flex;gap:8px;justify-content:flex-end}',
+'.dspa-model-chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--p-muted);background:transparent;border:0;border-radius:8px;padding:4px 8px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font-family:inherit;line-height:20px}',
+'.dspa-model-chip:hover,.dspa-model-chip[aria-expanded="true"]{background:var(--p-surface2);color:var(--p-ink2)}',
+'.dspa-model-pop{position:absolute;left:0;bottom:calc(100% + 8px);max-width:min(340px,calc(100vw - 48px));z-index:30;background:var(--p-surface);border:1px solid var(--p-line2);border-radius:12px;box-shadow:0 10px 30px -10px rgb(27 40 33 / .3);padding:10px;min-width:260px;display:flex;flex-direction:column;gap:8px}',
+'.dspa-model-pop .dspa-model-group{font-size:11px;color:var(--p-muted);padding:2px 4px 0}',
+'.dspa-model-pop .dspa-model-opt{appearance:none;border:0;background:transparent;border-radius:8px;padding:6px 8px;font:13px var(--p-sans);color:var(--p-ink);text-align:left;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px}',
+'.dspa-model-pop .dspa-model-opt:hover{background:var(--p-surface2)}',
+'.dspa-model-pop .dspa-model-opt.active{background:var(--p-accent-soft);color:var(--p-ink);font-weight:600}',
+'.dspa-model-pop .dspa-model-opt small{font-size:11px;color:var(--p-muted);font-weight:400}',
+'.dspa-model-pop .dspa-efforts{display:flex;flex-wrap:wrap;gap:6px}',
+'.dspa-model-pop .dspa-effort{appearance:none;border:1px solid var(--p-line2);background:transparent;border-radius:999px;padding:3px 10px;font:12px var(--p-sans);color:var(--p-ink2);cursor:pointer}',
+'.dspa-model-pop .dspa-effort.active{background:var(--p-accent);border-color:var(--p-accent);color:#fff}',
+'.dspa-model-pop .dspa-model-hint{font-size:11px;color:var(--p-muted);margin:0}',
 '.dspa-flow{display:flex;flex-direction:column;gap:22px;padding:0 0 8px}',
 '.dspa-turn{display:flex;flex-direction:column;gap:16px}',
 '.dspa-turn-user{display:flex;flex-direction:column;align-items:flex-end;gap:5px}',
@@ -284,7 +290,7 @@ window.__ModuleLoader__.load({
 '@keyframes dspa-blink{0%,80%,100%{opacity:.25}40%{opacity:1}}',
 '.dspa-focus-form input{flex:1;min-width:0;border:1px solid var(--p-line2);background:#fff;border-radius:9px;padding:8px 10px;font:13px var(--p-sans);color:var(--p-ink);min-height:34px;outline:none}',
       '.dspa-focus-form input:focus{border-color:var(--p-accent);box-shadow:0 0 0 3px var(--p-accent-soft)}',
-      '.dspa-composer{flex:none;display:flex;justify-content:center;padding:6px 16px 10px;background:linear-gradient(180deg,rgba(245,241,232,0),var(--p-bg) 30%)}',
+      '.dspa-composer{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 16px 10px;background:linear-gradient(180deg,rgba(245,241,232,0),var(--p-bg) 30%)}',
 '.dspa-composer-inner{width:100%;max-width:calc(var(--dspa-read) + 32px);border:1px solid var(--p-line);background:var(--p-surface);border-radius:18px;padding:10px 12px 8px;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 24px -18px rgb(27 40 33 / .35)}',
 '.dspa-composer-inner:focus-within{border-color:var(--p-line2)}',
 '.dspa-composer-inner textarea{width:100%;border:0;outline:none;resize:none;background:transparent;font:14px/24px var(--p-sans);color:var(--p-ink);min-height:24px;max-height:180px;padding:4px 6px 0}',
@@ -301,8 +307,13 @@ window.__ModuleLoader__.load({
 '.dspa-quick button{appearance:none;border:1px solid var(--p-line);background:var(--p-surface);color:var(--p-ink2);border-radius:999px;padding:6px 14px;font-size:13px;cursor:pointer;min-height:32px}',
 '.dspa-quick button:hover{border-color:var(--p-line2);background:var(--p-surface2)}',
 '.dspa-quick button:disabled{opacity:.5;cursor:default}',
-'.dspa-usage-chip{display:inline-flex;align-items:center;font-size:12px;color:var(--p-muted);white-space:nowrap;padding:4px 2px}',
-      '.dspa-composer-hint{white-space:nowrap;font-size:11px}',
+'.dspa-composer-dock{width:100%;max-width:calc(var(--dspa-read) + 32px);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 6px 0;font-size:12px;color:var(--p-muted);min-width:0}',
+'.dspa-dock-stats{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}',
+'.dspa-dock-stat{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums}',
+'.dspa-context{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}',
+'.dspa-context-track{display:inline-block;width:76px;height:5px;border-radius:999px;background:var(--p-line);overflow:hidden;flex:none}',
+'.dspa-context-fill{display:block;height:100%;border-radius:999px;background:var(--p-accent);transition:width .2s ease}',
+'.dspa-context-fill.warn{background:var(--p-amber)}',
       '.dspa-steps{display:flex;flex-direction:column;gap:4px;margin-bottom:2px}',
       '.dspa-step{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--p-muted);background:var(--p-surface2);border:1px solid var(--p-line);border-radius:8px;padding:4px 8px;min-width:0}',
       '.dspa-step-dot{width:6px;height:6px;border-radius:50%;background:var(--p-line2);flex:none}',
@@ -312,7 +323,7 @@ window.__ModuleLoader__.load({
       '.dspa-step-flag{flex:none}',
       '.dspa-step-args{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8;min-width:0}',
       '.dspa-live .dspa-answer{opacity:.95}',
-      '@media (max-width:640px){.dspa-composer-hint{display:none}.dspa-usage-chip{display:none}.dspa-empty-chat h2{font-size:22px}}',
+      '@media (max-width:640px){.dspa-composer-dock{gap:6px;flex-wrap:wrap}.dspa-dock-stats{gap:8px}.dspa-context-track{width:52px}.dspa-empty-chat h2{font-size:22px}}',
 '@media (max-width:980px){.dspa-app-chat{height:auto;min-height:100%}.dspa-app-chat .dspa-stage{overflow:visible}.dspa-split{flex-direction:column;height:auto;min-height:0}.dspa-chat-pane{height:64vh}.dspa-rail-wrap{width:auto!important;flex:1 1 auto!important;height:auto!important}.dspa-rail{width:auto!important;height:auto;max-height:none}.dspa-resizer{display:none}}',
       '.dspa-thinking .dots span{animation:none;opacity:.55}',
       '.dspa-thinking .dots span:nth-child(2){opacity:.8}',
@@ -454,6 +465,7 @@ window.__ModuleLoader__.load({
       const [taskFilter, setTaskFilter] = useState('all')
       const [waitForm, setWaitForm] = useState({ id: '', text: '', at: '' })
       const [showModelPop, setShowModelPop] = useState(false)
+      const modelPopRef = useRef(null)
       const chatEnd = useRef(null)
       const splitRef = useRef(null)
       const [railW, setRailW] = useState(() => { try { const v = Number(localStorage.getItem('dspa-rail-w')); return v >= 300 && v <= 1200 ? v : 420 } catch { return 420 } })
@@ -472,7 +484,7 @@ window.__ModuleLoader__.load({
         if (body.state) setState(body.state)
         return body
       }
-      const refreshChat = async () => { try { const r = await api('chatHistory'); if (r && r.ok) setChatData({ messages: r.messages || [], running: !!r.running, usage: r.usage || null, model: r.model || null, streamText: r.streamText || '', title: r.title || '' }) } catch (error) { /* transient poll errors are ignored */ } }
+      const refreshChat = async () => { try { const r = await api('chatHistory'); if (r && r.ok) setChatData({ messages: r.messages || [], running: !!r.running, usage: r.usage || null, metrics: r.metrics || null, model: r.model || null, streamText: r.streamText || '', title: r.title || '' }) } catch (error) { /* transient poll errors are ignored */ } }
       const run = async (action, payload, okText) => {
         try { const r = await api(action, payload); if (okText) showToast(okText); return r } catch (error) { showToast('没成功：' + (error.message || String(error))); return null }
       }
@@ -485,6 +497,14 @@ window.__ModuleLoader__.load({
         try { const right = ctxRef.current && typeof ctxRef.current.get === 'function' ? ctxRef.current.get('sidebarRight') : null; if (right && typeof right.openTab === 'function') right.openTab(STATUS_KIND) } catch (error) { /* sidebar optional */ }
         return () => { alive = false }
       }, [])
+      useEffect(() => {
+        if (!showModelPop) return
+        const onDown = (e) => { const root = modelPopRef.current; if (root && !root.contains(e.target)) setShowModelPop(false) }
+        const onKey = (e) => { if (e.key === 'Escape') setShowModelPop(false) }
+        document.addEventListener('pointerdown', onDown, true)
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey) }
+      }, [showModelPop])
       useEffect(() => { if (tab !== 'chat') return; const scroll = () => { const sc = document.querySelector('.dspa-chat-scroll'); if (sc) sc.scrollTop = sc.scrollHeight; else if (chatEnd.current) chatEnd.current.scrollIntoView({ block: 'end' }) }; scroll(); const raf = requestAnimationFrame(scroll); return () => cancelAnimationFrame(raf) }, [tab, chatData.messages && chatData.messages.length, chatData.running, chatData.streamText, sending])
       useEffect(() => { if (state && !insight && !insightErr) loadInsight() }, [state !== null])
       useEffect(() => { const t = setInterval(() => setNowTick(Date.now()), 30000); return () => clearInterval(t) }, [])
@@ -689,18 +709,37 @@ window.__ModuleLoader__.load({
         const modelNow = sessModel.model || (state.modelSettings && state.modelSettings.model) || msForm.model || '未设置'
         const effortNow = sessModel.effort || sessModel.reasoningEffort || (state.modelSettings && state.modelSettings.reasoningEffort) || ''
         const openModelPop = () => { if (!showModelPop) loadModelOpts(); setShowModelPop(!showModelPop) }
-        const modelPop = () => h('div', { className: 'dspa-model-pop', role: 'dialog', 'aria-label': '切换助手模型' },
+        const pickModel = async (patch) => {
+          const provider = (patch && patch.provider) || sessModel.provider || msForm.provider || (modelOpts && modelOpts.current && modelOpts.current.provider) || ''
+          const model = (patch && patch.model) || modelNow
+          const reasoningEffort = patch && patch.reasoningEffort !== undefined ? patch.reasoningEffort : (effortNow || msForm.reasoningEffort || '')
+          if (!provider || !model) return
+          try {
+            const r = await api('selectChatModel', { provider, model, reasoningEffort })
+            if (r && r.ok) { setShowModelPop(false); await refreshChat() }
+          } catch (error) { showToast('切换模型失败：' + (error.message || String(error))) }
+        }
+        const modelPop = () => h('div', { className: 'dspa-model-pop', role: 'dialog', 'aria-label': '选择模型' },
           ...(!modelOpts || !modelOpts.ok
-            ? [h('p', { key: 'msg', className: 'dspa-hint', style: { margin: '0' } }, modelOpts && modelOpts.error ? '读不到可选项：' + modelOpts.error : '正在读取可选模型…')]
+            ? [h('p', { key: 'msg', className: 'dspa-model-hint' }, modelOpts && modelOpts.error ? '读不到可选项：' + modelOpts.error : '正在读取可选模型…')]
             : [
-                h('label', { key: 'prov' }, '提供方', h('select', { 'aria-label': '助理默认提供方', value: msForm.provider, onChange: async (e) => { const pv = e.target.value; setMsForm((f) => ({ ...f, provider: pv })); try { const r = await api('modelOptions', { provider: pv }); if (r.ok) { setModelOpts(r); setMsForm((f) => ({ ...f, model: r.current.model, reasoningEffort: r.current.reasoningEffort || '' })) } } catch {} } }, (modelOpts.providers || []).map(pv => h('option', { key: pv.id, value: pv.id }, pv.name || pv.id)))),
-                h('label', { key: 'model' }, '模型', h('select', { 'aria-label': '助理默认模型', value: msForm.model, onChange: (e) => setMsForm({ ...msForm, model: e.target.value }) }, (modelOpts.models || []).map(m => h('option', { key: m.id, value: m.id }, m.name || m.id)))),
-                h('label', { key: 'effort' }, '思考强度', h('select', { 'aria-label': '助理默认思考强度', value: msForm.reasoningEffort, onChange: (e) => setMsForm({ ...msForm, reasoningEffort: e.target.value }) }, (modelOpts.efforts || []).map(e => h('option', { key: e.id, value: e.id }, e.name || e.id)))),
-                h('label', { key: 'preset' }, '模式', h('select', { 'aria-label': '助理默认模式', value: msForm.preset, onChange: (e) => setMsForm({ ...msForm, preset: e.target.value }) }, (modelOpts.presets || []).map(p2 => h('option', { key: p2.id, value: p2.id, disabled: !!p2.broken }, p2.name || p2.id)))),
-                h('div', { key: 'row', className: 'row' },
-                  h('button', { type: 'button', className: 'dspa-btn small', onClick: () => setShowModelPop(false) }, '取消'),
-                  h('button', { type: 'button', className: 'dspa-btn primary small', onClick: async () => { await saveModelSettings(); setShowModelPop(false); await refreshChat() } }, '保存，下一条消息生效')),
-                h('p', { key: 'hint', className: 'dspa-hint', style: { margin: '0' } }, '模型列表来自本实例运行时上报的真实目录；切换后当前会话和之后新建的 Worker 都生效。')
+                (modelOpts.providers || []).length > 1 ? h('label', { key: 'prov', style: { display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '12px', color: 'var(--p-muted)' } }, '提供方',
+                  h('select', { 'aria-label': '提供方', value: msForm.provider, style: { minHeight: '32px', border: '1px solid var(--p-line2)', borderRadius: '8px', padding: '4px 8px', font: '13px var(--p-sans)', background: '#fff', color: 'var(--p-ink)' }, onChange: async (e) => { const pv = e.target.value; setMsForm((f) => ({ ...f, provider: pv })); try { const r = await api('modelOptions', { provider: pv }); if (r.ok) setModelOpts(r) } catch {} } }, (modelOpts.providers || []).map(pv => h('option', { key: pv.id, value: pv.id }, pv.name || pv.id)))) : null,
+                h('div', { key: 'models' },
+                  h('div', { className: 'dspa-model-group' }, '模型'),
+                  (modelOpts.models || []).map(m => {
+                    const active = m.id === modelNow || m.id === modelOpts.current.model
+                    return h('button', { key: m.id, type: 'button', className: 'dspa-model-opt' + (active ? ' active' : ''), role: 'menuitemradio', 'aria-checked': active ? 'true' : 'false', title: m.description || m.id, onClick: () => pickModel({ model: m.id }) },
+                      h('span', null, m.name || m.id),
+                      active ? h('small', null, '当前') : null)
+                  })),
+                (modelOpts.efforts || []).length ? h('div', { key: 'efforts' },
+                  h('div', { className: 'dspa-model-group' }, '思考强度'),
+                  h('div', { className: 'dspa-efforts' }, (modelOpts.efforts || []).map(e => {
+                    const active = e.id === (effortNow || modelOpts.current.reasoningEffort || '')
+                    return h('button', { key: e.id, type: 'button', className: 'dspa-effort' + (active ? ' active' : ''), 'aria-pressed': active ? 'true' : 'false', onClick: () => pickModel({ reasoningEffort: e.id }) }, e.name || e.id)
+                  }))) : null,
+                h('p', { key: 'hint', className: 'dspa-model-hint' }, '切换后立即对当前会话生效')
               ]))
         const empty = !turns.length && !chatRunning
           ? h('div', { className: 'dspa-empty-chat' },
@@ -750,23 +789,41 @@ window.__ModuleLoader__.load({
           onChange: (e) => { setInput(e.target.value); const el = e.target; el.style.height = 'auto'; el.style.height = Math.min(168, el.scrollHeight) + 'px' },
           onKeyDown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }
         })
-        const modelChip = h('div', { style: { position: 'relative' } },
-          h('span', { className: 'dspa-model-chip', title: '点击切换助手模型', role: 'button', tabIndex: 0, 'aria-expanded': showModelPop ? 'true' : 'false', onClick: openModelPop, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openModelPop() } } },
+        const modelChip = h('div', { ref: modelPopRef, style: { position: 'relative' } },
+          h('button', { type: 'button', className: 'dspa-model-chip', title: '切换模型与思考强度', 'aria-haspopup': 'dialog', 'aria-expanded': showModelPop ? 'true' : 'false', onClick: openModelPop },
             modelNow + (effortNow ? ' · ' + effortNow : ''), ' ▾'),
           showModelPop ? modelPop() : null)
-        const usage = chatData.usage
-        const usageChip = h('span', { className: 'dspa-usage-chip', title: '最近一轮 token 用量：输入 / 缓存读取 / 输出 / 合计' },
-          usage ? ('↑ ' + fmtNum(usage.inputTokens) + (usage.cacheReadTokens ? ' · 缓存 ' + fmtNum(usage.cacheReadTokens) : '') + ' ↓ ' + fmtNum(usage.outputTokens) + ' · 共 ' + fmtNum(usage.totalTokens || ((usage.inputTokens || 0) + (usage.outputTokens || 0)))) : '用量 —')
+        const metrics = chatData.metrics || {}
+        const fmtCompact = (n) => {
+          const v = Number(n) || 0
+          if (v >= 1e6) return (Math.round(v / 1e5) / 10) + 'M'
+          if (v >= 1e3) return (Math.round(v / 100) / 10) + 'k'
+          return String(Math.round(v))
+        }
+        const speedStat = metrics.tps != null
+          ? h('span', { key: 'speed', className: 'dspa-dock-stat', title: '输出速度：生成词数 ÷ 生成秒数（会话累计）' }, metrics.tps + ' tok/s')
+          : null
+        const cacheStat = metrics.cacheHitPercent != null
+          ? h('span', { key: 'cache', className: 'dspa-dock-stat', title: '缓存命中：缓存读取 ÷（未缓存输入 + 缓存读取 + 缓存写入）' }, '缓存命中 ' + metrics.cacheHitPercent + '%')
+          : null
+        const contextStat = metrics.contextPercent != null
+          ? h('span', { key: 'ctx', className: 'dspa-context', title: '上下文已用 ' + fmtCompact(metrics.contextUsed) + ' / ' + fmtCompact(metrics.contextWindow) + '（' + metrics.contextPercent + '%）' },
+              h('span', null, '上下文 ' + metrics.contextPercent + '%'),
+              h('span', { className: 'dspa-context-track', 'aria-hidden': 'true' }, h('span', { className: 'dspa-context-fill' + (metrics.contextPercent >= 80 ? ' warn' : ''), style: { width: Math.max(2, metrics.contextPercent) + '%' } })))
+          : null
+        const statsDock = (speedStat || cacheStat || contextStat)
+          ? h('div', { className: 'dspa-composer-dock' }, h('div', { className: 'dspa-dock-stats' }, speedStat, cacheStat, contextStat))
+          : null
         const sendBtn = chatRunning
           ? h('button', { type: 'button', className: 'dspa-send stop', 'aria-label': '停止这一轮', title: '停止这一轮', onClick: stopChat }, '停止')
           : h('button', { type: 'button', className: 'dspa-send', disabled: sending || !input.trim(), 'aria-label': '发送消息', title: '发送', onClick: send },
               h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
                 h('path', { d: 'M12 19V5M12 5l-6 6M12 5l6 6', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })))
         const composerBar = h('div', { className: 'dspa-composer-bar' },
-          h('div', { className: 'left' }, modelChip, usageChip, h('span', { className: 'dspa-composer-hint' }, 'Enter 发送 · Shift+Enter 换行')),
+          h('div', { className: 'left' }, modelChip),
           h('div', { className: 'right' }, sendBtn))
         const composer = h('div', { className: 'dspa-composer' },
-          h('div', { className: 'dspa-composer-inner' }, textarea, composerBar))
+          h('div', { className: 'dspa-composer-inner' }, textarea, composerBar), statsDock)
         const scrollCol = h('div', { className: 'dspa-chat-scroll' },
           h('div', { className: 'dspa-chat-col' }, empty, flow))
         const pane = h('div', { className: 'dspa-chat-pane' }, scrollCol, composer)
