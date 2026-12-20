@@ -234,6 +234,35 @@ window.__ModuleLoader__.load({
       '.dspa-cost-day{width:40px;flex:none;color:var(--p-muted)}',
       '.dspa-cost-bar{flex:1;min-width:40px}',
       '.dspa-cost-num{flex:none;white-space:nowrap;color:var(--p-muted)}',
+      '.dspa-ov-about{background:var(--p-surface);border:1px solid var(--p-line);border-radius:16px;padding:16px 18px;margin-bottom:12px;box-shadow:0 1px 2px rgb(27 40 33 / .04)}',
+      '.dspa-ov-about-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px;margin-bottom:12px}',
+      '.dspa-ov-eyebrow{font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--p-accent);text-transform:uppercase}',
+      '.dspa-ov-name{margin:0;font:700 22px/1.3 var(--p-serif);color:var(--p-ink)}',
+      '.dspa-ov-sub{font-size:12px;color:var(--p-muted)}',
+      '.dspa-ov-profile{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}',
+      '.dspa-ov-item{display:flex;flex-direction:column;gap:4px;background:var(--p-surface2);border:1px solid var(--p-line);border-radius:11px;padding:10px 12px;min-width:0}',
+      '.dspa-ov-item-top{display:flex;align-items:center;justify-content:space-between;gap:8px}',
+      '.dspa-ov-label{font-size:12px;font-weight:600;color:var(--p-ink2)}',
+      '.dspa-ov-asof{font-size:11px;color:var(--p-muted);white-space:nowrap}',
+      '.dspa-ov-text{margin:0;font-size:13px;line-height:1.65;color:var(--p-ink2)}',
+      '.dspa-ov-fold{margin-top:10px;border-top:1px dashed var(--p-line);padding-top:8px}',
+      '.dspa-ov-fold summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--p-ink2);min-height:26px;display:flex;align-items:center}',
+      '.dspa-ov-fold-body{margin-top:6px}',
+      '.dspa-ov-soul{white-space:pre-wrap;font:12px/1.7 var(--p-sans);color:var(--p-muted);margin:0}',
+      '.dspa-ov-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}',
+      '.dspa-ov-tile{appearance:none;text-align:left;background:var(--p-surface);border:1px solid var(--p-line);border-radius:14px;padding:14px 16px;cursor:pointer;display:flex;flex-direction:column;gap:4px;font-family:inherit;color:var(--p-ink);transition:border-color .12s,background .12s;min-height:96px}',
+      '.dspa-ov-tile:hover{border-color:var(--p-accent);background:var(--p-surface)}',
+      '.dspa-ov-tile-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%}',
+      '.dspa-ov-tile-name{font:700 17px/1.35 var(--p-serif);color:var(--p-ink)}',
+      '.dspa-ov-tile-count{font-size:12px;color:var(--p-muted);white-space:nowrap;font-variant-numeric:tabular-nums}',
+      '.dspa-ov-tile-desc{font-size:12px;color:var(--p-muted);line-height:1.6}',
+      '.dspa-ov-quiet{margin:4px 0 14px;font-size:12px;color:var(--p-muted)}',
+      '.dspa-ov-quiet summary{cursor:pointer;min-height:24px;display:inline-flex;align-items:center;gap:4px}',
+      '.dspa-ov-quiet-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}',
+      '.dspa-ov-group{display:inline-flex;align-items:center;font-size:11px;color:var(--p-muted);background:var(--p-surface2);border:1px solid var(--p-line);border-radius:999px;padding:2px 9px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.dspa-ov-title{font-size:14px;font-weight:600;line-height:1.5;margin:0 0 4px;color:var(--p-ink);overflow-wrap:anywhere}',
+      '.dspa-ov-card-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}',
+      '.dspa-ov-meta{font-size:11px;color:var(--p-muted);margin:0 0 8px}',
       '.dspa-ov-top{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:8px}',
       '.dspa-ov-search{display:flex;gap:8px;flex:1 1 300px;max-width:520px}',
       '.dspa-ov-search input{flex:1;min-width:0;border:1px solid var(--p-line2);border-radius:9px;padding:8px 10px;font:14px var(--p-sans);min-height:36px;background:#fff}',
@@ -365,6 +394,7 @@ window.__ModuleLoader__.load({
       '.dspa-step-args{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8;min-width:0}',
       '.dspa-live .dspa-answer{opacity:.95}',
       '@media (max-width:640px){.dspa-composer-dock{gap:6px;flex-wrap:wrap}.dspa-dock-stats{gap:8px}.dspa-context-track{width:52px}.dspa-empty-chat h2{font-size:22px}}',
+      '@media (max-width:640px){.dspa-ov-profile,.dspa-ov-tiles{grid-template-columns:1fr}}',
 '@media (max-width:980px){.dspa-app-chat{height:auto;min-height:100%}.dspa-app-chat .dspa-stage{overflow:visible}.dspa-split{flex-direction:column;height:auto;min-height:0}.dspa-chat-pane{height:64vh}.dspa-rail-wrap{width:auto!important;flex:1 1 auto!important;height:auto!important}.dspa-rail{width:auto!important;height:auto;max-height:none}.dspa-resizer{display:none}}',
       '.dspa-thinking .dots span{animation:none;opacity:.55}',
       '.dspa-thinking .dots span:nth-child(2){opacity:.8}',
@@ -1194,37 +1224,113 @@ window.__ModuleLoader__.load({
       const memoryView = () => {
         const ov = ovState
         const cat = ov.category || ''
-        const cats = [['', '全部'], ['preferences/default', '偏好'], ['entities', '实体'], ['events', '事件'], ['cases', '案例'], ['experiences', '经验']]
-        const catLabel = (key) => (cats.find(x => x[0] === key) || [key, key])[1]
         const items = ov.items || []
+        const summary = ov.summary
+        const cleanMd = (text) => String(text || '').replace(/<!--[\s\S]*?-->/g, '').trim()
+        const parseProfile = (text) => {
+          const raw = cleanMd(text)
+          const lines = raw.split('\n').map(x => x.trim()).filter(Boolean)
+          let name = ''
+          const rows = []
+          for (const line of lines) {
+            if (!name && line.startsWith('# ')) { name = line.slice(2).trim(); continue }
+            const m = line.match(/^[-*]\s*([^：:]{1,16})[：:]\s*(.+?)(?:\s*[（(]as of ([^)）]+)[)）])?$/)
+            if (m) rows.push({ label: m[1].trim(), text: m[2].trim(), asOf: (m[3] || '').trim() })
+          }
+          if (!name && lines[0]) name = lines[0].replace(/^#+\s*/, '').slice(0, 40)
+          return { name, rows }
+        }
+        const OV_CATS = [
+          { key: 'preferences', label: '偏好', desc: '长期偏好、沟通方式和做事习惯' },
+          { key: 'entities', label: '实体', desc: '人、项目、产品、文档等长期对象' },
+          { key: 'events', label: '事件', desc: '重要事件、决策与时间节点' },
+          { key: 'experiences', label: '经验', desc: '做过的事里沉淀的方法和教训' },
+        ]
+        const OV_SECONDARY = [
+          { key: 'cases', label: '案例', desc: '问题与解决过程' },
+          { key: 'trajectories', label: '任务轨迹', desc: '任务执行记录' },
+        ]
+        const allCats = OV_CATS.concat(OV_SECONDARY)
+        const catOf = (key) => allCats.find(x => x.key === key) || null
+        const relOf = (uri) => String(uri || '').replace('viking' + '://user/default/memories/', '')
+        const groupLabel = (m) => {
+          const rel = relOf(m.uri)
+          if (rel === 'profile.md') return '长期身份 · profile'
+          if (rel === 'soul.md') return '自我认知 · soul'
+          if (rel === 'identity.md') return '助手身份 · identity'
+          const parts = rel.split('/')
+          const top = parts[0]
+          const c = catOf(top)
+          const head = c ? c.label : top
+          const sub = parts.slice(1, -1).join(' / ')
+          return sub ? head + ' · ' + sub : head
+        }
+        const titleOf = (m) => String(m.name || '').replace(/\.md$/, '')
+        const fmtDate = (iso) => {
+          const d = new Date(iso)
+          if (!Number.isFinite(d.getTime())) return ''
+          return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
+        }
+        const profile = summary ? parseProfile(summary.profile) : { name: '', rows: [] }
+        const soulText = summary ? cleanMd(summary.soul).split('\n').filter(x => x && !x.startsWith('#')).join('\n').trim() : ''
+        const countOf = (key) => summary && summary.byCategory ? (Number(summary.byCategory[key]) || 0) : 0
+        const goCat = (key) => loadOv({ query: '', category: key, offset: 0 })
+        const about = summary ? h('section', { className: 'dspa-ov-about', 'aria-label': '长期身份' },
+          h('div', { className: 'dspa-ov-about-head' },
+            h('span', { className: 'dspa-ov-eyebrow' }, '长期身份'),
+            h('h3', { className: 'dspa-ov-name' }, profile.name || '关于你'),
+            h('span', { className: 'dspa-ov-sub' }, '来自 OpenViking profile.md' + (summary.profileModTime ? ' · 更新于 ' + fmtDate(summary.profileModTime) : ''))),
+          profile.rows.length
+            ? h('div', { className: 'dspa-ov-profile' }, profile.rows.map((row, i) => h('div', { key: i, className: 'dspa-ov-item' },
+                h('div', { className: 'dspa-ov-item-top' },
+                  h('span', { className: 'dspa-ov-label' }, row.label),
+                  row.asOf ? h('span', { className: 'dspa-ov-asof' }, '截至 ' + row.asOf) : null),
+                h('p', { className: 'dspa-ov-text' }, row.text))))
+            : h('p', { className: 'dspa-ov-sub' }, 'OpenViking 里还没有长期身份画像。'),
+          soulText ? h('details', { className: 'dspa-ov-fold' },
+            h('summary', null, '底线与自我认知（soul.md）'),
+            h('div', { className: 'dspa-ov-fold-body' }, h('pre', { className: 'dspa-ov-soul' }, soulText))) : null) : null
+        const tiles = summary && !ov.query && !cat ? h('div', { className: 'dspa-ov-tiles', role: 'group', 'aria-label': '记忆分类' },
+          OV_CATS.map(c => h('button', { key: c.key, type: 'button', className: 'dspa-ov-tile', onClick: () => goCat(c.key) },
+            h('span', { className: 'dspa-ov-tile-top' },
+              h('span', { className: 'dspa-ov-tile-name' }, c.label),
+              h('span', { className: 'dspa-ov-tile-count' }, countOf(c.key) + ' 条')),
+            h('span', { className: 'dspa-ov-tile-desc' }, c.desc)))) : null
+        const secondary = summary && !ov.query && !cat && OV_SECONDARY.some(c => countOf(c.key)) ? h('details', { className: 'dspa-ov-quiet' },
+          h('summary', null, '工作记录（' + OV_SECONDARY.filter(c => countOf(c.key)).map(c => c.label + ' ' + countOf(c.key)).join(' · ') + '）'),
+          h('div', { className: 'dspa-ov-quiet-row' }, OV_SECONDARY.filter(c => countOf(c.key)).map(c => h('button', { key: c.key, type: 'button', className: 'dspa-btn small', onClick: () => goCat(c.key) }, '看' + c.label)))) : null
+        const pills = h('div', { className: 'dspa-gate-filters', role: 'group', 'aria-label': '按类别浏览' },
+          h('button', { type: 'button', className: 'dspa-gate-filter', 'aria-pressed': !cat && !ov.query ? 'true' : 'false', onClick: () => loadOv({ query: '', category: '', offset: 0 }) }, '概览'),
+          OV_CATS.map(c => h('button', { key: c.key, type: 'button', className: 'dspa-gate-filter', 'aria-pressed': cat === c.key && !ov.query ? 'true' : 'false', onClick: () => goCat(c.key) }, c.label)),
+          cat && !ov.query && OV_SECONDARY.some(c => c.key === cat) ? h('button', { key: 'cur', type: 'button', className: 'dspa-gate-filter', 'aria-pressed': 'true', onClick: () => goCat(cat) }, catOf(cat).label) : null)
+        const showOverview = !cat && !ov.query
+        const cards = h('div', { className: 'dspa-mem-grid' },
+          items.map((m) => h('div', { key: m.uri, className: 'dspa-mem-card' },
+            h('div', { className: 'dspa-ov-card-head' },
+              h('span', { className: 'dspa-ov-group' }, groupLabel(m)),
+              m.score !== undefined ? h('span', { className: 'dspa-basis-tag' }, '相关度 ' + Math.round(m.score * 100) + '%') : null),
+            h('h4', { className: 'dspa-ov-title' }, titleOf(m)),
+            m.abstract && !/Directory abstract is not ready/i.test(m.abstract) ? h('p', { className: 'dspa-ov-abs' }, m.abstract) : null,
+            h('div', { className: 'dspa-actions' },
+              h('button', { type: 'button', className: 'dspa-btn small', onClick: () => loadOvRead(m.uri) }, ov.readUri === m.uri && ov.readText ? '收起全文' : '看全文'),
+              ov.readUri === m.uri && ov.readText ? h('span', { className: 'dspa-ov-src', style: { fontSize: '12px', color: 'var(--p-muted)' } }, relOf(m.uri)) : null),
+            ov.readUri === m.uri && ov.readText ? h('pre', { className: 'dspa-ov-full' }, ov.readText) : null)))
         return h('div', null,
-          h('div', { className: 'dspa-page-head' }, h('h2', null, '记忆'), h('p', null, '唯一真源是 OpenViking；这里是只读可视化，不在秘书里另存一份')),
+          h('div', { className: 'dspa-page-head' }, h('h2', null, '记忆'), h('p', null, 'OpenViking 用户记忆的只读视图：先看你是谁，再看偏好、实体、事件和经验')),
           h('div', { className: 'dspa-ov-top' },
             h('form', { className: 'dspa-ov-search', onSubmit: (e) => { e.preventDefault(); const q = (ov.query || '').trim(); if (q) loadOv({ query: q, category: '', offset: 0 }) } },
-              h('input', { type: 'text', placeholder: '在 OpenViking 里搜一条记忆…', 'aria-label': '搜索 OpenViking 记忆', value: ov.query || '', onChange: (ev) => setOvState((s) => ({ ...s, query: ev.target.value })) }),
+              h('input', { type: 'text', placeholder: '搜索记忆，比如「沟通偏好」「DSH」…', 'aria-label': '搜索 OpenViking 记忆', value: ov.query || '', onChange: (ev) => setOvState((s) => ({ ...s, query: ev.target.value })) }),
               h('button', { type: 'submit', className: 'dspa-btn primary small' }, '搜索'),
               ov.query ? h('button', { type: 'button', className: 'dspa-btn small', onClick: () => loadOv({ query: '', category: '', offset: 0 }) }, '清空搜索') : null),
-            ov.summary ? h('div', { className: 'dspa-ov-stats' },
-              h('span', null, '共 ' + ov.summary.total_memories + ' 条'),
-              ['preferences', 'entities', 'events', 'cases'].map((k) => h('span', { key: k, className: 'dspa-ov-stat' }, ({ preferences: '偏好', entities: '实体', events: '事件', cases: '案例' }[k] || k) + ' ' + ((ov.summary.by_category || {})[k] || 0)))) : null),
-          h('div', { className: 'dspa-gate-filters', role: 'group', 'aria-label': '按类别筛选' },
-            cats.map(([key, label]) => h('button', { key: 'c' + key, type: 'button', className: 'dspa-gate-filter', 'aria-pressed': cat === key && !ov.query ? 'true' : 'false', onClick: () => loadOv({ query: '', category: key, offset: 0 }) }, label))),
+            summary ? h('span', { className: 'dspa-ov-sub' }, '用户记忆共 ' + summary.total + ' 条') : null),
           ov.error ? h('div', { className: 'dspa-card compact' }, h('p', null, '读不到 OpenViking：' + ov.error)) : null,
+          about,
+          pills,
+          showOverview ? tiles : null,
+          showOverview ? secondary : null,
           ov.loading ? h('p', { className: 'dspa-hint' }, '正在读 OpenViking…') : null,
-          !ov.loading && !ov.error && items.length === 0 ? h('div', { className: 'dspa-card compact' }, h('p', null, ov.query ? 'OpenViking 里没搜到相关的记忆。' : '这个分类下还没有记忆。')) : null,
-          h('div', { className: 'dspa-mem-grid' },
-            items.map((m) => h('div', { key: m.uri, className: 'dspa-mem-card' },
-              h('div', { className: 'dspa-mem-top' },
-                h('span', { className: 'dspa-kind' }, m.dir ? '文件夹' : (m.category ? catLabel(m.category).replace('/default', '') : '记忆')),
-                m.score !== undefined ? h('span', { className: 'dspa-basis-tag' }, '相关度 ' + Math.round(m.score * 100) + '%') : null),
-              h('p', null, m.name),
-              m.abstract && !/Directory abstract is not ready/i.test(m.abstract) ? h('p', { className: 'dspa-ov-abs' }, m.abstract) : null,
-              m.dir
-                ? h('button', { type: 'button', className: 'dspa-btn small', onClick: () => loadOv({ query: '', category: m.uri.replace('viking' + '://user/default/memories/', ''), offset: 0 }) }, '打开这个文件夹')
-                : h('div', { className: 'dspa-actions' },
-                    h('button', { type: 'button', className: 'dspa-btn small', onClick: () => loadOvRead(m.uri) }, ov.readUri === m.uri && ov.readText ? '收起全文' : '看全文'),
-                    ov.readUri === m.uri && ov.readText ? h('span', { className: 'dspa-ov-src', style: { fontSize: '12px', color: 'var(--p-muted)' } }, m.uri.replace('viking' + '://user/default/memories/', '')) : null),
-              ov.readUri === m.uri && ov.readText ? h('pre', { className: 'dspa-ov-full' }, ov.readText) : null))),
+          !showOverview && !ov.loading && !ov.error && items.length === 0 ? h('div', { className: 'dspa-card compact' }, h('p', null, ov.query ? 'OpenViking 里没搜到相关的记忆。' : '这个分类下还没有记忆。')) : null,
+          showOverview ? null : cards,
           ov.hasMore && !ov.query ? h('div', { className: 'dspa-actions' }, h('button', { type: 'button', className: 'dspa-btn small', onClick: () => loadOv({ query: '', category: cat, offset: items.length }) }, '再看更多')) : null)
       }
 

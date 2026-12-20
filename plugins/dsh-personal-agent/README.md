@@ -66,7 +66,7 @@ node --test test/core.test.mjs test/workflow.test.mjs   # 20 项纯逻辑测试
 
 ## 记忆（2026-12-18）
 - 用户记忆的唯一真源是 OpenViking（`http://127.0.0.1:1933`，可用 `config.openvikingBase` 或 `OPENVIKING_BASE` 覆盖）。秘书不在本地 state.json 里保存记忆、长期偏好或偏好候选，也不往 OpenViking 写。
-- 「记忆」页签是 OpenViking 的只读可视化：总量与分类计数、按类别浏览、关键词搜索（search/find）、点开看全文（content/read）；API：ovMemories / ovSearch / ovRead / ovSummary / ovRecall。
+- 「记忆」页签是 OpenViking 用户记忆（`viking://user/default/memories`）的只读可视化：顶部先展示长期身份画像（profile.md 的字段与更新时间，soul.md 可折叠展开），下面用卡片展示偏好/实体/事件/经验四类；案例与任务轨迹收进「工作记录」折叠区，默认不占版面；支持按类别浏览、关键词搜索（search/find）和点开看全文（content/read）；API：ovMemories / ovSearch / ovRead / ovSummary / ovRecall。
 - 对话时用 OpenViking recall 取与这句话相关的记忆作为上下文；决策选择只记进账本，是否沉淀为长期偏好交由 OpenViking。
 
 ## 复盘学习与 skill 归属（2026-12-19 更新）

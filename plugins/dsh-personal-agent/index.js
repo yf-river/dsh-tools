@@ -1068,8 +1068,9 @@ export function apply(ctx, rawConfig) {
     const uri = cat ? OV_USER + '/' + cat : OV_USER
     const limit = Math.min(200, Math.max(1, Number(query.limit) || 60))
     const offset = Math.max(0, Number(query.offset) || 0)
-    const ls = await ovGet('/api/v1/fs/ls?uri=' + encodeURIComponent(uri) + '&limit=' + limit + '&offset=' + offset + '&include_abstract=true&node_limit=' + limit)
-    return { items: (ls.result || []).map(x => ({ uri: x.uri, name: String(x.uri || '').split('/').pop(), dir: !!x.isDir, abstract: String(x.abstract || '').slice(0, 400), modTime: x.modTime, size: x.size })), hasMore: !!ls.has_more }
+    const ls = await ovGet('/api/v1/fs/ls?uri=' + encodeURIComponent(uri) + '&limit=' + limit + '&offset=' + offset + '&include_abstract=true&node_limit=' + limit + (cat ? '&recursive=true' : ''))
+    const rows = (ls.result || []).filter(x => !cat || !x.isDir)
+    return { items: rows.map(x => ({ uri: x.uri, name: String(x.uri || '').split('/').pop(), dir: !!x.isDir, abstract: String(x.abstract || '').slice(0, 400), modTime: x.modTime, size: x.size })), hasMore: !!ls.has_more }
   }
   async function ovSearch(query) {
     const q = String(query.query || '').trim()
@@ -1089,7 +1090,18 @@ export function apply(ctx, rawConfig) {
     try { return await ovRead(OV_USER + '/profile.md') } catch { return '' }
   }
   async function ovSummary() {
-    try { const st = await ovGet('/api/v1/stats/memories'); return st.result || null } catch { return null }
+    const cats = ['preferences', 'entities', 'events', 'experiences', 'cases', 'trajectories']
+    const countOf = async (uri) => { try { const st = await ovGet('/api/v1/fs/stat?uri=' + encodeURIComponent(uri)); return Number(st.result && st.result.count) || 0 } catch { return 0 } }
+    const [counts, profile, soul, identity, profileStat] = await Promise.all([
+      Promise.all(cats.map(c => countOf(OV_USER + '/' + c))),
+      ovRead(OV_USER + '/profile.md').catch(() => ''),
+      ovRead(OV_USER + '/soul.md').catch(() => ''),
+      ovRead(OV_USER + '/identity.md').catch(() => ''),
+      ovGet('/api/v1/fs/stat?uri=' + encodeURIComponent(OV_USER + '/profile.md')).then(st => st.result || null).catch(() => null),
+    ])
+    const byCategory = {}; cats.forEach((c, i) => { byCategory[c] = counts[i] })
+    const total = counts.reduce((a, b) => a + b, 0) + [profile, soul, identity].filter(Boolean).length
+    return { total, byCategory, profile, soul, identity, profileModTime: profileStat && profileStat.modTime || '' }
   }
   async function ovRecall(query) {
     const q = String(query.query || '').trim()
