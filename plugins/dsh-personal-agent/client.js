@@ -271,16 +271,12 @@ window.__ModuleLoader__.load({
       '.dspa-ov-abs{font-size:13px;color:var(--p-muted);line-height:1.65;white-space:pre-wrap;margin:0 0 8px}',
       '.dspa-ov-full{white-space:pre-wrap;word-break:break-word;font:13px/1.7 var(--p-sans);background:var(--p-surface2);border:1px solid var(--p-line);border-radius:10px;padding:10px 12px;margin:8px 0 0;max-height:320px;overflow:auto}',
       '.dspa-feedback{display:flex;gap:8px;margin-top:12px}', '.dspa-feedback input{flex:1;min-width:0;border:1px solid var(--p-line2);border-radius:9px;padding:6px 9px;font:13px var(--p-sans);min-height:34px;background:#fff}', '@media (max-width:640px){.dspa-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}',
-'.dspa-root .dspa-app{max-width:100%;width:100%;margin:0;min-height:100%;display:flex;flex-direction:column}',
 '.dspa-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 22px 6px;flex-wrap:wrap}',
 '.dspa-tabs{display:flex;flex-wrap:wrap;gap:2px;padding:0 22px;border-bottom:1px solid var(--p-line);align-items:center}',
+      '.dspa-open-chat{margin-left:auto;border:1px solid var(--p-line2);background:#fff;color:var(--p-ink);border-radius:999px;padding:6px 12px;font:13px var(--p-sans);cursor:pointer;white-space:nowrap} .dspa-open-chat:hover{border-color:var(--p-accent);color:var(--p-accent)}',
 '.dspa-stage{flex:1;padding:14px 22px 20px;min-height:0}',
-'.dspa-split{display:flex;align-items:stretch;gap:0;height:calc(100vh - 172px);min-height:460px;width:100%;--dspa-read:1040px}',
-// 对话页：像原生会话一样撑满面板，输入框贴在底部
-'.dspa-app-chat{height:100%;min-height:0}',
-'.dspa-app-chat .dspa-stage{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding-bottom:0;flex:1 1 auto}',
-'.dspa-app-chat .dspa-split{flex:1 1 auto;height:auto;min-height:0}',
-'.dspa-chat-pane{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;min-height:0;overflow:hidden}',
+'.dspa-split{display:flex;align-items:stretch;gap:0;height:calc(100vh - 172px);min-height:460px;width:100%}',
+'.dspa-main-col{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;min-height:0;overflow-y:auto}',
 '.dspa-rail{flex:1 1 auto;width:100%;min-width:0;height:100%;overflow-y:auto;border-radius:16px}',
 '.dspa-rail-wrap{flex:0 0 auto}',
 '.dspa-resizer{flex:0 0 16px;display:flex;align-items:center;justify-content:center;cursor:col-resize;touch-action:none;user-select:none;position:relative}',
@@ -288,51 +284,7 @@ window.__ModuleLoader__.load({
 '.dspa-resizer::before{content:"";position:relative;z-index:1;width:4px;height:36px;border-radius:2px;background:var(--p-accent);opacity:0;transition:opacity .12s}',
 '.dspa-resizer:hover::before,.dspa-resizer.active::before{opacity:.85}',
 '.dspa-resizer:focus-visible{outline:2px solid var(--p-accent);outline-offset:-4px;border-radius:6px}',
-'.dspa-chat-scroll{flex:1;min-height:0;overflow-y:auto;padding:24px 16px 12px;display:flex;flex-direction:column;scrollbar-gutter:stable}',
-'.dspa-chat-col{width:100%;max-width:var(--dspa-read);margin:0 auto;display:flex;flex-direction:column;min-height:0;flex:1 1 auto}',
-'.dspa-model-wrap{position:relative;display:inline-flex;min-width:0}',
-'.dspa-model-chip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-'.dspa-model-chip-effort{color:var(--p-muted);font-size:12px;flex:none}',
-'.dspa-model-chip[aria-expanded="true"] .dspa-model-chev{transform:rotate(180deg)}',
-'.dspa-model-chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--p-muted);background:transparent;border:0;border-radius:8px;padding:4px 8px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font-family:inherit;line-height:20px}',
-'.dspa-model-chip:hover,.dspa-model-chip[aria-expanded="true"]{background:var(--p-surface2);color:var(--p-ink2)}',
-'.dspa-model-pop{position:absolute;left:0;bottom:calc(100% + 8px);max-width:min(340px,calc(100vw - 48px));z-index:30;background:var(--p-surface);border:1px solid var(--p-line2);border-radius:12px;box-shadow:0 10px 30px -10px rgb(27 40 33 / .3);padding:10px;min-width:260px;display:flex;flex-direction:column;gap:8px}',
-'.dspa-model-pop .dspa-model-group{font-size:11px;color:var(--p-muted);padding:2px 4px 0}',
-'.dspa-model-pop .dspa-model-opt{appearance:none;border:0;background:transparent;border-radius:8px;padding:6px 8px;font:13px var(--p-sans);color:var(--p-ink);text-align:left;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px}',
-'.dspa-model-pop .dspa-model-opt:hover{background:var(--p-surface2)}',
-'.dspa-model-pop .dspa-model-opt.active{background:var(--p-accent-soft);color:var(--p-ink);font-weight:600}',
-'.dspa-model-pop .dspa-model-opt small{font-size:11px;color:var(--p-muted);font-weight:400}',
-'.dspa-model-pop .dspa-efforts{display:flex;flex-wrap:wrap;gap:6px}',
-'.dspa-model-pop .dspa-effort{appearance:none;border:1px solid var(--p-line2);background:transparent;border-radius:999px;padding:3px 10px;font:12px var(--p-sans);color:var(--p-ink2);cursor:pointer}',
-'.dspa-model-pop .dspa-effort.active{background:var(--p-accent);border-color:var(--p-accent);color:#fff}',
-'.dspa-model-pop .dspa-model-hint{font-size:11px;color:var(--p-muted);margin:0}',
-'.dspa-model-menu{position:absolute;right:0;bottom:calc(100% + 8px);z-index:40;min-width:min(250px,calc(100vw - 32px));max-width:min(320px,calc(100vw - 32px));background:var(--p-surface);border:1px solid var(--p-line);border-radius:14px;box-shadow:0 12px 32px -12px rgb(27 40 33 / .35);padding:5px;display:flex;flex-direction:column;gap:1px}',
-'.dspa-model-menu .dspa-menu-cell{appearance:none;border:0;background:transparent;border-radius:9px;padding:8px 10px;min-height:40px;font:13px var(--p-sans);color:var(--p-ink);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;width:100%}',
-'.dspa-model-menu .dspa-menu-cell:hover{background:var(--p-surface2)}',
-'.dspa-model-menu .dspa-menu-cell-label{font-weight:500;flex:none}',
-'.dspa-model-menu .dspa-menu-cell-val{color:var(--p-muted);font-size:12px;display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-'.dspa-model-menu .dspa-menu-chev{font-size:10px;color:var(--p-muted);flex:none}',
-'.dspa-model-menu-head{display:flex;align-items:center;gap:6px;padding:4px 6px 6px;border-bottom:1px solid var(--p-line);margin-bottom:2px}',
-'.dspa-model-menu-back{appearance:none;border:0;background:transparent;border-radius:7px;width:26px;height:26px;font-size:14px;color:var(--p-ink2);cursor:pointer;flex:none}',
-'.dspa-model-menu-back:hover{background:var(--p-surface2)}',
-'.dspa-model-menu-title{font-size:12px;font-weight:600;color:var(--p-ink2)}',
-'.dspa-model-menu .dspa-menu-opt{appearance:none;border:0;background:transparent;border-radius:9px;padding:8px 10px;min-height:38px;font:13px var(--p-sans);color:var(--p-ink);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;width:100%}',
-'.dspa-model-menu .dspa-menu-opt:hover{background:var(--p-surface2)}',
-'.dspa-model-menu .dspa-menu-opt.active{background:var(--p-accent-soft);font-weight:600}',
-'.dspa-model-menu .dspa-menu-opt small{font-size:11px;color:var(--p-accent);font-weight:600}',
-'.dspa-model-menu .dspa-menu-empty{font-size:12px;color:var(--p-muted);padding:10px;margin:0}',
-'.dspa-composer-wrap{width:100%;max-width:calc(var(--dspa-read) + 260px);display:flex;flex-direction:column;align-items:stretch;align-self:center}',
-'.dspa-voice-btn{appearance:none;border:0;background:transparent;width:32px;height:32px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:var(--p-ink2);cursor:pointer;flex:none;padding:0}',
-'.dspa-voice-btn:hover,.dspa-voice-btn[aria-pressed="true"]{background:var(--p-accent-soft);color:var(--p-accent)}',
-'.dspa-voice-btn.recording{background:var(--p-accent);color:#fff}',
-'.dspa-voice-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--p-accent);white-space:nowrap}',
-'.dspa-voice-status i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--p-accent)}',
-'.dspa-composer-bar .right{display:flex;align-items:center;gap:8px;margin-left:auto}',
 
-'.dspa-prov-row{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px 2px}',
-'.dspa-prov{appearance:none;border:1px solid var(--p-line2);background:transparent;border-radius:999px;padding:4px 12px;min-height:28px;font:12px var(--p-sans);color:var(--p-ink2);cursor:pointer}',
-'.dspa-prov:hover{border-color:var(--p-ink2)}',
-'.dspa-prov.active{background:var(--p-accent);border-color:var(--p-accent);color:#fff}',
 '.dspa-dd{position:relative;display:inline-flex;min-width:0;max-width:100%}',
 '.dspa-dd-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;max-width:100%;border:1px solid var(--p-line2);background:var(--p-surface);color:var(--p-ink);border-radius:9px;padding:4px 10px;font:13px var(--p-sans);cursor:pointer;text-align:left}',
 '.dspa-dd-trigger:hover,.dspa-dd-trigger[aria-expanded="true"]{border-color:var(--p-accent);color:var(--p-accent)}',
@@ -345,11 +297,6 @@ window.__ModuleLoader__.load({
 '.dspa-dd-opt.active{background:var(--p-accent-soft);color:var(--p-ink);font-weight:600}',
 '.dspa-dd-opt:disabled{opacity:.45;cursor:default}',
 '.dspa-dd-check{font-size:12px;color:var(--p-accent)}',
-'.dspa-stepper{display:inline-flex;align-items:center;border:1px solid var(--p-line2);border-radius:9px;background:#fff;overflow:hidden;flex:none}',
-'.dspa-stepper button{appearance:none;border:0;background:transparent;width:28px;height:30px;font-size:16px;line-height:1;color:var(--p-ink2);cursor:pointer}',
-'.dspa-stepper button:hover{background:var(--p-surface2);color:var(--p-accent)}',
-'.dspa-stepper button:disabled{opacity:.35;cursor:default}',
-'.dspa-stepper-val{min-width:44px;text-align:center;font:13px var(--p-sans);color:var(--p-ink);font-variant-numeric:tabular-nums}',
 '.dspa-switchbtn{appearance:none;border:0;padding:0;position:relative;display:inline-flex;width:38px;height:22px;flex:none;border-radius:999px;background:var(--p-line2);cursor:pointer;transition:background .18s}',
 '.dspa-switchbtn i{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .18s;pointer-events:none}',
 '.dspa-switchbtn[aria-checked="true"]{background:var(--p-green)}',
@@ -370,62 +317,12 @@ window.__ModuleLoader__.load({
 '.dspa-gate-defaults{display:flex;flex-wrap:wrap;gap:8px;align-items:center}',
 '.dspa-gate-defaults .dspa-dd-trigger{min-width:110px}',
 '.dspa-stream-row .dspa-dd{flex:none}',
-'.dspa-flow{display:flex;flex-direction:column;gap:22px;padding:0 0 8px}',
-'.dspa-turn{display:flex;flex-direction:column;gap:16px}',
-'.dspa-turn-user{display:flex;flex-direction:column;align-items:flex-end;gap:5px}',
-'.dspa-turn-user .bubble{max-width:min(calc(var(--dspa-read) * .702),82%);background:#e9e0cd;color:var(--p-ink);border-radius:18px;padding:10px 16px;font-size:14px;line-height:22px;white-space:pre-wrap;word-break:break-word}',
-'.dspa-turn-time{font-size:11px;color:var(--p-muted)}',
-'.dspa-turn-assistant{display:flex;flex-direction:column;gap:5px}',
-'.dspa-answer{font-size:14px;line-height:26px;color:var(--p-ink);white-space:pre-wrap;word-break:break-word}',
-'.dspa-answer p{margin:0 0 8px}',
-'.dspa-turn-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12px;color:var(--p-muted)}',
-'.dspa-turn-meta .chip{display:inline-flex;align-items:center;gap:4px}',
-'.dspa-turn-note{font-size:12px;color:var(--p-amber);background:var(--p-amber-soft);border-radius:8px;padding:5px 9px;align-self:flex-start}',
-'.dspa-thinking{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--p-muted);padding:6px 2px}',
-'.dspa-thinking .dots span{display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--p-accent);margin-right:3px;animation:dspa-blink 1.2s infinite both}',
-'.dspa-thinking .dots span:nth-child(2){animation-delay:.2s}.dspa-thinking .dots span:nth-child(3){animation-delay:.4s}',
 '@keyframes dspa-blink{0%,80%,100%{opacity:.25}40%{opacity:1}}',
 '.dspa-focus-form input{flex:1;min-width:0;border:1px solid var(--p-line2);background:#fff;border-radius:9px;padding:8px 10px;font:13px var(--p-sans);color:var(--p-ink);min-height:34px;outline:none}',
       '.dspa-focus-form input:focus{border-color:var(--p-accent);box-shadow:0 0 0 3px var(--p-accent-soft)}',
-      '.dspa-composer{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 16px 10px;background:linear-gradient(180deg,rgba(245,241,232,0),var(--p-bg) 30%)}',
-'.dspa-composer-inner{width:100%;max-width:calc(var(--dspa-read) + 260px);border:1px solid var(--p-line);background:var(--p-surface);border-radius:20px;padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px;box-shadow:0 8px 24px -18px rgb(27 40 33 / .35)}',
-'.dspa-composer-inner:focus-within{border-color:var(--p-line2)}',
-'.dspa-composer-inner textarea{width:100%;border:0;outline:none;resize:none;background:transparent;font:15px/26px var(--p-sans);color:var(--p-ink);min-height:66px;max-height:220px;padding:4px 6px 0}',
-'.dspa-composer-inner textarea::placeholder{color:var(--p-muted);opacity:.75}',
-'.dspa-composer-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px}',
-'.dspa-composer-bar .left,.dspa-composer-bar .right{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--p-muted);min-width:0}',
-'.dspa-send{appearance:none;border:0;border-radius:999px;background:var(--p-accent);color:#fff;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none}',
-'.dspa-send:disabled{opacity:.35;cursor:default}',
-'.dspa-send.stop{background:var(--p-dark);color:var(--p-dark-text);width:auto;padding:0 12px;font-size:12px}',
-'.dspa-empty-chat{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 0;text-align:center}',
-'.dspa-empty-chat h2{margin:0;font:500 26px/1.35 var(--p-sans);color:var(--p-ink);letter-spacing:-.01em}',
-'.dspa-empty-chat p{margin:0;font-size:13px;color:var(--p-muted)}',
-'.dspa-quick{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:6px}',
-'.dspa-quick button{appearance:none;border:1px solid var(--p-line);background:var(--p-surface);color:var(--p-ink2);border-radius:999px;padding:6px 14px;font-size:13px;cursor:pointer;min-height:32px}',
-'.dspa-quick button:hover{border-color:var(--p-line2);background:var(--p-surface2)}',
-'.dspa-quick button:disabled{opacity:.5;cursor:default}',
-'.dspa-composer-dock{width:100%;max-width:calc(var(--dspa-read) + 260px);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 6px 0;font-size:12px;color:var(--p-muted);min-width:0}',
-'.dspa-dock-stats{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}',
-'.dspa-dock-stat{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums}',
-'.dspa-context{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}',
-'.dspa-context-track{display:inline-block;width:76px;height:5px;border-radius:999px;background:var(--p-line);overflow:hidden;flex:none}',
-'.dspa-context-fill{display:block;height:100%;border-radius:999px;background:var(--p-accent);transition:width .2s ease}',
-'.dspa-context-fill.warn{background:var(--p-amber)}',
-      '.dspa-steps{display:flex;flex-direction:column;gap:4px;margin-bottom:2px}',
-      '.dspa-step{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--p-muted);background:var(--p-surface2);border:1px solid var(--p-line);border-radius:8px;padding:4px 8px;min-width:0}',
-      '.dspa-step-dot{width:6px;height:6px;border-radius:50%;background:var(--p-line2);flex:none}',
-      '.dspa-step.done .dspa-step-dot{background:var(--p-green)}',
-      '.dspa-step.err .dspa-step-dot{background:var(--p-accent)}',
-      '.dspa-step-name{color:var(--p-ink2);flex:none;font-weight:600}',
-      '.dspa-step-flag{flex:none}',
-      '.dspa-step-args{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8;min-width:0}',
-      '.dspa-live .dspa-answer{opacity:.95}',
       '@media (max-width:640px){.dspa-composer-dock{gap:6px;flex-wrap:wrap}.dspa-dock-stats{gap:8px}.dspa-context-track{width:52px}.dspa-empty-chat h2{font-size:22px}.dspa-composer-bar{flex-wrap:wrap;row-gap:4px}.dspa-composer-bar .left{flex:1 1 100%;min-height:0}.dspa-composer-bar .left:empty{display:none}.dspa-composer-bar .right{margin-left:auto}.dspa-voice-status{white-space:normal;font-size:11px;line-height:1.4}.dspa-model-menu{min-width:min(240px,calc(100vw - 24px))}}',
       '@media (max-width:640px){.dspa-ov-profile,.dspa-ov-tiles{grid-template-columns:1fr}}',
-'@media (max-width:980px){.dspa-app-chat{height:auto;min-height:100%}.dspa-app-chat .dspa-stage{overflow:visible}.dspa-split{flex-direction:column;height:auto;min-height:0}.dspa-chat-pane{height:64vh}.dspa-rail-wrap{width:auto!important;flex:1 1 auto!important;height:auto!important}.dspa-rail{width:auto!important;height:auto;max-height:none}.dspa-resizer{display:none}}',
-      '.dspa-thinking .dots span{animation:none;opacity:.55}',
-      '.dspa-thinking .dots span:nth-child(2){opacity:.8}',
-      '.dspa-thinking .dots span:nth-child(3){opacity:1}',
+'@media (max-width:980px){.dspa-split{flex-direction:column;height:auto;min-height:0}.dspa-main-col{overflow:visible}.dspa-rail-wrap{width:100%!important;height:auto!important;flex:none!important}.dspa-resizer{display:none}}',
       '@media (prefers-reduced-motion:reduce){.dspa-root *{transition:none!important;animation:none!important}}'
     ].join('')
 
@@ -632,13 +529,10 @@ window.__ModuleLoader__.load({
     function App() {
       const [state, setState] = useState(null)
       const [loadError, setLoadError] = useState(null)
-      const [tab, setTab] = useState('chat')
+      const [tab, setTab] = useState('today')
       const [toast, setToast] = useState('')
       const [secretarySid, setSecretarySid] = useState('')
-      const [chatData, setChatData] = useState({ messages: [], running: false, usage: null, model: null, streamText: '', title: '' })
-      const [sending, setSending] = useState(false)
       const toastTimer = useRef(null)
-      const [input, setInput] = useState('')
       const [busy, setBusy] = useState(false)
       const [selectedTask, setSelectedTask] = useState('')
       const [editingMemId, setEditingMemId] = useState(null)
@@ -658,15 +552,8 @@ window.__ModuleLoader__.load({
       const [streamEdit, setStreamEdit] = useState(null) // { id, title, goal, next }
       const [taskFilter, setTaskFilter] = useState('all')
       const [waitForm, setWaitForm] = useState({ id: '', text: '', at: '' })
-      const [showModelPop, setShowModelPop] = useState(false)
-      const [modelPane, setModelPane] = useState('root')
-      const [voiceState, setVoiceState] = useState('idle')
-      const [voiceError, setVoiceError] = useState('')
-      const voiceRecRef = useRef(null)
-      const modelHoldUntil = useRef(0)
-      const modelPopRef = useRef(null)
-      const chatEnd = useRef(null)
       const splitRef = useRef(null)
+      const openSessionRef = useRef(() => {})
       const [railW, setRailW] = useState(() => { try { const v = Number(localStorage.getItem('dspa-rail-w')); return v >= 300 && v <= 1200 ? v : 420 } catch { return 420 } })
       const railWRef = useRef(railW); railWRef.current = railW
       const [drag, setDrag] = useState(false)
@@ -683,29 +570,17 @@ window.__ModuleLoader__.load({
         if (body.state) setState(body.state)
         return body
       }
-      const refreshChat = async () => { try { const r = await api('chatHistory'); if (r && r.ok) setChatData((prev) => ({ messages: r.messages || [], running: !!r.running, usage: r.usage || null, metrics: r.metrics || null, model: Date.now() < modelHoldUntil.current && prev.model ? prev.model : (r.model || null), streamText: r.streamText || '', title: r.title || '' })) } catch (error) { /* transient poll errors are ignored */ } }
       const run = async (action, payload, okText) => {
         try { const r = await api(action, payload); if (okText) showToast(okText); return r } catch (error) { showToast('没成功：' + (error.message || String(error))); return null }
       }
 
       useEffect(() => {
         let alive = true
-        api('state').then((body) => { if (alive) { setState(body.state); setSecretarySid(body.secretarySessionId || (body.state && body.state.secretarySessionId) || ''); setTab(body.state.activeTab || 'chat') } })
+        api('state').then((body) => { if (alive) { setState(body.state); setSecretarySid(body.secretarySessionId || (body.state && body.state.secretarySessionId) || ''); const t0 = body.state.activeTab || 'today'; setTab(t0 === 'chat' ? 'today' : t0) } })
           .catch((error) => { if (alive) setLoadError(error.message || String(error)) })
-        refreshChat()
         try { const right = ctxRef.current && typeof ctxRef.current.get === 'function' ? ctxRef.current.get('sidebarRight') : null; if (right && typeof right.openTab === 'function') right.openTab(STATUS_KIND) } catch (error) { /* sidebar optional */ }
         return () => { alive = false }
       }, [])
-      useEffect(() => {
-        if (!showModelPop) return
-        const onDown = (e) => { const root = modelPopRef.current; if (root && !root.contains(e.target)) setShowModelPop(false) }
-        const onKey = (e) => { if (e.key === 'Escape') setShowModelPop(false) }
-        document.addEventListener('pointerdown', onDown, true)
-        document.addEventListener('keydown', onKey)
-        return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey) }
-      }, [showModelPop])
-      useEffect(() => { if (tab !== 'chat') return; const ta = document.querySelector('.dspa-composer-inner textarea'); if (ta && !ta.value) ta.style.height = '66px'; }, [tab])
-      useEffect(() => { if (tab !== 'chat') return; const scroll = () => { const sc = document.querySelector('.dspa-chat-scroll'); if (sc) sc.scrollTop = sc.scrollHeight; else if (chatEnd.current) chatEnd.current.scrollIntoView({ block: 'end' }) }; scroll(); const raf = requestAnimationFrame(scroll); return () => cancelAnimationFrame(raf) }, [tab, chatData.messages && chatData.messages.length, chatData.running, chatData.streamText, sending])
       useEffect(() => { if (state && !insight && !insightErr) loadInsight() }, [state !== null])
       useEffect(() => { const t = setInterval(() => setNowTick(Date.now()), 30000); return () => clearInterval(t) }, [])
       const hasRunning = !!(state && state.tasks && state.tasks.some(t => t.state === 'doing' && (t.flag === 'run' || t.flagText === '等外部' || t.waitAt)))
@@ -714,11 +589,6 @@ window.__ModuleLoader__.load({
         const timer = setInterval(() => { api('state').catch(() => {}) }, 3000)
         return () => clearInterval(timer)
       }, [hasRunning])
-      useEffect(() => {
-        const interval = chatData.running || sending || tab === 'chat' ? 1200 : 4000
-        const timer = setInterval(() => { if (tab === 'chat' || chatData.running) refreshChat() }, interval)
-        return () => clearInterval(timer)
-      }, [tab, chatData.running, sending])
 
       if (loadError) return h('div', { className: 'dspa-root' }, h('style', null, CSS), h('div', { className: 'dspa-loading' }, '加载失败：' + loadError + '。刷新页面再试一次。'))
       if (!state) return h('div', { className: 'dspa-root' }, h('style', null, CSS), h('div', { className: 'dspa-loading' }, '正在打开…'))
@@ -772,7 +642,27 @@ window.__ModuleLoader__.load({
       const openStatusTab = () => {
         try { const right = ctxRef.current && typeof ctxRef.current.get === 'function' ? ctxRef.current.get('sidebarRight') : null; if (right && typeof right.openTab === 'function') right.openTab(STATUS_KIND) } catch (error) { /* sidebar optional */ }
       }
-      const switchTab = (next) => { setTab(next); api('tab', { tab: next }).catch(() => {}); if (next === 'chat') { openStatusTab(); refreshChat() }  if (next === 'activity') loadInsight(); if (next === 'memory' && !ovState.items.length && !ovState.loading && !ovState.error) loadOv({ query: '', category: '', offset: 0 }); if (next === 'routines') loadSchedules(); if (next === 'gate') loadModelOpts() }
+      const startDrag = (e) => {
+        e.preventDefault()
+        const startX = e.clientX
+        const startW = railW
+        const total = splitRef.current ? splitRef.current.getBoundingClientRect().width : 1200
+        setDrag(true)
+        const move = (ev) => {
+          const max = Math.max(300, Math.min(900, total - 360))
+          const w = Math.max(300, Math.min(max, startW - (ev.clientX - startX)))
+          setRailW(w)
+        }
+        const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setDrag(false); try { localStorage.setItem('dspa-rail-w', String(Math.round(railWRef.current))) } catch (error) { /* storage optional */ } }
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+      }
+      const openSecretary = () => {
+        openStatusTab()
+        const go = (sid) => { if (sid) openSessionRef.current(sid); else showToast('还没生成秘书会话，先看右侧任务状态') }
+        if (secretarySid) { go(secretarySid); return }
+        api('state').then((body) => { const sid = body.secretarySessionId || (body.state && body.state.secretarySessionId) || ''; if (sid) setSecretarySid(sid); go(sid) }).catch(() => showToast('打不开秘书会话，请刷新再试'))
+      }
+      const switchTab = (next) => { setTab(next); api('tab', { tab: next }).catch(() => {}); if (next === 'today') openStatusTab(); if (next === 'activity') loadInsight(); if (next === 'memory' && !ovState.items.length && !ovState.loading && !ovState.error) loadOv({ query: '', category: '', offset: 0 }); if (next === 'routines') loadSchedules(); if (next === 'gate') loadModelOpts() }
 
       const decide = async (d, value) => {
         const label = (d.options.find(o => o.value === value) || { label: value }).label
@@ -789,6 +679,7 @@ window.__ModuleLoader__.load({
         } catch (error) { /* fall through to toast */ }
         showToast('暂时无法直接跳转，可在左侧会话列表里找到这个任务')
       }
+      openSessionRef.current = openSession
 
       const railCard = (d) => {
         const opened = !!railOpen[d.id]
@@ -866,276 +757,6 @@ window.__ModuleLoader__.load({
       const fmtNum = (n) => { n = Number(n) || 0; return n >= 1000 ? (Math.round(n / 100) / 10) + 'k' : String(n) }
       const fmtMs = (ms) => { ms = Number(ms) || 0; return ms >= 1000 ? (ms / 1000).toFixed(ms >= 10000 ? 0 : 1) + 's' : ms + 'ms' }
       const sourceLabel = (m) => m && m.meta && m.meta.source === 'command' ? '本地快捷回复' : m && m.meta && m.meta.source === 'fallback' ? '本地规则' : '模型'
-      const chatView = () => {
-        const startDrag = (e) => {
-          e.preventDefault()
-          const startX = e.clientX
-          const startW = railW
-          const total = splitRef.current ? splitRef.current.getBoundingClientRect().width : 1200
-          setDrag(true)
-          const move = (ev) => {
-            const max = Math.max(300, Math.min(900, total - 360))
-            // 分隔条在状态屏左侧：往左拖（clientX 变小）是让状态屏变宽
-            const w = Math.max(300, Math.min(max, startW - (ev.clientX - startX)))
-            setRailW(w)
-          }
-          const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setDrag(false); try { localStorage.setItem('dspa-rail-w', String(Math.round(railWRef.current))) } catch {} }
-          window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
-        }
-        const msgs = chatData.messages || []
-        const chatRunning = !!chatData.running
-        const busy = chatRunning || sending
-        const turns = []
-        msgs.forEach((m, i) => {
-          if (m.role === 'user') turns.push({ user: m, bot: (msgs[i + 1] && msgs[i + 1].role === 'bot') ? msgs[i + 1] : null })
-          else if (!(i > 0 && msgs[i - 1] && msgs[i - 1].role === 'user')) turns.push({ user: null, bot: m })
-        })
-        const quickAsks = ['今天先做什么', '进展怎么样', '有哪些主线']
-        const sendText = async (text) => {
-          const t = String(text || '').trim()
-          if (!t || sending) return
-          setInput(''); setSending(true)
-          try {
-            const r = await api('chatSend', { message: t })
-            if (r && r.local) showToast('已按本地快捷指令处理')
-            await refreshChat()
-          } catch (error) { showToast('发送失败：' + (error.message || String(error))) } finally { setSending(false) }
-        }
-        const send = (e) => { if (e) e.preventDefault(); if (chatRunning) return; sendText(input) }
-        const stopChat = async () => {
-          try { await api('cancelChat'); await refreshChat() } catch (error) { showToast('停止失败：' + (error.message || String(error))) }
-        }
-        const sessModel = chatData.model || {}
-        const modelNow = sessModel.model || (state.modelSettings && state.modelSettings.model) || msForm.model || '未设置'
-        const effortNow = sessModel.effort || sessModel.reasoningEffort || (state.modelSettings && state.modelSettings.reasoningEffort) || ''
-        const openModelPop = () => { if (!showModelPop) { loadModelOpts(); setModelPane('root') } setShowModelPop(!showModelPop) }
-        const pickModel = async (patch) => {
-          const mp = modelOpts && modelOpts.ok ? modelOpts : null
-          const sessProvider = sessModel.provider || (mp && mp.current && mp.current.provider) || msForm.provider || ''
-          const isModelPick = !!(patch && patch.model && !patch.reasoningEffort)
-          const provider = isModelPick ? (msForm.provider || sessProvider) : sessProvider
-          const model = isModelPick ? patch.model : (sessModel.model || modelNow)
-          const prevEffort = effortNow || (msForm.reasoningEffort || '')
-          const reasoningEffort = patch && patch.reasoningEffort !== undefined ? patch.reasoningEffort : prevEffort
-          if (!provider || !model) return
-          setShowModelPop(false); setModelPane('root')
-          modelHoldUntil.current = Date.now() + 2500
-          setChatData((prev) => ({ ...prev, model: Object.assign({}, prev.model || {}, { provider, model, effort: reasoningEffort, reasoningEffort }) }))
-          setMsForm((f) => ({ ...f, provider, model, reasoningEffort }))
-          try {
-            const r = await api('selectChatModel', { provider, model, reasoningEffort })
-            if (r && r.ok && r.model) setChatData((prev) => ({ ...prev, model: Object.assign({}, prev.model || {}, { provider: r.model.provider || provider, model: r.model.model || model, effort: r.model.effort !== undefined ? r.model.effort : reasoningEffort, reasoningEffort: r.model.effort !== undefined ? r.model.effort : reasoningEffort }) }))
-            if (!r || !r.ok) { showToast('切换模型失败：' + ((r && r.error) || '')); await refreshChat() }
-          } catch (error) { showToast('切换模型失败：' + (error.message || String(error))); await refreshChat() }
-        }
-        const chooseProvider = async (pv) => {
-          try {
-            const r = await api('modelOptions', { provider: pv })
-            if (r && r.ok) {
-              const first = (r.models && r.models[0] && r.models[0].id) || msForm.model
-              setModelOpts(r)
-              setMsForm((f) => ({ ...f, provider: pv, model: first, reasoningEffort: (r.efforts && r.efforts[0] && r.efforts[0].id) || '' }))
-            }
-          } catch {}
-        }
-        const effortLabel = (id) => {
-          const e = (modelOpts && modelOpts.efforts || []).find(x => x.id === id)
-          return e ? (e.name || e.id) : (id || '默认')
-        }
-        const modelLabel = (id) => {
-          const m = (modelOpts && modelOpts.models || []).find(x => x.id === id)
-          return m ? (m.name || m.id) : (id || '未选择')
-        }
-        const curProviderId = msForm.provider || (modelOpts && modelOpts.current && modelOpts.current.provider) || sessModel.provider || ''
-        const curModelId = (modelPane === 'model' && msForm.provider && msForm.provider !== (sessModel.provider || '')) ? (msForm.model || modelNow) : modelNow
-        const curEffortId = effortNow
-        const modelPop = () => h('div', { className: 'dspa-model-menu', role: 'dialog', 'aria-label': '模型设置' },
-          modelPane === 'root' ? [
-            h('button', { key: 'model', type: 'button', className: 'dspa-menu-cell', role: 'menuitem', onClick: () => setModelPane('model') },
-              h('span', { className: 'dspa-menu-cell-label' }, '模型'),
-              h('span', { className: 'dspa-menu-cell-val' }, modelLabel(curModelId), h('span', { className: 'dspa-menu-chev', 'aria-hidden': 'true' }, '›'))),
-            h('button', { key: 'effort', type: 'button', className: 'dspa-menu-cell', role: 'menuitem', onClick: () => setModelPane('effort') },
-              h('span', { className: 'dspa-menu-cell-label' }, '推理等级'),
-              h('span', { className: 'dspa-menu-cell-val' }, effortLabel(curEffortId), h('span', { className: 'dspa-menu-chev', 'aria-hidden': 'true' }, '›')))
-          ] : h(React.Fragment, null,
-            h('div', { className: 'dspa-model-menu-head' },
-              h('button', { type: 'button', className: 'dspa-model-menu-back', 'aria-label': '返回', onClick: () => setModelPane('root') }, '‹'),
-              h('span', { className: 'dspa-model-menu-title' }, modelPane === 'model' ? '选择模型' : '推理等级')),
-            modelPane === 'model'
-              ? (!modelOpts || !modelOpts.ok
-                  ? h('p', { className: 'dspa-menu-empty' }, modelOpts && modelOpts.error ? '读不到可选模型：' + modelOpts.error : '正在读取可选模型…')
-                  : [
-                      (modelOpts.providers || []).length > 1 ? h('div', { key: 'prov', className: 'dspa-prov-row', role: 'group', 'aria-label': '提供方' },
-                        (modelOpts.providers || []).map(pv => h('button', { key: pv.id, type: 'button', className: 'dspa-prov' + (pv.id === curProviderId ? ' active' : ''), 'aria-pressed': pv.id === curProviderId ? 'true' : 'false', onClick: () => chooseProvider(pv.id) }, pv.name || pv.id))) : null,
-                      (modelOpts.models || []).map(m => {
-                        const active = m.id === curModelId
-                        return h('button', { key: m.id, type: 'button', className: 'dspa-menu-opt' + (active ? ' active' : ''), role: 'menuitemradio', 'aria-checked': active ? 'true' : 'false', title: m.description || m.id, onClick: () => pickModel({ model: m.id }) },
-                          h('span', null, m.name || m.id),
-                          active ? h('span', { 'aria-hidden': 'true' }, '✓') : null)
-                      })
-                    ])
-              : ((modelOpts && modelOpts.efforts) || []).length
-                  ? (modelOpts.efforts || []).map(e => {
-                      const active = e.id === (effortNow || curEffortId)
-                      return h('button', { key: e.id, type: 'button', className: 'dspa-menu-opt' + (active ? ' active' : ''), role: 'menuitemradio', 'aria-checked': active ? 'true' : 'false', onClick: () => pickModel({ reasoningEffort: e.id }) },
-                        h('span', null, e.name || e.id),
-                        active ? h('span', { 'aria-hidden': 'true' }, '✓') : null)
-                    })
-                  : h('p', { className: 'dspa-menu-empty' }, '当前模型没有可选的推理等级')))
-        const empty = !turns.length && !chatRunning
-          ? h('div', { className: 'dspa-empty-chat' },
-              h('h2', null, '今天想做点什么？'),
-              h('p', null, '我是你的研发秘书：说一句话，我接活、派活、汇总。'),
-              h('div', { className: 'dspa-quick' }, quickAsks.map(q => h('button', { key: q, type: 'button', disabled: sending, onClick: () => sendText(q) }, q))))
-          : null
-        const stepEl = (s) => h('div', { key: s.id, className: 'dspa-step' + (s.done ? ' done' : '') + (s.isError ? ' err' : '') },
-          h('span', { className: 'dspa-step-dot' }),
-          h('span', { className: 'dspa-step-name' }, s.name),
-          s.done && s.isError ? h('span', { className: 'dspa-step-flag' }, '失败') : (!s.done ? h('span', { className: 'dspa-step-flag' }, '进行中') : null),
-          s.args ? h('span', { className: 'dspa-step-args', title: s.args }, s.args) : null)
-        const turnEls = turns.map((t, i) => {
-          const botMeta = t.bot && t.bot.meta
-            ? h('div', { className: 'dspa-turn-meta' },
-                t.bot.at ? h('span', { key: 'at', className: 'chip' }, fmtTime(t.bot.at)) : null,
-                t.bot.meta.source && t.bot.meta.source !== 'model' ? h('span', { key: 'src', className: 'chip' }, sourceLabel(t.bot)) : null,
-                t.bot.meta.model ? h('span', { key: 'model', className: 'chip' }, t.bot.meta.model + (t.bot.meta.effort ? ' · ' + t.bot.meta.effort : '')) : null,
-                t.bot.meta.usage ? h('span', { key: 'usage', className: 'chip', title: '本轮输入 / 输出 token，含缓存读取' }, '↑ ' + fmtNum(t.bot.meta.usage.inputTokens) + (t.bot.meta.usage.cacheReadTokens ? '（缓存 ' + fmtNum(t.bot.meta.usage.cacheReadTokens) + '）' : '') + ' ↓ ' + fmtNum(t.bot.meta.usage.outputTokens)) : null)
-            : null
-          return h('div', { key: i, className: 'dspa-turn' },
-            t.user ? h('div', { className: 'dspa-turn-user' },
-              h('div', { className: 'bubble' }, t.user.text),
-              t.user.at ? h('span', { className: 'dspa-turn-time' }, fmtTime(t.user.at)) : null) : null,
-            t.bot ? h('div', { className: 'dspa-turn-assistant' },
-              t.bot.steps && t.bot.steps.length ? h('div', { className: 'dspa-steps', 'aria-label': '工具步骤' }, t.bot.steps.map(stepEl)) : null,
-              t.bot.text ? h('div', { className: 'dspa-answer' }, t.bot.text) : null,
-              t.bot.notice ? h('div', { className: 'dspa-turn-note' }, t.bot.notice) : null,
-              botMeta) : null,
-            sending && i === turns.length - 1 ? h('div', { className: 'dspa-thinking' }, h('span', { className: 'dots' }, h('span', null), h('span', null), h('span', null)), '正在发送…') : null)
-        })
-        const liveText = chatData.streamText || ''
-        const thinking0 = (chatRunning || sending) && !liveText
-          ? h('div', { className: 'dspa-thinking' }, h('span', { className: 'dots' }, h('span', null), h('span', null), h('span', null)), '人生搭子正在想…')
-          : null
-        const liveEl = liveText
-          ? h('div', { className: 'dspa-turn-assistant dspa-live' },
-              h('div', { className: 'dspa-answer' }, liveText),
-              h('div', { className: 'dspa-thinking' }, h('span', { className: 'dots' }, h('span', null), h('span', null), h('span', null)), '正在回复…'))
-          : null
-        const pendNote = pend.length > 0
-          ? h('p', { className: 'dspa-park-note', style: { margin: '0' } }, '有 ' + pend.length + ' 件事等你定：' + pend.map(d => '「' + d.title + '」').join('、') + ' 在右侧状态屏，点开就能选；也可以直接在这里回我。')
-          : null
-        const flow = h('div', { className: 'dspa-flow' }, turnEls, liveEl, thinking0, pendNote, h('div', { key: 'end', ref: chatEnd }))
-        const textarea = h('textarea', {
-          value: input, rows: 1, placeholder: chatRunning ? '正在回复中，继续输入会排队…' : '描述你想要推进的事', 'aria-label': '给人生搭子发消息', disabled: sending,
-          onChange: (e) => { setInput(e.target.value); const el = e.target; el.style.height = 'auto'; el.style.height = Math.min(168, el.scrollHeight) + 'px' },
-          onKeyDown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }
-        })
-        const modelChip = h('div', { ref: modelPopRef, className: 'dspa-model-wrap' },
-          h('button', { type: 'button', className: 'dspa-model-chip', title: '切换模型与思考强度', 'aria-haspopup': 'dialog', 'aria-expanded': showModelPop ? 'true' : 'false', onClick: openModelPop },
-            h('span', { className: 'dspa-model-chip-name' }, modelNow),
-            effortNow ? h('span', { className: 'dspa-model-chip-effort' }, effortNow) : null,
-            h('span', { 'aria-hidden': 'true' }, showModelPop ? '▴' : '▾')),
-          showModelPop ? modelPop() : null)
-        const metrics = chatData.metrics || {}
-        const fmtCompact = (n) => {
-          const v = Number(n) || 0
-          if (v >= 1e6) return (Math.round(v / 1e5) / 10) + 'M'
-          if (v >= 1e3) return (Math.round(v / 100) / 10) + 'k'
-          return String(Math.round(v))
-        }
-        const speedStat = metrics.tps != null
-          ? h('span', { key: 'speed', className: 'dspa-dock-stat', title: '输出速度：生成词数 ÷ 生成秒数（会话累计）' }, metrics.tps + ' tok/s')
-          : null
-        const cacheStat = metrics.cacheHitPercent != null
-          ? h('span', { key: 'cache', className: 'dspa-dock-stat', title: '缓存命中：缓存读取 ÷（未缓存输入 + 缓存读取 + 缓存写入）' }, '缓存命中 ' + metrics.cacheHitPercent + '%')
-          : null
-        const contextStat = metrics.contextPercent != null
-          ? h('span', { key: 'ctx', className: 'dspa-context', title: '上下文已用 ' + fmtCompact(metrics.contextUsed) + ' / ' + fmtCompact(metrics.contextWindow) + '（' + metrics.contextPercent + '%）' },
-              h('span', null, '上下文 ' + metrics.contextPercent + '%'),
-              h('span', { className: 'dspa-context-track', 'aria-hidden': 'true' }, h('span', { className: 'dspa-context-fill' + (metrics.contextPercent >= 80 ? ' warn' : ''), style: { width: Math.max(2, metrics.contextPercent) + '%' } })))
-          : null
-        const statsDock = (speedStat || cacheStat || contextStat)
-          ? h('div', { className: 'dspa-composer-dock' }, h('div', { className: 'dspa-dock-stats' }, speedStat, cacheStat, contextStat))
-          : null
-        const stopVoice = () => { const rec = voiceRecRef.current; if (rec) { try { rec.stream.getTracks().forEach(t => t.stop()) } catch {} ; try { rec.context.close() } catch {}; voiceRecRef.current = null } setVoiceState('idle') }
-        const startVoice = async () => {
-          if (voiceState === 'recording') { stopVoice(); return }
-          setVoiceError('')
-          if (window.isSecureContext === false) { setVoiceError('当前是 HTTP 访问，浏览器不允许麦克风；请用 HTTPS 或本机 localhost 打开'); showToast('当前是 HTTP 访问，浏览器不允许麦克风'); return }
-          if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof MediaRecorder === 'undefined') { setVoiceError('这个浏览器不支持录音'); showToast('这个浏览器不支持录音'); return }
-          if (chatRunning || sending) { showToast('等这一轮回复完再录音'); return }
-          setVoiceState('requesting')
-          try {
-            const st = await api('speechStatus').catch(() => null)
-            if (!st || !st.ok || !st.available) { setVoiceState('idle'); const msg = (st && st.error) || '本实例未启用语音识别'; setVoiceError(msg); showToast(msg); return }
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false })
-            const recorder = new MediaRecorder(stream)
-            const chunks = []
-            const context = new AudioContext()
-            recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data) }
-            recorder.onstop = async () => {
-              try { stream.getTracks().forEach(t => t.stop()); try { await context.close() } catch {} } catch {}
-              voiceRecRef.current = null
-              if (chunks.length === 0) { setVoiceState('idle'); return }
-              setVoiceState('transcribing')
-              try {
-                const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
-                const decoded = await new AudioContext().decodeAudioData(await blob.arrayBuffer())
-                const targetRate = 16000
-                const offline = new OfflineAudioContext(1, Math.max(1, Math.floor(decoded.duration * targetRate)), targetRate)
-                const src = offline.createBufferSource(); src.buffer = decoded; src.connect(offline.destination); src.start()
-                const rendered = await offline.startRendering()
-                const samples = rendered.getChannelData(0)
-                const bytes = new Uint8Array(44 + samples.length * 2)
-                const view = new DataView(bytes.buffer)
-                const text = (at, val) => { for (let i = 0; i < val.length; i++) bytes[at + i] = val.charCodeAt(i) }
-                text(0, 'RIFF'); view.setUint32(4, bytes.length - 8, true); text(8, 'WAVE'); text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, targetRate, true); view.setUint32(28, targetRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, samples.length * 2, true)
-                for (let i = 0; i < samples.length; i++) { const v = Math.max(-1, Math.min(1, samples[i])); view.setInt16(44 + i * 2, Math.round(v * (v < 0 ? 32768 : 32767)), true) }
-                let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192))
-                const audioBase64 = btoa(bin)
-                const r = await api('speechTranscribe', { audioBase64 })
-                if (r && r.ok && r.text) { setInput((prev) => prev ? prev + r.text : r.text); showToast('已转成文字，可修改后发送') }
-                else { const msg = (r && r.error) || '没有听清，再说一次'; setVoiceError(msg); showToast('语音转文字失败：' + msg) }
-              } catch (error) { setVoiceError(error.message || String(error)); showToast('语音转文字失败：' + (error.message || String(error))) } finally { setVoiceState('idle') }
-            }
-            recorder.start()
-            voiceRecRef.current = { recorder, stream, context }
-            setVoiceState('recording')
-          } catch (error) {
-            setVoiceState('idle')
-            const msg = error && error.name === 'NotAllowedError' ? '没有麦克风权限，请在浏览器地址栏允许后重试' : '打不开麦克风：' + (error.message || String(error))
-            setVoiceError(msg); showToast(msg)
-          }
-        }
-        const voiceBtn = h('button', { type: 'button', className: 'dspa-voice-btn' + (voiceState === 'recording' ? ' recording' : ''), title: voiceState === 'recording' ? '停止录音' : voiceState === 'transcribing' ? '正在转成文字…' : '语音输入', 'aria-label': voiceState === 'recording' ? '停止录音' : '语音输入', 'aria-pressed': voiceState === 'recording' ? 'true' : 'false', disabled: voiceState === 'transcribing' || chatRunning || sending, onClick: startVoice },
-          voiceState === 'recording'
-            ? h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true }, h('rect', { x: 6, y: 6, width: 12, height: 12, rx: 2 }))
-            : h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
-                h('rect', { x: 9, y: 3, width: 6, height: 11, rx: 3, stroke: 'currentColor', strokeWidth: 1.8 }),
-                h('path', { d: 'M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' })))
-        const voiceNote = voiceState === 'recording'
-          ? h('span', { className: 'dspa-voice-status', role: 'status' }, h('i', { 'aria-hidden': 'true' }), '正在录音，再点一下结束')
-          : voiceState === 'transcribing'
-            ? h('span', { className: 'dspa-voice-status', role: 'status' }, '正在转成文字…')
-            : voiceError ? h('span', { className: 'dspa-voice-status', role: 'status' }, voiceError) : null
-        const sendBtn = chatRunning
-          ? h('button', { type: 'button', className: 'dspa-send stop', 'aria-label': '停止这一轮', title: '停止这一轮', onClick: stopChat }, '停止')
-          : h('button', { type: 'button', className: 'dspa-send', disabled: sending || !input.trim(), 'aria-label': '发送消息', title: '发送', onClick: send },
-              h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
-                h('path', { d: 'M12 19V5M12 5l-6 6M12 5l6 6', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })))
-        const composerBar = h('div', { className: 'dspa-composer-bar' },
-          h('div', { className: 'left' }, voiceNote),
-          h('div', { className: 'right' }, modelChip, voiceBtn, sendBtn))
-        const composer = h('div', { className: 'dspa-composer' },
-          h('div', { className: 'dspa-composer-wrap' }, h('div', { className: 'dspa-composer-inner' }, textarea, composerBar), statsDock))
-        const scrollCol = h('div', { className: 'dspa-chat-scroll' },
-          h('div', { className: 'dspa-chat-col' }, empty, flow))
-        const pane = h('div', { className: 'dspa-chat-pane' }, scrollCol, composer)
-        const resizer = h('div', { className: 'dspa-resizer' + (drag ? ' active' : ''), role: 'separator', 'aria-orientation': 'vertical', 'aria-label': '拖动调整状态屏宽度', 'aria-valuenow': railW, 'aria-valuemin': 300, 'aria-valuemax': 900, tabIndex: 0, onPointerDown: startDrag, onKeyDown: (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const w = Math.max(300, Math.min(900, railW + (e.key === 'ArrowLeft' ? 24 : -24))); setRailW(w); try { localStorage.setItem('dspa-rail-w', String(w)) } catch {} } } })
-        const railWrap = h('div', { className: 'dspa-rail-wrap', style: { width: railW + 'px', flex: '0 0 auto', minWidth: 0, height: '100%', display: 'flex' } }, rail())
-        return h('div', { className: 'dspa-split', ref: splitRef }, pane, resizer, railWrap)
-      }
-
       const todayView = () => {
         const leadTitle = deciding && heldByGate ? (quiet ? '安静时段，先不打扰你' : '今天提醒到上限了，先不打扰你') : deciding ? '今天要你定 ' + deciding + ' 件事' : '现在没有要你定的事'
         const humanOpen = humanOpenOf(state)
@@ -1238,7 +859,7 @@ window.__ModuleLoader__.load({
         const goHandle = async (d) => {
           await run('openDecision', { id: d.id })
           setRailOpen((m) => ({ ...m, [d.id]: true }))
-          switchTab('chat')
+          switchTab('today')
         }
         const acts = []
         if (t) {
@@ -1609,15 +1230,20 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'dspa-cost-num' }, '¥' + d.costCny + ' · ' + d.calls + ' 次 · ' + d.sessions + ' 个会话'))))))
       }
 
-      const tabs = [['chat', '对话'], ['today', '今天'], ['activity', '近况'], ['tasks', '任务'], ['memory', '记忆'], ['routines', '例程'], ['approvals', '审批'], ['gate', '通知记录']]
-      const body = tab === 'chat' ? chatView() : tab === 'today' ? todayView() : tab === 'activity' ? activityView() : tab === 'tasks' ? tasksView() : tab === 'memory' ? memoryView() : tab === 'routines' ? routinesView() : tab === 'approvals' ? approvalsView() : gateView()
+      const tabs = [['today', '今天'], ['activity', '近况'], ['tasks', '任务'], ['memory', '记忆'], ['routines', '例程'], ['approvals', '审批'], ['gate', '通知记录']]
+      const body = tab === 'today' ? todayView() : tab === 'activity' ? activityView() : tab === 'tasks' ? tasksView() : tab === 'memory' ? memoryView() : tab === 'routines' ? routinesView() : tab === 'approvals' ? approvalsView() : gateView()
 
       return h('div', { className: 'dspa-root' },
         h('style', null, CSS),
-        h('div', { className: 'dspa-app' + (tab === 'chat' ? ' dspa-app-chat' : '') },
+        h('div', { className: 'dspa-app' },
           h('nav', { className: 'dspa-tabs', role: 'tablist', 'aria-label': '人生搭子视图' },
-            tabs.map(([key, label]) => h('button', { key, type: 'button', role: 'tab', className: 'dspa-tab', 'aria-selected': tab === key ? 'true' : 'false', onClick: () => switchTab(key) }, label))),
-          h('main', { className: 'dspa-stage' }, body)),
+            tabs.map(([key, label]) => h('button', { key, type: 'button', role: 'tab', className: 'dspa-tab', 'aria-selected': tab === key ? 'true' : 'false', onClick: () => switchTab(key) }, label)),
+            h('button', { type: 'button', className: 'dspa-open-chat', title: '打开 DSH 原生会话视图', onClick: openSecretary }, '打开秘书对话')),
+          h('main', { className: 'dspa-stage' },
+            h('div', { className: 'dspa-split', ref: splitRef },
+              h('div', { className: 'dspa-main-col' }, body),
+              h('div', { className: 'dspa-resizer' + (drag ? ' active' : ''), role: 'separator', 'aria-orientation': 'vertical', 'aria-label': '拖动调整状态屏宽度', 'aria-valuenow': railW, 'aria-valuemin': 300, 'aria-valuemax': 900, tabIndex: 0, onPointerDown: startDrag }),
+              h('div', { className: 'dspa-rail-wrap', style: { width: railW + 'px', flex: '0 0 auto', minWidth: 0, height: '100%', display: 'flex' } }, rail())))),
         h('div', { className: 'dspa-toast' + (toast ? ' show' : ''), role: 'status', 'aria-live': 'polite' }, toast))
     }
 
