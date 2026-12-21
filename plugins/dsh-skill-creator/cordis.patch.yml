@@ -1,0 +1,10 @@
+# Registers three Host-side tools: skill_new, skill_validate, skill_package.
+# No directory scanning happens at startup; DSH's built-in skill-filesystem
+# picks up newly written skills under $DSH_HOME/skills on its own.
+#
+# Available config (all optional):
+#   outputDir: string   default skill root; defaults to $DSH_HOME/skills
+- insert:
+    - id: skill-creator
+      name: '@yf-river/dsh-skill-creator'
+      config: {}

@@ -1,0 +1,32 @@
+{
+  "name": "@yf-river/dsh-skill-creator",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "DSH skill creation tools: draft SKILL.md from a workflow, validate skill directories, and package them as .skill archives.",
+  "keywords": ["dsh-plugin", "skill", "skill-creator", "cordis"],
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
