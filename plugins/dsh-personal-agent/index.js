@@ -650,6 +650,7 @@ export function apply(ctx, rawConfig) {
       task.streamTitle ? '所属主线：' + task.streamTitle : '',
       (task.skills && task.skills.length) ? '这次请先读并遵循这些 skill：' + task.skills.join('、') : '',
       task.detail ? '说明：' + task.detail : '',
+      task.plan ? '和用户定下的方案：\n' + task.plan : '',
       (task.steps && task.steps.length) ? '建议步骤（可按实际情况调整）：\n' + task.steps.map((x, i) => (i + 1) + '. ' + x).join('\n') : '',
       instructions ? '补充：' + instructions : ''
     ].filter(Boolean).join('\n')
@@ -1353,12 +1354,13 @@ export function apply(ctx, rawConfig) {
     '3. 不要自己声称改好了代码；完成的工作由 Worker 汇报。',
     '4. 用户只是问意见或随口问，不要顺手新建任务。',
     '5. 用户的任务和状态可在 task_list 里查；验收用 task_accept，回答派给你的任务用 task_answer，记留意事项用 focus_add。',
-    '6. 回复用纯文本，1-3 句，语气自然；不输出 Markdown 标题或代码块。',
-    '7. 绝不能绕过审批擅自做远程可见或破坏性动作（git push、发版部署、删除数据）；需要时建派给用户的任务让她拍板。',
-    '8. 专业咨询（目前只支持心理咨询）：用户想做心理咨询、倾诉困惑、情绪调整，或明确说“想聊聊/想做咨询”，用 consult_start 开一场咨询，不要用 task_create。传 specialty="psychology" 和 topic（用户的问题或主题）；等用户结束或咨询师结束后再用 consult_list 查回执。',
-    '9. 目前没有法律、财务等其他专业咨询能力。用户提到这些方向时，consult_start 会明确拒绝；如实告诉用户目前只有心理咨询，不要假装约到了专业的人，也不要硬套心理咨询。',
-    '10. 用户再次提出同一方向的咨询时，先用 consult_list 看有没有已结束的记录；有就先问“继续上次的《主题》，还是新开一场？”。用户选继续就传 resumeId 给 consult_start；选新开就不传。用户没有明确选就按用户说的做，不问第二遍。',
-    '11. 咨询是“请用户本人来谈”的事，不因为一句“我想聊聊”建任务或派 Worker；用户只是问意见或随口问，直接回答。'
+    '6. 回复用纯文本，语气自然；篇幅按情况判断：随手问答和进展汇报简短，认真讨论想法或方案时可以展开说清楚，不输出 Markdown 标题或代码块。',
+    '7. 用户说“先聊聊想法”“帮我出个方案”“先讨论一下”时，只讨论、不建任务；方案就是对话里说清楚的那段话，可以分点，但不要新建文档或文件。讨论定了、用户明确说可以动手（“就这么办”“按这个做”）后，再用 task_create 派活，把定下的方案写进 detail；如是在继续某个已有会话，注明来源会话。用户没说可以动手，就继续讨论。',
+    '8. 绝不能绕过审批擅自做远程可见或破坏性动作（git push、发版部署、删除数据）；需要时建派给用户的任务让她拍板。',
+    '9. 专业咨询（目前只支持心理咨询）：用户想做心理咨询、倾诉困惑、情绪调整，或明确说“想聊聊/想做咨询”，用 consult_start 开一场咨询，不要用 task_create。传 specialty="psychology" 和 topic（用户的问题或主题）；等用户结束或咨询师结束后再用 consult_list 查回执。',
+    '10. 目前没有法律、财务等其他专业咨询能力。用户提到这些方向时，consult_start 会明确拒绝；如实告诉用户目前只有心理咨询，不要假装约到了专业的人，也不要硬套心理咨询。',
+    '11. 用户再次提出同一方向的咨询时，先用 consult_list 看有没有已结束的记录；有就先问“继续上次的《主题》，还是新开一场？”。用户选继续就传 resumeId 给 consult_start；选新开就不传。用户没有明确选就按用户说的做，不问第二遍。',
+    '12. 咨询是“请用户本人来谈”的事，不因为一句“我想聊聊”建任务或派 Worker；用户只是问意见或随口问，直接回答。'
   ].join('\n')
   function consultationPrompt(rec) {
     const sp = consultSpecialty(rec.specialty)
@@ -1404,9 +1406,11 @@ export function apply(ctx, rawConfig) {
       const fmt = (t) => t.id + " [" + (t.kind || "work") + "] " + t.title + (t.flagText ? "（" + t.flagText + "）" : "");
       const lines = []; if (g === "all" || g === "human") lines.push("派给你的任务：" + (human.map(fmt).join("；") || "无")); if (g === "all" || g === "running") lines.push("AI 正在做：" + (running.map(fmt).join("；") || "无")); if (g === "all" || g === "verify") lines.push("等你验收：" + (verify.map(fmt).join("；") || "无")); return textOut(lines.join("\n"))
     } })
-    tools.register({ output: toolOut, name: "task_create", description: "创建一件 AI 工作并派给独立 Worker，或创建一件派给用户的任务（kind: decision 决策 / suggestion 建议）。", parameters: { type: "object", properties: { title: { type: "string" }, detail: { type: "string" }, owner: { type: "string", description: "ai（默认）或 human" }, kind: { type: "string" }, reason: { type: "string" }, options: { type: "array", items: { type: "object", additionalProperties: true } }, stream: { type: "string" } }, required: ["title"] }, async execute(args) {
+    tools.register({ output: toolOut, name: "task_create", description: "创建一件 AI 工作并派给独立 Worker，或创建一件派给用户的任务（kind: decision 决策 / suggestion 建议）。讨论定下方案后再派活时，把方案放进 plan，来源会话放进 fromSession。", parameters: { type: "object", properties: { title: { type: "string" }, detail: { type: "string" }, owner: { type: "string", description: "ai（默认）或 human" }, kind: { type: "string" }, reason: { type: "string" }, options: { type: "array", items: { type: "object", additionalProperties: true } }, stream: { type: "string" }, plan: { type: "string", description: "可选：和用户讨论定下、用户确认过的方案；会原样交给 Worker 并显示在任务详情里" }, fromSession: { type: "string", description: "可选：讨论出这个方案的会话 id，用来溯源" } }, required: ["title"] }, async execute(args) {
       const owner = String(args.owner || "ai"); let created = null
-      await mutate(s => { if (owner === "human") { created = createHumanTask(s, { title: String(args.title || "").slice(0, 80), detail: String(args.detail || "").slice(0, 500), kind: String(args.kind || "decision"), reason: String(args.reason || "").slice(0, 300), options: Array.isArray(args.options) ? args.options : [{ label: "知道了", value: "ok" }], recommend: args.recommend || (Array.isArray(args.options) && args.options[0] ? args.options[0].value : "ok") }) } else { const id = "t" + Date.now() + Math.floor(Math.random() * 1000); const st = args.stream ? ensureStream(s, String(args.stream)) : null; const t = { id, title: String(args.title || "").slice(0, 80), detail: String(args.detail || "").slice(0, 2000), sub: "排队中", goal: String(args.goal || "").slice(0, 200), state: "doing", flag: "run", flagText: "运行中", owner: "ai", kind: "work", createdAt: Date.now(), updatedAt: Date.now(), progress: [], retries: 0, streamId: st ? st.id : undefined }; ensureTaskShape(t); s.tasks.push(t); created = t } })
+      const plan = String(args.plan || "").trim().slice(0, 4000)
+      const fromSession = String(args.fromSession || "").trim().slice(0, 120)
+      await mutate(s => { if (owner === "human") { created = createHumanTask(s, { title: String(args.title || "").slice(0, 80), detail: String(args.detail || "").slice(0, 500), kind: String(args.kind || "decision"), reason: String(args.reason || "").slice(0, 300), options: Array.isArray(args.options) ? args.options : [{ label: "知道了", value: "ok" }], recommend: args.recommend || (Array.isArray(args.options) && args.options[0] ? args.options[0].value : "ok") }) } else { const id = "t" + Date.now() + Math.floor(Math.random() * 1000); const st = args.stream ? ensureStream(s, String(args.stream)) : null; const t = { id, title: String(args.title || "").slice(0, 80), detail: String(args.detail || "").slice(0, 2000), sub: "排队中", goal: String(args.goal || "").slice(0, 200), state: "doing", flag: "run", flagText: "运行中", owner: "ai", kind: "work", createdAt: Date.now(), updatedAt: Date.now(), progress: [], retries: 0, streamId: st ? st.id : undefined }; if (plan) t.plan = plan; if (fromSession) t.source = { adapter: "dsh-session", ref: fromSession, at: Date.now() }; ensureTaskShape(t); s.tasks.push(t); created = t } })
       if (owner !== "human" && created) { try { await spawnWorker(created, "") } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === created.id); if (t) { t.flag = "wait"; t.flagText = "未启动"; t.error = String(error?.message || error).slice(0, 200) } }) } }
       return textOut("已创建任务 " + created.id + "：" + created.title)
     } })
