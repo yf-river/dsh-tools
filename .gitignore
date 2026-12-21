@@ -18,3 +18,7 @@ plugins/*/.playwright-mcp/
 # Local build caches and hand-made backups stay out of git.
 plugins/*/node-compile-cache/
 plugins/**/*.bak-*
+
+# Hand-made backups and one-off local probe scripts stay out of git.
+backups/
+plugins/**/.tmp-*
