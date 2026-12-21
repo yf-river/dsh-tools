@@ -18,7 +18,7 @@ window.__ModuleLoader__.load({
     const en = { panel: 'Life Copilot' }
 
     const CSS = [
-      '.dspa-root{--p-bg:#f5f1e8;--p-surface:#fffdf8;--p-surface2:#f7f3e8;--p-ink:#1b2821;--p-ink2:#33443a;--p-muted:#46544b;--p-line:#d9d2c1;--p-line2:#b8b09b;--p-accent:#a83a21;--p-accent-soft:#f7e4db;--p-green:#1d6047;--p-green-soft:#dcebe2;--p-amber:#6b4a0e;--p-amber-soft:#f3e7cc;--p-dark:#16241c;--p-dark-text:#f2efe3;--p-serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong",Georgia,serif;--p-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif}',
+      '.dspa-root,.dspa-float-rail{--p-bg:#f5f1e8;--p-surface:#fffdf8;--p-surface2:#f7f3e8;--p-ink:#1b2821;--p-ink2:#33443a;--p-muted:#46544b;--p-line:#d9d2c1;--p-line2:#b8b09b;--p-accent:#a83a21;--p-accent-soft:#f7e4db;--p-green:#1d6047;--p-green-soft:#dcebe2;--p-amber:#6b4a0e;--p-amber-soft:#f3e7cc;--p-dark:#16241c;--p-dark-text:#f2efe3;--p-serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong",Georgia,serif;--p-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif}',
       '.dspa-root{background:var(--p-bg);color:var(--p-ink);font:14px/1.65 var(--p-sans);height:100%;overflow-y:auto;box-sizing:border-box;-webkit-font-smoothing:antialiased}',
       '.dspa-root *,.dspa-root *::before,.dspa-root *::after{box-sizing:border-box}',
       '.dspa-root button{font-family:inherit}',
@@ -323,6 +323,11 @@ window.__ModuleLoader__.load({
       '@media (max-width:640px){.dspa-composer-dock{gap:6px;flex-wrap:wrap}.dspa-dock-stats{gap:8px}.dspa-context-track{width:52px}.dspa-empty-chat h2{font-size:22px}.dspa-composer-bar{flex-wrap:wrap;row-gap:4px}.dspa-composer-bar .left{flex:1 1 100%;min-height:0}.dspa-composer-bar .left:empty{display:none}.dspa-composer-bar .right{margin-left:auto}.dspa-voice-status{white-space:normal;font-size:11px;line-height:1.4}.dspa-model-menu{min-width:min(240px,calc(100vw - 24px))}}',
       '@media (max-width:640px){.dspa-ov-profile,.dspa-ov-tiles{grid-template-columns:1fr}}',
 '@media (max-width:980px){.dspa-split{flex-direction:column;height:auto;min-height:0}.dspa-main-col{overflow:visible}.dspa-rail-wrap{width:100%!important;height:auto!important;flex:none!important}.dspa-resizer{display:none}}',
+      '.dspa-float-rail{position:fixed;top:70px;bottom:14px;right:14px;z-index:30;display:flex;align-items:stretch;max-width:calc(100vw - 28px)}',
+      '.dspa-float-rail,.dspa-float-rail *,.dspa-float-rail *::before,.dspa-float-rail *::after{box-sizing:border-box}',
+      '.dspa-float-rail button{font-family:inherit}',
+      '.dspa-float-rail .dspa-rail{height:auto;width:auto;flex:1 1 auto;min-height:0;min-width:0;border-radius:16px;box-shadow:0 1px 2px rgb(27 40 33 / .06),0 16px 40px -18px rgb(27 40 33 / .28);background:var(--p-surface)}',
+      '@media (max-width:980px){.dspa-float-rail{display:none}}',
       '@media (prefers-reduced-motion:reduce){.dspa-root *{transition:none!important;animation:none!important}}'
     ].join('')
 
@@ -470,6 +475,7 @@ window.__ModuleLoader__.load({
     }
 
     const ctxRef = { current: null }
+    const layoutRef = { current: null }
 
     const STATUS_TAB_ID = 'dsh-personal-agent-status'
     const STATUS_KIND = 'personal-agent-status'
@@ -532,6 +538,132 @@ window.__ModuleLoader__.load({
         h('section', { style: sec }, h('h3', { style: title }, '等你处理（' + (humans.length + approvals.length) + '）'), (humans.length + approvals.length) === 0 ? h('p', { style: empty }, '现在没有要你决定的事。') : null, humans.map(humanCard), approvals.map(approvalCard)),
         h('section', { style: sec }, h('h3', { style: title }, 'AI 正在做（' + aiRun.length + '）'), aiRun.length === 0 ? h('p', { style: empty }, '现在没有在跑的事。') : null, aiRun.map(runCard)),
         h('section', { style: sec }, h('h3', { style: title }, '等你验收（' + aiVer.length + '）'), aiVer.length === 0 ? h('p', { style: empty }, '没有等你验收的东西。') : null, aiVer.map(verifyCard)))
+    }
+    function FloatingStatusRail({ useSessions, usePanelInfo }) {
+      const conversationShown = usePanelInfo((info) => info.activePanelId === null)
+      const currentId = useSessions((state) => {
+        for (const id of Object.keys(state.byId)) if ((state.byId[id].retainedBy.mainView ?? 0) > 0) return id
+        return ''
+      })
+      const [st, setSt] = useState(null)
+      const [sid, setSid] = useState('')
+      const [err, setErr] = useState('')
+      const [busy, setBusy] = useState('')
+      const [railOpen, setRailOpen] = useState({})
+      const [drag, setDrag] = useState(false)
+      const [railW, setRailW] = useState(() => { try { const v = Number(localStorage.getItem('dspa-rail-w')); return v >= 300 && v <= 1200 ? v : 420 } catch (error) { return 420 } })
+      const railWRef = useRef(railW); railWRef.current = railW
+      const railRef = useRef(null)
+      const [rightbarW, setRightbarW] = useState(0)
+      const [narrow, setNarrow] = useState(typeof window !== 'undefined' && window.innerWidth <= 980)
+      const baseVisible = conversationShown && !!sid && currentId === sid && !!st
+      const visible = baseVisible && rightbarW <= 0 && !narrow
+      useEffect(() => {
+        const root = document.querySelector('[data-shell-overlay]')?.parentElement || document.body
+        let col = root.querySelector('[class*="rightbarCol"]')
+        const measure = () => {
+          if (!col) col = document.querySelector('[class*="rightbarCol"]')
+          const w = col ? Math.round(col.getBoundingClientRect().width) : 0
+          setRightbarW(w)
+          setNarrow(window.innerWidth <= 980)
+        }
+        measure()
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+        if (ro) { ro.observe(document.body); if (col) ro.observe(col) }
+        const timer = setInterval(measure, 500)
+        window.addEventListener('resize', measure)
+        return () => { if (ro) ro.disconnect(); clearInterval(timer); window.removeEventListener('resize', measure) }
+      }, [])
+      useEffect(() => {
+        const root = document.querySelector('[data-shell-overlay]')?.parentElement || document.body
+        const center = root.querySelector('[class*="centerCol"]')
+        if (!center) return
+        center.style.transition = 'margin-right .16s cubic-bezier(.4,0,.2,1)'
+        if (!visible) { center.style.marginRight = ''; return }
+        center.style.marginRight = (railW + 28) + 'px'
+        return () => { center.style.marginRight = '' }
+      }, [visible, railW, rightbarW])
+      const load = async () => {
+        try {
+          const res = await fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'state' }) })
+          const body = await res.json()
+          if (body && body.state) { setSt(body.state); setSid(body.secretarySessionId || body.state.secretarySessionId || ''); setErr('') }
+        } catch (error) { /* transient poll errors are ignored */ }
+      }
+      useEffect(() => { let alive = true; const tick = async () => { if (alive) await load() }; tick(); const timer = setInterval(tick, 4000); return () => { alive = false; clearInterval(timer) } }, [])
+      const act = async (action, payload) => {
+        setBusy((payload && payload.id) || 'x')
+        try {
+          const res = await fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...payload }) })
+          const body = await res.json()
+          if (body && body.state) setSt(body.state)
+          if (!body || body.ok === false) setErr((body && body.error) || '操作没成功')
+        } catch (error) { setErr((error && error.message) || String(error)) } finally { setBusy('') }
+      }
+      const goWorkbench = (tabName) => {
+        fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'tab', tab: tabName }) }).catch(() => {})
+        try { const layout = layoutRef.current; if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(WORKBENCH_ID) } catch (error) { /* layout optional */ }
+      }
+      if (!visible) return null
+      const startDrag = (e) => {
+        e.preventDefault()
+        const startX = e.clientX
+        const startW = railW
+        setDrag(true)
+        const move = (ev) => {
+          const max = Math.max(300, Math.min(760, window.innerWidth - 140))
+          const w = Math.max(300, Math.min(max, startW - (ev.clientX - startX)))
+          setRailW(w)
+        }
+        const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setDrag(false); try { localStorage.setItem('dspa-rail-w', String(Math.round(railWRef.current))) } catch (error) { /* storage optional */ } }
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+      }
+      const humans = humanOpenOf(st)
+      const approvals = pendingApprovalsOf(st)
+      const aiRun = aiRunningOf(st)
+      const aiVer = aiVerifyOf(st)
+      const stalledNow = stalledOf(st)
+      const humanAnswer = (t, value) => act('humanAnswer', { id: t.id, value })
+      const accept = (t) => act('acceptTask', { id: t.id })
+      const humanItems = humans.map((t) => h('div', { key: t.id, className: 'dspa-rail-card compact ask' },
+        h('div', { className: 'dspa-rail-row' }, h('h3', null, t.title), h('span', { className: 'dspa-badge wait' }, t.kind === 'suggestion' ? '建议' : '派给你的')),
+        t.detail ? h('p', { className: 'rec-line' }, t.detail) : null,
+        t.reason && t.reason !== t.detail ? h('p', { className: 'rec-line' }, '理由：' + t.reason) : null,
+        h('div', { className: 'dspa-actions' }, (t.options && t.options.length ? t.options : [{ value: 'ok', label: '知道了' }]).map((o) => h('button', { key: o.value, type: 'button', disabled: !!busy, className: 'dspa-btn small' + (o.value === t.recommend ? ' primary' : ''), onClick: () => humanAnswer(t, o.value) }, o.label)))))
+      const runningItems = aiRun.map((t) => h('button', { key: t.id, type: 'button', className: 'dspa-rail-rowitem', onClick: () => goWorkbench('tasks') },
+        h('i', { className: 'dspa-dot' }), h('span', { className: 'dspa-ri-text' }, h('strong', null, t.title), h('small', null, t.currentActivity || t.sub || (t.detail || '').split('。')[0]))))
+      const approvalItems = approvals.map((a) => h('div', { key: a.id, className: 'dspa-rail-card ask compact' },
+        h('div', { className: 'dspa-rail-row' }, h('h3', null, a.title), h('span', { className: 'dspa-badge wait' }, '待你审批')),
+        h('p', { className: 'rec-line' }, '会改变外部或他人可见状态，需要你点头 · ' + (a.expires || '') + '前有效'),
+        h('div', { className: 'dspa-actions' }, h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn primary small', onClick: () => goWorkbench('approvals') }, '看内容并批准'), h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn small', onClick: () => act('reject', { id: a.id }) }, '驳回'))))
+      const stalledItems = stalledNow.map((t) => h('div', { key: t.id, className: 'dspa-rail-card compact stalled' },
+        h('div', { className: 'dspa-rail-row' }, h('h3', null, t.title), h('span', { className: 'dspa-badge wait' }, t.flagText || '卡住了')),
+        h('p', { className: 'rec-line' }, t.error || t.sub || t.flagText || 'Worker 没能正常做完'),
+        h('div', { className: 'dspa-actions' },
+          h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn primary small', onClick: () => act('rerunTask', { id: t.id }) }, '重新执行'),
+          h('button', { type: 'button', className: 'dspa-btn small', onClick: () => goWorkbench('tasks') }, '看详情'),
+          h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn small', onClick: () => act('shelveTask', { id: t.id }) }, '先搁置'))))
+      const verifyItems = aiVer.map((t) => h('div', { key: t.id, className: 'dspa-rail-card compact verify' },
+        h('div', { className: 'dspa-rail-row' }, h('h3', null, t.title), h('span', { className: 'dspa-badge done' }, '待你验收')),
+        h('p', { className: 'rec-line' }, t.sub || '做完了，等你点头'),
+        h('div', { className: 'dspa-actions' },
+          h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn primary small', onClick: () => accept(t) }, '验收通过'),
+          h('button', { type: 'button', className: 'dspa-btn small', onClick: () => goWorkbench('tasks') }, '看详情'))))
+      return h(React.Fragment, null,
+        h('style', null, CSS),
+        h('div', { ref: railRef, className: 'dspa-float-rail', style: { width: (railW + 16) + 'px' } },
+          h('div', { className: 'dspa-resizer dspa-float-resizer' + (drag ? ' active' : ''), role: 'separator', 'aria-orientation': 'vertical', 'aria-label': '拖动调整状态屏宽度', 'aria-valuenow': railW, 'aria-valuemin': 300, 'aria-valuemax': 760, tabIndex: 0, onPointerDown: startDrag }),
+          h('aside', { className: 'dspa-panel dspa-rail dspa-float-panel', 'aria-label': '任务状态' },
+            h('div', { key: 'head', className: 'dspa-rail-head' }, h('h2', null, '任务状态'), h('p', null, '等你处理、AI 正在做、等你验收')),
+            err ? h('p', { key: 'err', className: 'dspa-rail-empty', style: { color: '#a83a21' } }, err) : null,
+            h('div', { key: 'sec-human', className: 'dspa-rail-sec' }, h('span', { className: 'dspa-rail-sec-title' }, '等你处理'), h('span', { className: 'dspa-rail-sec-count' }, (humans.length + approvalItems.length) + ' 项')),
+            humans.length === 0 && approvalItems.length === 0 ? h('p', { key: 'human-empty', className: 'dspa-rail-empty' }, '现在没有要你决定的事。') : h(React.Fragment, { key: 'human-list' }, humanItems, approvalItems),
+            h('div', { key: 'sec-run', className: 'dspa-rail-sec' }, h('span', { className: 'dspa-rail-sec-title' }, 'AI 正在做'), h('span', { className: 'dspa-rail-sec-count' }, aiRun.length + ' 项')),
+            aiRun.length === 0 ? h('p', { key: 'run-empty', className: 'dspa-rail-empty' }, '现在没有在跑的事。') : h(React.Fragment, { key: 'run-list' }, runningItems),
+            h('div', { key: 'sec-stalled', className: 'dspa-rail-sec' }, h('span', { className: 'dspa-rail-sec-title' }, '卡住了'), h('span', { className: 'dspa-rail-sec-count' }, stalledNow.length + ' 件')),
+            stalledNow.length === 0 ? h('p', { key: 'stalled-empty', className: 'dspa-rail-empty' }, '没有卡住的任务。') : h(React.Fragment, { key: 'stalled-list' }, stalledItems),
+            h('div', { key: 'sec-verify', className: 'dspa-rail-sec' }, h('span', { className: 'dspa-rail-sec-title' }, '等你验收'), h('span', { className: 'dspa-rail-sec-count' }, aiVer.length + ' 项')),
+            aiVer.length === 0 ? h('p', { key: 'verify-empty', className: 'dspa-rail-empty' }, '没有等你验收的东西。') : h(React.Fragment, { key: 'verify-list' }, verifyItems))))
     }
     function App({ panelMode }) {
       const [state, setState] = useState(null)
@@ -1284,10 +1416,12 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctxRef.current = ctx
         try { ctx.inject(['uiWorkspace'], (child) => { try { ctxRef.current = child } catch {} }) } catch {}
+        try { ctx.inject(['layout'], (child) => { try { layoutRef.current = child.get ? child.get('layout') : child.layout } catch (error) { /* layout optional */ } }) } catch (error) { /* layout optional */ }
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-personal-agent: dictionaries')
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS, inject: () => ({}) }, AutoOpenEntry))
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: WORKBENCH_ID, locale: NS, inject: () => ({}) }, WorkbenchEntry))
         try { ctx.inject(['sidebarRight', 'sidebarRightTabs'], (scope) => { try { const tabs = scope.get ? scope.get('sidebarRightTabs') : scope.sidebarRightTabs; if (tabs && typeof tabs.register === 'function') scope.effect(() => tabs.register({ id: STATUS_TAB_ID, kind: STATUS_KIND, title: () => '任务状态', keepMounted: true }), 'dsh-personal-agent: status tab') } catch (error) {} try { const slots = scope.get ? scope.get('slots') : scope.slots; if (slots && typeof slots.inject === 'function') slots.inject('sidebar.right.pane.tab', () => slots.register({ name: 'sidebar.right.pane.tab', key: STATUS_TAB_ID, locale: NS, inject: () => ({}) }, SecretaryStatusTab)) } catch (error) {} }) } catch (error) {}
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'dsh-personal-agent-status-rail', locale: NS, inject: () => ({}) }, FloatingStatusRail))
         ctx.slots.inject('sidebar.panellist', () => {
           const d1 = ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 27, label: () => '人生搭子', locale: NS }, PanelIcon)
           const d2 = ctx.slots.register({ name: 'sidebar.panellist', id: WORKBENCH_ID, order: 28, label: () => '搭子工作台', locale: NS }, WorkbenchIcon)
