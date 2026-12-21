@@ -17,4 +17,6 @@ it('previews the local role instructions actually used, including saved team sec
  expect(preview.orchestrator).toContain('execution_mode')
  expect(preview.worker).not.toContain('Never enable auto-merge')
  expect(prompts.skills(config)).toEqual([])
+ expect(preview.orchestrator).toContain('superagent_task_create')
+ expect(preview.orchestrator).toContain('Never expose internal ids')
 })

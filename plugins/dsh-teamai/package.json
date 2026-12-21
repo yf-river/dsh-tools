@@ -1,0 +1,47 @@
+{
+  "name": "@yf-river/dsh-teamai",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Installs/configures ClawPro TeamAI for DeepSeek Harness and auto-enrolls new DSH workspaces before TeamAI's session-start sync runs.",
+  "keywords": [
+    "dsh-plugin",
+    "teamai",
+    "clawpro",
+    "hooks",
+    "workspace"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "js-yaml": "^4.3.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yf-river/dsh-tools.git",
+    "directory": "plugins/dsh-teamai"
+  },
+  "bin": {
+    "dsh-teamai": "cli.js"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./installer": "./lib/installer.js",
+    "./workspace": "./lib/workspace.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cli.js",
+    "lib",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

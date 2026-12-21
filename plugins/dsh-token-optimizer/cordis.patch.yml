@@ -1,0 +1,20 @@
+# Cordis patch for @yf-river/dsh-token-optimizer.
+#
+# Insert the optimizer row with the recommended profile: the measured defaults
+# (strip historical reasoning, spill-backed tool-result limit 8000, PTC SDK doc
+# compression, budget rules, cache telemetry). Turn any module off per profile
+# or with a --patch overlay.
+- insert:
+    - id: token-optimizer
+      name: '@yf-river/dsh-token-optimizer'
+      config:
+        enabled: true
+        stripHistoricalReasoning: true
+        toolResultMaxChars: 8000
+        toolResultHeadChars: 4000
+        toolResultTailChars: 1200
+        compressPtcSdkDocs: true
+        ptcSdkDocMaxChars: 160
+        outputBudgetRules: true
+        cacheTelemetry: true
+        statsFile: ''

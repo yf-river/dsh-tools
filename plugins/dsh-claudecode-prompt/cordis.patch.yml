@@ -1,0 +1,12 @@
+# Cordis patch for @yf-river/dsh-claudecode-prompt.
+#
+# Default off so installing the bundle changes nothing until you opt in.
+# Set enabled: true (or pass a --patch overlay) to swap the prompt.
+- insert:
+    - id: claudecode-prompt
+      name: '@yf-river/dsh-claudecode-prompt'
+      config:
+        enabled: false
+        rewriteToolDescriptions: true
+        rewriteToolSections: true
+        appendToolDescriptions: true

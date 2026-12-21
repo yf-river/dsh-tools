@@ -41,6 +41,7 @@
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-client-connection"
       ]
     },
@@ -55,7 +56,7 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "^0.2.2-rc.1"
+    "dsh": "^0.2.2-rc.1 || ^0.3.0-rc.1"
   },
   "packageManager": "pnpm@11.7.0",
   "dependencies": {

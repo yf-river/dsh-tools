@@ -1,0 +1,37 @@
+{
+  "name": "@yf-river/dsh-claudecode-prompt",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Prompt overlay that swaps DSH system prompt and tool descriptions for the Claude Code prompt (ported from killher1/dsh-claude-preset), without changing mounted tools.",
+  "keywords": [
+    "dsh-plugin",
+    "prompt",
+    "overlay",
+    "claude-code"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yf-river/dsh-tools.git",
+    "directory": "plugins/dsh-claudecode-prompt"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "prompts",
+    "test",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/dsh-system-prompt": "*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

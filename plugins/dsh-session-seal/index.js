@@ -19,12 +19,13 @@
  * @module @yf-river/dsh-session-seal
  */
 
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createAutoSealer, resolveAutoConfig } from './auto-seal.js'
-import { buildSealSeed, currentModelRoute, SealCoreError } from './seal-core.js'
+import { buildSealSeed, currentAgentPreset, currentModelRoute, SealCoreError } from './seal-core.js'
 
 /** Route the Client posts a seal request to. */
 const ROUTE_PATH = '/plugin/session-seal'
@@ -35,8 +36,8 @@ const MAX_BODY_BYTES = 8 * 1024
 /** Longest title suffix accepted from the Client. */
 const MAX_TITLE = 200
 
-/** The stamp shape a retired volume carries: the day, optionally the minute. */
-const STAMP_TAIL = /\s\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$/
+/** The stamp shapes a retired volume can carry: the current date-and-time stamp and the older date-only forms. */
+const STAMP_TAIL = /\s\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?::\d{2})?)?$/
 
 /**
  * The conversation's own name, without the stamp an earlier seal added.
@@ -48,34 +49,29 @@ const STAMP_TAIL = /\s\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$/
  * @param {string} title - the volume's current title.
  * @returns {string} the bare conversation name, or an empty string.
  */
-function bareTitle(title) {
+export function bareTitle(title) {
   const trimmed = typeof title === 'string' ? title.trim() : ''
   return trimmed.replace(STAMP_TAIL, '').trim()
 }
 
-/** The `yyyy-mm-dd` stamp a retired volume is filed under. */
+/** The `yyyy-mm-dd HH:mm:ss` stamp a retired volume is filed under. */
 function dateStamp(now) {
   const date = new Date(now)
   const pad = value => String(value).padStart(2, '0')
-  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
 /**
- * Title for a retired volume: the conversation's own name plus the day it was
- * sealed, so the chain reads as `<name>` followed by dated previous volumes.
- * A conversation sealed twice in one day falls back to the minute, because two
- * identically titled volumes in one list cannot be told apart.
+ * Title for a retired volume: the conversation's own name plus the day and
+ * time it was sealed, so the chain reads as `<name>` followed by dated previous
+ * volumes and two seals are told apart even within the same minute.
  * @param {string} base - the conversation title.
- * @param {string} current - the volume's title before it is retired.
  * @param {number} now - seal timestamp.
  * @returns {string} a bounded title.
  */
-function retiredTitle(base, current, now) {
+export function retiredTitle(base, now) {
   const head = typeof base === 'string' && base.trim() !== '' ? base.trim() : '对话'
-  const stamp = dateStamp(now)
-  const clock = new Date(now).toTimeString().slice(0, 5)
-  const suffix = typeof current === 'string' && current.includes(stamp) ? `${stamp} ${clock}` : stamp
-  return [...`${head} ${suffix}`].slice(0, MAX_TITLE).join('')
+  return [...`${head} ${dateStamp(now)}`].slice(0, MAX_TITLE).join('')
 }
 
 /**
@@ -281,7 +277,8 @@ export function apply(ctx, config) {
     /* Publish the new volume through the same composition the source ran, so
        its tools, prompt, and model route match what the user was just using. */
     const workspace = workspaceOf(ctx, sessionId)
-    const composition = await composeFor(ctx, header)
+    const effectivePreset = currentAgentPreset(events) ?? header.agentPreset
+    const composition = await composeFor(ctx, effectivePreset)
     const childId = `session-${randomUUID()}`
     const created = await agents.create({
       sessionId: childId,
@@ -289,7 +286,7 @@ export function apply(ctx, config) {
       inheritedEventCount: 0,
       meta: {
         ...(header.cwd === undefined ? {} : { cwd: header.cwd }),
-        ...(header.agentPreset === undefined ? {} : { agentPreset: header.agentPreset }),
+        ...(effectivePreset === undefined ? {} : { agentPreset: effectivePreset }),
         /* The volume chain lives in the header. `origin` stays unset: an
            ordinary Session that remembers which volume preceded it, never a
            subagent the lists would hide. */
@@ -321,13 +318,13 @@ export function apply(ctx, config) {
   /**
    * Resolve the composition (tools and prompt) the sealed volume must run.
    * @param {import('@deepseek-ai/cordis').Context} ctx - Host context.
-   * @param {{ agentPreset?: string }} header - the source header.
+   * @param {string | undefined} agentPreset - effective preset identity, or undefined for the default.
    * @returns {Promise<{ setup?: Function }>} the setup callback, when presets are configured.
    */
-  async function composeFor(ctx, header) {
+  async function composeFor(ctx, agentPreset) {
     const presets = ctx.get('agentPresets')
     if (presets === undefined) return {}
-    const resolved = await presets.resolve(header.agentPreset)
+    const resolved = await presets.resolve(agentPreset)
     return {
       setup: async (agentCtx) => {
         await presets.mount(agentCtx, resolved.id)
@@ -435,7 +432,7 @@ export function apply(ctx, config) {
   }
 
   /**
-   * Title the retired volume `<name> <yyyy-mm-dd>`, so the chain shows when each
+   * Title the retired volume `<name> <yyyy-mm-dd HH:mm:ss>`, so the chain shows when each
    * previous volume was sealed while the live one keeps the bare name.
    *
    * The retired volume is usually not live — sealing reads it from storage — so
@@ -448,7 +445,7 @@ export function apply(ctx, config) {
    * @returns {Promise<string>} the title applied, or the base when it could not be written.
    */
   async function renameRetiredVolume(ctx, sessionId, base, now) {
-    const title = retiredTitle(base, base, now)
+    const title = retiredTitle(base, now)
     const live = ctx.get('sessions')?.get(sessionId)
     const titles = ctx.get('sessionTitle')
     try {
@@ -506,7 +503,31 @@ export function apply(ctx, config) {
   }
 
   const autoLogger = createAutoLogger(ctx)
-  const autoSealer = createAutoSealer({ ctx, seal, config: autoConfig, logger: autoLogger })
+  /**
+   * Fallback for hosts without restartControl/appExit (restart-button disabled):
+   * schedule `systemctl restart dsh-web` on a transient systemd timer outside
+   * this Host's cgroup, so the restart is not killed with the caller.
+   * @returns {Promise<{ ok: boolean, unit?: string, error?: string }>} scheduling outcome.
+   */
+  function restartThroughSystemd() {
+    return new Promise((resolve) => {
+      const unit = `dsh-session-seal-restart-${String(process.pid)}-${String(Date.now())}`
+      const service = process.env.DSH_WEB_UNIT || 'dsh-web'
+      execFile('systemd-run', [
+        '--quiet', '--collect', `--unit=${unit}`, '--timer-property=AccuracySec=10ms',
+        '--on-active=500ms', '--description=session-seal restart',
+        '/bin/systemctl', 'restart', service,
+      ], (error) => {
+        if (error) {
+          autoLogger.warn(`session-seal: systemd restart fallback failed: ${String(error)}`)
+          resolve({ ok: false, error: String(error) })
+          return
+        }
+        resolve({ ok: true, unit })
+      })
+    })
+  }
+  const autoSealer = createAutoSealer({ ctx, seal, config: autoConfig, logger: autoLogger, requestRestart: restartThroughSystemd })
   ctx.effect(() => {
     const disposeStatus = ctx.on('agent/status', ({ agent, status }) => {
       if (status !== 'idle') return
@@ -535,7 +556,8 @@ export function apply(ctx, config) {
     const unregister = webServer.register({
       kind: 'prefix',
       path: ROUTE_PATH,
-      handler: async (request, response) => {
+      auth: 'required',
+      handler: async (request, response, peer) => {
         const send = (status, body) => {
           const payload = `${JSON.stringify(body)}\n`
           response.writeHead(status, {
@@ -551,12 +573,22 @@ export function apply(ctx, config) {
           return
         }
         /* Sealing writes durable state for the whole Session, so it needs the
-           same credential as any other browser call: without this check anything
-           that reaches the port could rewrite a conversation's log. */
-        const admission = connection?.admit?.({ headers: request.headers })
-        if (admission === undefined || 'rejection' in admission) {
-          send(admission !== undefined && 'rejection' in admission ? admission.rejection : 401, { error: 'UNAUTHORIZED' })
+           same credential as any other browser call. DSH WebServer authenticates
+           this route before invoking the handler and passes the admitted Peer;
+           older hosts have no route auth and pass no Peer, so they keep the
+           direct admission check. Calling connection.admit() on a host whose
+           route already authenticated us fails in current Cordis because the
+           connection service exposes authentication only to its injected owner. */
+        if (peer !== undefined && peer.principal?.kind !== 'owner') {
+          send(403, { error: 'FORBIDDEN' })
           return
+        }
+        if (peer === undefined) {
+          const admission = connection?.admit?.({ headers: request.headers })
+          if (admission === undefined || 'rejection' in admission) {
+            send(admission !== undefined && 'rejection' in admission ? admission.rejection : 401, { error: 'UNAUTHORIZED' })
+            return
+          }
         }
         const body = await readJsonBody(request)
         const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : undefined

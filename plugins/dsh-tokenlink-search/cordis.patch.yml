@@ -1,0 +1,4 @@
+# Registers the TokenLink web search provider.
+- insert:
+    - id: tokenlink-search
+      name: '@yf-river/dsh-tokenlink-search'

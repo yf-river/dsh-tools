@@ -107,9 +107,25 @@ ChainWeaver 的完整产品 bundle：独立发展的 Superagent（任务、来�
 
 **什么时候真的需要它**：多数插件变更不用重启（HMR 会增量重载）。只有 `plugin_manager` 报告 `restart-required`，或改动涉及进程本身（端口、绑定地址）时才用得上。
 
+### [dsh-teamai](./plugins/dsh-teamai/README.md)
+
+把 TeamAI 装到 DSH 并自动纳管工作区：`dsh-teamai setup` 用 curl 下载官方 ClawPro 安装流程，替换 token/endpoint 后按 `dsh` 执行；同时补齐 DSH hook bridge、写入 hook 配置，并在新工作区创建会话时用 `bind-project --skip` 自动登记，不猜测 ClawPro 项目。
+
+### [dsh-token-optimizer](./plugins/dsh-token-optimizer/README.md)
+
+DSH token 优化插件（v0.2）：五个可独立开关的模块——请求边界剥离历史 assistant 推理块（带签名 thinking 保留，会话日志不动）、旧工具结果成块遮蔽、超长工具结果头尾裁剪（默认排除 read/edit/apply_patch/todo_write）、按 agent 裁剪低频工具面（工具到提示段映射）、压缩 PTC 系统提示里的 JSDoc 文案；并写请求级账本（configName、剥离/遮蔽/截断计数、真实 usage）。默认只开历史推理剥离与工具结果上限 8000，其余按档位开启。
+
+### [dsh-claudecode-prompt](./plugins/dsh-claudecode-prompt/README.md)
+
+Claude Code 提示词覆盖层插件：在 `system-prompt/assemble` 把 `deployment:persona-prefix` 换成 Claude Code 行为提示词，按 agent scope 覆盖常用工具 description，并把与工具说明重复的 `tool:*` 提示词段置空。不改挂载的工具，默认关闭，`enabled: true` 即生效。
+
 ### [dsh-mac-remote](./plugins/dsh-mac-remote/README.md)
 
 用原生 DSH Desktop 做界面，让会话、侧边栏、工作区和 PTC 落在服务器 Host，并由服务器会话调用 Mac 的 Computer Use。服务器（role: host）只开 LAN 监听并注册 `mac_cua` MCP 客户端，Mac（role: client）把本地 Host 的 RPC 网关切到服务器，同时托管内置 stdio→HTTP 网关和一条同时带 `-L`（LAN）与 `-R`（CUA）的 SSH 隧道。支持一步配对与自动重连，不改 DSH 源码。
+
+### [dsh-openviking-memory](./plugins/dsh-openviking-memory/README.md)
+
+OpenViking 的 DSH 记忆插件：自动召回、会话采集、`viking://` URI 保护和 OpenViking MCP 工具面。fork 自 [`volcengine/OpenViking`](https://github.com/volcengine/OpenViking) 的 `examples/dsh-memory-plugin`，包名改为 `@yf-river/dsh-openviking-memory`，作为本仓库二次开发的起点。
 
 ---
 

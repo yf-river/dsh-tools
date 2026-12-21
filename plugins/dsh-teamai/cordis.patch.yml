@@ -1,0 +1,8 @@
+# Adds automatic TeamAI workspace enrollment. Installation/configuration runs
+# from the `dsh-teamai setup` CLI, not during plugin load.
+- insert:
+    - id: dsh-teamai
+      name: '@yf-river/dsh-teamai'
+      config:
+        enabled: true
+        autoEnroll: true

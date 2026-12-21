@@ -60,5 +60,12 @@ test('搜索跟随主对话模型，无会话时回退 searchModel',async()=>{
   await blank.search({query:'q'})
   assert.equal(sent.model,'deepseek-v4.1-flash','空 model 回退配置')
   await blank.dispose()
+  // 主对话在其他 provider（如 hai/deepseek-flash）时不把其模型交给 CodeBuddy worker
+  const foreign=new CodeBuddySearchProvider({searchModel:'deepseek-v4.1-flash'},()=>{},
+    ()=>({provider:'hai',model:'deepseek-flash'}))
+  await foreign.search({query:'q'})
+  assert.equal(sent.model,'deepseek-v4.1-flash','非 CodeBuddy 会话回退 searchModel')
+  assert.equal(sent.effort,'high','回退到 Flash 搜索仍显式使用 high')
+  await foreign.dispose()
  }finally{childProcess.default.fork=original;syncBuiltinESMExports()}
 })

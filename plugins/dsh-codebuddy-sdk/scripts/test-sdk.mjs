@@ -305,7 +305,7 @@ try {
     writeFileSync(resolve(profile, 'cordis.patch.yml'), `- id: session-title-llm\n  disabled: true\n- id: agent-default-model\n  config:\n    provider: codebuddy\n    model: deepseek-v4.1-flash\n    reasoningEffort: high\n- id: codebuddy\n  config:\n    maxTokens: 256\n`)
     writeFileSync(resolve(output, 'model.json'), JSON.stringify(await adapter.resolveModel('codebuddy', options.model), null, 2))
     const result = await new Promise(resolveRun => {
-      const child = spawn(process.execPath, ['/data/ida/tools/dsh/lib/node_modules/@deepseek-ai/dsh/lib/bin.js',
+      const child = spawn(process.execPath, ['/data/ida/tools/dsh-alpha/lib/node_modules/@deepseek-ai/dsh/lib/bin.js',
         '--profile', 'bridge-test', '--json', 'DSH_ENTRY_SENTINEL: return answer-ok'], {
         cwd, env: { ...process.env, DSH_HOME: home, DSH_AGENTS_HOME: resolve(home, 'agents'), DSH_TELEMETRY_DISABLED: '1' },
       })

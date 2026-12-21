@@ -71,9 +71,13 @@ Hy4 使用账号目录中的 `codebuddy/hy4std`，推理档位为 `high`。插�
     fetchProvider: http
 ```
 
-`http` 抓取使用 DSH 内置的匿名公共网页后端。CodeBuddy 搜索默认使用 `hy4-preview-ioa`，可通过插件的 `searchModel` 指定精确模型。每次搜索包含一次独立模型调用和一次原生搜索，受所选模型的额度、可用性与搜索服务约束；不会切换当前聊天模型。显式选择 `deepseek-v4.1-flash` 搜索时使用 high。辅助用量写入 `codebuddy/search-usage` 结构化运行日志，包含发起会话 ID（若有），不混入聊天模型单步用量。搜索支持取消，90 秒超时；未得到工具结果时明确失败。
+`http` 抓取使用 DSH 内置的匿名公共网页后端。CodeBuddy 搜索默认使用 `hy4-preview-ioa`，可通过插件的 `searchModel` 指定精确模型。每次搜索包含一次独立模型调用和一次原生搜索，受所选模型的额度、可用性与搜索服务约束；不会切换当前聊天模型。会话主模型为 `codebuddy` 路由时搜索跟随该模型；主模型来自其他路由（如 `hai`）时不会把外部模型名交给 CodeBuddy worker，而是回退到 `searchModel`（未配置时为 `hy4-preview-ioa`）。显式选择 `deepseek-v4.1-flash` 搜索时使用 high。辅助用量写入 `codebuddy/search-usage` 结构化运行日志，包含发起会话 ID（若有），不混入聊天模型单步用量。搜索支持取消，90 秒超时；未得到工具结果时明确失败。
 
 DeepSeek 的 `deepseek-search-api`、`deepseek-fetch-api` 和 `deepseek-official` 是独立后端，不会自动使用 CodeBuddy 登录态。
+
+## plan-first 技能
+
+本路由切换 DSH plan 模式时会改写系统提示词开头，因此插件自带 `plan-first` 技能作为无缓存代价的替代：先只读调研，把完整方案作为普通回复交出来，用户在回复里确认后才动手。技能禁止用 `ask_user_question` 请求批准方案，因为和工具调用同一条消息里的文字只显示为过程，不会被当答复。DSH 装载技能服务时由插件注册该技能，插件停用或卸载时技能随之消失；没有技能服务的组合只是不注册技能，插件照常加载。
 
 ## 错误处理
 

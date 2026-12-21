@@ -1,0 +1,3 @@
+- For image files (PNG, JPEG, WebP, GIF), use `read_image` instead of this tool.
+- This tool can only read files, not directories. To list files in a directory, use `glob`.
+- If you read a file that exists but has empty contents, check the reported line count before assuming its structure.

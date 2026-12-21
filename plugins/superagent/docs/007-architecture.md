@@ -24,6 +24,7 @@ Runtime 装配 Store、Tasks、Sessions、调度与效果队列。Store 在 SQLi
 | `src/app/notices.ts` | The main Session's notices and relays: `eventNotice`, `reportRelay`, `resultRelay` and `followupRelay` |
 | `src/app/passes.ts` | Passes, the pass scheduler |
 | `src/app/prompts.ts` | Prompts, `builtInParts`, the built-in parts a team may override, and `promptParts`, the order of a role's prompt sections |
+| `src/app/recall.ts` | `assistant_recall`: the assistant's cross-directory read of session history through the host's `sessionQuery` service |
 | `src/app/resources.ts` | `RESOURCES` and `readResource`: what `orchestrator_read` reads, for each role |
 | `src/app/retry-health.ts` | `RetryHealth`: which Sessions wait on a model budget retry, for the `models` health entry |
 | `src/app/role-models.ts` | Resolves the Eval and Executor models, and seeds a new Session with its role's model |
@@ -64,6 +65,7 @@ Runtime 装配 Store、Tasks、Sessions、调度与效果队列。Store 在 SQLi
 | `src/app/views/tickets.ts` | The Ticket lists by stage, a Ticket's page, the Mandate basis facts and the Executor's load |
 | `src/client/api.ts` | Calls and polls of the management API, typed by `src/app/api.ts`, and the Decision filters of the Eval status |
 | `src/client/app.tsx` | The panel: header, search, glossary, tabs and the page of the current route |
+| `src/client/assistant.tsx` | Sidebar assistant-chat entry and the conversation-side task status panel |
 | `src/client/chrome.tsx` | Bundle-owned sidebar and welcome decoration visibility, with the original More menu navigation retained |
 | `src/client/client.css` | The panel's stylesheet, loaded as text |
 | `src/client/controls.tsx` | Local copies of DeepSeek Harness's controls, which follow its markup, keyboard behaviour and design tokens, since the bundle does not import `@deepseek-ai/dsh-client-ui-primitives`; they read no context |
@@ -167,6 +169,7 @@ Runtime 装配 Store、Tasks、Sessions、调度与效果队列。Store 在 SQLi
 | `tests/http.spec.ts` | The same-origin and loopback checks, the status of each kind of failure, the body limit, path parameters and queries |
 | `tests/index.spec.ts` | The plugin configuration and setup, the agent's process environment, the plugin entry |
 | `tests/local-prompts.spec.ts` | Local prompt preview, team edits and source skill isolation |
+| `tests/assistant.spec.tsx` | Assistant conversation sidebar entry and the conversation-side task status panel |
 | `tests/locales.spec.ts` | The copy in both languages, the stylesheet |
 | `tests/markdown.spec.ts` | Draft states, merges and the save bar's line; the prompt configuration by section and the line diff; the Markdown subset and its links; the mark of every state the views classify |
 | `tests/marks.spec.ts` | Draft states, merges and the save bar's line; the prompt configuration by section and the line diff; the Markdown subset and its links; the mark of every state the views classify |
@@ -187,6 +190,7 @@ Runtime 装配 Store、Tasks、Sessions、调度与效果队列。Store 在 SQLi
 | `tests/prompt-config.spec.ts` | Draft states, merges and the save bar's line; the prompt configuration by section and the line diff; the Markdown subset and its links; the mark of every state the views classify |
 | `tests/prompts.spec.ts` | Prompt validation, assembly and versions |
 | `tests/queue.spec.ts` | The Runtime's work through the effect queue, and what earlier versions stored |
+| `tests/recall.spec.ts` | `assistant_recall`: listing, searching and reading sessions across working directories through `sessionQuery` |
 | `tests/registry.spec.ts` | 本地来源注册、注销与缺失外部插件的行为。 |
 | `tests/retry-health.spec.ts` | Model budget retries, and the models of the two roles |
 | `tests/role-models.spec.ts` | Model budget retries, and the models of the two roles |

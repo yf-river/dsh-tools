@@ -588,6 +588,7 @@ export function apply(ctx, config) {
     host.effect(() => web.register({
       kind: 'exact',
       path: `${PATH}/ping`,
+      auth: 'anonymous',
       handler: (req, res) => {
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
         res.end(JSON.stringify({ ok: true }))
@@ -618,20 +619,32 @@ export function apply(ctx, config) {
     host.effect(() => web.register({
       kind: 'exact',
       path: PATH,
-      handler: async (req, res) => {
+      auth: 'required',
+      handler: async (req, res, peer) => {
         if (req.method !== 'POST') {
           res.writeHead(405, { 'content-type': 'application/json', allow: 'POST' })
           res.end(JSON.stringify({ ok: false, error: 'method-not-allowed' }))
           return
         }
         /* A restart is a process-wide action, so it needs the same credential as
-           any other browser call. Without this check any page on the machine (or
-           anything that can reach the port) could stop the harness. */
-        const admission = connection?.admit?.({ headers: req.headers })
-        if (admission === undefined || 'rejection' in admission) {
-          res.writeHead(admission !== undefined && 'rejection' in admission ? admission.rejection : 401, { 'content-type': 'application/json' })
-          res.end(JSON.stringify({ ok: false, error: 'unauthorized' }))
+           any other browser call. DSH WebServer authenticates this route before
+           invoking the handler and passes the admitted Peer; older hosts have
+           no route auth and pass no Peer, so they keep the direct admission
+           check. Calling connection.admit() on a host whose route already
+           authenticated us fails in current Cordis because the connection
+           service exposes authentication only to its injected owner. */
+        if (peer !== undefined && peer.principal?.kind !== 'owner') {
+          res.writeHead(403, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ ok: false, error: 'forbidden' }))
           return
+        }
+        if (peer === undefined) {
+          const admission = connection?.admit?.({ headers: req.headers })
+          if (admission === undefined || 'rejection' in admission) {
+            res.writeHead(admission !== undefined && 'rejection' in admission ? admission.rejection : 401, { 'content-type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: 'unauthorized' }))
+            return
+          }
         }
         const body = await readJsonBody(req)
         const queryDelay = new URL(req.url ?? '/', 'http://localhost').searchParams.get('delayMs')

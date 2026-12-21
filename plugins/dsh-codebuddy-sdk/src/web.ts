@@ -61,7 +61,11 @@ export class CodeBuddySearchProvider implements WebSearchProvider {
    */
   private resolveModel(): string {
     const active = this.activeModel?.()
-    if (active !== undefined && active.model.length > 0) return active.model
+    // The CodeBuddy worker can only drive a model from the CodeBuddy catalog.
+    // A conversation on another route (for example `hai/deepseek-flash`) names
+    // a model this worker cannot serve, so only a CodeBuddy conversation
+    // supplies the model and every other route uses the configured fallback.
+    if (active !== undefined && active.provider === 'codebuddy' && active.model.length > 0) return active.model
     return this.config.searchModel ?? 'hy4-preview-ioa'
   }
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {

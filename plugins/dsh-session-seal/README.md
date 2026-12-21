@@ -45,7 +45,11 @@ logged.
 The restart waits while any live Agent is running, has queued input, or holds an
 active goal, and re-checks every `restartRetryMs`. It exits through the launcher's
 `appExit`, so shutdown drains normally and the service's own `Restart=always`
-policy brings the process back.
+policy brings the process back. When neither the restart-button plugin
+(`restartControl`) nor a launcher `appExit` is available — for example the web
+profile with restart-button disabled and official session-auto-resume enabled —
+a systemd fallback schedules `systemctl restart dsh-web` on a transient timer
+outside the Host cgroup (`DEFAULT: 500ms`).
 
 A restart ends any running turn if one starts while the exit is pending, so the
 wait is deliberately conservative. If the `restart-button` plugin is also

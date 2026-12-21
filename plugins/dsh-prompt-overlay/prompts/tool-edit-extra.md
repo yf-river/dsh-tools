@@ -1,0 +1,2 @@
+- `old_string` must match the file literally, including exact indentation (tabs/spaces), and be unique when `replace_all` is false — the edit fails otherwise. Strip any line-number prefix from `read` output before matching.
+- Use `replace_all: true` for replacing and renaming strings across the entire file (e.g., renaming a variable). Use an empty `new_string` to delete the matched text.

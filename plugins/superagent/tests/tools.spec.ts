@@ -337,8 +337,11 @@ it('reads a ticket with the ids it is tied to, its reports by assignment, and it
 
 
 const relaysOf = (kind: string) => h.relays(h.runtime.masterId).filter(item => item.kind === kind)
-const notices = () => h.agents.get(h.runtime.masterId)!.inject.mock.calls
-  .map(([message]) => JSON.parse(message.content.map(block => block.type === 'text' ? block.text : '').join('')) as Record<string, unknown>)
+const notices = () => {
+  const master = h.agents.get(h.runtime.masterId)!
+  return [...master.inject.mock.calls, ...master.followup.mock.calls]
+    .map(([message]) => JSON.parse(message.content.map(block => block.type === 'text' ? block.text : '').join('')) as Record<string, unknown>)
+}
 
 
 
@@ -403,4 +406,23 @@ it('gives a worker the other messages of the request its ticket was accepted fro
   const page = await h.runTool(`worker-${ticket.id}`, 'orchestrator_read', { resource: `ticket/${ticket.id}` })
   expect(page).toMatchObject({ batch: [{ trigger_id: other, read: `trigger/${other}` }] })
   expect(await h.runTool(`worker-${ticket.id}`, 'orchestrator_read', { resource: `trigger/${other}` })).toMatchObject({ trigger_id: other })
+})
+
+it('lets the assistant session create and start a task directly', async () => {
+  const started = await h.runTool(h.runtime.masterId, 'superagent_task_create', { title: '直接做', description: '读取本地文件', directory: h.directory, strategy: 'shared', start: true })
+  expect(started).toMatchObject({ title: '直接做' })
+  await vi.waitFor(async () => {
+    const task = await h.runTool(h.runtime.masterId, 'superagent_task_get', { id: started.task_id as string }) as { bucket: string; run: number }
+    expect(task).toMatchObject({ bucket: 'active', run: 1 })
+  })
+  await h.runtime.idle()
+})
+
+it('lets the assistant session save a task draft without starting it, and refuses start from other sessions', async () => {
+  const saved = await h.runTool(h.runtime.masterId, 'superagent_task_create', { title: '先记着', description: '周四再处理', directory: h.directory, strategy: 'shared' })
+  expect(saved).toMatchObject({ title: '先记着', label: 'idle' })
+  const list = await h.runTool(h.runtime.masterId, 'superagent_task_list', {}) as { items: unknown[] }
+  expect(list.items).toHaveLength(1)
+  const other = await h.startOrdinarySession('ordinary-1')
+  await expect(h.runTool(other, 'superagent_task_create', { title: '别的会话', description: '不许启动', directory: h.directory, start: true })).rejects.toThrow('Only the assistant Session')
 })

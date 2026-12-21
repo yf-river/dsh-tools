@@ -1,0 +1,3 @@
+- Prefer the `edit` tool for modifying existing files — it only sends the diff. Only use this tool to create new files or for complete rewrites.
+- Do not create new documentation files (*.md) or README files unless the user asks for them; updating existing documentation as part of the task is fine.
+- Only use emojis if the user explicitly requests it. Avoid writing emojis to files unless asked.

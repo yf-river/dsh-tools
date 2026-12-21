@@ -11,7 +11,7 @@ import { ticketCard } from './cards.ts'
  * A background notice tuple for the main Session: `[name, value, summary]`, where `name` is the coalescing key in
  * `Effects` (a newer notice with the same `name` overwrites an unsent waiting one, rather than permanently deduplicating future notices).
  */
-export type Notice = readonly [name: string, value: Record<string, unknown>, summary: string]
+export type Notice = readonly [name: string, value: Record<string, unknown>, summary: string, wake?: true]
 /** Builds a notice for a saved prompt configuration revision, coalescing under `'prompts'`. */
 export const promptsNotice = (revision: number): Notice =>
   ['prompts', { prompt_config_saved: revision, effect: 'next-request', read: `prompts/${revision}` }, `Prompt configuration saved (revision ${revision})`]
@@ -36,10 +36,11 @@ function brief(ticket: Ticket) {
   return card
 }
 /** Creates a one-off receipt notice with a unique `name` key so repeated occurrences of the same event are each delivered instead of coalescing. */
-export const receiptNotice = (value: Record<string, unknown>, summary: string): Notice => [key('receipt', randomUUID()), value, summary]
+export const receiptNotice = (value: Record<string, unknown>, summary: string, wake = false): Notice =>
+  wake ? [key('receipt', randomUUID()), value, summary, true] : [key('receipt', randomUUID()), value, summary]
 /** Builds a notice that a person removed a thread's subscriptions at `at`; a later removal of the same thread replaces an unsent waiting notice. */
 export const subscriptionNotice = (thread: string, at?: string): Notice => [`subscription:${thread}`,
-  { subscription_changes: [{ thread, removed: true }], ...at ? { at } : {} }, `Removed the subscriptions on thread ${thread}`]
+  { subscription_changes: [{ thread, removed: true }], ...at ? { at } : {} }, `Removed the subscriptions on thread ${thread}`, true]
 
 /**
  * Converts an unsolicited domain event into a main-Session notice (`ticket.ended`, `trigger.requeued`, or
@@ -50,11 +51,11 @@ export function eventNotice(event: DomainEvent, ticket: (id: string) => Ticket |
   if (event.type === 'ticket.ended') {
     const { ticketId, by, outcome, reason = outcome } = event.data
     const ended = ticket(ticketId)
-    return receiptNotice(ended ? { ticket_ended: brief(ended) } : { ticket_ended: ticketId, by, outcome, reason, at }, `Ticket ${ticketId} ended (${reason})`)
+    return receiptNotice(ended ? { ticket_ended: brief(ended) } : { ticket_ended: ticketId, by, outcome, reason, at }, `Ticket ${ticketId} ended (${reason})`, true)
   }
   if (event.type === 'trigger.requeued') {
     const id = event.data.triggerId
-    return receiptNotice({ trigger_requeued: id, read: `trigger/${id}`, at }, `Trigger ${id} queued for a fresh assessment`)
+    return receiptNotice({ trigger_requeued: id, read: `trigger/${id}`, at }, `Trigger ${id} queued for a fresh assessment`, true)
   }
   if (event.type === 'thread.unsubscribed' && event.data.by === 'person') return subscriptionNotice(event.data.threadKey, at)
   if (event.type === 'thread.unsubscribed') {
@@ -62,7 +63,7 @@ export function eventNotice(event: DomainEvent, ticket: (id: string) => Ticket |
     const note = 'Its Executor found this thread unrelated after reading it; attach later triggers there to this ticket only when they '
       + 'point at it explicitly.'
     return receiptNotice({ thread_unrelated: { ticket_id: ticketId, thread, reason }, at, note },
-      `Ticket ${ticketId} no longer follows thread ${thread}: ${reason}`)
+      `Ticket ${ticketId} no longer follows thread ${thread}: ${reason}`, true)
   }
   return undefined
 }

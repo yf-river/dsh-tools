@@ -34,7 +34,7 @@ const server=createServer(async(req,res)=>{
 })
 await new Promise(r=>server.listen(0,'127.0.0.1',r))
 const endpoint=`http://127.0.0.1:${server.address().port}`
-const child=spawn(process.execPath,['/data/ida/tools/dsh/lib/node_modules/@deepseek-ai/dsh/lib/bin.js','--profile','web-test','--no-open','--host','127.0.0.1','--port','0'],{cwd,env:{...process.env,HOME:home,XDG_CONFIG_HOME:resolve(home,'config'),CODEBUDDY_CONFIG_DIR:resolve(home,'codebuddy'),CODEBUDDY_API_KEY:'browser-fixture-only',CODEBUDDY_AUTH_TOKEN:'',DSH_HOME:home,DSH_AGENTS_HOME:resolve(home,'agents'),DSH_TELEMETRY_DISABLED:'1',CODEBUDDY_BASE_URL:endpoint,DISABLE_AUTOUPDATER:'1',NO_PROXY:'127.0.0.1,localhost'}})
+const child=spawn(process.execPath,['/data/ida/tools/dsh-alpha/lib/node_modules/@deepseek-ai/dsh/lib/bin.js','--profile','web-test','--no-open','--host','127.0.0.1','--port','0'],{cwd,env:{...process.env,HOME:home,XDG_CONFIG_HOME:resolve(home,'config'),CODEBUDDY_CONFIG_DIR:resolve(home,'codebuddy'),CODEBUDDY_API_KEY:'browser-fixture-only',CODEBUDDY_AUTH_TOKEN:'',DSH_HOME:home,DSH_AGENTS_HOME:resolve(home,'agents'),DSH_TELEMETRY_DISABLED:'1',CODEBUDDY_BASE_URL:endpoint,DISABLE_AUTOUPDATER:'1',NO_PROXY:'127.0.0.1,localhost'}})
 let log='',announced=false
 for(const stream of[child.stdout,child.stderr])stream.on('data',data=>{log+=data;writeFileSync(resolve(out,'process.log'),log);const match=log.match(/http:\/\/127\.0\.0\.1:\d+\/?/);if(match&&!announced){announced=true;const state={home,cwd,endpoint,url:match[0],pid:child.pid};writeFileSync(resolve(out,'state.json'),JSON.stringify(state,null,2));console.log(JSON.stringify(state))}})
 const stop=()=>{child.kill('SIGTERM');server.closeAllConnections();server.close();setTimeout(()=>process.exit(),1000).unref()}

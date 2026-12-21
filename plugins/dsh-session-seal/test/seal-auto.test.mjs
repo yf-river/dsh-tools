@@ -376,3 +376,31 @@ test('an automatic restart goes through the unified restart control when it is m
   assert.deepEqual(exits, [], 'the unified control owns the exit')
   sealer.dispose()
 })
+
+test('without restart-button or appExit the fallback restart hook is used', async () => {
+  let called = 0
+  const sealer = createAutoSealer({
+    ctx: fakeCtx(),
+    seal: async () => ({}),
+    config: resolveAutoConfig({ autoSeal: true }),
+    env: { INVOCATION_ID: 'unit' },
+    logger: quietLogger,
+    requestRestart: async () => { called += 1; return { ok: true } },
+  })
+  assert.equal((await sealer.attemptRestart()).outcome, 'restarting')
+  assert.equal(called, 1)
+  sealer.dispose()
+})
+
+test('a failed fallback restart hook reports no-exit without marking restarting', async () => {
+  const sealer = createAutoSealer({
+    ctx: fakeCtx(),
+    seal: async () => ({}),
+    config: resolveAutoConfig({ autoSeal: true }),
+    env: { INVOCATION_ID: 'unit' },
+    logger: quietLogger,
+    requestRestart: async () => ({ ok: false, error: 'no-systemd-run' }),
+  })
+  assert.equal((await sealer.attemptRestart()).outcome, 'no-exit')
+  sealer.dispose()
+})

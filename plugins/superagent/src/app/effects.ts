@@ -17,8 +17,8 @@ export interface EffectPayloads {
   delivery: { ticketId: string }
   /** Steer a report or a candidate into the main Session; the key is the request ID. */
   relay: { text: string }
-  /** Inject a notice into the main Session without waking it; the key names what it reports, such as `prompts`. */
-  notice: { value: Record<string, unknown>; summary: string }
+  /** Deliver a notice to the main Session; `wake` starts a new turn when it is idle, otherwise the notice is injected without waking. The key names what it reports, such as `prompts`. */
+  notice: { value: Record<string, unknown>; summary: string; wake?: boolean }
 }
 export type EffectKind = keyof EffectPayloads
 interface Handler<K extends EffectKind> {

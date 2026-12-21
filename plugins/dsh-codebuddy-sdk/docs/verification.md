@@ -73,7 +73,7 @@ npm run typecheck
 npm run test:ci
 
 # 指向实际安装的、匹配 DSH 版本的原生 adapter。
-DSH_DEEPSEEK_ADAPTER=/data/ida/tools/dsh/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js \
+DSH_DEEPSEEK_ADAPTER=/data/ida/tools/dsh-alpha/lib/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js \
   node scripts/goal-0/probe.mjs
 node --test scripts/goal-0/verify.test.mjs
 node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --skipLibCheck \

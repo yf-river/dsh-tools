@@ -1,0 +1,22 @@
+{
+  "name": "@yf-river/dsh-tokenlink-search",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TokenLink web search provider for DeepSeek Harness.",
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "web-search", "tokenlink"],
+  "license": "MIT",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": ["index.js", "cordis.patch.yml", "README.md"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

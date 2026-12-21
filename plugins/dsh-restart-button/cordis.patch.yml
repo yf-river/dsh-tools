@@ -1,4 +1,4 @@
-# Adds a restart page under Settings → Plugins. Disables nothing.
+# Adds a restart page under Settings and on the plugin's own page. Disables nothing.
 - insert:
     - id: restart-button
       name: '@yf-river/dsh-restart-button'

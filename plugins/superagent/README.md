@@ -64,4 +64,4 @@ The documents describe local tasks, directory preparation, native conversations 
 
 [MIT](LICENSE)
 
-Superagent bundle 隐藏侧栏品牌、新会话欢迎标题，以及左侧“更多”中的插件浏览和创建入口；其余菜单和侧栏收起操作保留。新会话默认使用完全权限，运行过的已有会话保留原权限，首次应用默认值后可手动修改。
+Superagent bundle 隐藏侧栏品牌、新会话按钮、新会话欢迎标题，以及左侧“更多”中的插件浏览和创建入口；插件菜单上方留空，品牌与新会话按钮隐藏，侧栏折叠按钮移到侧栏底部 Footer 行右侧，其余菜单保留。新会话默认使用完全权限，运行过的已有会话保留原权限，首次应用默认值后可手动修改。

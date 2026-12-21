@@ -28,7 +28,7 @@ export const OVERRIDES = /** @type {Record<string, OverlayAction>} */ ({
   //    -1000, so the persona prefix below must not repeat "powered by …".
 
   // ── Behaviour contract (order 0, before every tool rule).
-  'deployment:persona-prefix': { file: 'persona-prefix.md' },
+  'deployment:persona-prefix': { file: 'persona-prefix.md', expectSha256: 'e0eb4484e48650627aa9a07bae720c151efc5c331e6e237ad9861e255ba00743' },
 
   // ── `plan:policy` is deliberately NOT overridden. DSH resolves that section
   //    per step: the profile's `dsh-plan-mode.section` when plan mode is
@@ -47,14 +47,21 @@ export const OVERRIDES = /** @type {Record<string, OverlayAction>} */ ({
   //    fans out tool calls natively.
   'tool:bash': { append: 'tool-bash-extra.md', expectSha256: '647bd85ba2e8c2a558ff8902caf03cf83f594bc35ac40ed905a10f61c73ec071' },
 
+  // ── Tool-layer additions adapted from Claude Code's tool descriptions
+  //    (the parts DSH's stock tool rules do not state). Appended, never
+  //    replaced, so host improvements survive.
+  'tool:read': { append: 'tool-read-extra.md', expectSha256: 'ee251f881398ada4f2c24d79aeb3b43e397b1664af33ef0b898cad09fa3e2dbf' },
+  'tool:edit': { append: 'tool-edit-extra.md', expectSha256: '3f476ce7300f471e5fbd89d7bc5cdaf8539a78b205c99f4027eede5aad816cb5' },
+  'tool:write': { append: 'tool-write-extra.md', expectSha256: '71257a6974fec3e32e81f386c8294d2d10a124e338f253dc212a43e86ee062a6' },
+
   // ── Goal contract (order 2400): Codex's completion/blocked/fidelity audits.
   //    Codex's token-budget machinery is dropped — DSH goals are round-capped.
   //    This section MUST exist: `dsh-tool-goal` ships with every profile that
   //    enables goals, so it is never listed as optional.
-  'tool:goal': { file: 'tool-goal.md' },
+  'tool:goal': { file: 'tool-goal.md', expectSha256: 'ebf10b6ae98497f35a3af0f333cf99eb372e52e76c9046c18f0ffc4765e7cdfb' },
 
   // ── Output contract (order 10200, after every other rule).
-  'deployment:persona-suffix': { file: 'persona-suffix.md' },
+  'deployment:persona-suffix': { file: 'persona-suffix.md', expectSha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' },
 })
 
 /**

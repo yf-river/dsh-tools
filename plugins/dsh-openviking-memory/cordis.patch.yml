@@ -1,0 +1,3 @@
+- insert:
+    - id: openviking-memory-runtime
+      name: '@yf-river/dsh-openviking-memory'

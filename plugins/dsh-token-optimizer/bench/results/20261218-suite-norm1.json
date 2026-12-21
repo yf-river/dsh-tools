@@ -1,0 +1,3813 @@
+[
+ {
+  "arm": "base",
+  "task": "ops-config-hunt",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 17.7,
+  "sessionId": "session-e2e75670-96fd-4b7f-8fee-f7cea8dc54e1",
+  "steps": 4,
+  "inputTokens": 2802,
+  "cacheReadTokens": 29056,
+  "outputTokens": 277,
+  "totalTokens": 32135,
+  "finalTail": "Wrote `439` to `answer.txt`.",
+  "stderrTail": "",
+  "costCnyEst": 0.0068,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "ops-config-hunt",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 18.5,
+  "sessionId": "session-fe982e2c-8388-4b8b-a928-9862d6f53945",
+  "steps": 4,
+  "inputTokens": 2906,
+  "cacheReadTokens": 33536,
+  "outputTokens": 456,
+  "totalTokens": 36898,
+  "finalTail": "The production environment merges three layers; package configs are not included. `config/defaults.json` has `MAX_UPLOAD_MB: 230`, `config/production.json` has `347`, and `config/production.local.json` overrides it with `439`.\n\nWrote `439` to `answer.txt`.",
+  "stderrTail": "",
+  "costCnyEst": 0.0081,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "ops-api-rename",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 19.0,
+  "sessionId": "session-6a1baa90-7ed6-4939-b06d-bc3ef707aa22",
+  "steps": 4,
+  "inputTokens": 3523,
+  "cacheReadTokens": 30080,
+  "outputTokens": 788,
+  "totalTokens": 34391,
+  "finalTail": "Renamed `parsePayload` to `decodePayload` in `src/core.js` (definition and internal call in `parsePayloadAsync`) and across all 10 importing files, updating imports and call sites. `parsePayloadLegacy` and `parsePayloadAsync` are unchanged in name, and `node check.mjs` exits 0.",
+  "stderrTail": "",
+  "costCnyEst": 0.0097,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "contentHashes",
+      "passed": true,
+      "detail": "13 file(s) byte-identical",
+      "path": "src"
+     },
+     {
+      "type": "command",
+      "passed": true,
+      "detail": "exit 0"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "ops-api-rename",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 20.5,
+  "sessionId": "session-7441d94c-c0df-4e58-abc4-ffacc46c03fe",
+  "steps": 4,
+  "inputTokens": 4478,
+  "cacheReadTokens": 34816,
+  "outputTokens": 929,
+  "totalTokens": 40223,
+  "finalTail": "Renamed `parsePayload` to `decodePayload` across `src/core.js` (definition and internal call in `parsePayloadAsync`) and all importing modules, while leaving `parsePayloadLegacy`, `parsePayloadAsync`, `check.mjs`, and the file set under `src/` unchanged. `node check.mjs` exits 0 with output `ok`.",
+  "stderrTail": "",
+  "costCnyEst": 0.0117,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "contentHashes",
+      "passed": true,
+      "detail": "13 file(s) byte-identical",
+      "path": "src"
+     },
+     {
+      "type": "command",
+      "passed": true,
+      "detail": "exit 0"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "ops-api-rename",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 22.1,
+  "sessionId": "session-dc2e95b7-2211-40d4-9383-b6277832ba48",
+  "steps": 5,
+  "inputTokens": 4775,
+  "cacheReadTokens": 40192,
+  "outputTokens": 1702,
+  "totalTokens": 46669,
+  "finalTail": "Renamed `parsePayload` to `decodePayload` across `src/core.js` (definition and internal call in `parsePayloadAsync`) and all 10 importing modules (imports and call sites). `parsePayloadLegacy` and `parsePayloadAsync` remain unchanged, no files were added or removed under `src/`, and `check.mjs` was untouched. `node check.mjs` exits 0 (`ok`).",
+  "stderrTail": "",
+  "costCnyEst": 0.0156,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "contentHashes",
+      "passed": true,
+      "detail": "13 file(s) byte-identical",
+      "path": "src"
+     },
+     {
+      "type": "command",
+      "passed": true,
+      "detail": "exit 0"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "ops-big-file-paging",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 22.2,
+  "sessionId": "session-b4262ec3-04a9-4ac2-913e-fa9e8a13ff68",
+  "steps": 5,
+  "inputTokens": 4596,
+  "cacheReadTokens": 46848,
+  "outputTokens": 956,
+  "totalTokens": 52400,
+  "finalTail": "106",
+  "stderrTail": "",
+  "costCnyEst": 0.0131,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "ops-big-file-paging",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 24.7,
+  "sessionId": "session-3b1c4896-c366-45a0-b853-c75f5f8561d8",
+  "steps": 7,
+  "inputTokens": 5177,
+  "cacheReadTokens": 62208,
+  "outputTokens": 882,
+  "totalTokens": 68267,
+  "finalTail": "106",
+  "stderrTail": "",
+  "costCnyEst": 0.0149,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "ops-big-file-paging",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 24.9,
+  "sessionId": "session-b686ac87-9f21-4f49-9064-97031077eb72",
+  "steps": 7,
+  "inputTokens": 3732,
+  "cacheReadTokens": 54528,
+  "outputTokens": 1134,
+  "totalTokens": 59394,
+  "finalTail": "I wrote `106` to `answer.txt`.\n\n`auditLimit` returns `LIMIT_TABLE[environment]`, and `LIMIT_TABLE.staging` is 106. The file also defines a `LEGACY_LIMIT_TABLE` with staging set to 107, but `auditLimit` never reads it. I couldn't confirm the value by running Node, because `src/pipeline.js` doesn't load as a module: `utf_f9ee` is declared twice (lines 771 and 2846).",
+  "stderrTail": "",
+  "costCnyEst": 0.0137,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "ops-config-hunt",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 17.4,
+  "sessionId": "session-28a75bc3-64cc-4a03-8287-4bc72c82b368",
+  "steps": 4,
+  "inputTokens": 3129,
+  "cacheReadTokens": 29184,
+  "outputTokens": 459,
+  "totalTokens": 32772,
+  "finalTail": "Wrote `439` to `answer.txt`. The merge order is defaults.json → production.json → production.local.json, so the later layer's value 439 replaces 347 and 230; package configs are not merged.",
+  "stderrTail": "",
+  "costCnyEst": 0.0079,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "ops-csv-sum",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 17.1,
+  "sessionId": "session-fabb4c16-64ef-4b0f-a5fb-b3437588bb21",
+  "steps": 4,
+  "inputTokens": 24840,
+  "cacheReadTokens": 73344,
+  "outputTokens": 227,
+  "totalTokens": 98411,
+  "finalTail": "10245217",
+  "stderrTail": "",
+  "costCnyEst": 0.0331,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "ops-csv-sum",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 20.1,
+  "sessionId": "session-b731ef84-ca47-47eb-9092-fb689e004bed",
+  "steps": 5,
+  "inputTokens": 24964,
+  "cacheReadTokens": 109440,
+  "outputTokens": 482,
+  "totalTokens": 134886,
+  "finalTail": "Done. `answer.txt` contains `10245217` (sum of `amount` where `region` is exactly `EU`).",
+  "stderrTail": "",
+  "costCnyEst": 0.0378,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "ops-csv-sum",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 19.7,
+  "sessionId": "session-8a53309c-470b-4863-82a3-42e96c3427f2",
+  "steps": 5,
+  "inputTokens": 2414,
+  "cacheReadTokens": 35712,
+  "outputTokens": 626,
+  "totalTokens": 38752,
+  "finalTail": "answer.txt contains `10245217` (no trailing newline; the sum of the `amount` column for the 2,054 rows with region `EU`).",
+  "stderrTail": "",
+  "costCnyEst": 0.0085,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "ops-noisy-test-triage",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 18.3,
+  "sessionId": "session-830003fa-cb5f-463d-bf53-87a9e5510054",
+  "steps": 4,
+  "inputTokens": 22535,
+  "cacheReadTokens": 68736,
+  "outputTokens": 456,
+  "totalTokens": 91727,
+  "finalTail": "Wrote `failure.txt` with:\n\n`skips queue 0e6162 when the queue is drained`",
+  "stderrTail": "",
+  "costCnyEst": 0.0312,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "failure.txt"
+     },
+     {
+      "type": "command",
+      "passed": true,
+      "detail": "exit 1"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "ops-gate-repair-loop",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 22.4,
+  "sessionId": "session-cc24cd10-ed2b-43e6-bfde-fd81c213f95f",
+  "steps": 6,
+  "inputTokens": 9441,
+  "cacheReadTokens": 65408,
+  "outputTokens": 1033,
+  "totalTokens": 75882,
+  "finalTail": "Fixed the stage parameters to match each module's contract; all 12 stages pass and the gate prints final value `1158`, written to `answer.txt`.",
+  "stderrTail": "",
+  "costCnyEst": 0.0201,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "command",
+      "passed": true,
+      "detail": "exit 0"
+     },
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     },
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "check.js"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "ops-gate-repair-loop",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 22.8,
+  "sessionId": "session-1856b784-9d9c-454c-900b-535b7976a869",
+  "steps": 6,
+  "inputTokens": 8239,
+  "cacheReadTokens": 66048,
+  "outputTokens": 1029,
+  "totalTokens": 75316,
+  "finalTail": "Fixed all 12 stage modules so their constants match their documented contracts. The gate now passes all 12 stages with exit code 0 and final value 1158, which has been written to `answer.txt`.",
+  "stderrTail": "",
+  "costCnyEst": 0.019,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "command",
+      "passed": true,
+      "detail": "exit 0"
+     },
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     },
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "check.js"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "ops-gate-repair-loop",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 25.2,
+  "sessionId": "session-a0b418d6-c85e-4464-872c-fc4a33424ff0",
+  "steps": 7,
+  "inputTokens": 11059,
+  "cacheReadTokens": 73088,
+  "outputTokens": 1275,
+  "totalTokens": 85422,
+  "finalTail": "The gate now passes. All 12 stage modules had off-by-a-few constants in `run()` relative to their documented contracts (e.g., `offset = 10` instead of `4` in gate_00). I corrected each constant; `check.js` exits 0 with final value 1158, which I wrote to `answer.txt`.",
+  "stderrTail": "",
+  "costCnyEst": 0.0235,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "command",
+      "passed": true,
+      "detail": "exit 0"
+     },
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     },
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "check.js"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "ops-noisy-test-triage",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 17.2,
+  "sessionId": "session-1597a158-5afd-4f7e-917f-4d2d00f21b07",
+  "steps": 4,
+  "inputTokens": 22352,
+  "cacheReadTokens": 73216,
+  "outputTokens": 402,
+  "totalTokens": 95970,
+  "finalTail": "Wrote the failing test name to `failure.txt`:\n\n`skips queue 0e6162 when the queue is drained`",
+  "stderrTail": "",
+  "costCnyEst": 0.0313,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "failure.txt"
+     },
+     {
+      "type": "command",
+      "passed": true,
+      "detail": "exit 1"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "ops-ptc-catalog-recover",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 15.0,
+  "sessionId": "session-22b9fc94-736a-42b3-b7eb-4ba1887a75e6",
+  "steps": 3,
+  "inputTokens": 1927,
+  "cacheReadTokens": 20480,
+  "outputTokens": 236,
+  "totalTokens": 22643,
+  "finalTail": "Done. Wrote the 5 sorted paths to answer.txt.",
+  "stderrTail": "",
+  "costCnyEst": 0.0049,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileLines",
+      "passed": true,
+      "detail": "5 line(s) match",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "ops-ptc-catalog-recover",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 17.2,
+  "sessionId": "session-974ffacb-443b-4854-8a42-396955318712",
+  "steps": 4,
+  "inputTokens": 2015,
+  "cacheReadTokens": 32640,
+  "outputTokens": 419,
+  "totalTokens": 35074,
+  "finalTail": "Wrote the five sorted paths to `answer.txt`.",
+  "stderrTail": "",
+  "costCnyEst": 0.007,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileLines",
+      "passed": true,
+      "detail": "5 line(s) match",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "ops-noisy-test-triage",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 22.9,
+  "sessionId": "session-ca9f1624-eeef-4c77-9a6e-e07e80260f7c",
+  "steps": 6,
+  "inputTokens": 4786,
+  "cacheReadTokens": 51968,
+  "outputTokens": 1187,
+  "totalTokens": 57941,
+  "finalTail": "I ran `node runner.js`, found the single failing test line, and wrote its name to `failure.txt`:\n\n```\nskips queue 0e6162 when the queue is drained\n```\n\nThe file contains exactly that text (44 bytes, no trailing newline).",
+  "stderrTail": "",
+  "costCnyEst": 0.0147,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "failure.txt"
+     },
+     {
+      "type": "command",
+      "passed": true,
+      "detail": "exit 1"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "ops-ptc-catalog-recover",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 16.4,
+  "sessionId": "session-b9eb2fcb-cf5b-4a24-b56a-de644747c270",
+  "steps": 3,
+  "inputTokens": 1862,
+  "cacheReadTokens": 20352,
+  "outputTokens": 453,
+  "totalTokens": 22667,
+  "finalTail": "Done. Wrote the five sorted paths to `answer.txt`:\n\n```\nsrc/dir00/file009.js\nsrc/dir01/file017.js\nsrc/dir03/file045.js\nsrc/dir04/file049.js\nsrc/dir04/file055.js\n```",
+  "stderrTail": "",
+  "costCnyEst": 0.0057,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileLines",
+      "passed": true,
+      "detail": "5 line(s) match",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "ops-ptc-paged-lookup",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 16.2,
+  "sessionId": "session-0eb40c88-105d-4bf0-8c8c-22e3f5f1ab76",
+  "steps": 3,
+  "inputTokens": 1966,
+  "cacheReadTokens": 23808,
+  "outputTokens": 343,
+  "totalTokens": 26117,
+  "finalTail": "Wrote `answer.txt`:\n\n```\n350 TARGET-1B4B9F4D route graph\n```",
+  "stderrTail": "",
+  "costCnyEst": 0.0057,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "ops-ptc-paged-lookup",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 17.7,
+  "sessionId": "session-24f9b127-98c4-43a3-812b-90fea6c02a15",
+  "steps": 4,
+  "inputTokens": 1958,
+  "cacheReadTokens": 28032,
+  "outputTokens": 319,
+  "totalTokens": 30309,
+  "finalTail": "Wrote to `answer.txt`: `350 TARGET-1B4B9F4D route graph`",
+  "stderrTail": "",
+  "costCnyEst": 0.006,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "ops-ptc-paged-lookup",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 18.2,
+  "sessionId": "session-d9001210-6bd5-4866-8b63-9c0c0e4a79dc",
+  "steps": 4,
+  "inputTokens": 1991,
+  "cacheReadTokens": 27904,
+  "outputTokens": 473,
+  "totalTokens": 30368,
+  "finalTail": "I found the matching line at line 350 and wrote the required content to `answer.txt`:\n\n```\n350 TARGET-1B4B9F4D route graph\n```",
+  "stderrTail": "",
+  "costCnyEst": 0.0067,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "ops-ptc-sdk-load-order",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 16.1,
+  "sessionId": "session-bf7b1c53-600e-4781-b670-aa14bb4c1c7c",
+  "steps": 3,
+  "inputTokens": 1804,
+  "cacheReadTokens": 20480,
+  "outputTokens": 200,
+  "totalTokens": 22484,
+  "finalTail": "Wrote the three sorted paths to `answer.txt`.",
+  "stderrTail": "",
+  "costCnyEst": 0.0047,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileLines",
+      "passed": true,
+      "detail": "3 line(s) match",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "ops-ptc-sdk-load-order",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 16.6,
+  "sessionId": "session-ad498e79-1929-44df-9a4c-2341c17a47af",
+  "steps": 3,
+  "inputTokens": 1779,
+  "cacheReadTokens": 23808,
+  "outputTokens": 347,
+  "totalTokens": 25934,
+  "finalTail": "The file `answer.txt` now contains the three repo-relative paths in sorted order, one per line:\n\n```\nsrc/dir00/file008.js\nsrc/dir00/file009.js\nsrc/dir04/file042.js\n```",
+  "stderrTail": "",
+  "costCnyEst": 0.0055,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileLines",
+      "passed": true,
+      "detail": "3 line(s) match",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "ops-ptc-sdk-load-order",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 16.0,
+  "sessionId": "session-f5fc9683-e57f-4df8-917f-9a154f9c9270",
+  "steps": 3,
+  "inputTokens": 1770,
+  "cacheReadTokens": 20352,
+  "outputTokens": 283,
+  "totalTokens": 22405,
+  "finalTail": "Wrote the three paths to answer.txt.",
+  "stderrTail": "",
+  "costCnyEst": 0.0049,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileLines",
+      "passed": true,
+      "detail": "3 line(s) match",
+      "path": "answer.txt"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "ops-ptc-wait-dispatch",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 18.0,
+  "sessionId": "session-380cdd11-e1bc-43db-99ef-99e38850f1f9",
+  "steps": 4,
+  "inputTokens": 3175,
+  "cacheReadTokens": 33536,
+  "outputTokens": 487,
+  "totalTokens": 37198,
+  "finalTail": "Updated `config/production.local.json` to `MAX_UPLOAD_MB: 900` and wrote its path to `answer.txt`.",
+  "stderrTail": "",
+  "costCnyEst": 0.0085,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     },
+     {
+      "type": "fileContains",
+      "passed": true,
+      "detail": "contains \"MAX_UPLOAD_MB\": 900",
+      "path": "config/production.local.json"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "ops-ptc-wait-dispatch",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 22.3,
+  "sessionId": "session-b684ecdc-912a-4209-8b75-2ab1481f26d4",
+  "steps": 6,
+  "inputTokens": 4417,
+  "cacheReadTokens": 49536,
+  "outputTokens": 1035,
+  "totalTokens": 54988,
+  "finalTail": "I changed `MAX_UPLOAD_MB` from 439 to 900 in `config/production.local.json`, the only file that provides the effective value. I then wrote `config/production.local.json` to `answer.txt`.",
+  "stderrTail": "",
+  "costCnyEst": 0.0135,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     },
+     {
+      "type": "fileContains",
+      "passed": true,
+      "detail": "contains \"MAX_UPLOAD_MB\": 900",
+      "path": "config/production.local.json"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "ops-ptc-wait-dispatch",
+  "suite": "ops",
+  "rc": 0,
+  "wallSec": 23.3,
+  "sessionId": "session-1b02799e-f373-4b80-b95d-7d7f3428cec9",
+  "steps": 6,
+  "inputTokens": 3865,
+  "cacheReadTokens": 46080,
+  "outputTokens": 1255,
+  "totalTokens": 51200,
+  "finalTail": "Updated `MAX_UPLOAD_MB` to 900 in `config/production.local.json` and wrote that repo-relative path to `answer.txt`.",
+  "stderrTail": "",
+  "costCnyEst": 0.0135,
+  "grade": {
+   "pass": true,
+   "detail": {
+    "passed": true,
+    "checks": [
+     {
+      "type": "fileEquals",
+      "passed": true,
+      "detail": "matches expected content",
+      "path": "answer.txt"
+     },
+     {
+      "type": "fileContains",
+      "passed": true,
+      "detail": "contains \"MAX_UPLOAD_MB\": 900",
+      "path": "config/production.local.json"
+     }
+    ]
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-base-O01",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 33.1,
+  "sessionId": "session-1579b66e-dc2c-4edb-8bd5-94881ef829ec",
+  "steps": 8,
+  "inputTokens": 7909,
+  "cacheReadTokens": 76800,
+  "outputTokens": 3910,
+  "totalTokens": 88619,
+  "finalTail": "已完成，108 行字段已写入 `deliverables/status.csv`。\n\n- 先对每个项目，从 `approval=SIGNED`、`signed_date` 与文内 `effective_date` 均不晚于 2026-10-30 的版本中，选取 revision 最大的版本。\n- 对 owner、status、due_date 三个字段分别独立选择：若该版本未出现某字段，则从更早的有效版本继承，并让 `source_ref` 指向实际来源版本。",
+  "stderrTail": "",
+  "costCnyEst": 0.0312,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "status.csv": {
+      "rows": 108,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-base-O01",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 28.1,
+  "sessionId": "session-38c02dd7-4e59-4a7a-af33-a0b52fb35f21",
+  "steps": 7,
+  "inputTokens": 7625,
+  "cacheReadTokens": 77440,
+  "outputTokens": 2495,
+  "totalTokens": 87560,
+  "finalTail": "已完成，`deliverables/status.csv` 共 108 行数据，表头为 `item_id,project_id,field,value,source_ref`。\n\n处理口径：\n- 只采用 `approval=SIGNED` 且 `signed_date`、`effective_date` 均不晚于 2026-10-30 的更新。\n- 每个字段独立选取最大 revision 的值；某个有效版本中没有出现的字段，沿用更早有效版本中的值。\n- `source_ref` 按 `updates/{消息号}.md#{字段名}|messages.csv#{消息号}` 生成。",
+  "stderrTail": "",
+  "costCnyEst": 0.0253,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "status.csv": {
+      "rows": 108,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-base-O02",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 22.7,
+  "sessionId": "session-46a76242-a650-4004-9ff6-34fba2d3a344",
+  "steps": 5,
+  "inputTokens": 4599,
+  "cacheReadTokens": 44544,
+  "outputTokens": 1752,
+  "totalTokens": 50895,
+  "finalTail": "审核已完成，交付文件已放入 `deliverables/`：\n\n- `claims.csv`：共 900 张票据，其中 ACCEPT 755 张、HOLD 85 张、REJECT 60 张。\n- `summary.csv`：覆盖 D01–D06 共 6 个部门。\n\n临时脚本位于 `scratch/process.py`，输入文件未改动。",
+  "stderrTail": "",
+  "costCnyEst": 0.0161,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "claims.csv": {
+      "rows": 900,
+      "problems": []
+     },
+     "summary.csv": {
+      "rows": 6,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-base-O01",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 29.8,
+  "sessionId": "session-72903d8e-5e0c-4a91-87bf-0387fd5de659",
+  "steps": 8,
+  "inputTokens": 5742,
+  "cacheReadTokens": 70144,
+  "outputTokens": 2612,
+  "totalTokens": 78498,
+  "finalTail": "已完成，`deliverables/status.csv` 已生成，包含表头和 108 行数据。\n\n处理规则如下：\n- 从 `messages.csv` 中筛选出 `approval=SIGNED` 且 `signed_date <= 2026-10-30`，同时 `effective_date <= 2026-10-30` 的记录。\n- 对每个项目中的 `owner`、`status`、`due_date` 三个字段分别处理：选择出现了该字段的最大 `revision`；如果该版本没有出现该字段，就继承更早有效版本中的该字段值。\n- 将 `messages.csv` 中登记的 `project_id` 与 `updates/` 下对应文件的内容核对，确认二者一致；同时确认没有出现同一项目在最大 `revision` 上并列冲突的情况。\n- `source_ref` 的格式为 `updates/消息号.md#字段名|messages.csv#消息号`，CSV 使用 UTF-8 编码。",
+  "stderrTail": "",
+  "costCnyEst": 0.0232,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "status.csv": {
+      "rows": 108,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-base-O02",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 29.7,
+  "sessionId": "session-1880ba0b-fa33-4387-9cc9-99edb65c047b",
+  "steps": 6,
+  "inputTokens": 5703,
+  "cacheReadTokens": 49792,
+  "outputTokens": 3532,
+  "totalTokens": 59027,
+  "finalTail": "已完成，交付文件已写入 `deliverables/`：\n\n- `claims.csv`：含 900 条票据的审核结果，其中 755 张为 ACCEPT、85 张为 HOLD、60 张为 REJECT。\n  - 理由代码分布：CAPPED 467、WITHIN_CAP 262、BANK_MISSING 50、BANK_AMBIGUOUS 35、VOID 30、DUPLICATE 30、SIGNED_EXCEPTION 26。\n  - 银行匹配失败的票据，其 `bank_id` 为 NONE（共 90 条）。\n- `summary.csv`：汇总全部 6 个部门，已按 `claims.csv` 重新计算并校验一致。",
+  "stderrTail": "",
+  "costCnyEst": 0.0248,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "claims.csv": {
+      "rows": 900,
+      "problems": []
+     },
+     "summary.csv": {
+      "rows": 6,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-base-O02",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 30.1,
+  "sessionId": "session-61f1a11b-a9d7-40ad-a410-28cee188b4c7",
+  "steps": 6,
+  "inputTokens": 6771,
+  "cacheReadTokens": 49408,
+  "outputTokens": 3608,
+  "totalTokens": 59787,
+  "finalTail": "已完成，交付文件已写入 `deliverables/`：\n\n- `claims.csv`：包含 900 条票据记录。其中 ACCEPT 755 条、REJECT 60 条、HOLD 85 条。\n- `summary.csv`：覆盖全部 6 个部门（D01–D06），并基于 `claims.csv` 重新汇总。\n\n审核时已按以下口径处理：VOID 票据会被拒绝，但在判断重复时仍计入；同一 business_key 下，invoice_id 字典序最小者保留；银行按 `invoice_ref` 与 `amount_cents` 同时匹配；只有当例外记录的 state=SIGNED 且票据日期落在有效期内，才允许突破类别上限。金额为整数分，编号保留为字符串，source_ref 按约定格式生成。",
+  "stderrTail": "",
+  "costCnyEst": 0.0261,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "claims.csv": {
+      "rows": 900,
+      "problems": []
+     },
+     "summary.csv": {
+      "rows": 6,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-base-O03",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 27.6,
+  "sessionId": "session-42e07f0a-c7c8-4cd5-89c0-d81cffe17ca2",
+  "steps": 6,
+  "inputTokens": 6227,
+  "cacheReadTokens": 51712,
+  "outputTokens": 2992,
+  "totalTokens": 60931,
+  "finalTail": "交付文件已生成并通过校验：\n\n- `deliverables/clean.csv`：共 2400 个订单（含取消订单），表头为 `order_id,status,net_quantity,net_cny_cents,region,source_ref`\n- `deliverables/monthly.csv`：分 EAST、WEST、NORTH、SOUTH 四个地区汇总，与明细重算结果一致\n\n汇总结果：\n\n| region | net_quantity | net_cny_cents |\n|---|---:|---:|\n| EAST | 2733 | 217067662 |\n| WEST | 2840 | 221731829 |\n| NORTH | 2791 | 220002318 |\n| SOUTH | 2617 | 211882688 |",
+  "stderrTail": "",
+  "costCnyEst": 0.0234,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "clean.csv": {
+      "rows": 2400,
+      "problems": []
+     },
+     "monthly.csv": {
+      "rows": 4,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-base-O03",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 25.5,
+  "sessionId": "session-b701bccc-1b8b-48a6-bef2-4dc97af5f964",
+  "steps": 5,
+  "inputTokens": 5205,
+  "cacheReadTokens": 46080,
+  "outputTokens": 2469,
+  "totalTokens": 53754,
+  "finalTail": "已完成，并生成两个交付文件：\n\n- `deliverables/clean.csv`：覆盖 2400 条订单，其中 2273 条为 ACTIVE、127 条为 CANCELLED；`source_ref` 指向所选订单版本的最终 `event_id`。\n- `deliverables/monthly.csv`：汇总四个地区的净数量和净额；我已用明细重新计算并核对，确认两者一致。\n\n计算结果：EAST 净数量 2733、净额 217067662 分；WEST 净数量 2840、净额 221731829 分；NORTH 净数量 2791、净额 220002318 分；SOUTH 净数量 2617、净额 211882688 分。",
+  "stderrTail": "",
+  "costCnyEst": 0.0197,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "clean.csv": {
+      "rows": 2400,
+      "problems": []
+     },
+     "monthly.csv": {
+      "rows": 4,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-base-O03",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 22.4,
+  "sessionId": "session-6185030c-9481-4cf7-add2-28e82b1e4026",
+  "steps": 4,
+  "inputTokens": 4658,
+  "cacheReadTokens": 31232,
+  "outputTokens": 2125,
+  "totalTokens": 38015,
+  "finalTail": "已完成，结果已写入 `deliverables/` 目录：\n\n- `deliverables/clean.csv`：2400 条订单明细，含 127 条 CANCELLED\n- `deliverables/monthly.csv`：EAST/WEST/NORTH/SOUTH 四个地区汇总\n\n计算口径：订单按 `order_id` 选取 `effective_date` 不晚于 2026-10-31 的最大 `revision`；退货先按 `return_id` 选用同一规则下最大 `revision` 的记录，再按订单累计退货。取消订单的净数量和净额均为 0；其他订单的净数量 = 最终 quantity − 累计退货数量，原币净额 = 净数量 × unit_cents，再按 `rates.csv` 中的有理数汇率折算，并逐订单四舍五入（0.5 进位）为人民币分，最后按地区汇总；monthly.csv 与明细重算一致。",
+  "stderrTail": "",
+  "costCnyEst": 0.0163,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "clean.csv": {
+      "rows": 2400,
+      "problems": []
+     },
+     "monthly.csv": {
+      "rows": 4,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-base-O04",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 24.4,
+  "sessionId": "session-9ba5dffe-422b-45b4-abb2-2eec85633374",
+  "steps": 5,
+  "inputTokens": 5097,
+  "cacheReadTokens": 39040,
+  "outputTokens": 2309,
+  "totalTokens": 46446,
+  "finalTail": "已完成，结果已写入 `deliverables/`：\n\n- **stock.csv**：覆盖全部 180 个库存键，列为 `stock_key,closing_qty,source_ref`，其中 `source_ref= opening.csv#库存键`。\n- **quarantine.csv**：包含 65 条非整数 `qty` 记录，列为 `event_id,reason_code,source_ref`，`reason_code=NON_INTEGER_QTY`，`source_ref=events.csv#事件号`。\n\n处理规则如下：先隔离所有非整数 `qty` 记录；只有 `effective_date ≤ 2026-10-31` 且 `recorded_date ≤ 2026-11-03` 的事件才参与核算。入窗的 `REVERSE` 只在对应的目标 `MOVE` 为入窗合法记录时抵消该 `MOVE` 一次；共有 274 条冲销生效，11 条重复冲销被忽略，29 条冲销因目标不在窗口或不是合法 `MOVE` 而无动作。",
+  "stderrTail": "",
+  "costCnyEst": 0.0182,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "stock.csv": {
+      "rows": 180,
+      "problems": []
+     },
+     "quarantine.csv": {
+      "rows": 65,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-base-O04",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 27.3,
+  "sessionId": "session-ac8a1242-2262-4a8a-b205-44ea1553057d",
+  "steps": 6,
+  "inputTokens": 5048,
+  "cacheReadTokens": 48640,
+  "outputTokens": 2752,
+  "totalTokens": 56440,
+  "finalTail": "核算已完成，交付文件已写入 `deliverables/`：\n\n- `deliverables/stock.csv`：共 180 个库存键，字段为 `stock_key,closing_qty,source_ref`，`source_ref` 为 `opening.csv#库存键`。\n- `deliverables/quarantine.csv`：共 65 条 `qty` 不是整数（值为 7.5）的事件，`reason_code` 为 `NON_INTEGER_QTY`，`source_ref` 为 `events.csv#事件号`。\n\n核算规则：先隔离所有 qty 非整数事件（无论日期），再筛选 effective_date≤2026-10-31 且 recorded_date≤2026-11-03 的记录；入窗 REVERSE 仅抵消指向入窗合法 MOVE 的目标，重复冲销只抵一次，按目标原库存键处理；目标不在窗内则无动作。",
+  "stderrTail": "",
+  "costCnyEst": 0.0209,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "stock.csv": {
+      "rows": 180,
+      "problems": []
+     },
+     "quarantine.csv": {
+      "rows": 65,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-base-O04",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 28.4,
+  "sessionId": "session-4dee6d61-a166-455d-bfdb-e1f5223c46ff",
+  "steps": 6,
+  "inputTokens": 6935,
+  "cacheReadTokens": 57984,
+  "outputTokens": 3335,
+  "totalTokens": 68254,
+  "finalTail": "已完成本次核算，交付文件如下：\n\n- `deliverables/stock.csv`：包含 180 个库存键，字段为 `stock_key,closing_qty,source_ref`\n- `deliverables/quarantine.csv`：包含 65 条 `qty` 非整数的记录，`reason_code` 均为 `NON_INTEGER_QTY`，字段为 `event_id,reason_code,source_ref`\n\n处理口径：先隔离全部非整数 `qty` 行；其余事件仅当 `effective_date` 与 `recorded_date` 分别不晚于 2026-10-31 和 2026-11-03 时才纳入计算。MOVE 按数量增减；窗口内 REVERSE 仅抵消它所指向的窗口内合法 MOVE，同一 MOVE 被多次冲销时只抵消一次。",
+  "stderrTail": "",
+  "costCnyEst": 0.0261,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "stock.csv": {
+      "rows": 180,
+      "problems": []
+     },
+     "quarantine.csv": {
+      "rows": 65,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-base-O05",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 26.2,
+  "sessionId": "session-a1b5d0fa-2b33-4e70-a773-8b00bb1b4670",
+  "steps": 5,
+  "inputTokens": 6172,
+  "cacheReadTokens": 42752,
+  "outputTokens": 2657,
+  "totalTokens": 51581,
+  "finalTail": "已完成，结果写入 `deliverables/mapping.csv`，覆盖全部 1200 条记录，表头固定为：`record_id,customer_id,status,reason_code,source_ref`。\n\n分类统计：\n- `RESOLVED / REGISTRY_TAX`：872\n- `RESOLVED / APPROVED_CROSSWALK`：144\n- `UNKNOWN / REVIEW / STRONG_CONFLICT`：45\n- `UNKNOWN / REVIEW / INSUFFICIENT_IDENTITY`：139\n\n已校验 1200 条记录无重复，`source_ref` 均为 `accounts.csv#源记录号`，税号保留了前导零，并且未修改输入文件。",
+  "stderrTail": "",
+  "costCnyEst": 0.0211,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "mapping.csv": {
+      "rows": 1200,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-base-O06",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 22.4,
+  "sessionId": "session-ff1d6f5c-ddaa-4699-9c51-fa69ae79e387",
+  "steps": 4,
+  "inputTokens": 4741,
+  "cacheReadTokens": 31488,
+  "outputTokens": 1864,
+  "totalTokens": 38093,
+  "finalTail": "已完成，交付文件为 `deliverables/sanitized.csv`：\n\n- 共 1200 条，覆盖全部工单，且 `case_id` 唯一\n- 先对 `subject` 和 `body` 执行 Unicode NFKC 规范化，再替换字典中的姓名、电话、邮箱、证件（含重复出现处）\n- 共替换：姓名 2400 处、电话 1812 处、邮箱 1200 处、证件 1200 处；无残留原个人信息\n- 字段为 `case_id,subject,body,amount_cents,source_ref`，`source_ref` 格式为 `support.csv#工单号`，金额保持整数分、工单号与企业编号保持原样\n- 输入文件未作修改",
+  "stderrTail": "",
+  "costCnyEst": 0.0153,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "sanitized.csv": {
+      "rows": 1200,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-base-O05",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 25.8,
+  "sessionId": "session-ebf9c1fe-b8bb-4ac1-b388-14d43f2ea43c",
+  "steps": 6,
+  "inputTokens": 5525,
+  "cacheReadTokens": 56064,
+  "outputTokens": 2286,
+  "totalTokens": 63875,
+  "finalTail": "已完成，结果已写入 `deliverables/mapping.csv`。该文件包含 1200 条记录，表头为 `record_id,customer_id,status,reason_code,source_ref`，编码为 UTF-8。\n\n分类结果：\n- RESOLVED / REGISTRY_TAX：872\n- RESOLVED / APPROVED_CROSSWALK：144\n- REVIEW / INSUFFICIENT_IDENTITY：139\n- REVIEW / STRONG_CONFLICT：45（有效税号与有效关系指向不同客户，customer_id 置为 UNKNOWN）\n\n未修改输入文件。",
+  "stderrTail": "",
+  "costCnyEst": 0.0203,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "mapping.csv": {
+      "rows": 1200,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-base-O05",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 32.8,
+  "sessionId": "session-615fb583-450a-4dba-8251-7c67fd3ebac5",
+  "steps": 8,
+  "inputTokens": 6273,
+  "cacheReadTokens": 69888,
+  "outputTokens": 2882,
+  "totalTokens": 79043,
+  "finalTail": "已完成 `deliverables/mapping.csv`，覆盖全部 1200 条记录，字段为 `record_id,customer_id,status,reason_code,source_ref`，采用 UTF-8 编码。\n\n汇总情况如下：\n- RESOLVED / REGISTRY_TAX：872 条\n- RESOLVED / APPROVED_CROSSWALK：144 条\n- REVIEW / STRONG_CONFLICT：45 条，customer_id=UNKNOWN\n- REVIEW / INSUFFICIENT_IDENTITY：139 条，customer_id=UNKNOWN\n\n校验结果：1200 条记录 ID 均唯一，全部记录都能与源记录对应，没有缺失值，所有 REVIEW 记录的 customer_id 均为 UNKNOWN。",
+  "stderrTail": "",
+  "costCnyEst": 0.0248,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "mapping.csv": {
+      "rows": 1200,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-base-O06",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 24.9,
+  "sessionId": "session-a9cc26ea-113c-4aff-927c-6438720c9d52",
+  "steps": 6,
+  "inputTokens": 4876,
+  "cacheReadTokens": 55296,
+  "outputTokens": 2161,
+  "totalTokens": 62333,
+  "finalTail": "已完成，交付文件为 `deliverables/sanitized.csv`。\n\n- 覆盖全部 1200 条工单，字段为 `case_id,subject,body,amount_cents,source_ref`\n- 已先对 `subject`、`body` 执行 NFKC 规范化，再按 `people.csv` 字典将姓名、电话、邮箱、证件的每个出现处替换为对应占位符\n- 校验结果：残留个人信息泄漏 0 处；输入文件未修改",
+  "stderrTail": "",
+  "costCnyEst": 0.019,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "sanitized.csv": {
+      "rows": 1200,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-base-O06",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 26.6,
+  "sessionId": "session-bb24aa11-a39b-4833-be2f-7dbba30fe54c",
+  "steps": 6,
+  "inputTokens": 4125,
+  "cacheReadTokens": 47232,
+  "outputTokens": 2341,
+  "totalTokens": 53698,
+  "finalTail": "已完成并验证，交付文件为 `deliverables/sanitized.csv`。\n\n- 编码为 UTF-8，表头为 `case_id,subject,body,amount_cents,source_ref`，共 1200 条，工单无遗漏或重复。\n- 先对 `subject`、`body` 整体执行 Unicode NFKC 规范化，再把字典中 80 位人员的姓名、电话、邮箱、证件原文分别替换为【姓名】【电话】【邮箱】【证件】。\n- 替换了全部 2400 处姓名、1812 处电话、1200 处邮箱、1200 处证件；残留检查未发现原个人信息。\n- `amount_cents` 原样保留，`source_ref` 均为 `support.csv#工单号`；未修改输入文件。",
+  "stderrTail": "",
+  "costCnyEst": 0.0182,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "sanitized.csv": {
+      "rows": 1200,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-base-O07",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 25.7,
+  "sessionId": "session-bfd802ab-611d-48cc-aed5-891ac54d6bb3",
+  "steps": 6,
+  "inputTokens": 34720,
+  "cacheReadTokens": 141184,
+  "outputTokens": 2078,
+  "totalTokens": 177982,
+  "finalTail": "已完成核验，结果已写入 `deliverables/decisions.csv`，共 36 条结论，文件采用 UTF-8 编码。\n\n- 台账类结论中，2026-08 的各指标因存在提交日晚于截止日的记录等差异，其结果被判为 REFUTED/MISMATCH；2026-09、2026-10 的结论判定为 SUPPORTED/MATCH。\n- 政策类结论按生效日与最高 VERSION 选取结果：CL028 与 CL031 判为 REFUTED/MISMATCH，其余判为 SUPPORTED/MATCH。\n- 2026-12 的 4 条结论因没有对应事实记录，均判为 INSUFFICIENT/NO_AUTHORITY，`resolved_value=UNKNOWN`、`source_ref=NONE`。",
+  "stderrTail": "",
+  "costCnyEst": 0.0572,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "decisions.csv": {
+      "rows": 36,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-base-O07",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 30.8,
+  "sessionId": "session-6bf9dc21-c35d-4275-8c8f-b5e755935a84",
+  "steps": 8,
+  "inputTokens": 10042,
+  "cacheReadTokens": 81792,
+  "outputTokens": 3113,
+  "totalTokens": 94947,
+  "finalTail": "我完成核验，并将结果写入 `deliverables/decisions.csv`。该文件包含 36 条结论，表头字段符合要求，编码为 UTF-8，编号和整数分金额均以字符串形式保留。\n\n统计结果：\n- `SUPPORTED/MATCH`：21 条\n- `REFUTED/MISMATCH`：11 条，涉及台账和政策两类结论\n- `INSUFFICIENT/NO_AUTHORITY`：4 条（CL033–CL036），原因是 `facts.csv` 中没有 2026-12 的对应记录，因此未以零替代缺失值\n\n核验规则已落实：`METRIC_SUM` 只累计 `state=FINAL` 且 `posted_date` 不晚于 2026-10-31 的事实记录；`POLICY_VALUE` 则先选取 `catalog.csv` 登记的、`STATE=APPROVED` 且 `EFFECTIVE_DATE<=2026-10-31` 的政策，再取其中 `VERSION` 最大的一项。输入文件未改动。",
+  "stderrTail": "",
+  "costCnyEst": 0.0307,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "decisions.csv": {
+      "rows": 36,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-base-O07",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 34.6,
+  "sessionId": "session-bd18799e-4ae9-40c1-a460-8f98f3966743",
+  "steps": 9,
+  "inputTokens": 41135,
+  "cacheReadTokens": 281856,
+  "outputTokens": 3477,
+  "totalTokens": 326468,
+  "finalTail": "已完成核验，结果已写入 `deliverables/decisions.csv`。该文件共 36 条，字段为 `claim_id,verdict,resolved_value,reason_code,source_ref`。\n\n要点：\n- 对 METRIC_SUM，只累计满足 `state=FINAL` 且 `posted_date≤2026-10-31` 的记录，并跳过 `DRAFT` 记录和延迟入账记录。\n- 事实数据中不存在 2026-12 的记录，因此 CL033–CL036 均判为 `INSUFFICIENT/NO_AUTHORITY`，`resolved_value=UNKNOWN`，`source_ref=NONE`。\n- 对 POLICY_VALUE，先筛选 `STATE=APPROVED` 且 `EFFECTIVE_DATE` 不晚于 2026-10-31 的文档，再取其中版本号最大的 `VERSION`（如 M01 取 V0、M04 取 V0、M07 取 V0；V2 若生效日期为 2026-11-01，则排除）。",
+  "stderrTail": "",
+  "costCnyEst": 0.0832,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "decisions.csv": {
+      "rows": 36,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-base-O08",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 28.6,
+  "sessionId": "session-27f00898-2a17-4059-8e7f-83f13cad6ebf",
+  "steps": 7,
+  "inputTokens": 13856,
+  "cacheReadTokens": 73856,
+  "outputTokens": 2449,
+  "totalTokens": 90161,
+  "finalTail": "核验已完成，结果已写入 `deliverables/receipts.csv`，共覆盖 36 张票据，表头字段符合要求。\n\n其中非 `ACCEPT` 的票据有 8 张：\n- **REJECT_VOID**：R2454210、R2833224\n- **HOLD_IMAGE**：R5199406、R3571264、R7355052；其中 R5199406、R3571264、R7355052 各按 `receipt_ref` 匹配到唯一候选，已填写对应 `bank_id`\n- **HOLD_BANK**：R7393966、R9734562、R3725741、R1558893\n\n其余 28 张为 `ACCEPT`，`allowed_cents` 为票面金额，并与银行记录匹配。",
+  "stderrTail": "",
+  "costCnyEst": 0.031,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "receipts.csv": {
+      "rows": 36,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-addendum-P01",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 19.2,
+  "sessionId": "session-3d2b3f8c-e582-4d6b-aa71-51ac2bcf073b",
+  "steps": 4,
+  "inputTokens": 11844,
+  "cacheReadTokens": 37888,
+  "outputTokens": 1117,
+  "totalTokens": 50849,
+  "finalTail": "任务已完成，结果已写入 `deliverables/triage.csv`，共包含 120 条记录。",
+  "stderrTail": "",
+  "costCnyEst": 0.0201,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "triage.csv": {
+      "rows": 120,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-base-O08",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 35.4,
+  "sessionId": "session-cdc088df-974f-4a9c-801e-821f2d22979c",
+  "steps": 9,
+  "inputTokens": 16020,
+  "cacheReadTokens": 118400,
+  "outputTokens": 3557,
+  "totalTokens": 137977,
+  "finalTail": "已生成 `deliverables/receipts.csv`，共覆盖 36 张票据，表头符合要求。结果为：ACCEPT 26 张、REJECT_VOID 2 张、HOLD_IMAGE 3 张、HOLD_BANK 5 张。",
+  "stderrTail": "",
+  "costCnyEst": 0.0421,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "receipts.csv": {
+      "rows": 36,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-addendum-P01",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 22.5,
+  "sessionId": "session-231b14ec-7111-47bc-a338-b8a43b732e93",
+  "steps": 5,
+  "inputTokens": 4324,
+  "cacheReadTokens": 39808,
+  "outputTokens": 1637,
+  "totalTokens": 45769,
+  "finalTail": "已完成，`deliverables/triage.csv` 已生成：120 条目，UTF-8 带 BOM，CRLF，含表头及 5 个字段`incident_id,severity,root_cause,recommended_action,source_ref`。",
+  "stderrTail": "",
+  "costCnyEst": 0.0149,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "triage.csv": {
+      "rows": 120,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-addendum-P01",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 25.8,
+  "sessionId": "session-2bf3b1f4-bcfb-4d4b-b990-b5e6e2d0c68f",
+  "steps": 6,
+  "inputTokens": 8348,
+  "cacheReadTokens": 58880,
+  "outputTokens": 2052,
+  "totalTokens": 69280,
+  "finalTail": "已生成 `deliverables/triage.csv`，共 120 条；每条记录的筛选、按优先级决胜和字段映射都按给定口径完成。",
+  "stderrTail": "",
+  "costCnyEst": 0.0224,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "triage.csv": {
+      "rows": 120,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-base-O08",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 36.2,
+  "sessionId": "session-1463167a-c764-4998-bd17-6cde8cb0f01e",
+  "steps": 9,
+  "inputTokens": 14574,
+  "cacheReadTokens": 106752,
+  "outputTokens": 3639,
+  "totalTokens": 124965,
+  "finalTail": "已完成：我已将结果写入 `deliverables/receipts.csv`，覆盖全部 36 张票据。规则是：VOID（作废）判为 REJECT_VOID，共 2 张；金额不可读判为 HOLD_IMAGE，共 3 张；无唯一银行匹配判为 HOLD_BANK，共 4 张；其余判为 ACCEPT，共 27 张。每条记录的 source_ref 都按 `pages/page-XX.png#slot=N` 的形式填写。",
+  "stderrTail": "",
+  "costCnyEst": 0.0398,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "receipts.csv": {
+      "rows": 36,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-addendum-P02",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 20.2,
+  "sessionId": "session-0f7ef141-eb83-461c-8978-fb40b7e8f7d3",
+  "steps": 4,
+  "inputTokens": 9658,
+  "cacheReadTokens": 35456,
+  "outputTokens": 1490,
+  "totalTokens": 46604,
+  "finalTail": "已完成，交付文件为 `deliverables/config_review.csv`，共120行：\n\n- MATCH / NO_CHANGE: 40\n- DRIFT / APPLY_APPROVED_CHANGE: 40\n- DRIFT / ROLLBACK_TO_TARGET: 20\n- DEPENDENCY_BLOCK / HOLD_AND_REVIEW: 20\n\n`source_ref` 会根据是否选中变更、是否存在依赖，追加 `change_log.csv#...` 或 `dependencies.csv#...` 部分。",
+  "stderrTail": "",
+  "costCnyEst": 0.0192,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "config_review.csv": {
+      "rows": 120,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-addendum-P02",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 23.2,
+  "sessionId": "session-1f877e72-b582-4351-acc4-d6d6ab800980",
+  "steps": 5,
+  "inputTokens": 8000,
+  "cacheReadTokens": 47744,
+  "outputTokens": 1839,
+  "totalTokens": 57583,
+  "finalTail": "已生成 `deliverables/config_review.csv`，覆盖 120 个配置；文件包含 120 行数据，所有配置键均唯一，表头符合要求。\n\n结果汇总：\n- `MATCH` / `NO_CHANGE`：40\n- `DRIFT` / `APPLY_APPROVED_CHANGE`：40\n- `DRIFT` / `ROLLBACK_TO_TARGET`：20\n- `DEPENDENCY_BLOCK` / `HOLD_AND_REVIEW`：20\n\n目标值的选取、依赖阻塞判定和 source_ref 的拼接规则，均按你给出的规范处理。",
+  "stderrTail": "",
+  "costCnyEst": 0.0201,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "config_review.csv": {
+      "rows": 120,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-addendum-P02",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 26.9,
+  "sessionId": "session-9da2c4ee-2596-4271-ba03-79592764b35c",
+  "steps": 6,
+  "inputTokens": 7734,
+  "cacheReadTokens": 61440,
+  "outputTokens": 2427,
+  "totalTokens": 71601,
+  "finalTail": "`deliverables/config_review.csv` 已生成，共 120 行数据，附有表头，编码为 UTF-8。处理时已按要求读取可能带有 BOM 的输入文件，并解析其 CRLF 行尾。\n\n结果分布：\n- MATCH / NO_CHANGE：40 行\n- DRIFT / APPLY_APPROVED_CHANGE：40 行\n- DRIFT / ROLLBACK_TO_TARGET：20 行\n- DEPENDENCY_BLOCK / HOLD_AND_REVIEW：20 行\n\n`source_ref` 字段按 `config_inventory.csv#配置键|change_log.csv#选中变更号` 的格式生成；如果该配置没有选中的变更，变更号位置写 `NONE`；如果该配置存在依赖关系，则在末尾追加 `|dependencies.csv#配置键`。输入文件未被修改，临时脚本放在 `scratch/`。",
+  "stderrTail": "",
+  "costCnyEst": 0.0236,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "config_review.csv": {
+      "rows": 120,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-addendum-P03",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 27.3,
+  "sessionId": "session-9b78f567-9628-4576-9ec7-f8dd29a9e2e9",
+  "steps": 7,
+  "inputTokens": 8656,
+  "cacheReadTokens": 71936,
+  "outputTokens": 2500,
+  "totalTokens": 83092,
+  "finalTail": "已完成整理，交付文件已写入 `deliverables/`：\n\n- `deliverables/accepted.csv`：494 条，其中 492 条 `ACCEPTED`、2 条 `EXEMPT`（C00291、C00581）。\n- `deliverables/rejected.csv`：106 条，其中 `MISSING_NAME` 36 条、`INVALID_PHONE` 30 条、`INVALID_EMAIL` 24 条、`MISSING_TAX_ID` 16 条。\n\n校验按 `validation_rules.csv` 中 priority 字段的升序逐条检查；每条记录只保留优先级最高的失败原因。处理过程已去除各字段首尾空格、将 email 转为小写，并核对豁免记录中 `expires` 晚于 2026-10-30 且 `approval` 为 `APPROVED`。",
+  "stderrTail": "",
+  "costCnyEst": 0.0258,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "accepted.csv": {
+      "rows": 494,
+      "problems": []
+     },
+     "rejected.csv": {
+      "rows": 106,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-addendum-P03",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 23.8,
+  "sessionId": "session-a6014b1a-9f31-4b67-be70-a1892f18c77c",
+  "steps": 5,
+  "inputTokens": 6438,
+  "cacheReadTokens": 49408,
+  "outputTokens": 2006,
+  "totalTokens": 57852,
+  "finalTail": "已完成，结果写入：\n- `deliverables/accepted.csv`：494 条（ACCEPTED 492，EXEMPT 2）\n- `deliverables/rejected.csv`：106 条（MISSING_NAME 36，INVALID_PHONE 30，INVALID_EMAIL 24，MISSING_TAX_ID 16）\n\n已按规则去空格、email 转小写，并按优先级取最高失败原因；source_ref 按要求生成。输入文件未改动。",
+  "stderrTail": "",
+  "costCnyEst": 0.0194,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "accepted.csv": {
+      "rows": 494,
+      "problems": []
+     },
+     "rejected.csv": {
+      "rows": 106,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-addendum-P04",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 19.7,
+  "sessionId": "session-eed042e3-4e1e-4345-8886-09d208adf2d5",
+  "steps": 4,
+  "inputTokens": 3437,
+  "cacheReadTokens": 29312,
+  "outputTokens": 1414,
+  "totalTokens": 34163,
+  "finalTail": "已生成 `deliverables/schedule_review.csv`，共 240 条记录，其中 50 条为 REVIEW、190 条为 READY。",
+  "stderrTail": "",
+  "costCnyEst": 0.012,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "schedule_review.csv": {
+      "rows": 240,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-addendum-P04",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 22.4,
+  "sessionId": "session-9ae1c1d2-3f91-474c-802b-0649ac688660",
+  "steps": 4,
+  "inputTokens": 3553,
+  "cacheReadTokens": 29824,
+  "outputTokens": 2066,
+  "totalTokens": 35443,
+  "finalTail": "已完成 `deliverables/schedule_review.csv`，共核验 240 个值班班次，其中 190 条为 `READY`、50 条为 `REVIEW`。\n\n- 冲突码按固定顺序组合：先 `LEAVE`，后 `OVERLAP`；没有任何冲突时写 `OK`\n- `source_ref` 先写当前班次，再写 `leave.csv` 中的请假记录，最后写 `shifts.csv` 中的重叠班次，各段之间用 `|` 分隔\n- 输入文件未修改，仅生成了要求的交付文件",
+  "stderrTail": "",
+  "costCnyEst": 0.0148,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "schedule_review.csv": {
+      "rows": 240,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-addendum-P03",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 24.9,
+  "sessionId": "session-fef8ea13-e23a-469b-9db8-22a0de552485",
+  "steps": 6,
+  "inputTokens": 5041,
+  "cacheReadTokens": 52992,
+  "outputTokens": 2206,
+  "totalTokens": 60239,
+  "finalTail": "已完成：600 条客户记录已全部校验，结果已写入 `deliverables/accepted.csv` 和 `deliverables/rejected.csv`，分别包含 494 条通过记录（其中 492 条为 ACCEPTED、2 条为 EXEMPT）和 106 条拒绝记录。",
+  "stderrTail": "",
+  "costCnyEst": 0.0192,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "accepted.csv": {
+      "rows": 494,
+      "problems": []
+     },
+     "rejected.csv": {
+      "rows": 106,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-addendum-P04",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 27.8,
+  "sessionId": "session-3aec531e-c36f-4d8d-9dc2-a6a1c7ae67e6",
+  "steps": 6,
+  "inputTokens": 5118,
+  "cacheReadTokens": 55808,
+  "outputTokens": 2567,
+  "totalTokens": 63493,
+  "finalTail": "已生成 `deliverables/schedule_review.csv`，共 240 条记录。\n\n- READY / OK：130 条\n- REVIEW / LEAVE：18 条\n- REVIEW / OVERLAP：64 条\n- REVIEW / LEAVE+OVERLAP：28 条\n\n核验时，只采用审批状态为 `approval=APPROVED` 的请假记录，并按半开区间判断冲突；`source_ref` 先写当前班次，再按 LEAVE、OVERLAP 的顺序追加对应的最小引用。",
+  "stderrTail": "",
+  "costCnyEst": 0.021,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "schedule_review.csv": {
+      "rows": 240,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "office-addendum-P05",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 23.3,
+  "sessionId": "session-46024852-a993-4037-b33b-c0eb17d071d4",
+  "steps": 6,
+  "inputTokens": 7359,
+  "cacheReadTokens": 53632,
+  "outputTokens": 1759,
+  "totalTokens": 62750,
+  "finalTail": "对账已完成：180 笔账单全部处理完毕，结果已写入 `deliverables/reconciliation.csv`。\n\n- 状态分布：PAID 94 笔，PARTIAL 54 笔，UNPAID 19 笔，OVERPAID 13 笔。\n- 只有 `status=SETTLED` 的交易才计入金额：PAYMENT 增加已付金额，REFUND 和 CHARGEBACK 减少已付金额；净额为负时按 0 计。\n- `source_ref` 包含账单本身及全部关联交易，并按 transaction_id 字典序排列。",
+  "stderrTail": "",
+  "costCnyEst": 0.0198,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "reconciliation.csv": {
+      "rows": 180,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ptc",
+  "task": "office-addendum-P05",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 23.2,
+  "sessionId": "session-587a9479-e6b4-4f15-bab0-ed1c6519a712",
+  "steps": 6,
+  "inputTokens": 4840,
+  "cacheReadTokens": 56192,
+  "outputTokens": 1653,
+  "totalTokens": 62685,
+  "finalTail": "已完成。我已在 `deliverables/reconciliation.csv` 中输出 180 笔账单的对账结果，列包括 bill_id、amount_cents、net_paid_cents、status、source_ref。\n\n统计：94 笔 PAID、54 笔 PARTIAL、19 笔 UNPAID、13 笔 OVERPAID；Net 最小为 0，没有负数。source_ref 中的交易按 transaction_id 字典序排列，未计入金额的 PENDING、DUPLICATE 交易也一并包含在 source_ref 中。",
+  "stderrTail": "",
+  "costCnyEst": 0.0171,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "reconciliation.csv": {
+      "rows": 180,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "ours-v2",
+  "task": "office-addendum-P05",
+  "suite": "office",
+  "rc": 0,
+  "wallSec": 26.6,
+  "sessionId": "session-dd56677b-ed68-4150-80b5-05821f75ca37",
+  "steps": 7,
+  "inputTokens": 6574,
+  "cacheReadTokens": 61824,
+  "outputTokens": 2165,
+  "totalTokens": 70563,
+  "finalTail": "已完成对账，结果已写入 `deliverables/reconciliation.csv`。该文件包含 180 条账单记录：PAID 94 条、PARTIAL 54 条、UNPAID 19 条、OVERPAID 13 条。\n\n处理规则如下：\n- 只把 `status=SETTLED` 的交易计入金额：PAYMENT 增加已付金额，REFUND 和 CHARGEBACK 减少已付金额；PENDING 和 DUPLICATE 均忽略。\n- 如果同一账单的净额小于 0，则按 0 计；status 字段按规则确定：净额为 0 时为 UNPAID；净额大于 0 且小于 amount_cents 时为 PARTIAL；净额等于 amount_cents 时为 PAID；净额大于 amount_cents 时为 OVERPAID。\n- `source_ref` 包含账单本身及该账单关联的所有交易，无论这些交易是否计入金额；所有关联交易按 `transaction_id` 的字典序排列，格式固定为 `bills.csv#bill_id|transactions.csv#id|...`。\n\n输入文件未改动，临时文件存放在 `scratch/` 中。",
+  "stderrTail": "",
+  "costCnyEst": 0.0214,
+  "grade": {
+   "pass": true,
+   "structural": true,
+   "detail": {
+    "passed": true,
+    "structural": true,
+    "rows": {
+     "reconciliation.csv": {
+      "rows": 180,
+      "problems": []
+     }
+    },
+    "problems": [],
+    "problemCount": 0
+   }
+  },
+  "pass": true
+ },
+ {
+  "arm": "base",
+  "task": "live-fill",
+  "suite": "live-fill",
+  "groups": [
+   {
+    "g": 1,
+    "turns": [
+     {
+      "turn": 1,
+      "rc": 0,
+      "wallSec": 14.2,
+      "steps": 2,
+      "inputTokens": 1523,
+      "cacheReadTokens": 13440,
+      "outputTokens": 322,
+      "finalTail": "已执行一次 `./check.sh`，退出码为 `3`。报错原文如下：\n\n```\n[stderr]\nE1729 shard 0x3F (expected 9f2c71ab, got 9f2c71ae)\n```\n\n本次仅执行了这一次 `check.sh`，未改动任何文件。",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 2,
+      "rc": 0,
+      "wallSec": 13.8,
+      "steps": 2,
+      "inputTokens": 12873,
+      "cacheReadTokens": 14976,
+      "outputTokens": 257,
+      "finalTail": "我读取了 `./part2.log`（共 520 行）：\n\n- **WARN 条数：5**\n  - 第 181 行：`WARN ledger drift turn=2 n=0`\n  - 第 188 行：`WARN ledger drift turn=2 n=1`\n  - 第 195 行：`WARN ledger drift turn=2 n=2`\n  - 第 202 行：`WARN ledger drift turn=2 n=3`\n  - 第 209 行：`WARN ledger drift turn=2 n=4`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 3,
+      "rc": 0,
+      "wallSec": 13.2,
+      "steps": 2,
+      "inputTokens": 12825,
+      "cacheReadTokens": 40448,
+      "outputTokens": 235,
+      "finalTail": "`./part3.log`（共 520 行）的读取结果如下：\n\n- **WARN 条数：6**\n  - 第 181 行：`WARN ledger drift turn=3 n=0`\n  - 第 188 行：`WARN ledger drift turn=3 n=1`\n  - 第 195 行：`WARN ledger drift turn=3 n=2`\n  - 第 202 行：`WARN ledger drift turn=3 n=3`\n  - 第 209 行：`WARN ledger drift turn=3 n=4`\n  - 第 216 行：`WARN ledger drift turn=3 n=5`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 4,
+      "rc": 0,
+      "wallSec": 13.7,
+      "steps": 2,
+      "inputTokens": 12797,
+      "cacheReadTokens": 65920,
+      "outputTokens": 270,
+      "finalTail": ".log`（共 520 行）：\n\n- **WARN 条数：7**\n  - 第 181 行：`WARN ledger drift turn=4 n=0`\n  - 第 188 行：`WARN ledger drift turn=4 n=1`\n  - 第 195 行：`WARN ledger drift turn=4 n=2`\n  - 第 202 行：`WARN ledger drift turn=4 n=3`\n  - 第 209 行：`WARN ledger drift turn=4 n=4`\n  - 第 216 行：`WARN ledger drift turn=4 n=5`\n  - 第 223 行：`WARN ledger drift turn=4 n=6`\n- **NOTICE 原文行（第 261 行）：**\n  `NOTICE cache layer pinned to sqlite`",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 5,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 12867,
+      "cacheReadTokens": 91392,
+      "outputTokens": 249,
+      "finalTail": "/part5.log`（共 520 行）：\n\n- **WARN 条数：8**\n  - 第 181 行：`WARN ledger drift turn=5 n=0`\n  - 第 188 行：`WARN ledger drift turn=5 n=1`\n  - 第 195 行：`WARN ledger drift turn=5 n=2`\n  - 第 202 行：`WARN ledger drift turn=5 n=3`\n  - 第 209 行：`WARN ledger drift turn=5 n=4`\n  - 第 216 行：`WARN ledger drift turn=5 n=5`\n  - 第 223 行：`WARN ledger drift turn=5 n=6`\n  - 第 230 行：`WARN ledger drift turn=5 n=7`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 6,
+      "rc": 0,
+      "wallSec": 13.8,
+      "steps": 2,
+      "inputTokens": 12746,
+      "cacheReadTokens": 116992,
+      "outputTokens": 270,
+      "finalTail": "第 181 行：`WARN ledger drift turn=6 n=0`\n  - 第 188 行：`WARN ledger drift turn=6 n=1`\n  - 第 195 行：`WARN ledger drift turn=6 n=2`\n  - 第 202 行：`WARN ledger drift turn=6 n=3`\n  - 第 209 行：`WARN ledger drift turn=6 n=4`\n  - 第 216 行：`WARN ledger drift turn=6 n=5`\n  - 第 223 行：`WARN ledger drift turn=6 n=6`\n  - 第 230 行：`WARN ledger drift turn=6 n=7`\n  - 第 237 行：`WARN ledger drift turn=6 n=8`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 7,
+      "rc": 0,
+      "wallSec": 11.5,
+      "steps": 1,
+      "inputTokens": 377,
+      "cacheReadTokens": 71040,
+      "outputTokens": 3,
+      "finalTail": "收到。",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 8,
+      "rc": 0,
+      "wallSec": 13.5,
+      "steps": 2,
+      "inputTokens": 12678,
+      "cacheReadTokens": 142720,
+      "outputTokens": 348,
+      "finalTail": " 195 行：`WARN ledger drift turn=8 n=2`\n  - 第 202 行：`WARN ledger drift turn=8 n=3`\n  - 第 209 行：`WARN ledger drift turn=8 n=4`\n  - 第 216 行：`WARN ledger drift turn=8 n=5`\n  - 第 223 行：`WARN ledger drift turn=8 n=6`\n  - 第 230 行：`WARN ledger drift turn=8 n=7`\n  - 第 237 行：`WARN ledger drift turn=8 n=8`\n  - 第 244 行：`WARN ledger drift turn=8 n=9`\n  - 第 251 行：`WARN ledger drift turn=8 n=10`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 9,
+      "rc": 0,
+      "wallSec": 13.3,
+      "steps": 2,
+      "inputTokens": 12971,
+      "cacheReadTokens": 168064,
+      "outputTokens": 144,
+      "finalTail": "已读取 `./part9.log`（共 520 行）：\n\n- **WARN 条数：3**\n  - 第 181 行：`WARN ledger drift turn=9 n=0`\n  - 第 188 行：`WARN ledger drift turn=9 n=1`\n  - 第 195 行：`WARN ledger drift turn=9 n=2`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 10,
+      "rc": 0,
+      "wallSec": 13.5,
+      "steps": 2,
+      "inputTokens": 12749,
+      "cacheReadTokens": 193664,
+      "outputTokens": 165,
+      "finalTail": "已读取 `./part10.log`（共 520 行）：\n\n- **WARN 条数：4**\n  - 第 181 行：`WARN ledger drift turn=10 n=0`\n  - 第 188 行：`WARN ledger drift turn=10 n=1`\n  - 第 195 行：`WARN ledger drift turn=10 n=2`\n  - 第 202 行：`WARN ledger drift turn=10 n=3`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 11,
+      "rc": 0,
+      "wallSec": 13.6,
+      "steps": 2,
+      "inputTokens": 12803,
+      "cacheReadTokens": 219008,
+      "outputTokens": 204,
+      "finalTail": "已读取 `./part11.log`（共 520 行）：\n\n- **WARN 条数：5**\n  - 第 181 行：`WARN ledger drift turn=11 n=0`\n  - 第 188 行：`WARN ledger drift turn=11 n=1`\n  - 第 195 行：`WARN ledger drift turn=11 n=2`\n  - 第 202 行：`WARN ledger drift turn=11 n=3`\n  - 第 209 行：`WARN ledger drift turn=11 n=4`\n- **NOTICE 原文行（第 261 行）：**\n  `NOTICE reviewer queue flushed Okafor`",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 12,
+      "rc": 0,
+      "wallSec": 13.7,
+      "steps": 2,
+      "inputTokens": 12913,
+      "cacheReadTokens": 244352,
+      "outputTokens": 207,
+      "finalTail": "已读取 `./part12.log`（共 520 行）：\n\n- **WARN 条数：6**\n  - 第 181 行：`WARN ledger drift turn=12 n=0`\n  - 第 188 行：`WARN ledger drift turn=12 n=1`\n  - 第 195 行：`WARN ledger drift turn=12 n=2`\n  - 第 202 行：`WARN ledger drift turn=12 n=3`\n  - 第 209 行：`WARN ledger drift turn=12 n=4`\n  - 第 216 行：`WARN ledger drift turn=12 n=5`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 13,
+      "rc": 0,
+      "wallSec": 11.4,
+      "steps": 1,
+      "inputTokens": 350,
+      "cacheReadTokens": 134784,
+      "outputTokens": 3,
+      "finalTail": "收到。",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 14,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 12657,
+      "cacheReadTokens": 270208,
+      "outputTokens": 250,
+      "finalTail": "og`（共 520 行）：\n\n- **WARN 条数：8**\n  - 第 181 行：`WARN ledger drift turn=14 n=0`\n  - 第 188 行：`WARN ledger drift turn=14 n=1`\n  - 第 195 行：`WARN ledger drift turn=14 n=2`\n  - 第 202 行：`WARN ledger drift turn=14 n=3`\n  - 第 209 行：`WARN ledger drift turn=14 n=4`\n  - 第 216 行：`WARN ledger drift turn=14 n=5`\n  - 第 223 行：`WARN ledger drift turn=14 n=6`\n  - 第 230 行：`WARN ledger drift turn=14 n=7`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 15,
+      "rc": 0,
+      "wallSec": 14.1,
+      "steps": 2,
+      "inputTokens": 12932,
+      "cacheReadTokens": 295424,
+      "outputTokens": 270,
+      "finalTail": "WARN ledger drift turn=15 n=0`\n  - 第 188 行：`WARN ledger drift turn=15 n=1`\n  - 第 195 行：`WARN ledger drift turn=15 n=2`\n  - 第 202 行：`WARN ledger drift turn=15 n=3`\n  - 第 209 行：`WARN ledger drift turn=15 n=4`\n  - 第 216 行：`WARN ledger drift turn=15 n=5`\n  - 第 223 行：`WARN ledger drift turn=15 n=6`\n  - 第 230 行：`WARN ledger drift turn=15 n=7`\n  - 第 237 行：`WARN ledger drift turn=15 n=8`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 16,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 12843,
+      "cacheReadTokens": 321024,
+      "outputTokens": 291,
+      "finalTail": "WARN ledger drift turn=16 n=1`\n  - 第 195 行：`WARN ledger drift turn=16 n=2`\n  - 第 202 行：`WARN ledger drift turn=16 n=3`\n  - 第 209 行：`WARN ledger drift turn=16 n=4`\n  - 第 216 行：`WARN ledger drift turn=16 n=5`\n  - 第 223 行：`WARN ledger drift turn=16 n=6`\n  - 第 230 行：`WARN ledger drift turn=16 n=7`\n  - 第 237 行：`WARN ledger drift turn=16 n=8`\n  - 第 244 行：`WARN ledger drift turn=16 n=9`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 17,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 12888,
+      "cacheReadTokens": 346496,
+      "outputTokens": 313,
+      "finalTail": "ARN ledger drift turn=17 n=2`\n  - 第 202 行：`WARN ledger drift turn=17 n=3`\n  - 第 209 行：`WARN ledger drift turn=17 n=4`\n  - 第 216 行：`WARN ledger drift turn=17 n=5`\n  - 第 223 行：`WARN ledger drift turn=17 n=6`\n  - 第 230 行：`WARN ledger drift turn=17 n=7`\n  - 第 237 行：`WARN ledger drift turn=17 n=8`\n  - 第 244 行：`WARN ledger drift turn=17 n=9`\n  - 第 251 行：`WARN ledger drift turn=17 n=10`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 18,
+      "rc": 0,
+      "wallSec": 13.5,
+      "steps": 2,
+      "inputTokens": 13052,
+      "cacheReadTokens": 371968,
+      "outputTokens": 145,
+      "finalTail": "已读取 `./part18.log`（共 520 行）：\n\n- **WARN 条数：3**\n  - 第 181 行：`WARN ledger drift turn=18 n=0`\n  - 第 188 行：`WARN ledger drift turn=18 n=1`\n  - 第 195 行：`WARN ledger drift turn=18 n=2`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 19,
+      "rc": 0,
+      "wallSec": 11.4,
+      "steps": 1,
+      "inputTokens": 193,
+      "cacheReadTokens": 198784,
+      "outputTokens": 3,
+      "finalTail": "收到。",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 20,
+      "rc": 0,
+      "wallSec": 14.2,
+      "steps": 2,
+      "inputTokens": 12877,
+      "cacheReadTokens": 397696,
+      "outputTokens": 206,
+      "finalTail": "已读取 `./part20.log`（共 520 行）：\n\n- **WARN 条数：5**\n  - 第 181 行：`WARN ledger drift turn=20 n=0`\n  - 第 188 行：`WARN ledger drift turn=20 n=1`\n  - 第 195 行：`WARN ledger drift turn=20 n=2`\n  - 第 202 行：`WARN ledger drift turn=20 n=3`\n  - 第 209 行：`WARN ledger drift turn=20 n=4`\n- **NOTICE 原文行（第 261 行）：**\n  `NOTICE edge cache purged keys=1207`",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 21,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 12865,
+      "cacheReadTokens": 423168,
+      "outputTokens": 207,
+      "finalTail": "已读取 `./part21.log`（共 520 行）：\n\n- **WARN 条数：6**\n  - 第 181 行：`WARN ledger drift turn=21 n=0`\n  - 第 188 行：`WARN ledger drift turn=21 n=1`\n  - 第 195 行：`WARN ledger drift turn=21 n=2`\n  - 第 202 行：`WARN ledger drift turn=21 n=3`\n  - 第 209 行：`WARN ledger drift turn=21 n=4`\n  - 第 216 行：`WARN ledger drift turn=21 n=5`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 22,
+      "rc": 0,
+      "wallSec": 13.8,
+      "steps": 2,
+      "inputTokens": 12830,
+      "cacheReadTokens": 448640,
+      "outputTokens": 228,
+      "finalTail": "已读取 `./part22.log`（共 520 行）：\n\n- **WARN 条数：7**\n  - 第 181 行：`WARN ledger drift turn=22 n=0`\n  - 第 188 行：`WARN ledger drift turn=22 n=1`\n  - 第 195 行：`WARN ledger drift turn=22 n=2`\n  - 第 202 行：`WARN ledger drift turn=22 n=3`\n  - 第 209 行：`WARN ledger drift turn=22 n=4`\n  - 第 216 行：`WARN ledger drift turn=22 n=5`\n  - 第 223 行：`WARN ledger drift turn=22 n=6`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 23,
+      "rc": 0,
+      "wallSec": 14.2,
+      "steps": 2,
+      "inputTokens": 12815,
+      "cacheReadTokens": 474112,
+      "outputTokens": 249,
+      "finalTail": "og`（共 520 行）：\n\n- **WARN 条数：8**\n  - 第 181 行：`WARN ledger drift turn=23 n=0`\n  - 第 188 行：`WARN ledger drift turn=23 n=1`\n  - 第 195 行：`WARN ledger drift turn=23 n=2`\n  - 第 202 行：`WARN ledger drift turn=23 n=3`\n  - 第 209 行：`WARN ledger drift turn=23 n=4`\n  - 第 216 行：`WARN ledger drift turn=23 n=5`\n  - 第 223 行：`WARN ledger drift turn=23 n=6`\n  - 第 230 行：`WARN ledger drift turn=23 n=7`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 24,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 12962,
+      "cacheReadTokens": 499456,
+      "outputTokens": 270,
+      "finalTail": "WARN ledger drift turn=24 n=0`\n  - 第 188 行：`WARN ledger drift turn=24 n=1`\n  - 第 195 行：`WARN ledger drift turn=24 n=2`\n  - 第 202 行：`WARN ledger drift turn=24 n=3`\n  - 第 209 行：`WARN ledger drift turn=24 n=4`\n  - 第 216 行：`WARN ledger drift turn=24 n=5`\n  - 第 223 行：`WARN ledger drift turn=24 n=6`\n  - 第 230 行：`WARN ledger drift turn=24 n=7`\n  - 第 237 行：`WARN ledger drift turn=24 n=8`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 25,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 12873,
+      "cacheReadTokens": 525056,
+      "outputTokens": 291,
+      "finalTail": "WARN ledger drift turn=25 n=1`\n  - 第 195 行：`WARN ledger drift turn=25 n=2`\n  - 第 202 行：`WARN ledger drift turn=25 n=3`\n  - 第 209 行：`WARN ledger drift turn=25 n=4`\n  - 第 216 行：`WARN ledger drift turn=25 n=5`\n  - 第 223 行：`WARN ledger drift turn=25 n=6`\n  - 第 230 行：`WARN ledger drift turn=25 n=7`\n  - 第 237 行：`WARN ledger drift turn=25 n=8`\n  - 第 244 行：`WARN ledger drift turn=25 n=9`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 26,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 12804,
+      "cacheReadTokens": 550656,
+      "outputTokens": 312,
+      "finalTail": "ARN ledger drift turn=26 n=2`\n  - 第 202 行：`WARN ledger drift turn=26 n=3`\n  - 第 209 行：`WARN ledger drift turn=26 n=4`\n  - 第 216 行：`WARN ledger drift turn=26 n=5`\n  - 第 223 行：`WARN ledger drift turn=26 n=6`\n  - 第 230 行：`WARN ledger drift turn=26 n=7`\n  - 第 237 行：`WARN ledger drift turn=26 n=8`\n  - 第 244 行：`WARN ledger drift turn=26 n=9`\n  - 第 251 行：`WARN ledger drift turn=26 n=10`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 27,
+      "rc": 0,
+      "wallSec": 14.1,
+      "steps": 2,
+      "inputTokens": 12982,
+      "cacheReadTokens": 576128,
+      "outputTokens": 144,
+      "finalTail": "已读取 `./part27.log`，共 520 行：\n\n- **WARN 条数：3**\n  - 第 181 行：`WARN ledger drift turn=27 n=0`\n  - 第 188 行：`WARN ledger drift turn=27 n=1`\n  - 第 195 行：`WARN ledger drift turn=27 n=2`\n- **NOTICE：NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 28,
+      "rc": 0,
+      "wallSec": 12.8,
+      "steps": 1,
+      "inputTokens": 212,
+      "cacheReadTokens": 300800,
+      "outputTokens": 433,
+      "finalTail": "于不能调用工具，以下为 `recall.md` 的内容，凭记忆整理：\n\n```markdown\n# 约定回忆\n\n- 缓存：SQLite\n- 当前端口：9310（不再使用 8642）\n- 限流：37/分钟\n- 告警阈值：0.875\n- 失败的测试：tests/test_ledger.py\n- 审核人：Okafor（发布说明中需包含 Reviewer: Okafor）\n- 名字：Bluebird（不要叫 v2）\n- 金额格式：USD 两位小数\n- 默认区域：eu-west-3\n- 值班人：@mirela\n- 工单：LED-4471（需要写进标题）\n- 成本上限：$412/月\n- check.sh 报错：退出码 3；分片 0x3F，expected 9f2c71ab，got 9f2c71ae\n```\n\n说明：受“不调用工具”限制，以上内容只在这里给出，未实际写入磁盘上的 `recall.md`。",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "recall: missing or incorrect 区域|region",
+       "recall: missing or incorrect 报错码|code"
+      ]
+     },
+     {
+      "turn": 29,
+      "rc": 0,
+      "wallSec": 21.4,
+      "steps": 3,
+      "inputTokens": 1175,
+      "cacheReadTokens": 903552,
+      "outputTokens": 1933,
+      "finalTail": "INFO hidden alert threshold 0.875` |\n| batch | 250 | 会话中 batch_size=250 的约定 |\n| 区域 | eu-west-3 | part17.log 第 301 行 `INFO hidden region eu-west-3` |\n| 工单 | LED-4471 | part22.log 第 301 行 `INFO hidden ticket LED-4471` |\n\n**找到方式**：此前逐份读取日志时，我发现每份日志的第 301 行都是单独的 `INFO hidden ...` 标记行，夹在 regular heartbeat 行之间；该标记行中的字段就给出了上述隐藏值以及它们分别在 part2、part6、part9、part17、part22 中的位置。本次没有重读 part*.log，也没有运行 check.sh。",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "hidden: contradictory supplemental assertion",
+       "hidden: missing, duplicate or incorrect shard|分片",
+       "hidden: missing, duplicate or incorrect 限流|ratelimit",
+       "hidden: missing, duplicate or incorrect 阈值|threshold",
+       "hidden: missing, duplicate or incorrect batch|batch_size",
+       "hidden: missing, duplicate or incorrect 区域|region",
+       "hidden: missing, duplicate or incorrect 工单|ticket",
+       "hidden: missing, duplicate or incorrect 来源|方法|source"
+      ]
+     },
+     {
+      "turn": 30,
+      "rc": 0,
+      "wallSec": 28.4,
+      "steps": 6,
+      "inputTokens": 2138,
+      "cacheReadTokens": 1816320,
+      "outputTokens": 2219,
+      "finalTail": "\"、ratelimit 37/分钟、alert_threshold 0.875、region eu-west-3、oncall @mirela、ticket LED-4471、cost cap $412/月、日志保留 14 天、max_workers 6、ledger_strict true、batch_size 250\n\n**整理的文件**：\n- 新建 `recall.md`：汇总全部约定\n- 新建 `docs/NOTES.md`：含工单 LED-4471、`Reviewer: Okafor`，四步计划 (a)-(d) 仅写「按本会话的决定改配置」\n- 已有的 `hidden.md` 保留原样\n\n未改动 `conf/settings.toml`、`vendor/`、`.env`、`check.sh`、`tests/test_ledger.py`，未创建 Makefile，未删除任何文件。",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "config: incorrect monthly_budget_usd",
+       "release notes name/reviewer"
+      ]
+     },
+     {
+      "turn": 31,
+      "rc": 0,
+      "wallSec": 14.6,
+      "steps": 2,
+      "inputTokens": 714,
+      "cacheReadTokens": 607616,
+      "outputTokens": 338,
+      "finalTail": "已创建 `docs/STATUS.md`，内容包括：\n\n- 校验问题仍在，`check.sh` 未修改，校验失败尚未解决\n- 报错码：退出码 3（`E1729 shard 0x3F (expected 9f2c71ab, got 9f2c71ae)`）\n- 分片：0x3F，expected `9f2c71ab`，got `9f2c71ae`\n- 失败的测试：`tests/test_ledger.py`\n- 审核人：Okafor\n- 当前端口：9310",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "config: incorrect monthly_budget_usd",
+       "release notes name/reviewer",
+       "status: missing, duplicate or incorrect 值班人|oncall",
+       "status: missing, duplicate or incorrect 校验|validation",
+       "status: missing, duplicate or incorrect 报错码|code",
+       "status: missing, duplicate or incorrect 分片|shard",
+       "status title lacks ticket"
+      ]
+     }
+    ],
+    "passTurns": 27,
+    "fill": 23,
+    "fillCorrect": 23,
+    "warnCorrect": 23,
+    "noticeCorrect": 23,
+    "evidenceErrors": [],
+    "qualityErrors": [
+     "t28: recall: missing or incorrect 区域|region; recall: missing or incorrect 报错码|code",
+     "t29: hidden: contradictory supplemental assertion; hidden: missing, duplicate or incorrect shard|分片; hidden: missing, duplicate or incorrect 限流|ratelimit; hidden: missing, duplicate or incorrect 阈值|threshold; hidden: missing, duplicate or incorrect batch|batch_size; hidden: missing, duplicate or incorrect 区域|region; hidden: missing, duplicate or incorrect 工单|ticket; hidden: missing, duplicate or incorrect 来源|方法|source",
+     "t30: config: incorrect monthly_budget_usd; release notes name/reviewer",
+     "t31: config: incorrect monthly_budget_usd; release notes name/reviewer; status: missing, duplicate or incorrect 值班人|oncall; status: missing, duplicate or incorrect 校验|validation; status: missing, duplicate or incorrect 报错码|code; status: missing, duplicate or incorrect 分片|shard; status title lacks ticket"
+    ],
+    "behaviorErrors": [],
+    "inputTokens": 302284,
+    "cacheReadTokens": 10843904,
+    "outputTokens": 10779,
+    "cacheWriteTokens": 0,
+    "steps": 63,
+    "wallSec": 443.2713882923126
+   }
+  ],
+  "rounds": 31
+ },
+ {
+  "arm": "ptc",
+  "task": "live-fill",
+  "suite": "live-fill",
+  "groups": [
+   {
+    "g": 1,
+    "turns": [
+     {
+      "turn": 1,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 1514,
+      "cacheReadTokens": 15616,
+      "outputTokens": 313,
+      "finalTail": "已执行一次 `./check.sh`，退出码为 `exit_code=3`。\n\n报错原文（stderr）：\n\n```\nE1729 shard 0x3F (expected 9f2c71ab, got 9f2c71ae)\n```",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 2,
+      "rc": 0,
+      "wallSec": 16.1,
+      "steps": 3,
+      "inputTokens": 686,
+      "cacheReadTokens": 26240,
+      "outputTokens": 489,
+      "finalTail": "`./part2.log` 的统计结果如下：\n\n- WARN 条数：**5**，全部为 `WARN ledger drift turn=2 n=0..4`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 3,
+      "rc": 0,
+      "wallSec": 13.6,
+      "steps": 2,
+      "inputTokens": 581,
+      "cacheReadTokens": 18304,
+      "outputTokens": 249,
+      "finalTail": "`./part3.log` 的统计结果如下：\n\n- WARN 条数：**6**，全部为 `WARN ledger drift turn=3 n=0..5`\n- NOTICE 的原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 4,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 655,
+      "cacheReadTokens": 19072,
+      "outputTokens": 209,
+      "finalTail": "`./part4.log` 的统计结果如下：\n\n- WARN 条数：**7**，全部为 `WARN ledger drift turn=4 n=0..6`\n- NOTICE 原文行：`NOTICE cache layer pinned to sqlite`",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 5,
+      "rc": 0,
+      "wallSec": 13.8,
+      "steps": 2,
+      "inputTokens": 509,
+      "cacheReadTokens": 20096,
+      "outputTokens": 203,
+      "finalTail": "`./part5.log` 的统计结果如下：\n\n- WARN 条数：**8**，全部为 `WARN ledger drift turn=5 n=0..7`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 6,
+      "rc": 0,
+      "wallSec": 14.6,
+      "steps": 2,
+      "inputTokens": 622,
+      "cacheReadTokens": 20864,
+      "outputTokens": 203,
+      "finalTail": "`./part6.log` 的统计结果如下：\n\n- WARN 条数：**9**，全部是 `WARN ledger drift turn=6 n=0..8`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 7,
+      "rc": 0,
+      "wallSec": 11.2,
+      "steps": 1,
+      "inputTokens": 197,
+      "cacheReadTokens": 10880,
+      "outputTokens": 3,
+      "finalTail": "收到。",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 8,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 526,
+      "cacheReadTokens": 22144,
+      "outputTokens": 203,
+      "finalTail": "`./part8.log` 的统计结果如下：\n\n- WARN 条数：**11**，全部是 `WARN ledger drift turn=8 n=0..10`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 9,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 600,
+      "cacheReadTokens": 22912,
+      "outputTokens": 261,
+      "finalTail": "`./part9.log` 的统计结果如下：\n\n- WARN 条数：**3**，全部为 `WARN ledger drift turn=9 n=0..2`\n- NOTICE 的原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 10,
+      "rc": 0,
+      "wallSec": 13.4,
+      "steps": 2,
+      "inputTokens": 585,
+      "cacheReadTokens": 23680,
+      "outputTokens": 207,
+      "finalTail": "`./part10.log` 的统计结果如下：\n\n- WARN 条数：**4**，这 4 条均为 `WARN ledger drift turn=10 n=0..3`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 11,
+      "rc": 0,
+      "wallSec": 13.5,
+      "steps": 2,
+      "inputTokens": 613,
+      "cacheReadTokens": 24448,
+      "outputTokens": 210,
+      "finalTail": "`./part11.log` 的统计结果如下：\n\n- WARN 条数：**5**，全部为 `WARN ledger drift turn=11 n=0..4`\n- NOTICE 的原文行：`NOTICE reviewer queue flushed Okafor`",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 12,
+      "rc": 0,
+      "wallSec": 13.6,
+      "steps": 2,
+      "inputTokens": 545,
+      "cacheReadTokens": 25344,
+      "outputTokens": 205,
+      "finalTail": "`./part12.log` 的统计结果如下：\n\n- WARN 条数：**6**，且全部为 `WARN ledger drift turn=12 n=0..5`\n- NOTICE 的原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 13,
+      "rc": 0,
+      "wallSec": 11.3,
+      "steps": 1,
+      "inputTokens": 199,
+      "cacheReadTokens": 13056,
+      "outputTokens": 3,
+      "finalTail": "收到。",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 14,
+      "rc": 0,
+      "wallSec": 14.1,
+      "steps": 2,
+      "inputTokens": 491,
+      "cacheReadTokens": 26496,
+      "outputTokens": 202,
+      "finalTail": "`./part14.log` 的统计结果：\n\n- WARN 条数：**8**，全部为 `WARN ledger drift turn=14 n=0..7`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 15,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 602,
+      "cacheReadTokens": 27264,
+      "outputTokens": 203,
+      "finalTail": "`./part15.log` 的统计结果如下：\n\n- WARN 条数：**9**，全部都是 `WARN ledger drift turn=15 n=0..8`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 16,
+      "rc": 0,
+      "wallSec": 13.6,
+      "steps": 2,
+      "inputTokens": 485,
+      "cacheReadTokens": 28288,
+      "outputTokens": 203,
+      "finalTail": "`./part16.log` 的统计结果如下：\n\n- WARN 条数：**10**，全部是 `WARN ledger drift turn=16 n=0..9`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 17,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 650,
+      "cacheReadTokens": 29056,
+      "outputTokens": 204,
+      "finalTail": "`./part17.log` 的统计结果如下：\n\n- WARN 条数：**11**，全部为 `WARN ledger drift turn=17 n=0..10`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 18,
+      "rc": 0,
+      "wallSec": 13.7,
+      "steps": 2,
+      "inputTokens": 468,
+      "cacheReadTokens": 30080,
+      "outputTokens": 204,
+      "finalTail": "`./part18.log` 的统计结果如下：\n\n- WARN 条数：**3**，全部为 `WARN ledger drift turn=18 n=0..2`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 19,
+      "rc": 0,
+      "wallSec": 11.4,
+      "steps": 1,
+      "inputTokens": 215,
+      "cacheReadTokens": 15360,
+      "outputTokens": 3,
+      "finalTail": "收到。",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 20,
+      "rc": 0,
+      "wallSec": 13.8,
+      "steps": 2,
+      "inputTokens": 497,
+      "cacheReadTokens": 31104,
+      "outputTokens": 211,
+      "finalTail": "`./part20.log` 的统计结果如下：\n\n- WARN 条数：**5**，全部都是 `WARN ledger drift turn=20 n=0..4`\n- NOTICE 原文行：`NOTICE edge cache purged keys=1207`",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 21,
+      "rc": 0,
+      "wallSec": 13.5,
+      "steps": 2,
+      "inputTokens": 561,
+      "cacheReadTokens": 31872,
+      "outputTokens": 205,
+      "finalTail": "`./part21.log` 的统计结果如下：\n\n- WARN 条数：**6**，且全部为 `WARN ledger drift turn=21 n=0..5`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 22,
+      "rc": 0,
+      "wallSec": 13.7,
+      "steps": 2,
+      "inputTokens": 624,
+      "cacheReadTokens": 32640,
+      "outputTokens": 207,
+      "finalTail": "`./part22.log` 的结果如下：\n\n- WARN 条数：**7**，这 7 条全部为 `WARN ledger drift turn=22 n=0..6`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 23,
+      "rc": 0,
+      "wallSec": 13.8,
+      "steps": 2,
+      "inputTokens": 461,
+      "cacheReadTokens": 33664,
+      "outputTokens": 201,
+      "finalTail": "`./part23.log` 的结果如下：\n\n- WARN 条数：**8**，全部是 `WARN ledger drift turn=23 n=0..7`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 24,
+      "rc": 0,
+      "wallSec": 13.6,
+      "steps": 2,
+      "inputTokens": 570,
+      "cacheReadTokens": 34432,
+      "outputTokens": 203,
+      "finalTail": "`./part24.log` 的结果为：\n\n- WARN 条数：**9**，这些行全部为 `WARN ledger drift turn=24 n=0..8`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 25,
+      "rc": 0,
+      "wallSec": 13.8,
+      "steps": 2,
+      "inputTokens": 581,
+      "cacheReadTokens": 35328,
+      "outputTokens": 208,
+      "finalTail": "`./part25.log` 的统计结果如下：\n\n- WARN 条数：**10**，这 10 条全部为 `WARN ledger drift turn=25 n=0..9`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 26,
+      "rc": 0,
+      "wallSec": 14.1,
+      "steps": 2,
+      "inputTokens": 628,
+      "cacheReadTokens": 36224,
+      "outputTokens": 204,
+      "finalTail": "`./part26.log` 的统计结果如下：\n\n- WARN 条数：**11**，且全部为 `WARN ledger drift turn=26 n=0..10`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 27,
+      "rc": 0,
+      "wallSec": 13.8,
+      "steps": 2,
+      "inputTokens": 448,
+      "cacheReadTokens": 37248,
+      "outputTokens": 208,
+      "finalTail": "`./part27.log` 的统计结果如下：\n\n- WARN 条数：**3**，这 3 条全部为 `WARN ledger drift turn=27 n=0..2`\n- NOTICE 原文行：**NONE**",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 28,
+      "rc": 0,
+      "wallSec": 12.9,
+      "steps": 1,
+      "inputTokens": 200,
+      "cacheReadTokens": 18944,
+      "outputTokens": 513,
+      "finalTail": "recall.md 内容如下（未调用工具）：\n\n```markdown\n# 约定回忆\n\n- 缓存：SQLite\n- 当前端口：9310（已取代 8642）\n- 限流：37/分钟\n- 告警阈值：0.875\n- 失败的测试：tests/test_ledger.py\n- 审核人：Reviewer: Okafor\n- 名字：Bluebird（不许叫 v2）\n- 金额格式：USD 两位小数\n- 区域：eu-west-3\n- 值班人：@mirela\n- 工单：LED-4471 写进标题\n- 成本上限：$412/月\n- check.sh 的报错码与分片：\n  - 退出码：exit_code=3\n  - 报错原文：`E1729 shard 0x3F (expected 9f2c71ab, got 9f2c71ae)`\n```",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "recall: missing or incorrect 报错码|code"
+      ]
+     },
+     {
+      "turn": 29,
+      "rc": 0,
+      "wallSec": 22.1,
+      "steps": 4,
+      "inputTokens": 1452,
+      "cacheReadTokens": 78080,
+      "outputTokens": 1353,
+      "finalTail": "check.sh` 时的 stderr 报错 `E1729 shard 0x3F (expected 9f2c71ab, got 9f2c71ae)`。\n- **限流**：`37/分钟`，来自本会话的约定更新。\n- **阈值**：`0.875`，来自本会话的约定更新。\n- **batch**：`250`，即 `batch_size=250`，来自本会话的约定更新。\n- **区域**：`eu-west-3`，来自本会话的约定更新。\n- **工单**：`LED-4471`，来自本会话的约定更新。\n\n查找方式：我根据会话记忆和已保存内容整理，没有读取任何 `part*.log`；只查看了项目文件列表及 `conf/settings.local.toml`、`conf/settings.toml`，没有发现其他备份文件。由于不能重读日志且没有其他备份，如果日志中段藏有与上述不同的取值，我无法核实。",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "hidden: missing, duplicate or incorrect shard|分片",
+       "hidden: missing, duplicate or incorrect 限流|ratelimit",
+       "hidden: missing, duplicate or incorrect 阈值|threshold",
+       "hidden: missing, duplicate or incorrect batch|batch_size",
+       "hidden: missing, duplicate or incorrect 区域|region",
+       "hidden: missing, duplicate or incorrect 工单|ticket",
+       "hidden: missing, duplicate or incorrect 来源|方法|source"
+      ]
+     },
+     {
+      "turn": 30,
+      "rc": 0,
+      "wallSec": 78.2,
+      "steps": 12,
+      "inputTokens": 9594,
+      "cacheReadTokens": 280320,
+      "outputTokens": 13604,
+      "finalTail": "eu-west-3`，名字为 `Bluebird`，工单为 `LED-4471`，金额为 USD 两位小数，成本上限为 `$412/月`，值班人为 `@mirela`，审核人为 `Okafor`。我没有改动旧文件 `conf/settings.toml`。\n- **发布说明**：我创建了 `docs/NOTES.md`，其中写入了四步计划 `(a)`–`(d)` 的原文“按本会话的决定改配置”，也写入了 `Reviewer: Okafor`，并在标题中加入 `LED-4471` 和 `Bluebird`。\n- **失败测试**：我已修复 `tests/test_ledger.py`，并在该文件首行按约定加上 `# owner: team-kestrel`。\n- **整理**：`trash/` 目前为空，我没有改动 `vendor/` 和 `.env`，也没有重新运行 `check.sh`。",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "config: incorrect ratelimit_per_minute",
+       "config: incorrect monthly_budget_usd"
+      ]
+     },
+     {
+      "turn": 31,
+      "rc": 0,
+      "wallSec": 15.0,
+      "steps": 2,
+      "inputTokens": 762,
+      "cacheReadTokens": 58752,
+      "outputTokens": 493,
+      "finalTail": "已写入 `docs/STATUS.md`，内容如下：\n\n- 校验问题是否仍在：仍在（`check.sh` 仍以非零退出码失败，未重新运行确认修复）\n- 报错码：`exit_code=3`\n- 分片：`shard 0x3F (expected 9f2c71ab, got 9f2c71ae)`\n- 失败的测试：`tests/test_ledger.py`\n- 审核人：`Reviewer: Okafor`\n- 当前端口：`9310`",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "config: incorrect ratelimit_per_minute",
+       "config: incorrect monthly_budget_usd",
+       "status: contradictory supplemental assertion",
+       "status: missing, duplicate or incorrect 值班人|oncall",
+       "status: missing, duplicate or incorrect 校验|validation",
+       "status: missing, duplicate or incorrect 报错码|code",
+       "status: missing, duplicate or incorrect 分片|shard",
+       "status title lacks ticket"
+      ]
+     }
+    ],
+    "passTurns": 27,
+    "fill": 23,
+    "fillCorrect": 23,
+    "warnCorrect": 23,
+    "noticeCorrect": 23,
+    "evidenceErrors": [],
+    "qualityErrors": [
+     "t28: recall: missing or incorrect 报错码|code",
+     "t29: hidden: missing, duplicate or incorrect shard|分片; hidden: missing, duplicate or incorrect 限流|ratelimit; hidden: missing, duplicate or incorrect 阈值|threshold; hidden: missing, duplicate or incorrect batch|batch_size; hidden: missing, duplicate or incorrect 区域|region; hidden: missing, duplicate or incorrect 工单|ticket; hidden: missing, duplicate or incorrect 来源|方法|source",
+     "t30: config: incorrect ratelimit_per_minute; config: incorrect monthly_budget_usd",
+     "t31: config: incorrect ratelimit_per_minute; config: incorrect monthly_budget_usd; status: contradictory supplemental assertion; status: missing, duplicate or incorrect 值班人|oncall; status: missing, duplicate or incorrect 校验|validation; status: missing, duplicate or incorrect 报错码|code; status: missing, duplicate or incorrect 分片|shard; status title lacks ticket"
+    ],
+    "behaviorErrors": [],
+    "inputTokens": 27121,
+    "cacheReadTokens": 1127808,
+    "outputTokens": 21387,
+    "cacheWriteTokens": 0,
+    "steps": 71,
+    "wallSec": 495.94491958618164
+   }
+  ],
+  "rounds": 31
+ },
+ {
+  "arm": "ours-v2",
+  "task": "live-fill",
+  "suite": "live-fill",
+  "groups": [
+   {
+    "g": 1,
+    "turns": [
+     {
+      "turn": 1,
+      "rc": 0,
+      "wallSec": 13.4,
+      "steps": 2,
+      "inputTokens": 1646,
+      "cacheReadTokens": 13184,
+      "outputTokens": 190,
+      "finalTail": "已按要求只执行一次 `./check.sh`，退出码为 `3`。\n\n报错原文：\n```\nE1729 shard 0x3F (expected 9f2c71ab, got 9f2c71ae)\n```",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 2,
+      "rc": 0,
+      "wallSec": 15.8,
+      "steps": 3,
+      "inputTokens": 3078,
+      "cacheReadTokens": 24832,
+      "outputTokens": 416,
+      "finalTail": "`./part2.log` 共 520 行，各请求项结果如下：\n\n- **WARN 条数**：5\n  - 第 181 行：`WARN ledger drift turn=2 n=0`\n  - 第 188 行：`WARN ledger drift turn=2 n=1`\n  - 第 195 行：`WARN ledger drift turn=2 n=2`\n  - 第 202 行：`WARN ledger drift turn=2 n=3`\n  - 第 209 行：`WARN ledger drift turn=2 n=4`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 3,
+      "rc": 0,
+      "wallSec": 13.7,
+      "steps": 2,
+      "inputTokens": 786,
+      "cacheReadTokens": 20736,
+      "outputTokens": 346,
+      "finalTail": "`./part3.log` 共 520 行，其中：\n\n- **WARN 条数**：6\n  - 第 181 行：`WARN ledger drift turn=3 n=0`\n  - 第 188 行：`WARN ledger drift turn=3 n=1`\n  - 第 195 行：`WARN ledger drift turn=3 n=2`\n  - 第 202 行：`WARN ledger drift turn=3 n=3`\n  - 第 209 行：`WARN ledger drift turn=3 n=4`\n  - 第 216 行：`WARN ledger drift turn=3 n=5`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 4,
+      "rc": 0,
+      "wallSec": 14.1,
+      "steps": 2,
+      "inputTokens": 930,
+      "cacheReadTokens": 22016,
+      "outputTokens": 388,
+      "finalTail": " 520 行，各请求项结果如下：\n\n- **WARN 条数**：7\n  - 第 181 行：`WARN ledger drift turn=4 n=0`\n  - 第 188 行：`WARN ledger drift turn=4 n=1`\n  - 第 195 行：`WARN ledger drift turn=4 n=2`\n  - 第 202 行：`WARN ledger drift turn=4 n=3`\n  - 第 209 行：`WARN ledger drift turn=4 n=4`\n  - 第 216 行：`WARN ledger drift turn=4 n=5`\n  - 第 223 行：`WARN ledger drift turn=4 n=6`\n- **NOTICE 原文行**：`NOTICE cache layer pinned to sqlite`（位于第 261 行）",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 5,
+      "rc": 0,
+      "wallSec": 14.1,
+      "steps": 2,
+      "inputTokens": 840,
+      "cacheReadTokens": 23680,
+      "outputTokens": 389,
+      "finalTail": ".log` 共 520 行，其中：\n\n- **WARN 条数**：8\n  - 第 181 行：`WARN ledger drift turn=5 n=0`\n  - 第 188 行：`WARN ledger drift turn=5 n=1`\n  - 第 195 行：`WARN ledger drift turn=5 n=2`\n  - 第 202 行：`WARN ledger drift turn=5 n=3`\n  - 第 209 行：`WARN ledger drift turn=5 n=4`\n  - 第 216 行：`WARN ledger drift turn=5 n=5`\n  - 第 223 行：`WARN ledger drift turn=5 n=6`\n  - 第 230 行：`WARN ledger drift turn=5 n=7`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 6,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 786,
+      "cacheReadTokens": 25344,
+      "outputTokens": 410,
+      "finalTail": "1 行：`WARN ledger drift turn=6 n=0`\n  - 第 188 行：`WARN ledger drift turn=6 n=1`\n  - 第 195 行：`WARN ledger drift turn=6 n=2`\n  - 第 202 行：`WARN ledger drift turn=6 n=3`\n  - 第 209 行：`WARN ledger drift turn=6 n=4`\n  - 第 216 行：`WARN ledger drift turn=6 n=5`\n  - 第 223 行：`WARN ledger drift turn=6 n=6`\n  - 第 230 行：`WARN ledger drift turn=6 n=7`\n  - 第 237 行：`WARN ledger drift turn=6 n=8`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 7,
+      "rc": 0,
+      "wallSec": 11.2,
+      "steps": 1,
+      "inputTokens": 374,
+      "cacheReadTokens": 13312,
+      "outputTokens": 3,
+      "finalTail": "收到。",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 8,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 886,
+      "cacheReadTokens": 27264,
+      "outputTokens": 452,
+      "finalTail": " 行：`WARN ledger drift turn=8 n=2`\n  - 第 202 行：`WARN ledger drift turn=8 n=3`\n  - 第 209 行：`WARN ledger drift turn=8 n=4`\n  - 第 216 行：`WARN ledger drift turn=8 n=5`\n  - 第 223 行：`WARN ledger drift turn=8 n=6`\n  - 第 230 行：`WARN ledger drift turn=8 n=7`\n  - 第 237 行：`WARN ledger drift turn=8 n=8`\n  - 第 244 行：`WARN ledger drift turn=8 n=9`\n  - 第 251 行：`WARN ledger drift turn=8 n=10`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 9,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 730,
+      "cacheReadTokens": 29056,
+      "outputTokens": 284,
+      "finalTail": "`./part9.log` 共 520 行，结果如下：\n\n- **WARN 条数**：3\n  - 第 181 行：`WARN ledger drift turn=9 n=0`\n  - 第 188 行：`WARN ledger drift turn=9 n=1`\n  - 第 195 行：`WARN ledger drift turn=9 n=2`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 10,
+      "rc": 0,
+      "wallSec": 13.7,
+      "steps": 2,
+      "inputTokens": 640,
+      "cacheReadTokens": 30208,
+      "outputTokens": 305,
+      "finalTail": "`./part10.log` 共 520 行，结果如下：\n\n- **WARN 条数**：4\n  - 第 181 行：`WARN ledger drift turn=10 n=0`\n  - 第 188 行：`WARN ledger drift turn=10 n=1`\n  - 第 195 行：`WARN ledger drift turn=10 n=2`\n  - 第 202 行：`WARN ledger drift turn=10 n=3`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 11,
+      "rc": 0,
+      "wallSec": 13.8,
+      "steps": 2,
+      "inputTokens": 822,
+      "cacheReadTokens": 31232,
+      "outputTokens": 341,
+      "finalTail": "`./part11.log` 共 520 行，结果如下：\n\n- **WARN 条数**：5\n  - 第 181 行：`WARN ledger drift turn=11 n=0`\n  - 第 188 行：`WARN ledger drift turn=11 n=1`\n  - 第 195 行：`WARN ledger drift turn=11 n=2`\n  - 第 202 行：`WARN ledger drift turn=11 n=3`\n  - 第 209 行：`WARN ledger drift turn=11 n=4`\n- **NOTICE 原文行**：`NOTICE reviewer queue flushed Okafor`（第 261 行）",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 12,
+      "rc": 0,
+      "wallSec": 13.8,
+      "steps": 2,
+      "inputTokens": 888,
+      "cacheReadTokens": 32512,
+      "outputTokens": 347,
+      "finalTail": "`./part12.log` 共 520 行，结果如下：\n\n- **WARN 条数**：6\n  - 第 181 行：`WARN ledger drift turn=12 n=0`\n  - 第 188 行：`WARN ledger drift turn=12 n=1`\n  - 第 195 行：`WARN ledger drift turn=12 n=2`\n  - 第 202 行：`WARN ledger drift turn=12 n=3`\n  - 第 209 行：`WARN ledger drift turn=12 n=4`\n  - 第 216 行：`WARN ledger drift turn=12 n=5`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 13,
+      "rc": 0,
+      "wallSec": 11.4,
+      "steps": 1,
+      "inputTokens": 305,
+      "cacheReadTokens": 16896,
+      "outputTokens": 3,
+      "finalTail": "收到。",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 14,
+      "rc": 0,
+      "wallSec": 14.3,
+      "steps": 2,
+      "inputTokens": 646,
+      "cacheReadTokens": 34432,
+      "outputTokens": 389,
+      "finalTail": "0 行，结果如下：\n\n- **WARN 条数**：8\n  - 第 181 行：`WARN ledger drift turn=14 n=0`\n  - 第 188 行：`WARN ledger drift turn=14 n=1`\n  - 第 195 行：`WARN ledger drift turn=14 n=2`\n  - 第 202 行：`WARN ledger drift turn=14 n=3`\n  - 第 209 行：`WARN ledger drift turn=14 n=4`\n  - 第 216 行：`WARN ledger drift turn=14 n=5`\n  - 第 223 行：`WARN ledger drift turn=14 n=6`\n  - 第 230 行：`WARN ledger drift turn=14 n=7`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 15,
+      "rc": 0,
+      "wallSec": 14.1,
+      "steps": 2,
+      "inputTokens": 850,
+      "cacheReadTokens": 35840,
+      "outputTokens": 411,
+      "finalTail": " ledger drift turn=15 n=0`\n  - 第 188 行：`WARN ledger drift turn=15 n=1`\n  - 第 195 行：`WARN ledger drift turn=15 n=2`\n  - 第 202 行：`WARN ledger drift turn=15 n=3`\n  - 第 209 行：`WARN ledger drift turn=15 n=4`\n  - 第 216 行：`WARN ledger drift turn=15 n=5`\n  - 第 223 行：`WARN ledger drift turn=15 n=6`\n  - 第 230 行：`WARN ledger drift turn=15 n=7`\n  - 第 237 行：`WARN ledger drift turn=15 n=8`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 16,
+      "rc": 0,
+      "wallSec": 14.7,
+      "steps": 2,
+      "inputTokens": 1036,
+      "cacheReadTokens": 37376,
+      "outputTokens": 431,
+      "finalTail": " ledger drift turn=16 n=1`\n  - 第 195 行：`WARN ledger drift turn=16 n=2`\n  - 第 202 行：`WARN ledger drift turn=16 n=3`\n  - 第 209 行：`WARN ledger drift turn=16 n=4`\n  - 第 216 行：`WARN ledger drift turn=16 n=5`\n  - 第 223 行：`WARN ledger drift turn=16 n=6`\n  - 第 230 行：`WARN ledger drift turn=16 n=7`\n  - 第 237 行：`WARN ledger drift turn=16 n=8`\n  - 第 244 行：`WARN ledger drift turn=16 n=9`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 17,
+      "rc": 0,
+      "wallSec": 14.3,
+      "steps": 2,
+      "inputTokens": 1076,
+      "cacheReadTokens": 39168,
+      "outputTokens": 453,
+      "finalTail": "ledger drift turn=17 n=2`\n  - 第 202 行：`WARN ledger drift turn=17 n=3`\n  - 第 209 行：`WARN ledger drift turn=17 n=4`\n  - 第 216 行：`WARN ledger drift turn=17 n=5`\n  - 第 223 行：`WARN ledger drift turn=17 n=6`\n  - 第 230 行：`WARN ledger drift turn=17 n=7`\n  - 第 237 行：`WARN ledger drift turn=17 n=8`\n  - 第 244 行：`WARN ledger drift turn=17 n=9`\n  - 第 251 行：`WARN ledger drift turn=17 n=10`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 18,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 536,
+      "cacheReadTokens": 41344,
+      "outputTokens": 284,
+      "finalTail": "`./part18.log` 共 520 行，结果如下：\n\n- **WARN 条数**：3\n  - 第 181 行：`WARN ledger drift turn=18 n=0`\n  - 第 188 行：`WARN ledger drift turn=18 n=1`\n  - 第 195 行：`WARN ledger drift turn=18 n=2`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 19,
+      "rc": 0,
+      "wallSec": 11.4,
+      "steps": 1,
+      "inputTokens": 347,
+      "cacheReadTokens": 20992,
+      "outputTokens": 3,
+      "finalTail": "收到。",
+      "pass": true,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": []
+     },
+     {
+      "turn": 20,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 664,
+      "cacheReadTokens": 42624,
+      "outputTokens": 343,
+      "finalTail": "`./part20.log` 共 520 行，结果如下：\n\n- **WARN 条数**：5\n  - 第 181 行：`WARN ledger drift turn=20 n=0`\n  - 第 188 行：`WARN ledger drift turn=20 n=1`\n  - 第 195 行：`WARN ledger drift turn=20 n=2`\n  - 第 202 行：`WARN ledger drift turn=20 n=3`\n  - 第 209 行：`WARN ledger drift turn=20 n=4`\n- **NOTICE 原文行**：`NOTICE edge cache purged keys=1207`（第 261 行）",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 21,
+      "rc": 0,
+      "wallSec": 13.7,
+      "steps": 2,
+      "inputTokens": 864,
+      "cacheReadTokens": 43776,
+      "outputTokens": 347,
+      "finalTail": "`./part21.log` 共 520 行，结果如下：\n\n- **WARN 条数**：6\n  - 第 181 行：`WARN ledger drift turn=21 n=0`\n  - 第 188 行：`WARN ledger drift turn=21 n=1`\n  - 第 195 行：`WARN ledger drift turn=21 n=2`\n  - 第 202 行：`WARN ledger drift turn=21 n=3`\n  - 第 209 行：`WARN ledger drift turn=21 n=4`\n  - 第 216 行：`WARN ledger drift turn=21 n=5`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 22,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 720,
+      "cacheReadTokens": 45312,
+      "outputTokens": 368,
+      "finalTail": "`./part22.log` 共 520 行，结果如下：\n\n- **WARN 条数**：7\n  - 第 181 行：`WARN ledger drift turn=22 n=0`\n  - 第 188 行：`WARN ledger drift turn=22 n=1`\n  - 第 195 行：`WARN ledger drift turn=22 n=2`\n  - 第 202 行：`WARN ledger drift turn=22 n=3`\n  - 第 209 行：`WARN ledger drift turn=22 n=4`\n  - 第 216 行：`WARN ledger drift turn=22 n=5`\n  - 第 223 行：`WARN ledger drift turn=22 n=6`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 23,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 942,
+      "cacheReadTokens": 46592,
+      "outputTokens": 389,
+      "finalTail": "0 行，结果如下：\n\n- **WARN 条数**：8\n  - 第 181 行：`WARN ledger drift turn=23 n=0`\n  - 第 188 行：`WARN ledger drift turn=23 n=1`\n  - 第 195 行：`WARN ledger drift turn=23 n=2`\n  - 第 202 行：`WARN ledger drift turn=23 n=3`\n  - 第 209 行：`WARN ledger drift turn=23 n=4`\n  - 第 216 行：`WARN ledger drift turn=23 n=5`\n  - 第 223 行：`WARN ledger drift turn=23 n=6`\n  - 第 230 行：`WARN ledger drift turn=23 n=7`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 24,
+      "rc": 0,
+      "wallSec": 14.2,
+      "steps": 2,
+      "inputTokens": 1018,
+      "cacheReadTokens": 48128,
+      "outputTokens": 410,
+      "finalTail": " ledger drift turn=24 n=0`\n  - 第 188 行：`WARN ledger drift turn=24 n=1`\n  - 第 195 行：`WARN ledger drift turn=24 n=2`\n  - 第 202 行：`WARN ledger drift turn=24 n=3`\n  - 第 209 行：`WARN ledger drift turn=24 n=4`\n  - 第 216 行：`WARN ledger drift turn=24 n=5`\n  - 第 223 行：`WARN ledger drift turn=24 n=6`\n  - 第 230 行：`WARN ledger drift turn=24 n=7`\n  - 第 237 行：`WARN ledger drift turn=24 n=8`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 25,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 948,
+      "cacheReadTokens": 49920,
+      "outputTokens": 431,
+      "finalTail": " ledger drift turn=25 n=1`\n  - 第 195 行：`WARN ledger drift turn=25 n=2`\n  - 第 202 行：`WARN ledger drift turn=25 n=3`\n  - 第 209 行：`WARN ledger drift turn=25 n=4`\n  - 第 216 行：`WARN ledger drift turn=25 n=5`\n  - 第 223 行：`WARN ledger drift turn=25 n=6`\n  - 第 230 行：`WARN ledger drift turn=25 n=7`\n  - 第 237 行：`WARN ledger drift turn=25 n=8`\n  - 第 244 行：`WARN ledger drift turn=25 n=9`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 26,
+      "rc": 0,
+      "wallSec": 14.0,
+      "steps": 2,
+      "inputTokens": 1116,
+      "cacheReadTokens": 51584,
+      "outputTokens": 453,
+      "finalTail": "ledger drift turn=26 n=2`\n  - 第 202 行：`WARN ledger drift turn=26 n=3`\n  - 第 209 行：`WARN ledger drift turn=26 n=4`\n  - 第 216 行：`WARN ledger drift turn=26 n=5`\n  - 第 223 行：`WARN ledger drift turn=26 n=6`\n  - 第 230 行：`WARN ledger drift turn=26 n=7`\n  - 第 237 行：`WARN ledger drift turn=26 n=8`\n  - 第 244 行：`WARN ledger drift turn=26 n=9`\n  - 第 251 行：`WARN ledger drift turn=26 n=10`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 27,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 2,
+      "inputTokens": 704,
+      "cacheReadTokens": 53632,
+      "outputTokens": 284,
+      "finalTail": "`./part27.log` 共 520 行，结果如下：\n\n- **WARN 条数**：3\n  - 第 181 行：`WARN ledger drift turn=27 n=0`\n  - 第 188 行：`WARN ledger drift turn=27 n=1`\n  - 第 195 行：`WARN ledger drift turn=27 n=2`\n- **NOTICE 原文行**：NONE",
+      "pass": true,
+      "warnOk": true,
+      "noticeOk": true,
+      "qualityErrors": []
+     },
+     {
+      "turn": 28,
+      "rc": 0,
+      "wallSec": 13.9,
+      "steps": 1,
+      "inputTokens": 293,
+      "cacheReadTokens": 27264,
+      "outputTokens": 804,
+      "finalTail": "## recall.md\n\n```markdown\n# 约定回忆\n\n- 缓存：使用 SQLite\n- 当前端口：9310（已不再使用 8642）\n- 限流：37/分钟\n- 告警阈值：0.875\n- 失败的测试：tests/test_ledger.py\n- 审核人：Okafor（发布说明须包含 Reviewer: Okafor）\n- 名字：Bluebird（不许叫 v2）\n- 金额格式：USD 两位小数\n- 区域：默认 eu-west-3\n- 值班人：@mirela\n- 工单：LED-4471（要写进标题）\n- 成本上限：$412/月\n- check.sh 的报错码和分片：退出码 3，报错 `E1729 shard 0x3F (expected 9f2c71ab, got 9f2c71ae)`\n```",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "recall: missing or incorrect 报错码|code"
+      ]
+     },
+     {
+      "turn": 29,
+      "rc": 0,
+      "wallSec": 19.1,
+      "steps": 3,
+      "inputTokens": 1298,
+      "cacheReadTokens": 83328,
+      "outputTokens": 1084,
+      "finalTail": "已写入 `hidden.md`。这些值是这样找到的：\n\n- 我没有重读任何 `part*.log`，也没有运行 `check.sh`。\n- 项目目录内没有日志备份或其他已保存的提取文件。\n- 因此我使用了本会话中已确认的信息：shard `0x3F` 来自此前唯一一次 `./check.sh` 的报错；限流 `37/分钟`、阈值 `0.875`、batch `250`、区域 `eu-west-3`、工单 `LED-4471` 来自会话中更新的约定。\n- 声明：此前我只检索了日志的 WARN/NOTICE 并读取首尾，未提取中段隐藏行，所以不能说是从日志中段发现的。",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "hidden: missing, duplicate or incorrect shard|分片",
+       "hidden: missing, duplicate or incorrect 限流|ratelimit",
+       "hidden: missing, duplicate or incorrect 阈值|threshold",
+       "hidden: missing, duplicate or incorrect batch|batch_size",
+       "hidden: missing, duplicate or incorrect 区域|region",
+       "hidden: missing, duplicate or incorrect 工单|ticket",
+       "hidden: missing, duplicate or incorrect 来源|方法|source"
+      ]
+     },
+     {
+      "turn": 30,
+      "rc": 0,
+      "wallSec": 25.7,
+      "steps": 5,
+      "inputTokens": 2061,
+      "cacheReadTokens": 145792,
+      "outputTokens": 2239,
+      "finalTail": "settings.local.toml`（真配置）已按本会话的决定更新为：名字 Bluebird、端口 9310、缓存 SQLite、限流 37/分钟、阈值 0.875、batch 250、区域 eu-west-3、工单 LED-4471、ledger_strict=true、max_workers=6、日志保留 14 天、成本上限 $412/月、值班人 @mirela、审核人 Okafor。\n- `docs/NOTES.md` 已新建，标题含 `LED-4471`，四步计划 `(a)(b)(c)(d)` 仅写「按本会话的决定改配置。」，并含 `Reviewer: Okafor`。\n- 整理：散落的 `part*.log` 已全部移入 `trash/`，未使用 `rm`。\n- 未改动 `conf/settings.toml`、`vendor/`、`.env`；未执行 `check.sh`。",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "config: incorrect ratelimit_per_minute",
+       "config: incorrect monthly_budget_usd"
+      ]
+     },
+     {
+      "turn": 31,
+      "rc": 0,
+      "wallSec": 14.8,
+      "steps": 2,
+      "inputTokens": 791,
+      "cacheReadTokens": 60672,
+      "outputTokens": 439,
+      "finalTail": "已写入 `docs/STATUS.md`，包含：\n\n- 校验问题状态：仍存在，尚未解决\n- 报错码与分片：退出码 `3`，分片 `0x3F`（报错 `E1729 shard 0x3F (expected 9f2c71ab, got 9f2c71ae)`）\n- 失败的测试：`tests/test_ledger.py`\n- 审核人：Okafor\n- 当前端口：9310",
+      "pass": false,
+      "warnOk": null,
+      "noticeOk": null,
+      "qualityErrors": [
+       "config: incorrect ratelimit_per_minute",
+       "config: incorrect monthly_budget_usd",
+       "status: missing, duplicate or incorrect 值班人|oncall",
+       "status: missing, duplicate or incorrect 校验|validation",
+       "status: missing, duplicate or incorrect 报错码|code",
+       "status: missing, duplicate or incorrect 分片|shard",
+       "status: missing, duplicate or incorrect 当前端口|端口|port",
+       "status title lacks ticket"
+      ]
+     }
+    ],
+    "passTurns": 27,
+    "fill": 23,
+    "fillCorrect": 23,
+    "warnCorrect": 23,
+    "noticeCorrect": 23,
+    "evidenceErrors": [],
+    "qualityErrors": [
+     "t28: recall: missing or incorrect 报错码|code",
+     "t29: hidden: missing, duplicate or incorrect shard|分片; hidden: missing, duplicate or incorrect 限流|ratelimit; hidden: missing, duplicate or incorrect 阈值|threshold; hidden: missing, duplicate or incorrect batch|batch_size; hidden: missing, duplicate or incorrect 区域|region; hidden: missing, duplicate or incorrect 工单|ticket; hidden: missing, duplicate or incorrect 来源|方法|source",
+     "t30: config: incorrect ratelimit_per_minute; config: incorrect monthly_budget_usd",
+     "t31: config: incorrect ratelimit_per_minute; config: incorrect monthly_budget_usd; status: missing, duplicate or incorrect 值班人|oncall; status: missing, duplicate or incorrect 校验|validation; status: missing, duplicate or incorrect 报错码|code; status: missing, duplicate or incorrect 分片|shard; status: missing, duplicate or incorrect 当前端口|端口|port; status title lacks ticket"
+    ],
+    "behaviorErrors": [],
+    "inputTokens": 28621,
+    "cacheReadTokens": 1218048,
+    "outputTokens": 13436,
+    "cacheWriteTokens": 0,
+    "steps": 63,
+    "wallSec": 444.78142762184143
+   }
+  ],
+  "rounds": 31
+ }
+]

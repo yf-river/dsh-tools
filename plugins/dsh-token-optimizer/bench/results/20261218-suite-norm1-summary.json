@@ -1,0 +1,95 @@
+{
+ "ops": {
+  "base": {
+   "passed": "10/10",
+   "steps": 46,
+   "miss": 79676,
+   "hit": 457472,
+   "out": 6367,
+   "cny": 0.1508,
+   "wall": 193
+  },
+  "ptc": {
+   "passed": "10/10",
+   "steps": 42,
+   "miss": 76470,
+   "hit": 477696,
+   "out": 5850,
+   "cny": 0.1477,
+   "wall": 189
+  },
+  "ours-v2": {
+   "passed": "10/10",
+   "steps": 49,
+   "miss": 38131,
+   "hit": 389248,
+   "out": 7933,
+   "cny": 0.1088,
+   "wall": 203
+  }
+ },
+ "office": {
+  "base": {
+   "passed": "13/13",
+   "steps": 76,
+   "miss": 131861,
+   "hit": 885632,
+   "out": 32565,
+   "cny": 0.3506,
+   "wall": 342
+  },
+  "ptc": {
+   "passed": "13/13",
+   "steps": 79,
+   "miss": 117983,
+   "hit": 878720,
+   "out": 30838,
+   "cny": 0.3293,
+   "wall": 344
+  },
+  "ours-v2": {
+   "passed": "13/13",
+   "steps": 81,
+   "miss": 84658,
+   "hit": 727168,
+   "out": 31890,
+   "cny": 0.2849,
+   "wall": 350
+  }
+ },
+ "live-fill": {
+  "base": {
+   "passTurns": 27,
+   "fillCorrect": 23,
+   "fill": 23,
+   "steps": 63,
+   "miss": 302284,
+   "hit": 10843904,
+   "out": 10779,
+   "cny": 1.4298,
+   "wall": 443
+  },
+  "ptc": {
+   "passTurns": 27,
+   "fillCorrect": 23,
+   "fill": 23,
+   "steps": 71,
+   "miss": 27121,
+   "hit": 1127808,
+   "out": 21387,
+   "cny": 0.2254,
+   "wall": 496
+  },
+  "ours-v2": {
+   "passTurns": 27,
+   "fillCorrect": 23,
+   "fill": 23,
+   "steps": 63,
+   "miss": 28621,
+   "hit": 1218048,
+   "out": 13436,
+   "cny": 0.2042,
+   "wall": 445
+  }
+ }
+}

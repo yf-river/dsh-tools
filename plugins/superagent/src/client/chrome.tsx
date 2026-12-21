@@ -20,13 +20,19 @@ function SidebarBrand() {
   return <span data-superagent-sidebar-brand=""><style>{`
     [data-window-drag] > :is(button, span):not([data-sidebar-toggle]):has([data-superagent-sidebar-brand]) { display: none; }
     [data-sidebar-toggle][type="button"]:has([data-superagent-sidebar-brand]) > svg { display: inline; }
-    [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) { display: grid; grid-template-columns: minmax(0, 1fr) 36px; grid-template-rows: 38px auto minmax(0, 1fr) auto; column-gap: 4px; row-gap: 8px; }
+    [data-slot="sidebar"] > div > div:has(> [data-slot="sidebar.session.action"]) { display: none; }
+    [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) { display: grid; grid-template-columns: minmax(0, 1fr) 40px; grid-template-rows: minmax(0, 1fr) auto; column-gap: 0; row-gap: 4px; }
     [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) > [data-window-drag] { display: contents; }
-    [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) > [data-window-drag] [data-sidebar-toggle] { grid-area: 1 / 2; align-self: center; }
+    [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) > [data-window-drag] [data-sidebar-toggle] { grid-area: 2 / 2 / 3 / 3; align-self: end; justify-self: center; margin-bottom: 4px; }
     [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) > button { grid-area: 1 / 1; margin: 0; width: 100%; }
-    [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) > nav { grid-area: 2 / 1 / 3 / 3; height: auto; }
-    [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) > div:has([data-slot="sidebar.workspaces"]) { grid-area: 3 / 1 / 4 / 3; min-height: 0; }
-    [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) > div:last-child { grid-area: 4 / 1 / 5 / 3; }
+    [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) > nav { grid-area: 1 / 1 / 2 / 3; height: auto; }
+    [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) > div:has([data-slot="sidebar.workspaces"]) { grid-area: 1 / 1 / 2 / 3; min-height: 0; }
+    [data-slot="sidebar"] > div:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand]) > div:last-child { grid-area: 2 / 1 / 3 / 2; }
+    [data-slot="sidebar"] > div:has(> [data-window-drag] [data-sidebar-toggle]):not(:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand])) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; row-gap: 4px; }
+    [data-slot="sidebar"] > div:has(> [data-window-drag] [data-sidebar-toggle]):not(:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand])) > [data-window-drag] { display: contents; }
+    [data-slot="sidebar"] > div:has(> [data-window-drag] [data-sidebar-toggle]):not(:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand])) > [data-window-drag] [data-sidebar-toggle] { grid-area: 3 / 1 / 4 / 2; justify-self: center; align-self: end; margin-bottom: 0; }
+    [data-slot="sidebar"] > div:has(> [data-window-drag] [data-sidebar-toggle]):not(:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand])) > div:has([data-slot="sidebar.workspaces"]) { grid-area: 1 / 1 / 2 / 2; min-height: 0; }
+    [data-slot="sidebar"] > div:has(> [data-window-drag] [data-sidebar-toggle]):not(:has(> [data-window-drag] > :not([data-sidebar-toggle]) [data-superagent-sidebar-brand])) > div:last-child { grid-area: 2 / 1 / 3 / 2; }
   `}</style></span>
 }
 function HeroBrand() {

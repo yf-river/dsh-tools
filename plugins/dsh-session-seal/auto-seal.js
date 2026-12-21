@@ -154,10 +154,11 @@ export function supervisorOf(env = process.env) {
  *   now?: () => number,
  *   env?: Record<string, string | undefined>,
  *   logger?: { info?: Function, warn?: Function },
- * }} options - the Host context, seal operation, and resolved configuration.
+ *   requestRestart?: () => Promise<object>,
+ * }} options - the Host context, seal operation, resolved configuration, and optional restart fallback.
  * @returns {{ start: () => void, dispose: () => void, scan: () => Promise<object[]>, checkSession: (sessionId: string) => Promise<object>, attemptRestart: () => Promise<object> }} the controller.
  */
-export function createAutoSealer({ ctx, seal, config, now = () => Date.now(), env = process.env, logger = ctx?.logger }) {
+export function createAutoSealer({ ctx, seal, config, now = () => Date.now(), env = process.env, logger = ctx?.logger, requestRestart }) {
   const attempts = new Map()
   const inFlight = new Set()
   let timer
@@ -273,6 +274,16 @@ export function createAutoSealer({ ctx, seal, config, now = () => Date.now(), en
       ? appExit
       : typeof appExit?.exit === 'function' ? appExit.exit.bind(appExit) : undefined
     if (exit === undefined) {
+      // The web profile has no launcher appExit; when restart-button is disabled
+      // the wrapper can still schedule a supervised restart outside the cgroup.
+      if (typeof requestRestart === 'function') {
+        const outcome = await requestRestart()
+        if (outcome?.ok) {
+          restarting = true
+          logger?.info?.(`session-seal: restarting through ${String(supervisor)} after automatic seal (fallback)`)
+          return { outcome: 'restarting' }
+        }
+      }
       restartWanted = false
       logger?.warn?.('session-seal: auto restart skipped: the launcher provides no appExit')
       return { outcome: 'no-exit' }

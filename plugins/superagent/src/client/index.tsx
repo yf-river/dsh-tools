@@ -31,6 +31,7 @@ import type { T } from './text.ts'
 import * as Chrome from './chrome.tsx'
 import { installStyles } from './styles.ts'
 import * as PresetVisibility from './preset-visibility.ts'
+import { ASSISTANT_ENTRY_ID, STATUS_KIND, STATUS_TAB_ID, AssistantEntryPanel, StatusTab, groupTasks } from './assistant.tsx'
 
 type ClientContext = Context & { sessions: ISessions; connection: ConnectionHandle }
 const NS = 'dshSuperagent'
@@ -42,11 +43,18 @@ const NS = 'dshSuperagent'
  */
 let workbenchRequested = false
 const PANEL_ID = 'dsh-superagent' as MainPanelId
+const ASSISTANT_PANEL_ID = 'dsh-superagent-assistant' as MainPanelId
 const ENTRY = 'dsh-superagent'
 
 function HammerIcon({ size }: SidebarPanelIconOwnerProps) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <path d="M6 3.5h9l3.5 1.75v2.5L15 9.5H6a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z" /><path d="M10 9.5v10.25a1.75 1.75 0 0 0 3.5 0V9.5" /><path d="M10 15.5h3.5" />
+  </svg>
+}
+
+function AssistantEntryIcon({ size }: SidebarPanelIconOwnerProps) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M21 12a8.5 8.5 0 0 1-12.4 7.6L4 21l1.4-4.4A8.5 8.5 0 1 1 21 12z" /><path d="M8.5 11.5h7M8.5 14.5h4.5" />
   </svg>
 }
 
@@ -305,7 +313,18 @@ function AssistantPage({ t, page, onPick, onOpen, transport, onSettings }: {
   </div>
 }
 
-export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace', 'connection', 'layout']
+export const inject = ['slots', 'locale', 'sessions', 'uiWorkspace', 'connection', 'layout', 'sidebarRight', 'sidebarRightTabs']
+
+interface AssistantRightTab {
+  mounted: { getSnapshot(): SessionId | undefined; subscribe(listener: () => void): () => void }
+  openTab(kind: string): void
+  isExpanded(): boolean
+  toggleExpanded(): void
+  openTabs: { getSnapshot(): readonly { sessionId: SessionId; kind: string }[]; subscribe(listener: () => void): () => void }
+}
+interface AssistantTabRegistry {
+  register(definition: { id: string; kind: string; title: () => string; keepMounted?: boolean }): () => void
+}
 /** Registers the panel, sidebar icon, and Plugin Manager config view; `configForms` is optional (without it, machine settings are read-only). */
 export function apply(ctx: ClientContext): void {
   installStyles()
@@ -336,6 +355,78 @@ export function apply(ctx: ClientContext): void {
     return dispose
   })
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 10, label: () => t('panel'), locale: NS }, HammerIcon))
+  const statusCall = taskCaller(taskTransport)
+  let assistantSession: string | undefined
+  const assistantId = async (): Promise<string | undefined> => {
+    if (assistantSession === undefined) assistantSession = (await statusCall<{ sessionId?: string }>('GET', 'assistant')).sessionId ?? ''
+    return assistantSession || undefined
+  }
+  const openAssistant = async () => {
+    const sessionId = await assistantId()
+    if (!sessionId) throw new Error(t('panel.assistantHint'))
+    try {
+      await openKnownSession(ctx.sessions, sessionId as SessionId, target => { ctx.uiWorkspace.openSession(target) }, new AbortController().signal)
+    } catch (error) {
+      if (error instanceof SessionNavigationError) throw new Error(t(error.code === 'not-ready' ? 'sessionListNotReady' : 'sessionNotListed'))
+      throw error
+    }
+  }
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: ASSISTANT_ENTRY_ID, order: 11, label: () => t('panel.assistantEntry'), locale: NS }, AssistantEntryIcon))
+  ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: ASSISTANT_PANEL_ID, locale: NS, inject: () => ({}) },
+    (props: { t: T }) => <AssistantEntryPanel t={props.t} call={taskCaller(taskTransport)} openAssistant={openAssistant} />))
+  const openTask = (task: TaskView) => {
+    if (task.sessionId) void openKnownSession(ctx.sessions, task.sessionId as SessionId, target => { ctx.uiWorkspace.openSession(target) }, new AbortController().signal)
+    else { ctx.layout.selectPanel(PANEL_ID); window.dispatchEvent(new CustomEvent('superagent:page', { detail: 'tasks' })) }
+  }
+  const openAll = () => { ctx.layout.selectPanel(PANEL_ID); window.dispatchEvent(new CustomEvent('superagent:page', { detail: 'tasks' })) }
+  const mountedStatus = new Set<string>()
+  const setupStatusTab = (scope: Context) => {
+  const services = scope as unknown as { sidebarRight?: AssistantRightTab; sidebarRightTabs?: AssistantTabRegistry; get?: (name: string) => unknown }
+  const right = services.sidebarRight ?? services.get?.('sidebarRight') as AssistantRightTab | undefined
+  const tabs = services.sidebarRightTabs ?? services.get?.('sidebarRightTabs') as AssistantTabRegistry | undefined
+  if (right && tabs) {
+    scope.effect(() => tabs.register({ id: STATUS_TAB_ID, kind: STATUS_KIND, title: () => t('assistantStatus.tab'), keepMounted: true }), 'dsh-superagent: assistant status tab')
+    const rightSlots = scope.slots as unknown as {
+      inject(name: string, setup: () => () => void): () => void
+      register(options: Record<string, unknown>, component: unknown): () => void
+    }
+    rightSlots.inject('sidebar.right.pane.tab', () => rightSlots.register({
+      name: 'sidebar.right.pane.tab', key: STATUS_TAB_ID, locale: NS, inject: (sessionId: SessionId) => ({ sid: sessionId, t, call: statusCall, openTask, openAll }),
+    }, StatusTab))
+    scope.effect(() => {
+      let opening = false
+      let disposed = false
+      let retry: ReturnType<typeof setTimeout> | undefined
+      const sync = () => {
+        if (opening || disposed) return
+        const sid = right.mounted.getSnapshot()
+        if (!sid) return
+        if (assistantSession === undefined) {
+          void assistantId().then(id => { if (!disposed && id && right.mounted.getSnapshot() === id) sync() }).catch(() => {})
+          return
+        }
+        if (!assistantSession || sid !== assistantSession) return
+        if (mountedStatus.has(sid)) return
+        const has = right.openTabs.getSnapshot().some(tab => tab.sessionId === sid && tab.kind === STATUS_KIND)
+        if (has) { mountedStatus.add(sid); return }
+        opening = true
+        try {
+          right.openTab(STATUS_KIND)
+          mountedStatus.add(sid)
+        } catch {
+          // The seat has not adopted this Session's store yet; retry after it commits.
+          retry = setTimeout(sync, 150)
+        } finally { opening = false }
+      }
+      const unsubscribe = right.mounted.subscribe(sync)
+      const unsubscribeTabs = right.openTabs.subscribe(sync)
+      void assistantId().then(() => sync()).catch(() => {})
+      sync()
+      return () => { disposed = true; if (retry !== undefined) clearTimeout(retry); unsubscribe(); unsubscribeTabs() }
+    }, 'dsh-superagent: assistant status auto-open')
+  }
+  }
+  setupStatusTab(ctx)
   ctx.slots.inject('plugins.row.config', () => ctx.slots.register({ name: 'plugins.row.config', key: `${ENTRY}#${ENTRY}`, locale: NS },
     (props: PluginConfigViewProps & { t: T }) => <PluginConfig t={props.t} view={props.view} form={props.form} />))
 }

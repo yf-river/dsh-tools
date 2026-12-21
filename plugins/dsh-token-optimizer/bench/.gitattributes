@@ -1,0 +1,2 @@
+# keep office inputs byte-exact (their sha256 is verified)
+office/**/inputs/** -text

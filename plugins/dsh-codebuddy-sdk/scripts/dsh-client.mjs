@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-const cli = '/data/ida/tools/dsh/lib/node_modules/@deepseek-ai/dsh/lib/bin.js'
+const cli = '/data/ida/tools/dsh-alpha/lib/node_modules/@deepseek-ai/dsh/lib/bin.js'
 const requireDsh = createRequire(cli)
 const { JsonRpcLineTransport } = await import(pathToFileURL(requireDsh.resolve('@deepseek-ai/dsh-sdk-protocol')).href)
 

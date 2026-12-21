@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": false,
   "type": "module",
-  "description": "Adds a restart page under Settings > Plugins: it asks the Host to exit so a supervisor relaunches it, then reloads the page when the service returns.",
+  "description": "Adds a restart page under Settings and on the plugin's own page: it asks the Host to exit so a supervisor relaunches it, then reloads the page when the service returns.",
   "keywords": [
     "dsh-plugin",
     "restart",

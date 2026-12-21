@@ -134,6 +134,26 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Put the caret at the very start of the draft.
+     *
+     * A restored prompt is walking history, not text to append to: leaving the
+     * caret at the end would make the next ↑ (or a caret moved back up into the
+     * first line) look like an edit request. Starting at the beginning keeps
+     * the "↑ only at the draft start" rule consistent after every restore.
+     * @param editor - the composer editor host.
+     */
+    function placeCaretAtStart(editor) {
+      if (editor === null) return
+      const selection = window.getSelection()
+      if (selection === null) return
+      const range = document.createRange()
+      range.selectNodeContents(editor)
+      range.collapse(true)
+      selection.removeAllRanges()
+      selection.addRange(range)
+    }
+
+    /**
      * Whether a draft holds something other than a trigger prefix.
      * @param text - the draft text.
      * @returns true when the draft is worth keeping.
@@ -407,7 +427,7 @@ window.__ModuleLoader__.load({
         browse.current = { index: -1, stash: '', list: [], written: '' }
       }, [])
 
-      const writeDraft = useCallback((text) => {
+      const writeDraft = useCallback((text, caret = 'end') => {
         browse.current.written = text
         writtenRef.current = text
         inputActions.setDraft(text)
@@ -416,6 +436,7 @@ window.__ModuleLoader__.load({
         // the editor focused or the shell moves the caret instead.
         const editor = document.querySelector('[data-composer-card] [data-composer-input]')
         editor?.focus?.()
+        if (caret === 'start') placeCaretAtStart(editor)
       }, [inputActions])
 
       // Keyboard and IME input inside the composer both surface as `input`
@@ -506,7 +527,7 @@ window.__ModuleLoader__.load({
        */
       const writeItem = useCallback((item) => {
         restoredSlot.current = item.slot
-        writeDraft(item.text)
+        writeDraft(item.text, 'start')
       }, [writeDraft])
 
       /** Move one step through this Session's prompts and stashes; false when there is nowhere to go. */
@@ -514,11 +535,17 @@ window.__ModuleLoader__.load({
         const current = browse.current
         if (direction === 'up') {
           if (current.index === -1) {
+            const draft = draftRef.current
             const list = browseList()
-            if (list.length === 0) return false
-            current.list = list
-            current.stash = draftRef.current
-            current.index = list.length - 1
+            let index = list.length - 1
+            // A draft that was just auto-saved is itself the newest entry: the
+            // first ↑ would land on text the composer already shows and look
+            // like a no-op. Start at the newest entry that differs.
+            while (index >= 0 && list[index].text === draft) index -= 1
+            if (index < 0) return false
+            current.list = list.slice(0, index + 1)
+            current.stash = draft
+            current.index = index
           } else if (current.index > 0) {
             current.index -= 1
           } else {
@@ -554,7 +581,7 @@ window.__ModuleLoader__.load({
         autoSlot.current = null
         writeStashes(rest)
         setStashes(rest)
-        writeDraft(first.text)
+        writeDraft(first.text, 'start')
       }, [writeDraft])
 
       const removeStash = useCallback((time) => {
@@ -597,11 +624,10 @@ window.__ModuleLoader__.load({
           if (event.shiftKey || mod) return
           if (popupOpen()) return
 
-          // A restored prompt stays browsable from any caret position; an edited
-          // draft only yields to a recall with the caret at its start.
-          const current = browse.current
-          const browsing = current.index !== -1
-          if (!browsing && !atDraftStart(editor, window.getSelection())) return
+          // ↑ recall only at the draft start: on any later line or column the
+          // arrow belongs to the caret. A restored draft starts there, so
+          // continued ↑/↓ still walks the history.
+          if (!atDraftStart(editor, window.getSelection())) return
           // Both directions answer with "the walk moved"; consuming the key on
           // a miss would break the caret's own vertical movement.
           consumed.add(event)

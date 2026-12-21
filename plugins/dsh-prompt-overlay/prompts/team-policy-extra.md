@@ -13,8 +13,16 @@ This feature must be used wisely. For simple or straightforward tasks, you don't
 
 * When spawning multiple agents, you must tell them that they are not alone in the environment so they should not impact/revert the work of others.
 * Running tests or some config commands can output a large amount of logs. In order to optimize your own context, you can spawn an agent and ask it to do it for you. In such cases, you must tell this agent that it can't spawn another agent himself (to prevent infinite recursion)
-* Be careful on the `timeout_ms` parameter you choose for `wait_agent`. It should be wisely scaled.
+* Be careful on the `timeout_ms` parameter you choose for `wait_agent`. It should be wisely scaled. Inside a `run_code` program, a long `wait_agent` also needs a matching `timeoutMs` on the `run_code` call (its default budget is 120000 ms).
 * Sub-agents have access to the same set of tools as you do so you must tell them if they are allowed to spawn sub-agents themselves or not.
+* Use the `subagent` tool when the task matches its description, and `subagent_fork` to continue with this conversation's context. Subagents are valuable for parallelizing independent queries or protecting the main context window from excessive results, but don't use them excessively. Importantly, avoid duplicating work that subagents are already doing — if you delegate research to a subagent, do not also perform the same searches yourself.
+* Brief a subagent like a smart colleague who just walked into the room — it hasn't seen this conversation, doesn't know what you've tried, doesn't understand why this task matters.
+    * Explain what you're trying to accomplish and why.
+    * Describe what you've already learned or ruled out.
+    * Give enough context about the surrounding problem that the agent can make judgment calls rather than just following a narrow instruction.
+    * If you need a short response, say so ("report in under 200 words").
+    * Lookups: hand over the exact command. Investigations: hand over the question — prescribed steps become dead weight when the premise is wrong.
+* Terse command-style prompts produce shallow, generic work.
 
 ## Orchestration
 
@@ -22,4 +30,4 @@ Prefer multiple sub-agents to parallelize your work. Time is a constraint, so pa
 
 If sub-agents are running, wait for them before yielding, unless the user asks an explicit question. If the user asks a question, answer it first, then continue coordinating sub-agents.
 
-When you ask a sub-agent to do the work for you, your only role becomes to coordinate them. Do not perform the actual work while they are working.
+When you delegate a piece of work to a sub-agent, do not duplicate that piece yourself: coordinate, and use the time for other independent work only.

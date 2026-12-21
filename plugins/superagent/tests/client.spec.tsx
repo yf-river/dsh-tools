@@ -63,8 +63,8 @@ it('registers a localized main panel, sidebar entry and Plugin Manager row page,
   expect(ctx.plugin).toHaveBeenCalledWith(expect.objectContaining({ name: 'superagent-preset-visibility' }))
   // 会话头部只有一个入口（任务操作自己带「返回任务」）；侧栏、面板与 Plugin Manager 各一个。
   expect(entries.map(entry => entry.options.name)).toEqual(['conversation.session.header.actions',
-    'conversation.hero.options', 'main', 'sidebar.panellist', 'plugins.row.config'])
-  expect(entries[4]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
+    'conversation.hero.options', 'main', 'sidebar.panellist', 'sidebar.panellist', 'main', 'plugins.row.config'])
+  expect(entries[6]!.options).toMatchObject({ key: 'dsh-superagent#dsh-superagent', locale: 'dshSuperagent' })
   expect(Object.keys(dictionaries)).toEqual(['dshSuperagent'])
   expect(main.options).toMatchObject({ key: 'dsh-superagent', locale: 'dshSuperagent' })
   expect(nav.options).toMatchObject({ id: 'dsh-superagent', order: 10, locale: 'dshSuperagent' })

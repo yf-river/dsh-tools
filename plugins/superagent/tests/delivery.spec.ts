@@ -25,12 +25,13 @@ function fixture(history: UserMessage[] = []) {
   const signal = new AbortController()
   const send = (id = 'request', mode: 'queue' | 'steer' = 'steer') => delivery.send(agent, id, '{"event_id":"event"}', mode, signal.signal)
   const inject = (id: string, summary: string) => delivery.send(agent, id, '{"settings_saved":"policy"}', { inject: summary }, signal.signal)
+  const wake = (id: string, summary: string) => delivery.send(agent, id, '{"ticket_ended":"t1"}', { inject: summary, wake: true }, signal.signal)
   const holds = (id: string) => delivery.holds(agent, id)
   const consume = (message: UserMessage) => {
     inbox.nextStep.splice(0); inbox.nextTurn.splice(0)
     ctx.emit('session/event', agent.session, event(message))
   }
-  return { agent, agents, inbox, steer, followup, injected, open, read, close, flush, send, inject, holds, consume, signal }
+  return { agent, agents, inbox, steer, followup, injected, open, read, close, flush, send, inject, wake, holds, consume, signal }
 }
 
 it.each(['queue', 'steer'] as const)('delivers %s as an orchestrator relay, deduplicating pending and consumed messages', async mode => {
@@ -132,6 +133,21 @@ it('injects a notice once, as dsh-superagent\'s notice with its summary, without
   expect(f.injected).toHaveBeenCalledOnce()
   expect(f.injected.mock.calls[0]![0]).toMatchObject({ role: 'user', source: { kind: 'dsh-superagent', form: 'notice', summary: 'Settings saved' } })
   expect([f.steer, f.followup].map(spy => spy.mock.calls.length)).toEqual([0, 0])
+})
+
+it('wakes an idle agent with a wake notice as a follow-up turn, and injects without waking when it is busy', async () => {
+  const idle = fixture()
+  Object.assign(idle.agent, { status: 'idle' })
+  await idle.wake('notice:ended:1', 'Ticket ended')
+  await idle.wake('notice:ended:1', 'Ticket ended')
+  expect(idle.followup).toHaveBeenCalledOnce()
+  expect(idle.injected).not.toHaveBeenCalled()
+  expect(idle.followup.mock.calls[0]![0]).toMatchObject({ role: 'user', source: { kind: 'dsh-superagent', form: 'notice', summary: 'Ticket ended' } })
+  const busy = fixture()
+  Object.assign(busy.agent, { status: 'running' })
+  await busy.wake('notice:ended:2', 'Ticket ended')
+  expect(busy.followup).not.toHaveBeenCalled()
+  expect(busy.injected).toHaveBeenCalledOnce()
 })
 
 it('tells whether the Session holds a message: one waiting in its inbox, one it took, and one in its stored history', async () => {

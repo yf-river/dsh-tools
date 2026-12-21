@@ -1,46 +1,53 @@
 ---
 name: dsh-restart
-description: 重启 DSH Host（生产 8080）的唯一方式。用于任何需要让代码/配置生效、或主动重启 DSH 的场景：Agent 自己调用 dsh_restart 工具，人工绕过 UI 时调用 `/usr/local/bin/dsh-restart` 或 POST `/plugin/restart/request`。禁止使用 systemctl restart、systemd-run 定时器、kill 或其它自建脚本重启。
+description: 重启 DSH Host（生产 8080）的统一方式。用于任何需要让代码/配置生效、或主动重启 DSH 的场景：优先调用 `/usr/local/bin/dsh-restart`（自动选择可用入口）；启用了 restart-button 时 Agent 也可直接调用 dsh_restart 工具。禁止直接 systemctl restart/stop、kill 或自建脚本重启。
 ---
 
 # 重启 DSH（统一入口）
 
-**只有一条重启路径**：`restart-button` 插件暴露的统一入口。
-它在退出前同步写快照（续跑会话 + 未读提醒），通过启动器的 `appExit` 正常退出，由 systemd 拉起；重启后自动恢复。
+生产 8080 由 systemd 的 `dsh-web.service`（`Restart=always`）守护。统一入口是 `/usr/local/bin/dsh-restart`，它按当前启用的续跑插件自动选择路径：
 
-## 三种调用方式（等价，都走同一个 `restartControl.requestRestart`）
+1. **restart-button 插件已启用**（旧路径）：`dsh-restart` 用 `/tmp/dsh-launch-token.txt` 向 `POST /plugin/restart/request` 发请求；插件退出前同步写快照（续跑会话、排队输入、active goal、未读提醒），经 `appExit` 正常退出，由 systemd 拉起。Agent 也可以直接调用 `dsh_restart` 工具（默认 `delayMs: 3000`，参数 `reason`、`delayMs`）。页面设置页的 Restart 按钮走同一路由。
+2. **只启用了官方会话续跑**（当前状态，restart-button 已禁用）：`/plugin/restart/request` 返回 404，`dsh_restart` 工具不存在；`dsh-restart` 自动回退为 `systemd-run` 临时定时器（在 Host cgroup 之外）延迟执行 `/bin/systemctl restart dsh-web`，不会随调用者被杀。官方续跑插件靠持续打标记恢复被中断的会话。
 
-1. **Agent 自己**：调用 `dsh_restart` 工具。
-   - 默认 `delayMs: 3000`，让本轮回复先写完再退出。
-   - 参数：`reason`（写入 journal）、`delayMs`（0–15000）。
-   - 返回 `{ ok, scheduled, delayMs, supervisor }`；没有 supervisor 时返回 `ok: false`。
-2. **人工/脚本**：`/usr/local/bin/dsh-restart [delayMs] [reason]`。
-   - 用本机启动 token（`/tmp/dsh-launch-token.txt`）向 `http://127.0.0.1:8080/plugin/restart/request?delayMs=...` 发 POST。
-   - 不依赖 cookie，适合从 shell/定时任务里调用。
-3. **页面**：设置页或插件详情页的 Restart 按钮（POST `/plugin/restart/request`）。
+## 怎么调用
 
-## 禁止
+```bash
+/usr/local/bin/dsh-restart 0 reason          # 立即重启（毫秒延迟，第二个参数写日志原因）
+/usr/local/bin/dsh-restart 3000 reason      # 3 秒后重启，适合 Agent 让本轮回复先写完
+/usr/local/bin/dsh-restart 0                 # 仅延迟，原因默认 cli
+```
 
-- `systemctl restart dsh-web` / `systemctl stop dsh-web`（绕过统一入口，虽然 SIGTERM 也能写快照，但不会经过统一校验与 journal 记录；且 `ptc-switch-remaining.sh` 这类 stop→改配置→start 的脚本会让正在跑的会话在无快照的空档被丢）。
-- `systemd-run --on-active=3s ... systemctl restart dsh-web` 之类的临时定时器。
-- 任何插件自己调 `process.exit` / `appExit`：除 `restart-button` 外不应再有退出实现（`session-seal` 已改为调用 `restartControl`）。
+需要从其他进程探测/触发时，先确认当前模式：
+
+```bash
+grep -n 'session-auto-resume\|restart-button' /root/.dsh/profiles/web/package.json   # 看 bundles 里启用了哪个
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/plugin/restart/request/status   # 404=restart-button 未启用
+```
 
 ## 重启前/后会发生什么
 
-- 退出前（在真正 `exit` 的定时回调里）写 `$DSH_HOME/storages/restart-resume/state.json`：
-  `sessions`（运行中 Turn / active goal / 排队输入）与 `reading`（未读完成提醒）。
-- 重启后 `startDelayMs` 后恢复：续跑会话、回填排队输入、重新 arm 目标、还原未读提醒。
-- 被中断的 Turn 会以 interrupted 关闭，插件发一条续跑通知开启**新的一轮**，不会接着跑原 Turn。
+- **restart-button 模式**：退出前写 `$DSH_HOME/storages/restart-resume/state.json`，重启后延迟 `startDelayMs`（当前 15 秒）恢复：续跑会话、回填排队输入、重新 arm goal、还原未读提醒。
+- **官方会话续跑模式**：不写快照，靠 `session_auto_resume` 存储域里的会话标记恢复；默认 `policy: resume` 自动续跑被中断的回合（不重新激活 goal，不恢复排队输入和未读提醒）；上次进程运行不足 60 秒（崩溃循环）时默认转 `ask`，在页面右上角恢复卡片里等人确认。
+- 被中断的 Turn 会以 interrupted 关闭，续跑是开启**新的一轮**，不会接着跑原 Turn。
 
-## 何时用哪种 delay
+## 禁止
 
-- Agent 在回复里要求重启：用 `dsh_restart`（默认 3 秒），回复先写完。
-- 人工立即重启：页面按钮或 `dsh-restart 0 reason`（150ms 后退出）。
-- 不要在回复里说「请手动 systemctl restart」——直接调用统一入口。
+- 不要在回复里让用户手动执行 `systemctl restart dsh-web` / `systemctl stop dsh-web` / `kill`：统一走 `/usr/local/bin/dsh-restart`。
+- 不要用 `systemd-run --on-active=3s ... systemctl restart` 自己拼定时器；入口脚本已经处理了 cgroup 外调度。
+- 不要直接改 profile 配置文件后不发信号：改完 `package.json` bundles 或 `cordis.patch.yml` 需要重载/重启才生效（bundle 开关由插件管理器热应用，无需重启）。
+
+## 相关插件与降级
+
+- 会话封卷插件 `session-seal` 在自动封卷后需要重启时：若 restart-button 已挂载走 `restartControl`；否则先看是否有 `appExit`，都没有时（当前 web profile）通过 `systemd-run` 延迟 `systemctl restart dsh-web`，不依赖 Agent 工具。
+- 记忆监控 `memory-monitor`、个人助理等插件不主动重启 Host。
 
 ## 验证
 
 ```bash
-curl -s http://127.0.0.1:8080/plugin/restart/request/status   # supervisor / pid / resume
-tail -30 /root/.dsh/storages/restart-resume/journal.log        # restart requested / restarting / restored
+systemctl status dsh-web --no-pager | head -5       # MainPID、启动时间
+tail -30 /root/.dsh/storages/restart-resume/journal.log   # 仅 restart-button 模式有记录
+cat /root/.dsh/storages/session_auto_resume.json    # 官方续跑：settled 标志、running 标记、runs 报告
 ```
+
+重启后检查 8080 能访问（返回 401 是未带登录态的正常结果），再继续操作。

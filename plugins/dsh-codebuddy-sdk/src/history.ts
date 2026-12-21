@@ -70,7 +70,7 @@ export function requestHistory(
     let content: unknown[] = []
     const flush = () => {
       if (!content.length) return
-      input.push({ type: 'message', role: message.role === 'system' ? 'developer' : message.role,
+      input.push({ type: 'message', role: message.role,
         ...(message.role === 'assistant' ? { status: 'completed', ...(providerData ? { providerData } : {}) } : {}), content })
       emitted = true
       content = []

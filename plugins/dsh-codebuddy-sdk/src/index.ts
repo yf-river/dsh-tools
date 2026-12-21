@@ -15,6 +15,7 @@ import { isAbortLike, llmError } from './errors.js'
 import { runWorker } from './runtime.js'
 import { readImages } from './images.js'
 import { CodeBuddySearchProvider } from './web.js'
+import { registerPlanFirstSkill } from './plan-first-skill.js'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
 
 export interface Config {
@@ -185,6 +186,7 @@ export function apply(ctx: Context, config: Config): void {
   const adapter = new CodeBuddyAdapter(config, () => ctx.get('attachments'))
   ctx.llm.registerAdapter([config.provider ?? name], adapter)
   ctx.effect(() => () => adapter.dispose())
+  registerPlanFirstSkill(ctx)
   ctx.inject(['web'], webCtx => {
     const provider = new CodeBuddySearchProvider(config, event => {
       const agents = webCtx.get('agents') as { currentInitiator(): { session: { id: string } } | undefined } | undefined

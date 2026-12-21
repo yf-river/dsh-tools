@@ -43,8 +43,8 @@ export function installTaskTools(ctx: Context, tasks: Tasks, masterId: string): 
   const install=(agent:Agent)=>{
     // Worker 会话与子 agent 不挂任务工具：它们已经在自己那张工单里干活。
     if(registered.has(agent) || ticketOfSession(agent.id) || agent.session.header.origin==='subagent') return
-    // 助理会话（master）需要能派活和查任务，但不该自己建任务——
-    // 建任务走 Router 的 orchestrator_route，否则两条路径会各建一份。
+    // 助理会话（master）可以直接建任务并选择开始，普通会话只能先存草稿；
+    // 建任务的任务记录与派发仍由 Tasks/Engine 做，不复制第二套路径。
     const agentIsMaster = agent.id === masterId
     const disposers:(()=>void)[]=[];registered.set(agent,disposers)
     const add=<S extends z.ZodType>(name:string,description:string,schema:S,execute:(args:z.infer<S>,callId:string)=>Promise<unknown>)=>{
@@ -52,9 +52,13 @@ export function installTaskTools(ctx: Context, tasks: Tasks, masterId: string): 
         output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:renderTask(value)}]},
         execute:(args,execution)=>execute(schema.parse(args),execution.callId)}))
     }
-    if(!agentIsMaster) add('superagent_task_create','Save a task to the task board as a draft; does not start execution. Use only the request the user wants saved. Return the task id. attachmentNames selects files/images by name from the most recent user message.',
+    add('superagent_task_create',agentIsMaster
+      ? 'Save a task to the task board. Set start to true to dispatch it to a worker immediately; when the owner only wants it remembered, leave start false. Use only the request the user actually made. Return the task id. attachmentNames selects files/images by name from the most recent user message.'
+      : 'Save a task to the task board as a draft; does not start execution. Use only the request the user wants saved. Return the task id. attachmentNames selects files/images by name from the most recent user message.',
       z.object({title:z.string().min(1).max(200),description:z.string().min(1).max(100000),directory:z.string().optional(),
-        strategy:z.enum(['auto','shared','worktree']).default('auto'),attachmentNames:z.array(z.string()).default([])}).strict(),async(args,callId)=>{
+        strategy:z.enum(['auto','shared','worktree']).default('auto'),attachmentNames:z.array(z.string()).default([]),
+        start:z.boolean().default(false)}).strict(),async(args,callId)=>{
+        if(args.start && !agentIsMaster) throw new Error('Only the assistant Session can start a task from task creation')
         const assets:string[]=[]
         const message=agent.session.snapshotEvents().filter(event=>event.type==='user/message' && event.data.source.kind==='user').at(-1)
         if(args.attachmentNames.length) {
@@ -69,8 +73,12 @@ export function installTaskTools(ctx: Context, tasks: Tasks, masterId: string): 
           }
         }
         const task=await tasks.create({requestId:uuidOf(`${agent.id}:${callId}`),title:args.title,description:args.description,
-          directory:args.directory ?? agent.session.header.cwd ?? '',strategy:args.strategy,assets},agent.id)
-        return {task_id:task.id,title:task.title,bucket:task.bucket,label:task.label,directory:task.directory,url:`#superagent/tasks/${task.id}`}
+          directory:args.directory ?? agent.session.header.cwd ?? tasks.stateDirectory(),strategy:args.strategy,assets},agent.id)
+        if(!args.start) return {task_id:task.id,title:task.title,bucket:task.bucket,label:task.label,directory:task.directory,url:`#superagent/tasks/${task.id}`}
+        const prepared=task.sessionId ? task : await tasks.prepare(task.id,{requestId:uuidOf(`${agent.id}:${callId}:prepare`),revision:task.revision})
+        await tasks.start(prepared.id,{requestId:uuidOf(`${agent.id}:${callId}:start`),revision:prepared.revision})
+        const started=tasks.detail(task.id)
+        return {task_id:started.id,title:started.title,bucket:started.bucket,label:started.label,directory:started.execution?.directory ?? started.directory,url:`#superagent/tasks/${started.id}`}
       })
     add('superagent_task_plan_meals','Save and start a task that drafts next week\'s meal plan. Use when the owner asks to plan meals, or on a weekly reminder. The worker reads the meals tools and returns a draft; the owner confirms it on the meals page before it becomes the real plan.',
       z.object({week:z.string().optional(),notes:z.string().optional(),start:z.boolean().default(true)}).strict(),async(args,callId)=>{

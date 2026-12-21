@@ -35,9 +35,12 @@ const SURFACE_TYPES = new Set([
  * whose value the user set deliberately. Without the carry, sealing would
  * silently reset them to the deployment default: a tool approval policy would
  * revert to prompting, and a plan or todo list the user was tracking would
- * vanish from the volume that inherited everything else.
+ * vanish from the volume that inherited everything else. `agent-preset/selected`
+ * belongs here too: the header keeps the preset the Session started with, so a
+ * volume that did not carry the newest selection ran on the original preset
+ * instead of the one the user had switched to.
  */
-const CARRIED_STATE_EVENTS = ['sandbox/mode', 'approval/policy', 'team/mode', 'plan/mode', 'todo/write']
+const CARRIED_STATE_EVENTS = ['sandbox/mode', 'approval/policy', 'team/mode', 'plan/mode', 'todo/write', 'agent-preset/selected']
 
 /**
  * A model route, with effort only when one was chosen.
@@ -101,6 +104,22 @@ export function currentModelRoute(events) {
     if (sameRoute(pending, lastUsed)) pending = undefined
   }
   return pending ?? lastUsed
+}
+
+/**
+ * The preset a volume is currently running on.
+ *
+ * The header records the preset the Session started with; a later
+ * `agent-preset/selected` event is the user's explicit switch and wins. Sealing
+ * must keep the effective preset rather than the original header value, or the
+ * new volume silently falls back to the preset the Session was created with.
+ * @param {readonly object[]} events - the source log.
+ * @returns {string | undefined} the newest selected preset, or undefined when the log never recorded one.
+ */
+export function currentAgentPreset(events) {
+  const selected = events.findLast(event => event.type === 'agent-preset/selected')
+  const preset = selected?.data?.agentPreset
+  return typeof preset === 'string' && preset !== '' ? preset : undefined
 }
 
 /** The exact body a repair tool result must carry when its call never started. */

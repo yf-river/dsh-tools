@@ -155,6 +155,7 @@ export function apply(ctx, config) {
           const message = `dsh-prompt-overlay: ${missing.length} expected system-prompt section(s) are missing: ${missing.join(', ')}. DSH 可能升级后重命名或移除了它们；请复核 overrides.js 与 REQUIRED_SECTIONS，或临时设置 enabled: false 回到原生提示词。`
           if (settings.failOnMissing !== false) throw new Error(message)
           ctx.logger?.warn?.(message)
+          console.warn(message)
         }
       }
 
@@ -164,7 +165,9 @@ export function apply(ctx, config) {
           if (expected === undefined) continue
           const actual = sha256(section.text)
           if (actual !== expected) {
-            ctx.logger?.warn?.(`dsh-prompt-overlay: section "${section.name}" 的原始文本已变化（期望 ${expected.slice(0, 12)}…，实际 ${actual.slice(0, 12)}…）。你的覆盖可能已过时，建议复核 prompts/ 下对应文件。`)
+            const message = `dsh-prompt-overlay: section "${section.name}" 的原始文本已变化（期望 ${expected.slice(0, 12)}…，实际 ${actual.slice(0, 12)}…）。你的覆盖可能已过时，建议复核 prompts/ 下对应文件。`
+            ctx.logger?.warn?.(message)
+            console.warn(message)
           }
         }
       }

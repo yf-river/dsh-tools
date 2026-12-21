@@ -38,7 +38,7 @@ async function headless(channel) {
   writeFileSync(resolve(profile, 'cordis.patch.yml'), patch)
   reserve(channel, 'DSH headless short arithmetic')
   const result = await new Promise(resolveRun => {
-    const child = spawn(process.execPath, ['/data/ida/tools/dsh/lib/node_modules/@deepseek-ai/dsh/lib/bin.js',
+    const child = spawn(process.execPath, ['/data/ida/tools/dsh-alpha/lib/node_modules/@deepseek-ai/dsh/lib/bin.js',
       '--profile', channel, '--json', question], {
       cwd, env: { ...process.env, DSH_HOME: home, DSH_AGENTS_HOME: resolve(home, 'agents'), DSH_TELEMETRY_DISABLED: '1',
         DISABLE_AUTOUPDATER: '1', CODEBUDDY_MAX_RETRIES: '0' },

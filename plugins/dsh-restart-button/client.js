@@ -1,8 +1,10 @@
 /**
  * Restart button, browser half.
  *
- * Adds one page under Settings → Plugins with a single action: restart the
- * harness so startup-only changes take effect.
+ * Adds one page under Settings with a single action: restart the harness so
+ * startup-only changes take effect. The same page appears on this plugin's
+ * detail page in Plugins, because the host shows a plugin's settings section
+ * on its bundle page.
  *
  * The button does not restart anything by itself. It asks the Host to exit, and
  * the supervisor relaunches the process. That is the only arrangement that can
@@ -26,7 +28,6 @@ window.__ModuleLoader__.load({
     const PROBE_INTERVAL_MS = 800
 
     const zh = {
-      'tab.title': '重启',
       'page.title': '重启服务',
       'page.description': '安装或更新插件后，部分改动需要重启进程才会生效。重启期间页面会短暂断开，随后自动重新加载。',
       'action.restart': '立即重启',
@@ -45,7 +46,6 @@ window.__ModuleLoader__.load({
       'meta.tip': '提示：修改 client.js 之类的前端文件不需要重启，刷新页面即可。',
     }
     const en = {
-      'tab.title': 'Restart',
       'page.title': 'Restart the service',
       'page.description': 'Some changes to installed or updated plugins only take effect after the process restarts. The page disconnects briefly and then reloads itself.',
       'action.restart': 'Restart now',
@@ -302,17 +302,19 @@ window.__ModuleLoader__.load({
           }
         }, 'restart-button: stylesheet')
         /* `label` must be resolved text or a thunk, never a dictionary key: the
-           shell renders it verbatim, so a raw key produces an unnamed tab. The
-           thunk is re-read on each projection, which is how the label follows
-           the active locale without re-registering. */
-        ctx.slots.inject('settings.plugins.tab', () => {
+           shell renders it verbatim, so a raw key produces an unnamed item.
+           The thunk is re-read on each projection, which is how the label
+           follows the active locale without re-registering. The section lives
+           in Settings and is also picked up by the Plugins page's bundle
+           detail, which renders every section owned by that bundle. */
+        ctx.slots.inject('settings.section', () => {
           const t = ctx.locale.bind(NS)
           return ctx.slots.register({
-            name: 'settings.plugins.tab',
+            name: 'settings.section',
             id: 'restart',
             order: 90,
             locale: NS,
-            label: () => t('tab.title'),
+            label: () => t('page.title'),
             /* Explicit share: the component receives exactly these props rather
                than relying on what the shell happens to inject. */
             inject: () => ({ t }),

@@ -1,8 +1,8 @@
 # Restart button
 
-Adds a **Restart** page under Settings → Plugins. One button asks the Host to
-exit; the supervisor relaunches the process; the page waits for the origin to
-answer and then reloads itself.
+Adds a **Restart** page under Settings and on this plugin's detail page in
+Plugins. One button asks the Host to exit; the supervisor relaunches the
+process; the page waits for the origin to answer and then reloads itself.
 
 ## Install
 
@@ -45,6 +45,13 @@ button with an explanation when no supervisor is present.
 The 202 is written before the exit and flushed deliberately: if the socket dies
 first the browser reports a network error, and the page would never reach its
 "restarting" state.
+
+`POST /plugin/restart/request` uses WebServer's `auth: 'required'` route policy:
+the Host verifies the browser credential and passes the admitted Peer before the
+handler runs, and the handler accepts only the owner principal. Older hosts that
+do not support route authentication fall back to the direct
+`connection.admit({ headers })` check. The `/ping` probe is `auth: 'anonymous'`
+so the page can detect the server coming back before authentication is involved.
 
 ## The page
 

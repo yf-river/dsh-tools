@@ -6,6 +6,6 @@ let host: Host | undefined
 afterEach(async()=>{await host?.stop();host=undefined})
 it('offers directory preparation separately from routing and has no channel send tools',async()=>{
  host=await startRuntime();const names=[...host.tools.get(host.runtime.masterId)!.keys()]
- expect(names).toContain('orchestrator_prepare_task');expect(names).toContain('orchestrator_route');expect(names).not.toContain('orchestrator_reply');expect(names).not.toContain('orchestrator_ack')
+ expect(names).toContain('orchestrator_prepare_task');expect(names).toContain('orchestrator_route');expect(names).toContain('assistant_recall');expect(names).not.toContain('orchestrator_reply');expect(names).not.toContain('orchestrator_ack')
  expect(LOCAL_ROUTER_PROMPT).toContain('never start execution');expect(LOCAL_WORKER_PROMPT).toContain('normal chat responses')
 })

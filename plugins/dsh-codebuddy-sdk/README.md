@@ -68,9 +68,13 @@ When DSH's web service is mounted, the plugin registers the `codebuddy` search p
     fetchProvider: http
 ```
 
-The built-in `http` fetch provider retrieves public pages anonymously. Search defaults to `hy4-preview-ioa`; `searchModel` selects an exact auxiliary model without changing the conversation model. Explicit `deepseek-v4.1-flash` searches use high effort. Each search performs one model call and one native search, subject to that model's allowance and service availability. Auxiliary usage is written to structured `codebuddy/search-usage` runtime logs with the initiating session ID when present, separately from conversation-step usage. Cancellation is supported and the operation times out after 90 seconds. Missing native tool results fail explicitly.
+The built-in `http` fetch provider retrieves public pages anonymously. Search defaults to `hy4-preview-ioa`; `searchModel` selects an exact auxiliary model without changing the conversation model. A search follows the conversation model only when that conversation uses the `codebuddy` route; a conversation on another route (such as `hai`) falls back to `searchModel` instead of handing a foreign model name to the CodeBuddy worker. Explicit `deepseek-v4.1-flash` searches use high effort. Each search performs one model call and one native search, subject to that model's allowance and service availability. Auxiliary usage is written to structured `codebuddy/search-usage` runtime logs with the initiating session ID when present, separately from conversation-step usage. Cancellation is supported and the operation times out after 90 seconds. Missing native tool results fail explicitly.
 
 The `deepseek-search-api`, `deepseek-fetch-api`, and `deepseek-official` backends use independent DeepSeek credentials and do not inherit CodeBuddy authentication.
+
+## Plan-first skill
+
+Because switching DSH's plan mode rewrites the leading system prompt on this route, the plugin bundles the `plan-first` skill as a cache-free alternative: read-only investigation, then a decision-complete plan as a plain reply, and changes only after the user confirms in their own reply. The skill forbids `ask_user_question` for plan approval because text attached to a tool call is shown as process rather than as the answer. When DSH's skills service is mounted, the plugin registers the skill; disabling or removing the plugin removes it. A composition without a skills service loads the plugin without the skill.
 
 ## Failure handling
 

@@ -54,7 +54,7 @@ async function api(method: string, path: string): Promise<{ status: number; body
   await http(req, { writeHead: (code: number) => { status = code }, end: (data: string) => { text = data } })
   return { status, body: JSON.parse(text) }
 }
-let agents: Map<string, { id: string; status: string; inbox: { nextTurn: UserMessage[]; nextStep: UserMessage[] }; cancel: ReturnType<typeof vi.fn>; inject: ReturnType<typeof vi.fn> }>
+let agents: Map<string, { id: string; status: string; inbox: { nextTurn: UserMessage[]; nextStep: UserMessage[] }; cancel: ReturnType<typeof vi.fn>; inject: ReturnType<typeof vi.fn>; followup: ReturnType<typeof vi.fn>; steer: ReturnType<typeof vi.fn> }>
 const runTool = async (sessionId: string, name: string, args: unknown) => {
   const tool = tools.get(sessionId)?.get(name)
   if (!tool) throw new Error(`Tool ${name} is not registered for ${sessionId}`)
@@ -387,10 +387,31 @@ it('projects read models for the management page and removes thread subscription
     revision: expect.any(Number), value: expect.objectContaining({ enabled: true }) })]), blocks: { policy: { revision: expect.any(Number) } } })
   expect((await api('POST', `threads/${encodeURIComponent(threadKeyValue)}/unsubscribe`)).body).toMatchObject({ removed: true })
   expect(threadList(viewsOf(runtime), 'subscribed', 0, 20).items).toEqual([])
-  expect(agents.get(runtime.masterId)!.inject).toHaveBeenCalled()
+  const master = agents.get(runtime.masterId)!
+  expect(master.inject.mock.calls.length + master.followup.mock.calls.length).toBeGreaterThan(0)
 })
 
 
+
+it('wakes an idle main Session for a ticket end, but only injects settings notices', async () => {
+  const master = agents.get(runtime.masterId)!
+  const { ticket } = await acceptedTicket()
+  master.status = 'idle'
+  master.followup.mockClear(); master.inject.mockClear()
+  runtime.engine.stopTicket(ticket.id, 'test')
+  await runtime.idle()
+  const ended = master.followup.mock.calls.filter(([message]) => JSON.parse((message as UserMessage).content.map(block => block.type === 'text' ? block.text : '').join('')).ticket_ended?.ticket_id === ticket.id)
+  expect(ended).toHaveLength(1)
+  master.followup.mockClear(); master.inject.mockClear()
+  await runtime.settings.pause(true, 'panel')
+  await runtime.idle()
+  expect(master.followup).not.toHaveBeenCalled()
+  const pause = master.inject.mock.calls.map(([message]) => {
+    const content = (message as UserMessage).content as { type: string; text?: string }[]
+    return JSON.parse(content.map(block => block.text ?? '').join('')) as { settings_saved?: string }
+  })
+  expect(pause).toContainEqual(expect.objectContaining({ settings_saved: 'pause' }))
+})
 
 it('reports a Source that was switched on as starting until its next pass reports its health', async () => {
   const save = (enabled: boolean) => runtime.settings.save('source:github', { enabled, config: runtime.store.settings().sources.github!.config }, runtime.store.blockRevision('source:github'), 'panel')

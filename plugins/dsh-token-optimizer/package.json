@@ -1,0 +1,37 @@
+{
+  "name": "@yf-river/dsh-token-optimizer",
+  "version": "0.5.0",
+  "private": false,
+  "type": "module",
+  "description": "Token optimizer for DeepSeek Harness: omit historical reasoning from requests, shrink oversized tool results with a recoverable spill copy, compress PTC SDK prose, append concise turn-budget rules, and observe prompt-cache prefix reuse.",
+  "keywords": [
+    "dsh-plugin",
+    "token",
+    "optimizer",
+    "compaction",
+    "ptc"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yf-river/dsh-tools.git",
+    "directory": "plugins/dsh-token-optimizer"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "test",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <0.4.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
