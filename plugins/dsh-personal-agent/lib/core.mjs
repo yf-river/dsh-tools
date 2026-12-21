@@ -31,7 +31,80 @@ export function ensureState(state) {
   for (const t of state.tasks) ensureTaskShape(t)
   if (!Array.isArray(state.learningLog)) state.learningLog = []
   if (!Array.isArray(state.suggestions)) state.suggestions = []
+  if (!Array.isArray(state.consultations)) state.consultations = []
+  for (const c of state.consultations) {
+    if (typeof c.specialty !== 'string') c.specialty = 'psychology'
+    if (typeof c.topic !== 'string') c.topic = ''
+    if (c.status !== 'active' && c.status !== 'ended') c.status = c.endedAt ? 'ended' : 'active'
+    if (!Array.isArray(c.visits)) c.visits = []
+    if (!Array.isArray(c.minutes)) c.minutes = []
+    if (c.endedAt === undefined) c.endedAt = null
+    if (c.notifiedAt === undefined) c.notifiedAt = null
+  }
   return state
+}
+
+/** Consultation specialties with an available professional skill. Add a row to enable a new direction. */
+export const CONSULT_SPECIALTIES = [
+  { id: 'psychology', label: '心理咨询', skill: 'deep-psychology-hsp' }
+]
+
+export function consultSpecialty(id) {
+  const key = String(id || '').trim()
+  return CONSULT_SPECIALTIES.find(x => x.id === key || x.label === key) || null
+}
+
+export function activeConsultations(state) {
+  return (state.consultations || []).filter(c => c.status === 'active')
+}
+
+export function findConsultationBySession(state, sessionId) {
+  if (!sessionId) return null
+  return (state.consultations || []).find(c => c.sessionId === sessionId) || null
+}
+
+export function createConsultationRecord(state, { specialty, topic, sessionId, at = Date.now() }) {
+  const sp = consultSpecialty(specialty) || CONSULT_SPECIALTIES[0]
+  const record = {
+    id: 'c' + at + Math.floor(Math.random() * 1000),
+    specialty: sp.id,
+    topic: String(topic || '').trim().slice(0, 80) || sp.label,
+    status: 'active',
+    sessionId: String(sessionId || ''),
+    createdAt: at,
+    startedAt: at,
+    endedAt: null,
+    visits: [{ startedAt: at, endedAt: null }],
+    minutes: [],
+    notifiedAt: null
+  }
+  if (!Array.isArray(state.consultations)) state.consultations = []
+  state.consultations.push(record)
+  return record
+}
+
+export function reopenConsultationRecord(record, at = Date.now()) {
+  if (!record) return null
+  record.status = 'active'
+  record.endedAt = null
+  if (!Array.isArray(record.visits)) record.visits = []
+  record.visits.push({ startedAt: at, endedAt: null })
+  return record
+}
+
+export function endConsultationRecord(state, id, { at = Date.now(), text = '' } = {}) {
+  const record = (state.consultations || []).find(c => c.id === id)
+  if (!record) return { record: null, alreadyEnded: false }
+  if (record.status === 'ended') return { record, alreadyEnded: true }
+  record.status = 'ended'
+  record.endedAt = at
+  if (!Array.isArray(record.visits)) record.visits = []
+  const open = [...record.visits].reverse().find(v => v && v.endedAt == null)
+  if (open) open.endedAt = at
+  else record.visits.push({ startedAt: record.startedAt || record.createdAt || at, endedAt: at })
+  if (!Array.isArray(record.minutes)) record.minutes = []
+  record.minutes.push({ at, text: String(text || '').trim().slice(0, 600) })
+  return { record, alreadyEnded: false }
 }
 
 export function nowMinutes(state) { const d = nowDate(state); return d.getHours() * 60 + d.getMinutes() }

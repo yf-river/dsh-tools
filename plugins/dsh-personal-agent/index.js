@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { createSeed, ensureState, snapshot, resolveDecision, parkDecision, acceptTask, rerunTask, approveApproval, rejectApproval, processDeferredGate, processReminders, addLedger, addLedgerIfAbsent, addActionLedger, pendingDecisions, memoryAsks, pendingApprovals, expiredApprovals, verifyingTasks, runningTasks, recOption, gateState, isExpired, nowMinutes, minutesSinceLastNow, ensureStream, streamOf, focusItems, addFocusItem, removeFocusItem, completeFocusItem, processWaits } from './lib/core.mjs'
 import { ensureTaskShape, addTaskEvent, createHumanTask, answerHumanTask } from './lib/core.mjs'
+import { CONSULT_SPECIALTIES, consultSpecialty, activeConsultations, findConsultationBySession, createConsultationRecord, reopenConsultationRecord, endConsultationRecord } from './lib/core.mjs'
 import { findOpenHumanTaskForText, writeLocalSkill, readLocalSkill, deleteLocalSkill, listLocalSkills, attachRetro } from './lib/integration.mjs'
 import { createDefaultRegistry, pickSkillsFor, decideSink, makeTaskFromSource } from './lib/adapters.mjs'
 import { applyRetroFindings, recordSuggestionFeedback, shouldSkipSuggestion } from './lib/learning.mjs'
@@ -34,6 +35,16 @@ function resolveConfig(config = {}) {
 
 function localSkillsDir() {
   return join(homeDir(), 'skills')
+}
+
+function consultLabel(id) {
+  const sp = consultSpecialty(id)
+  return sp ? sp.label : String(id || '专业咨询')
+}
+
+function clockOf(ts) {
+  const d = new Date(Number(ts) || Date.now())
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
 }
 
 async function readState(file) {
@@ -82,6 +93,10 @@ export function stateDigest(state) {
   const dueW = state.tasks.filter(t => t.state === 'doing' && t.flagText === '到点复查')
   if (dueW.length) lines.push('到点复查（等外部到点了）：' + dueW.map(t => t.title + '（' + t.sub + '）').join('；'))
   lines.push('已搁置：' + (state.tasks.filter(t => t.state === 'shelved').map(t => t.title).join('；') || '无'))
+  const activeConsults = activeConsultations(state)
+  lines.push('进行中的咨询：' + (activeConsults.map(c => consultLabel(c.specialty) + '·' + c.topic + '（' + c.id + '）').join('；') || '无'))
+  const endedConsults = (state.consultations || []).filter(c => c.status === 'ended').slice(-3)
+  if (endedConsults.length) lines.push('最近的咨询回执：' + endedConsults.map(c => { const last = (c.minutes || [])[c.minutes.length - 1] || {}; return consultLabel(c.specialty) + '「' + c.topic + '」' + String(last.text || '').replace(/\n+/g, ' ').slice(0, 160) }).join(' || '))
   lines.push('用户记忆：唯一真源是 OpenViking（本插件不在本地存记忆；要了解用户请依赖对话上下文与 OpenViking 注入）')
   return lines.join('\n')
 }
@@ -374,6 +389,129 @@ export function apply(ctx, rawConfig) {
       return created.sessionId
     } catch (error) { logger?.warn?.('ensureSecretarySession failed: ' + (error?.message || error)); return state.secretarySessionId || '' }
   }
+  // ── 专业咨询：独立原生会话 + 咨询记录；一场咨询续聊或新开，结束回传纪要给秘书 ──
+  async function readConsultationTranscript(sessionId, limit = 6) {
+    const sc = ctx.get('sessionController')
+    const scoped = sc && typeof sc.events === 'function'
+    if (!scoped) return ''
+    try {
+      const page = await sc.events({ address: { kind: 'session', sessionId }, maxMessages: 60 }, AbortSignal.timeout(6000))
+      const events = (page && page.records) || []
+      const texts = []
+      for (let i = events.length - 1; i >= 0 && texts.length < limit; i--) {
+        const e = events[i]
+        if (e.type !== 'assistant/message' && e.type !== 'user/message') continue
+        const content = e.data?.message?.content || e.data?.content || []
+        const text = Array.isArray(content) ? content.map(b => b && b.type === 'text' ? b.text : '').join('') : String(content || '')
+        const trimmed = String(text || '').trim()
+        if (!trimmed) continue
+        if (e.type === 'assistant/message' || (e.type === 'user/message' && !String(e.data?.source?.kind || '').includes('runtime'))) texts.push({ role: e.type === 'assistant/message' ? 'assistant' : 'user', text: trimmed.slice(0, 1200) })
+      }
+      return texts.reverse().map(x => (x.role === 'user' ? '用户：' : '顾问：') + x.text).join('\n')
+    } catch (error) { logger?.warn?.('readConsultationTranscript failed: ' + (error?.message || error)); return '' }
+  }
+  async function sessionExists(sessionId) {
+    const sc = ctx.get('sessionController')
+    if (!sc || !sessionId) return false
+    try { const agent = ctx.get('agents')?.get?.(sessionId); if (agent) return true } catch {}
+    try {
+      if (typeof sc.events === 'function') { await sc.events({ address: { kind: 'session', sessionId }, maxMessages: 1 }, AbortSignal.timeout(4000)); return true }
+    } catch { return false }
+    return false
+  }
+  async function startConsultation({ specialty, topic, resumeId }) {
+    await load()
+    const existingForResume = resumeId ? (state.consultations || []).find(c => c.id === resumeId) : null
+    const sp = existingForResume ? consultSpecialty(existingForResume.specialty) : consultSpecialty(specialty)
+    if (!sp) {
+      const msg = '目前只有「心理咨询」这一项专业咨询能力，还没有法律、财务等方向。这个问题我可以先直接回答；要深度聊，可以开一场心理咨询。'
+      throw Object.assign(new Error(msg), { status: 400 })
+    }
+    if (resumeId) {
+      const rec = (state.consultations || []).find(c => c.id === resumeId)
+      if (!rec) throw Object.assign(new Error('没找到这场咨询的记录'), { status: 404 })
+      if (!(await sessionExists(rec.sessionId))) throw Object.assign(new Error('原咨询服务会话已不可用，请新开一场咨询'), { status: 410 })
+      if (rec.status === 'active') return { consultation: rec, sessionId: rec.sessionId, resumed: true, specialty: sp, skill: sp.skill }
+      const at = Date.now()
+      await mutate(s => { reopenConsultationRecord(s.consultations.find(c => c.id === resumeId), at) })
+      const next = state.consultations.find(c => c.id === resumeId)
+      return { consultation: next, sessionId: next.sessionId, resumed: true, specialty: sp, skill: sp.skill }
+    }
+    const sc = ctx.get('sessionController'); const reg = ctx.get('workspaceRegistry')
+    if (!sc || typeof sc.create !== 'function' || !reg) throw Object.assign(new Error('DSH 会话服务不可用'), { status: 503 })
+    const cwd = resolveWorkspace()
+    try { await fs.mkdir(cwd, { recursive: true }) } catch {}
+    const workspace = await reg.create(cwd)
+    const ms = resolveModelSettings()
+    const created = await sc.create({ workspaceId: workspace.id, agentPreset: ms.preset || 'ptc' })
+    const sessionId = created.sessionId
+    const cleanTopic = String(topic || '').trim().slice(0, 60) || sp.label
+    try { await sc.selectModel({ sessionId, provider: ms.provider, model: ms.model, reasoningEffort: ms.reasoningEffort || undefined }) } catch (error) { logger?.warn?.('consult selectModel failed: ' + (error?.message || error)) }
+    try { await sc.rename({ sessionId, title: ('咨询 · ' + sp.label.replace(/咨询$/, '') + ' · ' + cleanTopic).slice(0, 40) }) } catch (error) { logger?.warn?.('consult rename failed: ' + (error?.message || error)) }
+    const at = Date.now()
+    let record = null
+    await mutate(s => { record = createConsultationRecord(s, { specialty: sp.id, topic: cleanTopic, sessionId, at }) })
+    return { consultation: record, sessionId, resumed: false, specialty: sp, skill: sp.skill }
+  }
+  async function summarizeConsultation(rec, transcript) {
+    const fallback = transcript ? transcript.split('\n').filter(l => l.startsWith('顾问：')).slice(-1)[0]?.replace(/^顾问：/, '').trim().slice(0, 400) || '' : ''
+    if (!fallback) return '这次咨询没有留下文字回执。'
+    let timer = null
+    try {
+      const system = '你是记录咨询纪要的助手。只输出 2-3 句中文纯文本回执：这次谈到的核心、一个可执行的约定或下一步。不要标题、列表或引号，不要复述对话全文。'
+      const text = await Promise.race([
+        callModel([{ role: 'user', text: '专业方向：' + consultLabel(rec.specialty) + '\n主题：' + rec.topic + '\n最近对话：\n' + transcript.slice(-4000) }], system, undefined, { maxTokens: 260, noTools: true }),
+        new Promise((resolve) => { timer = setTimeout(() => resolve(''), 8000) })
+      ])
+      if (timer) clearTimeout(timer)
+      const clean = String(text || '').replace(/\s+/g, ' ').trim()
+      return clean ? clean.slice(0, 500) : fallback
+    } catch (error) {
+      if (timer) clearTimeout(timer)
+      logger?.warn?.('summarizeConsultation failed: ' + (error?.message || error))
+      return fallback
+    }
+  }
+  async function notifySecretaryOfConsultation(rec) {
+    const sc = ctx.get('sessionController')
+    if (!sc || typeof sc.prompt !== 'function') return false
+    const sid = await ensureSecretarySession()
+    if (!sid) return false
+    const last = (rec.minutes || [])[rec.minutes.length - 1] || {}
+    const notice = '【咨询结束】' + consultLabel(rec.specialty) + ' · ' + rec.topic + '，' + clockOf(rec.startedAt) + '–' + clockOf(rec.endedAt || last.at) + '。回执：' + String(last.text || '无') + '。已结束，不需要你继续做什么；用户下次提到咨询时可用 consult_list 查看。'
+    try {
+      await sc.prompt({ requestId: 'pa-consult-' + rec.id + '-' + Date.now(), sessionId: sid, mode: 'queue', content: [{ type: 'text', text: notice }], clientTimeZone: 'Asia/Shanghai' }, AbortSignal.timeout(10000))
+      return true
+    } catch (error) { logger?.warn?.('notifySecretaryOfConsultation failed: ' + (error?.message || error)); return false }
+  }
+  async function finishConsultation(id, { byUser } = {}) {
+    await load()
+    let rec = (state.consultations || []).find(c => c.id === id)
+    if (!rec) throw Object.assign(new Error('没找到这场咨询的记录'), { status: 404 })
+    if (rec.status === 'ended') return { consultation: rec, alreadyEnded: true, notified: false }
+    const transcript = await readConsultationTranscript(rec.sessionId)
+    const text = await summarizeConsultation(rec, transcript)
+    const at = Date.now()
+    let result = null
+    await mutate(s => { result = endConsultationRecord(s, id, { at, text }) })
+    rec = result.record
+    let notified = false
+    if (!result.alreadyEnded && rec && rec.notifiedAt == null) {
+      notified = await notifySecretaryOfConsultation(rec)
+      if (notified) await mutate(s => { const c = (s.consultations || []).find(x => x.id === id); if (c) c.notifiedAt = Date.now() })
+      rec = (state.consultations || []).find(c => c.id === id) || rec
+    }
+    return { consultation: rec, alreadyEnded: !!result.alreadyEnded, notified }
+  }
+  async function listConsultations() {
+    await load()
+    return (state.consultations || []).map(c => ({
+      id: c.id, specialty: c.specialty, label: consultLabel(c.specialty), topic: c.topic, status: c.status,
+      sessionId: c.sessionId, createdAt: c.createdAt, startedAt: c.startedAt, endedAt: c.endedAt,
+      minutes: c.minutes || [], lastMinute: (c.minutes || [])[c.minutes.length - 1] || null
+    })).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))
+  }
+
   // Live assistant stream tail for the secretary session (not persisted; durable events are the source of truth).
   let liveStream = { sid: '', text: '' }
   try {
@@ -1216,17 +1354,40 @@ export function apply(ctx, rawConfig) {
     '4. 用户只是问意见或随口问，不要顺手新建任务。',
     '5. 用户的任务和状态可在 task_list 里查；验收用 task_accept，回答派给你的任务用 task_answer，记留意事项用 focus_add。',
     '6. 回复用纯文本，1-3 句，语气自然；不输出 Markdown 标题或代码块。',
-    '7. 绝不能绕过审批擅自做远程可见或破坏性动作（git push、发版部署、删除数据）；需要时建派给用户的任务让她拍板。'
+    '7. 绝不能绕过审批擅自做远程可见或破坏性动作（git push、发版部署、删除数据）；需要时建派给用户的任务让她拍板。',
+    '8. 专业咨询（目前只支持心理咨询）：用户想做心理咨询、倾诉困惑、情绪调整，或明确说“想聊聊/想做咨询”，用 consult_start 开一场咨询，不要用 task_create。传 specialty="psychology" 和 topic（用户的问题或主题）；等用户结束或咨询师结束后再用 consult_list 查回执。',
+    '9. 目前没有法律、财务等其他专业咨询能力。用户提到这些方向时，consult_start 会明确拒绝；如实告诉用户目前只有心理咨询，不要假装约到了专业的人，也不要硬套心理咨询。',
+    '10. 用户再次提出同一方向的咨询时，先用 consult_list 看有没有已结束的记录；有就先问“继续上次的《主题》，还是新开一场？”。用户选继续就传 resumeId 给 consult_start；选新开就不传。用户没有明确选就按用户说的做，不问第二遍。',
+    '11. 咨询是“请用户本人来谈”的事，不因为一句“我想聊聊”建任务或派 Worker；用户只是问意见或随口问，直接回答。'
   ].join('\n')
+  function consultationPrompt(rec) {
+    const sp = consultSpecialty(rec.specialty)
+    const skill = sp ? sp.skill : ''
+    return [
+      '你正在以「' + consultLabel(rec.specialty) + '」专业顾问的身份，和用户进行一场一对一的专业咨询（主题：' + rec.topic + '）。',
+      '这不是派活任务，也不是写代码或交付文档；你的任务是用专业方法帮助用户理解处境、澄清感受、形成可执行的下一步。',
+      '工作方式：',
+      '1. 先倾听、复述和澄清，再给意见；可以长篇，可以连续追问，不要用 1-3 句的简短汇报口吻。',
+      skill ? '2. 开始前先调用 skill 工具加载 ' + skill + '，严格按它的方法、角色和边界进行；如果加载不到该 skill，就如实告诉用户专业能力暂时没加载上，不要假装已经按它进行。' : '2. 本方向目前没有配套的专业 skill，按你的专业训练给出审慎意见；涉及必须由持证人士确认的事项，要说明边界。',
+      '3. 不要调用 task_create、task_accept、task_answer、focus_add，不产生任务、决策、审批，也不做代码修改。',
+      '4. 只有用户明确说结束，或你询问“要结束这次咨询吗”并得到用户确认后，才调用 consult_end 结束；不要自行判断结束。',
+      '5. consult_end 之后，用 2-4 句话留下回执：这次聊到的核心、一个可执行的约定或下一步，方便以后回看。'
+    ].join('\n')
+  }
   ctx.on('system-prompt/assemble', async (assembly, context, next) => {
     const result = await next()
     try {
       await load()
       const sid = context && context.session && context.session.id
-      if (sid && state && sid === state.secretarySessionId) {
+      if (sid && state) {
         const list = Array.isArray(result.sections) ? result.sections : []
-        if (!list.some(x => x && x.name === 'personal-agent:secretary-persona')) {
+        if (sid === state.secretarySessionId && !list.some(x => x && x.name === 'personal-agent:secretary-persona')) {
           list.push({ name: 'personal-agent:secretary-persona', order: 520, text: SECRETARY_PROMPT })
+          result.sections = list
+        }
+        const rec = findConsultationBySession(state, sid)
+        if (rec && !list.some(x => x && x.name === 'personal-agent:consultation-persona')) {
+          list.push({ name: 'personal-agent:consultation-persona', order: 521, text: consultationPrompt(rec) })
           result.sections = list
         }
       }
@@ -1251,6 +1412,36 @@ export function apply(ctx, rawConfig) {
     } })
     tools.register({ output: toolOut, name: "task_accept", description: "验收通过一件待验收任务。", parameters: { type: "object", properties: { id: { type: "string", description: "任务 id" } }, required: ["id"] }, async execute(args) { let okTask = null; await mutate(s => { const t = s.tasks.find(x => x.id === args.id); if (t && t.state === "doing" && t.flag === "done") { acceptTask(s, t); addTaskEvent(s, t.id, "verified", { at: Date.now(), key: "verified" }); okTask = t } }); if (okTask) { scheduleRetrospective(args.id); return textOut("已验收：" + okTask.title) } return textOut("没找到可验收的任务：" + args.id) } })
     tools.register({ output: toolOut, name: "task_answer", description: "回答一张派给你的任务（选项值或自由文本）。", parameters: { type: "object", properties: { id: { type: "string" }, value: { type: "string" } }, required: ["id", "value"] }, async execute(args) { let r = null; await mutate(s => { const h = s.tasks.find(x => x.id === args.id && x.owner === "human" && x.status === "open"); if (!h) return; r = answerHumanTask(s, args.id, args.value, Date.now()); if (h.decisionId) { const d = s.decisions.find(x => x.id === h.decisionId); if (d && !d.memAnswered) { const chosen = (d.options || []).find(o => o.value === (r.answer || {}).value) || null; resolveDecision(s, d.id, chosen ? chosen.value : args.value); if (chosen) d.answers = [chosen.label] } } }); if (!r) return textOut("这张任务已经处理过或不存在：" + args.id); await resolvePendingAsks(); if (r.parent && r.answer.value !== "later") { try { await followupWorker(r.parent, "用户回答了你的问题「" + r.task.title + "」：" + r.answer.label + "。请按这个回答继续把任务做完。", { skipEvent: true }) } catch (error) { await mutate(s => { const pt = s.tasks.find(x => x.id === r.parent.id); if (pt) { pt.flag = "wait"; pt.flagText = "未启动"; pt.error = "继续执行失败：" + String(error?.message || error).slice(0, 160) } }) } } return textOut("已回复：" + r.answer.label + "，原任务" + (r.parent ? "继续执行" : "已恢复")) } })
+    tools.register({ output: toolOut, name: "consult_list", description: "列出专业咨询记录：进行中与已结束的咨询（id、专业方向、主题、状态、时间、最近回执、关联会话 sessionId）。只读。", parameters: { type: "object", properties: { status: { type: "string", description: "可选：active|ended|all（默认 all）" } } }, async execute(args) {
+      const rows = await listConsultations()
+      const want = String(args && args.status || "all")
+      const list = rows.filter(c => want === "all" || c.status === want)
+      if (!list.length) return textOut("还没有咨询记录。")
+      const lines = list.map(c => c.id + " [" + c.label + "] " + c.topic + "（" + (c.status === "active" ? "进行中" : "已结束") + "，" + clockOf(c.startedAt) + (c.endedAt ? "–" + clockOf(c.endedAt) : "") + "，会话 " + c.sessionId + "）" + (c.lastMinute ? " 回执：" + String(c.lastMinute.text || "").slice(0, 160) : ""))
+      return textOut(lines.join("\n"))
+    } })
+    tools.register({ output: toolOut, name: "consult_start", description: "约一场专业咨询：创建（或续开）一场顾问会话，并返回咨询记录。目前只支持 specialty=psychology（心理咨询）。", parameters: { type: "object", properties: { specialty: { type: "string", description: "专业方向，目前只支持 psychology（心理咨询），省略也默认它" }, topic: { type: "string", description: "用户的问题或主题，一句话" }, resumeId: { type: "string", description: "可选：要继续的已结束咨询 id；不传则新开一场" } }, required: [] }, async execute(args) {
+      try {
+        const r = await startConsultation({ specialty: args && args.specialty !== undefined ? args.specialty : "psychology", topic: args && args.topic, resumeId: args && args.resumeId })
+        const c = r.consultation
+        return textOut("咨询已" + (r.resumed ? "续开" : "约好") + "：" + consultLabel(c.specialty) + " · " + c.topic + "（" + c.id + "）。会话 " + c.sessionId + " 已就绪。告诉用户可以从右侧「进行中的咨询」或会话列表进入，聊完点「结束咨询」或在这里说结束。")
+      } catch (error) {
+        return textOut(error && error.message ? error.message : String(error))
+      }
+    } })
+    tools.register({ output: toolOut, name: "consult_end", description: "结束当前正在进行的专业咨询（不传 id 时自动按当前会话找），生成 2-3 句回执交给人生搭子。只在用户明确确认结束时调用。", parameters: { type: "object", properties: { id: { type: "string", description: "咨询 id；省略则按当前会话找" } }, required: [] }, async execute(args, exec) {
+      try {
+        const sid = exec && exec.agent && exec.agent.session && exec.agent.session.id
+        let id = String(args && args.id || "").trim()
+        if (!id && sid) { await load(); const rec = findConsultationBySession(state, sid); if (rec) id = rec.id }
+        if (!id) return textOut("现在没有可结束的咨询（找不到对应的咨询记录）。")
+        const r = await finishConsultation(id, { byUser: false })
+        const last = (r.consultation.minutes || [])[r.consultation.minutes.length - 1] || {}
+        return textOut("咨询已结束。回执：" + String(last.text || "这次咨询没有留下文字回执") + "。用户会在咨询记录里看到，人生搭子也已收到。")
+      } catch (error) {
+        return textOut(error && error.message ? error.message : String(error))
+      }
+    } })
     tools.register({ output: toolOut, name: "focus_add", description: "给用户加一条「留意」事项。", parameters: { type: "object", properties: { text: { type: "string" }, stream: { type: "string" } }, required: ["text"] }, async execute(args) { let item = null; await mutate(s => { const st = args.stream ? ensureStream(s, String(args.stream)) : null; item = addFocusItem(s, String(args.text || ""), { streamId: st ? st.id : "" }) }); return textOut(item ? "已记住要求留意：" + item.text : "没记下（可能已经存在）") } })
   })
   ctx.inject(['webServer'], (host) => {
@@ -1344,6 +1535,9 @@ export function apply(ctx, rawConfig) {
             case 'memoryConfirm': { send(response, 410, { ok: false, error: '记忆已统一交给 OpenViking，本插件不再写本地记忆' }); return }
             case 'taskFeedback': { let target = null; await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) target = t }); if (target && String(body.text || '').trim()) { try { await followupWorker(target, '用户没有通过验收，反馈如下：' + String(body.text).trim() + '。请按反馈修改，完成后重新汇报。') } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { t.flag = 'wait'; t.flagText = '未启动'; t.sub = '反馈发送失败'; t.detail = '反馈没能送达 Worker：' + (error?.message || String(error)).slice(0, 160); t.error = t.detail } }) } } send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'settings': { await mutate(async s => { const g = s.gateSettings; for (const k of ['quietStart', 'quietEnd', 'cooldownMin', 'dailyLimit']) { if (body[k] !== undefined && Number.isFinite(Number(body[k]))) g[k] = Number(body[k]) } processReminders(s); if (body.workspace !== undefined) { const w = String(body.workspace || '').trim(); if (w.startsWith('/')) { try { await fs.mkdir(w, { recursive: true }); s.workspace = w } catch (error) { throw Object.assign(new Error('工作区目录无法创建：' + (error?.message || error)), { status: 400 }) } } else throw Object.assign(new Error('工作区必须是绝对路径'), { status: 400 }) } if (body.modelSettings !== undefined && body.modelSettings && typeof body.modelSettings === 'object') { const cur = Object.assign({}, CONFIG_MODEL, s.modelSettings || {}); for (const k of ['provider', 'model', 'reasoningEffort', 'preset']) { if (body.modelSettings[k] !== undefined) { const v = String(body.modelSettings[k] || '').trim(); if (k !== 'reasoningEffort' && !v) throw Object.assign(new Error(k + ' 不能为空'), { status: 400 }); cur[k] = v } } if (cur.preset) { try { const ps = await ctx.get('agentPresets')?.list?.(); if (Array.isArray(ps) && ps.length && !ps.some(p => p.id === cur.preset)) throw Object.assign(new Error('没有这个模式：' + cur.preset), { status: 400 }) } catch (error) { if (error?.status === 400) throw error } } s.modelSettings = { provider: cur.provider, model: cur.model, reasoningEffort: cur.reasoningEffort, preset: cur.preset } } }); send(response, 200, { ok: true, state: stripState(state) }); return }
+            case 'consultEnd': { try { const r = await finishConsultation(String(body.id || ''), { byUser: true }); send(response, 200, { ok: true, ...r, state: stripState(state) }); } catch (error) { send(response, error?.status || 500, { ok: false, error: error?.message || String(error), state: stripState(state) }); } return }
+            case 'consultStart': { try { const r = await startConsultation({ specialty: body.specialty, topic: body.topic, resumeId: body.resumeId }); send(response, 200, { ok: true, ...r, state: stripState(state) }); } catch (error) { send(response, error?.status || 500, { ok: false, error: error?.message || String(error), state: stripState(state) }); } return }
+            case 'consultList': { send(response, 200, { ok: true, items: await listConsultations(), state: stripState(state) }); return }
             case 'tab': { await mutate(s => { s.activeTab = String(body.tab || 'chat') }); send(response, 200, { ok: true, state: stripState(state) }); return }
             default: send(response, 400, { ok: false, error: 'unknown action: ' + String(body.action) }); return
           }

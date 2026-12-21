@@ -328,6 +328,8 @@ window.__ModuleLoader__.load({
       '.dspa-float-rail button{font-family:inherit}',
       '.dspa-float-rail .dspa-rail{height:auto;width:auto;flex:1 1 auto;min-height:0;min-width:0;border-radius:16px;box-shadow:0 1px 2px rgb(27 40 33 / .06),0 16px 40px -18px rgb(27 40 33 / .28);background:var(--p-surface)}',
       '@media (max-width:980px){.dspa-float-rail{display:none}}',
+      '.dspa-consult-overlay{position:fixed;top:14px;right:18px;z-index:40;display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--p-line2);border-radius:999px;background:var(--p-surface);box-shadow:0 8px 24px -14px rgb(27 40 33 / .35);font:13px var(--p-sans);max-width:calc(100vw - 36px)}',
+      '.dspa-consult-overlay-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw;color:var(--p-ink2)}',
       '.dspa-open-chat{margin-right:10px;border:1px solid var(--p-line2);background:#fff;color:var(--p-ink);border-radius:999px;padding:6px 12px;font:13px var(--p-sans);cursor:pointer;white-space:nowrap;flex:none} .dspa-open-chat:hover{border-color:var(--p-accent);color:var(--p-accent)}',
       '.dspa-workbench-col{width:100%;height:calc(100vh - 172px);min-height:460px;overflow-y:auto}',
       '.dspa-header-workbench{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;margin-left:4px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.04));color:var(--dsw-alias-label-primary,#0f1115);border-radius:999px;font:12px var(--dsw-alias-font-sans,-apple-system,BlinkMacSystemFont,PingFang SC,sans-serif);cursor:pointer;white-space:nowrap;line-height:1} .dspa-header-workbench:hover{border-color:var(--dsw-alias-brand-primary,#4d6bfe);color:var(--dsw-alias-brand-primary,#4d6bfe)} .dspa-header-workbench svg{flex:none}',
@@ -479,6 +481,17 @@ window.__ModuleLoader__.load({
 
     const ctxRef = { current: null }
     const layoutRef = { current: null }
+    const CONSULT_LABEL = { psychology: '心理咨询' }
+    const consultLabelOf = (id) => CONSULT_LABEL[id] || String(id || '专业咨询')
+    function openNativeSession(sessionId) {
+      if (!sessionId) return false
+      try {
+        const ctx = ctxRef.current
+        const ws = ctx && typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null
+        if (ws && typeof ws.openSession === 'function') { ws.openSession(sessionId); return true }
+      } catch (error) { /* ignore */ }
+      return false
+    }
 
     const STATUS_TAB_ID = 'dsh-personal-agent-status'
     const STATUS_KIND = 'personal-agent-status'
@@ -623,6 +636,17 @@ window.__ModuleLoader__.load({
       }
       const humans = humanOpenOf(st)
       const approvals = pendingApprovalsOf(st)
+      const activeConsults = (st.consultations || []).filter(c => c.status === 'active' && c.sessionId)
+      const endConsult = (c) => {
+        if (typeof window !== 'undefined' && !window.confirm('确认结束「' + c.topic + '」这次' + consultLabelOf(c.specialty) + '吗？结束后回执会交给人生搭子。')) return
+        act('consultEnd', { id: c.id })
+      }
+      const consultItems = activeConsults.map((c) => h('div', { key: c.id, className: 'dspa-rail-card compact consult' },
+        h('div', { className: 'dspa-rail-row' }, h('h3', null, c.topic), h('span', { className: 'dspa-badge run' }, '进行中')),
+        h('p', { className: 'rec-line' }, consultLabelOf(c.specialty) + ' · 自 ' + fmtTime(c.startedAt || c.createdAt)),
+        h('div', { className: 'dspa-actions' },
+          h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn primary small', onClick: () => { if (!openNativeSession(c.sessionId)) setErr('暂时无法直接跳转，请在左侧会话列表里找到这场咨询') } }, '继续咨询'),
+          h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn small', onClick: () => endConsult(c) }, '结束咨询'))))
       const aiRun = aiRunningOf(st)
       const aiVer = aiVerifyOf(st)
       const stalledNow = stalledOf(st)
@@ -659,6 +683,7 @@ window.__ModuleLoader__.load({
           h('aside', { className: 'dspa-panel dspa-rail dspa-float-panel', 'aria-label': '任务状态' },
             h('div', { key: 'head', className: 'dspa-rail-head' }, h('h2', null, '任务状态'), h('p', null, '等你处理、AI 正在做、等你验收')),
             err ? h('p', { key: 'err', className: 'dspa-rail-empty', style: { color: '#a83a21' } }, err) : null,
+            activeConsults.length ? h('div', { key: 'sec-consult', className: 'dspa-rail-sec' }, h('span', { className: 'dspa-rail-sec-title' }, '进行中的咨询'), h('span', { className: 'dspa-rail-sec-count' }, activeConsults.length + ' 项'), h(React.Fragment, { key: 'consult-list' }, consultItems)) : null,
             h('div', { key: 'sec-human', className: 'dspa-rail-sec' }, h('span', { className: 'dspa-rail-sec-title' }, '等你处理'), h('span', { className: 'dspa-rail-sec-count' }, (humans.length + approvalItems.length) + ' 项')),
             humans.length === 0 && approvalItems.length === 0 ? h('p', { key: 'human-empty', className: 'dspa-rail-empty' }, '现在没有要你决定的事。') : h(React.Fragment, { key: 'human-list' }, humanItems, approvalItems),
             h('div', { key: 'sec-run', className: 'dspa-rail-sec' }, h('span', { className: 'dspa-rail-sec-title' }, 'AI 正在做'), h('span', { className: 'dspa-rail-sec-count' }, aiRun.length + ' 项')),
@@ -982,6 +1007,40 @@ window.__ModuleLoader__.load({
       const taskCard = (t) => h('button', { key: t.id, type: 'button', className: 'dspa-task', 'aria-pressed': t.id === selectedTask ? 'true' : 'false', onClick: () => setSelectedTask(t.id) },
         h('h4', null, t.title),
         h('div', { className: 'dspa-task-meta' }, h('span', { className: 'dspa-task-state' }, t.sub || ''), h('span', { className: 'dspa-badge ' + badgeClass(t.flag) }, t.flagText)))
+
+      const consultationsView = () => {
+        const list = (state.consultations || []).slice().sort((a, b) => {
+          if ((a.status === 'active') !== (b.status === 'active')) return a.status === 'active' ? -1 : 1
+          return (b.startedAt || b.createdAt || 0) - (a.startedAt || a.createdAt || 0)
+        })
+        const fmtDT = (ts) => { if (!ts) return ''; const d = new Date(ts); return (d.getMonth() + 1) + '-' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) }
+        const endConsult = (c) => {
+          if (typeof window !== 'undefined' && !window.confirm('确认结束「' + c.topic + '」这次' + consultLabelOf(c.specialty) + '吗？结束后回执会交给人生搭子。')) return
+          run('consultEnd', { id: c.id }, '咨询已结束，回执已交给人生搭子')
+        }
+        const go = (c) => { if (!openNativeSession(c.sessionId)) showToast('暂时无法直接跳转，请在左侧会话列表里找到这场咨询') }
+        return h('div', null,
+          h('div', { className: 'dspa-page-head' }, h('h2', null, '咨询'), h('p', null, '和秘书约的专业咨询：进行中的可以回去继续，结束后的回执留在这里')),
+          h('div', { className: 'dspa-brief-lead', style: { marginBottom: '14px' } },
+            h('h3', null, '想约一场咨询？'),
+            h('p', null, '回到对话里说“我想做心理咨询”，人生搭子会帮你约好顾问并建好会话。目前只支持心理咨询；聊完在会话顶部点「结束咨询」，或直接说结束。')),
+          !list.length
+            ? h('div', { className: 'dspa-card compact' }, h('p', { style: { margin: 0, color: 'var(--p-muted)' } }, '还没有咨询记录。在对话里说“我想做个心理咨询”，人生搭子会帮你约好。'))
+            : h('div', { className: 'dspa-stack' }, list.map((c) => {
+              const last = (c.minutes || [])[(c.minutes || []).length - 1]
+              return h('div', { key: c.id, className: 'dspa-card compact' },
+                h('div', { className: 'dspa-ask-top' },
+                  h('span', { className: 'dspa-eyebrow' }, consultLabelOf(c.specialty) + ' · ' + (c.status === 'active' ? '进行中' : '已结束')),
+                  h('span', { className: 'dspa-ask-due' }, fmtDT(c.startedAt || c.createdAt) + (c.endedAt ? ' – ' + fmtDT(c.endedAt) : ''))),
+                h('h3', null, c.topic || consultLabelOf(c.specialty)),
+                last ? h('p', { className: 'rec-line' }, '回执：' + String(last.text || '')) : null,
+                h('div', { className: 'dspa-actions' },
+                  c.status === 'active'
+                    ? h('button', { type: 'button', className: 'dspa-btn primary small', onClick: () => go(c) }, '继续咨询')
+                    : h('button', { type: 'button', className: 'dspa-btn small', onClick: () => go(c) }, '打开原会话'),
+                  c.status === 'active' ? h('button', { type: 'button', className: 'dspa-btn small', onClick: () => endConsult(c) }, '结束咨询') : null))
+            })))
+      }
 
       const tasksView = () => {
         const matchStream = (t) => taskFilter === 'all' || (taskFilter === 'none' ? !t.streamId : t.streamId === taskFilter)
@@ -1366,8 +1425,8 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'dspa-cost-num' }, '¥' + d.costCny + ' · ' + d.calls + ' 次 · ' + d.sessions + ' 个会话'))))))
       }
 
-      const tabs = [['today', '今天'], ['activity', '近况'], ['tasks', '任务'], ['memory', '记忆'], ['routines', '例程'], ['approvals', '审批'], ['gate', '通知记录']]
-      const body = tab === 'today' ? todayView() : tab === 'activity' ? activityView() : tab === 'tasks' ? tasksView() : tab === 'memory' ? memoryView() : tab === 'routines' ? routinesView() : tab === 'approvals' ? approvalsView() : gateView()
+      const tabs = [['today', '今天'], ['activity', '近况'], ['tasks', '任务'], ['consultations', '咨询'], ['memory', '记忆'], ['routines', '例程'], ['approvals', '审批'], ['gate', '通知记录']]
+      const body = tab === 'today' ? todayView() : tab === 'activity' ? activityView() : tab === 'tasks' ? tasksView() : tab === 'consultations' ? consultationsView() : tab === 'memory' ? memoryView() : tab === 'routines' ? routinesView() : tab === 'approvals' ? approvalsView() : gateView()
 
       return h('div', { className: 'dspa-root' },
         h('style', null, CSS),
@@ -1396,6 +1455,83 @@ window.__ModuleLoader__.load({
       }
       return h('button', { type: 'button', className: 'dspa-header-workbench', title: '打开搭子工作台：今天、任务、记忆、例程等', onClick: open },
         h(WorkbenchIcon, { size: 13 }), '搭子工作台')
+    }
+    function ConsultationEndButton({ sessionId }) {
+      const [rec, setRec] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [toast, setToast] = useState('')
+      const [err, setErr] = useState('')
+      useEffect(() => {
+        let alive = true
+        const load = () => {
+          fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'state' }) })
+            .then((res) => res.json())
+            .then((body) => {
+              if (!alive) return
+              const list = (body && body.state && body.state.consultations) || []
+              const hit = list.find(c => c.sessionId === sessionId && c.status === 'active') || null
+              setRec(hit)
+            }).catch(() => {})
+        }
+        load()
+        const timer = setInterval(load, 5000)
+        return () => { alive = false; clearInterval(timer) }
+      }, [sessionId])
+      if (!rec) return null
+      const end = async () => {
+        if (typeof window !== 'undefined' && !window.confirm('确认结束「' + rec.topic + '」这次' + consultLabelOf(rec.specialty) + '吗？结束后回执会交给人生搭子。')) return
+        setBusy(true); setErr(''); setToast('')
+        try {
+          const res = await fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'consultEnd', id: rec.id }) })
+          const body = await res.json().catch(() => null)
+          if (!res.ok || !body || body.ok === false) throw new Error((body && body.error) || ('HTTP ' + res.status))
+          setRec(null)
+          setToast('咨询已结束，回执已交给人生搭子')
+          setTimeout(() => setToast(''), 4000)
+        } catch (error) { setErr('没成功：' + (error.message || String(error))) } finally { setBusy(false) }
+      }
+      return h(React.Fragment, null,
+        h('button', { type: 'button', className: 'dspa-header-workbench dspa-consult-end', title: '结束这次咨询并把回执交给人生搭子', disabled: busy, onClick: end }, busy ? '正在结束…' : '结束咨询'),
+        toast || err ? h('span', { role: 'status', style: { fontSize: '12px', color: err ? '#a83a21' : 'var(--p-muted, #46544b)', marginLeft: '8px' } }, err || toast) : null)
+    }
+    function ConsultationEndOverlay({ useSessions, usePanelInfo }) {
+      const conversationShown = usePanelInfo((info) => info.activePanelId === null)
+      const currentId = useSessions((state) => {
+        for (const id of Object.keys(state.byId)) if ((state.byId[id].retainedBy.mainView ?? 0) > 0) return id
+        return ''
+      })
+      const [st, setSt] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [toast, setToast] = useState('')
+      const [err, setErr] = useState('')
+      const load = () => {
+        fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'state' }) })
+          .then((res) => res.json())
+          .then((body) => { if (body && body.state) setSt(body.state) }).catch(() => {})
+      }
+      useEffect(() => { let alive = true; const tick = () => { if (alive) load() }; tick(); const timer = setInterval(tick, 5000); return () => { alive = false; clearInterval(timer) } }, [])
+      if (!conversationShown || !st || !currentId) return null
+      const active = (st.consultations || []).find(c => c.status === 'active' && c.sessionId === currentId)
+      if (!active) return null
+      const end = async () => {
+        if (typeof window !== 'undefined' && !window.confirm('确认结束「' + active.topic + '」这次' + consultLabelOf(active.specialty) + '吗？结束后回执会交给人生搭子。')) return
+        setBusy(true); setErr(''); setToast('')
+        try {
+          const res = await fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'consultEnd', id: active.id }) })
+          const body = await res.json().catch(() => null)
+          if (!res.ok || !body || body.ok === false) throw new Error((body && body.error) || ('HTTP ' + res.status))
+          setSt(body.state || null)
+          setToast('咨询已结束，回执已交给人生搭子')
+          setTimeout(() => setToast(''), 4500)
+          load()
+        } catch (error) { setErr('没成功：' + (error.message || String(error))) } finally { setBusy(false) }
+      }
+      return h(React.Fragment, null,
+        h('style', null, CSS),
+        h('div', { className: 'dspa-consult-overlay', role: 'status' },
+          h('span', { className: 'dspa-consult-overlay-label' }, consultLabelOf(active.specialty) + ' · ' + active.topic + '（进行中）'),
+          h('button', { type: 'button', className: 'dspa-btn primary small dspa-consult-end', disabled: busy, onClick: end }, busy ? '正在结束…' : '结束咨询'),
+          toast || err ? h('span', { style: { fontSize: '12px', color: err ? '#a83a21' : 'var(--p-muted, #46544b)' } }, err || toast) : null))
     }
     function AutoOpenEntry() {
       useEffect(() => {
@@ -1438,8 +1574,10 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS, inject: () => ({}) }, AutoOpenEntry))
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: WORKBENCH_ID, locale: NS, inject: () => ({}) }, WorkbenchEntry))
         ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({ name: 'conversation.session.header.actions', id: 'dsh-personal-agent-workbench', order: 5, locale: NS, inject: () => ({}) }, HeaderWorkbenchButton))
+        ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({ name: 'conversation.session.header.actions', id: 'dsh-personal-agent-consult-end', order: 6, locale: NS, inject: () => ({}) }, ConsultationEndButton))
         try { ctx.inject(['sidebarRight', 'sidebarRightTabs'], (scope) => { try { const tabs = scope.get ? scope.get('sidebarRightTabs') : scope.sidebarRightTabs; if (tabs && typeof tabs.register === 'function') scope.effect(() => tabs.register({ id: STATUS_TAB_ID, kind: STATUS_KIND, title: () => '任务状态', keepMounted: true }), 'dsh-personal-agent: status tab') } catch (error) {} try { const slots = scope.get ? scope.get('slots') : scope.slots; if (slots && typeof slots.inject === 'function') slots.inject('sidebar.right.pane.tab', () => slots.register({ name: 'sidebar.right.pane.tab', key: STATUS_TAB_ID, locale: NS, inject: () => ({}) }, SecretaryStatusTab)) } catch (error) {} }) } catch (error) {}
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'dsh-personal-agent-status-rail', locale: NS, inject: () => ({}) }, FloatingStatusRail))
+        ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'dsh-personal-agent-consult-end-overlay', locale: NS, inject: () => ({}) }, ConsultationEndOverlay))
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 27, label: () => '人生搭子', locale: NS }, PanelIcon))
       },
     }

@@ -15,6 +15,7 @@ export function createSeed() {
     handled: [],
     streams: [],
     focus: { date: '', items: [] },
+    consultations: [],
     activeTab: 'chat'
   }
 }
