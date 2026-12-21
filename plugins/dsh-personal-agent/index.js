@@ -396,7 +396,7 @@ export function apply(ctx, rawConfig) {
     if (!scoped) return ''
     try {
       const page = await sc.events({ address: { kind: 'session', sessionId }, maxMessages: 60 }, AbortSignal.timeout(6000))
-      const events = (page && page.records) || []
+      const events = ((page && page.records) || []).map(x => (x && x.event) || x).filter(Boolean)
       const texts = []
       for (let i = events.length - 1; i >= 0 && texts.length < limit; i--) {
         const e = events[i]
@@ -461,7 +461,7 @@ export function apply(ctx, rawConfig) {
       const system = '你是记录咨询纪要的助手。只输出 2-3 句中文纯文本回执：这次谈到的核心、一个可执行的约定或下一步。不要标题、列表或引号，不要复述对话全文。'
       const text = await Promise.race([
         callModel([{ role: 'user', text: '专业方向：' + consultLabel(rec.specialty) + '\n主题：' + rec.topic + '\n最近对话：\n' + transcript.slice(-4000) }], system, undefined, { maxTokens: 260, noTools: true }),
-        new Promise((resolve) => { timer = setTimeout(() => resolve(''), 8000) })
+        new Promise((resolve) => { timer = setTimeout(() => resolve(''), 15000) })
       ])
       if (timer) clearTimeout(timer)
       const clean = String(text || '').replace(/\s+/g, ' ').trim()
