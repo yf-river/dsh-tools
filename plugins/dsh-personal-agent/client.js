@@ -11,6 +11,7 @@ window.__ModuleLoader__.load({
     const { useEffect, useRef, useState } = React
     const NS = 'dsh-personal-agent'
     const PANEL_ID = 'dsh-personal-agent'
+    const WORKBENCH_ID = 'dsh-personal-agent-workbench'
     const ROUTE = '/plugin/dsh-personal-agent'
 
     const zh = { panel: '人生搭子' }
@@ -273,7 +274,6 @@ window.__ModuleLoader__.load({
       '.dspa-feedback{display:flex;gap:8px;margin-top:12px}', '.dspa-feedback input{flex:1;min-width:0;border:1px solid var(--p-line2);border-radius:9px;padding:6px 9px;font:13px var(--p-sans);min-height:34px;background:#fff}', '@media (max-width:640px){.dspa-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}',
 '.dspa-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 22px 6px;flex-wrap:wrap}',
 '.dspa-tabs{display:flex;flex-wrap:wrap;gap:2px;padding:0 22px;border-bottom:1px solid var(--p-line);align-items:center}',
-      '.dspa-open-chat{margin-left:auto;border:1px solid var(--p-line2);background:#fff;color:var(--p-ink);border-radius:999px;padding:6px 12px;font:13px var(--p-sans);cursor:pointer;white-space:nowrap} .dspa-open-chat:hover{border-color:var(--p-accent);color:var(--p-accent)}',
 '.dspa-stage{flex:1;padding:14px 22px 20px;min-height:0}',
 '.dspa-split{display:flex;align-items:stretch;gap:0;height:calc(100vh - 172px);min-height:460px;width:100%}',
 '.dspa-main-col{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;min-height:0;overflow-y:auto}',
@@ -366,6 +366,13 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M3 19h18M9 19v-5h6v5M9.5 9.5h5' }))
     }
 
+    function WorkbenchIcon({ size }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        h('rect', { x: 4, y: 4, width: 7, height: 7, rx: 1.5 }),
+        h('rect', { x: 13, y: 4, width: 7, height: 7, rx: 1.5 }),
+        h('rect', { x: 4, y: 13, width: 7, height: 7, rx: 1.5 }),
+        h('path', { d: 'M14 16.5h5M16.5 14v5' }))
+    }
     function Dropdown({ label, value, options, onChange, disabled, placeholder }) {
       const [open, setOpen] = useState(false)
       const ref = useRef(null)
@@ -526,7 +533,7 @@ window.__ModuleLoader__.load({
         h('section', { style: sec }, h('h3', { style: title }, 'AI 正在做（' + aiRun.length + '）'), aiRun.length === 0 ? h('p', { style: empty }, '现在没有在跑的事。') : null, aiRun.map(runCard)),
         h('section', { style: sec }, h('h3', { style: title }, '等你验收（' + aiVer.length + '）'), aiVer.length === 0 ? h('p', { style: empty }, '没有等你验收的东西。') : null, aiVer.map(verifyCard)))
     }
-    function App() {
+    function App({ panelMode }) {
       const [state, setState] = useState(null)
       const [loadError, setLoadError] = useState(null)
       const [tab, setTab] = useState('today')
@@ -655,12 +662,6 @@ window.__ModuleLoader__.load({
         }
         const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setDrag(false); try { localStorage.setItem('dspa-rail-w', String(Math.round(railWRef.current))) } catch (error) { /* storage optional */ } }
         window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
-      }
-      const openSecretary = () => {
-        openStatusTab()
-        const go = (sid) => { if (sid) openSessionRef.current(sid); else showToast('还没生成秘书会话，先看右侧任务状态') }
-        if (secretarySid) { go(secretarySid); return }
-        api('state').then((body) => { const sid = body.secretarySessionId || (body.state && body.state.secretarySessionId) || ''; if (sid) setSecretarySid(sid); go(sid) }).catch(() => showToast('打不开秘书会话，请刷新再试'))
       }
       const switchTab = (next) => { setTab(next); api('tab', { tab: next }).catch(() => {}); if (next === 'today') openStatusTab(); if (next === 'activity') loadInsight(); if (next === 'memory' && !ovState.items.length && !ovState.loading && !ovState.error) loadOv({ query: '', category: '', offset: 0 }); if (next === 'routines') loadSchedules(); if (next === 'gate') loadModelOpts() }
 
@@ -1238,7 +1239,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dspa-app' },
           h('nav', { className: 'dspa-tabs', role: 'tablist', 'aria-label': '人生搭子视图' },
             tabs.map(([key, label]) => h('button', { key, type: 'button', role: 'tab', className: 'dspa-tab', 'aria-selected': tab === key ? 'true' : 'false', onClick: () => switchTab(key) }, label)),
-            h('button', { type: 'button', className: 'dspa-open-chat', title: '打开 DSH 原生会话视图', onClick: openSecretary }, '打开秘书对话')),
+            ),
           h('main', { className: 'dspa-stage' },
             h('div', { className: 'dspa-split', ref: splitRef },
               h('div', { className: 'dspa-main-col' }, body),
@@ -1247,15 +1248,51 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dspa-toast' + (toast ? ' show' : ''), role: 'status', 'aria-live': 'polite' }, toast))
     }
 
+    function AutoOpenEntry() {
+      useEffect(() => {
+        let alive = true
+        const open = (sid) => {
+          if (!alive || !sid) return false
+          try {
+            const ctx = ctxRef.current
+            const ws = ctx && typeof ctx.get === 'function' ? ctx.get('uiWorkspace') : null
+            if (ws && typeof ws.openSession === 'function') { ws.openSession(sid); return true }
+          } catch (error) { /* ignore */ }
+          return false
+        }
+        const go = () => {
+          fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'state' }) })
+            .then((res) => res.json())
+            .then((body) => {
+              const sid = body.secretarySessionId || (body.state && body.state.secretarySessionId) || ''
+              if (sid && open(sid)) alive = false
+            }).catch(() => {})
+        }
+        go()
+        const timer = setInterval(go, 250)
+        const stop = setTimeout(() => { clearInterval(timer) }, 5000)
+        return () => { alive = false; clearInterval(timer); clearTimeout(stop) }
+      }, [])
+      return h('div', { className: 'dspa-loading' }, '正在打开秘书会话…')
+    }
+    function WorkbenchEntry() {
+      return h(App, { panelMode: 'workbench' })
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
         ctxRef.current = ctx
         try { ctx.inject(['uiWorkspace'], (child) => { try { ctxRef.current = child } catch {} }) } catch {}
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-personal-agent: dictionaries')
-        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS, inject: () => ({}) }, App))
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS, inject: () => ({}) }, AutoOpenEntry))
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: WORKBENCH_ID, locale: NS, inject: () => ({}) }, WorkbenchEntry))
         try { ctx.inject(['sidebarRight', 'sidebarRightTabs'], (scope) => { try { const tabs = scope.get ? scope.get('sidebarRightTabs') : scope.sidebarRightTabs; if (tabs && typeof tabs.register === 'function') scope.effect(() => tabs.register({ id: STATUS_TAB_ID, kind: STATUS_KIND, title: () => '任务状态', keepMounted: true }), 'dsh-personal-agent: status tab') } catch (error) {} try { const slots = scope.get ? scope.get('slots') : scope.slots; if (slots && typeof slots.inject === 'function') slots.inject('sidebar.right.pane.tab', () => slots.register({ name: 'sidebar.right.pane.tab', key: STATUS_TAB_ID, locale: NS, inject: () => ({}) }, SecretaryStatusTab)) } catch (error) {} }) } catch (error) {}
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 27, label: () => '人生搭子', locale: NS }, PanelIcon))
+        ctx.slots.inject('sidebar.panellist', () => {
+          const d1 = ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 27, label: () => '人生搭子', locale: NS }, PanelIcon)
+          const d2 = ctx.slots.register({ name: 'sidebar.panellist', id: WORKBENCH_ID, order: 28, label: () => '搭子工作台', locale: NS }, WorkbenchIcon)
+          return () => { d1(); d2() }
+        })
       },
     }
   },
