@@ -18,7 +18,7 @@ window.__ModuleLoader__.load({
     const en = { panel: 'Life Copilot' }
 
     const CSS = [
-      '.dspa-root,.dspa-float-rail{--p-bg:#f5f1e8;--p-surface:#fffdf8;--p-surface2:#f7f3e8;--p-ink:#1b2821;--p-ink2:#33443a;--p-muted:#46544b;--p-line:#d9d2c1;--p-line2:#b8b09b;--p-accent:#a83a21;--p-accent-soft:#f7e4db;--p-green:#1d6047;--p-green-soft:#dcebe2;--p-amber:#6b4a0e;--p-amber-soft:#f3e7cc;--p-dark:#16241c;--p-dark-text:#f2efe3;--p-serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong",Georgia,serif;--p-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif}',
+      '.dspa-root,.dspa-float-rail,.dspa-consult-overlay{--p-bg:#f5f1e8;--p-surface:#fffdf8;--p-surface2:#f7f3e8;--p-ink:#1b2821;--p-ink2:#33443a;--p-muted:#46544b;--p-line:#d9d2c1;--p-line2:#b8b09b;--p-accent:#a83a21;--p-accent-soft:#f7e4db;--p-green:#1d6047;--p-green-soft:#dcebe2;--p-amber:#6b4a0e;--p-amber-soft:#f3e7cc;--p-dark:#16241c;--p-dark-text:#f2efe3;--p-serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong",Georgia,serif;--p-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif}',
       '.dspa-root{background:var(--p-bg);color:var(--p-ink);font:14px/1.65 var(--p-sans);height:100%;overflow-y:auto;box-sizing:border-box;-webkit-font-smoothing:antialiased}',
       '.dspa-root *,.dspa-root *::before,.dspa-root *::after{box-sizing:border-box}',
       '.dspa-root button{font-family:inherit}',
@@ -328,7 +328,7 @@ window.__ModuleLoader__.load({
       '.dspa-float-rail button{font-family:inherit}',
       '.dspa-float-rail .dspa-rail{height:auto;width:auto;flex:1 1 auto;min-height:0;min-width:0;border-radius:16px;box-shadow:0 1px 2px rgb(27 40 33 / .06),0 16px 40px -18px rgb(27 40 33 / .28);background:var(--p-surface)}',
       '@media (max-width:980px){.dspa-float-rail{display:none}}',
-      '.dspa-consult-overlay{position:fixed;top:14px;right:18px;z-index:40;display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--p-line2);border-radius:999px;background:var(--p-surface);box-shadow:0 8px 24px -14px rgb(27 40 33 / .35);font:13px var(--p-sans);max-width:calc(100vw - 36px)}',
+      '.dspa-consult-overlay{position:fixed;top:64px;right:18px;z-index:40;display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--p-line2);border-radius:12px;background:var(--p-surface);box-shadow:0 8px 24px -14px rgb(27 40 33 / .35);font:13px var(--p-sans);max-width:calc(100vw - 36px)}',
       '.dspa-consult-overlay-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw;color:var(--p-ink2)}',
       '.dspa-open-chat{margin-right:10px;border:1px solid var(--p-line2);background:#fff;color:var(--p-ink);border-radius:999px;padding:6px 12px;font:13px var(--p-sans);cursor:pointer;white-space:nowrap;flex:none} .dspa-open-chat:hover{border-color:var(--p-accent);color:var(--p-accent)}',
       '.dspa-workbench-col{width:100%;height:calc(100vh - 172px);min-height:460px;overflow-y:auto}',
@@ -483,6 +483,7 @@ window.__ModuleLoader__.load({
     const layoutRef = { current: null }
     const CONSULT_LABEL = { psychology: '心理咨询' }
     const consultLabelOf = (id) => CONSULT_LABEL[id] || String(id || '专业咨询')
+    const fmtClock = (ts) => { const d = new Date(Number(ts) || Date.now()); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }
     function openNativeSession(sessionId) {
       if (!sessionId) return false
       try {
@@ -643,7 +644,7 @@ window.__ModuleLoader__.load({
       }
       const consultItems = activeConsults.map((c) => h('div', { key: c.id, className: 'dspa-rail-card compact consult' },
         h('div', { className: 'dspa-rail-row' }, h('h3', null, c.topic), h('span', { className: 'dspa-badge run' }, '进行中')),
-        h('p', { className: 'rec-line' }, consultLabelOf(c.specialty) + ' · 自 ' + fmtTime(c.startedAt || c.createdAt)),
+        h('p', { className: 'rec-line' }, consultLabelOf(c.specialty) + ' · 自 ' + fmtClock(c.startedAt || c.createdAt)),
         h('div', { className: 'dspa-actions' },
           h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn primary small', onClick: () => { if (!openNativeSession(c.sessionId)) setErr('暂时无法直接跳转，请在左侧会话列表里找到这场咨询') } }, '继续咨询'),
           h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn small', onClick: () => endConsult(c) }, '结束咨询'))))
@@ -1456,49 +1457,13 @@ window.__ModuleLoader__.load({
       return h('button', { type: 'button', className: 'dspa-header-workbench', title: '打开搭子工作台：今天、任务、记忆、例程等', onClick: open },
         h(WorkbenchIcon, { size: 13 }), '搭子工作台')
     }
-    function ConsultationEndButton({ sessionId }) {
-      const [rec, setRec] = useState(null)
-      const [busy, setBusy] = useState(false)
-      const [toast, setToast] = useState('')
-      const [err, setErr] = useState('')
-      useEffect(() => {
-        let alive = true
-        const load = () => {
-          fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'state' }) })
-            .then((res) => res.json())
-            .then((body) => {
-              if (!alive) return
-              const list = (body && body.state && body.state.consultations) || []
-              const hit = list.find(c => c.sessionId === sessionId && c.status === 'active') || null
-              setRec(hit)
-            }).catch(() => {})
-        }
-        load()
-        const timer = setInterval(load, 5000)
-        return () => { alive = false; clearInterval(timer) }
-      }, [sessionId])
-      if (!rec) return null
-      const end = async () => {
-        if (typeof window !== 'undefined' && !window.confirm('确认结束「' + rec.topic + '」这次' + consultLabelOf(rec.specialty) + '吗？结束后回执会交给人生搭子。')) return
-        setBusy(true); setErr(''); setToast('')
-        try {
-          const res = await fetch(ROUTE, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'consultEnd', id: rec.id }) })
-          const body = await res.json().catch(() => null)
-          if (!res.ok || !body || body.ok === false) throw new Error((body && body.error) || ('HTTP ' + res.status))
-          setRec(null)
-          setToast('咨询已结束，回执已交给人生搭子')
-          setTimeout(() => setToast(''), 4000)
-        } catch (error) { setErr('没成功：' + (error.message || String(error))) } finally { setBusy(false) }
-      }
-      return h(React.Fragment, null,
-        h('button', { type: 'button', className: 'dspa-header-workbench dspa-consult-end', title: '结束这次咨询并把回执交给人生搭子', disabled: busy, onClick: end }, busy ? '正在结束…' : '结束咨询'),
-        toast || err ? h('span', { role: 'status', style: { fontSize: '12px', color: err ? '#a83a21' : 'var(--p-muted, #46544b)', marginLeft: '8px' } }, err || toast) : null)
-    }
     function ConsultationEndOverlay({ useSessions, usePanelInfo }) {
       const conversationShown = usePanelInfo((info) => info.activePanelId === null)
       const currentId = useSessions((state) => {
-        for (const id of Object.keys(state.byId)) if ((state.byId[id].retainedBy.mainView ?? 0) > 0) return id
-        return ''
+        const ids = Object.keys(state.byId).filter(id => (state.byId[id].retainedBy.mainView ?? 0) > 0)
+        // 主视图是工作台时不显示咨询结束按钮
+        if (typeof document !== 'undefined' && document.querySelector('.dspa-workbench-col')) return ''
+        return ids[0] || ''
       })
       const [st, setSt] = useState(null)
       const [busy, setBusy] = useState(false)
@@ -1574,7 +1539,6 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS, inject: () => ({}) }, AutoOpenEntry))
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: WORKBENCH_ID, locale: NS, inject: () => ({}) }, WorkbenchEntry))
         ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({ name: 'conversation.session.header.actions', id: 'dsh-personal-agent-workbench', order: 5, locale: NS, inject: () => ({}) }, HeaderWorkbenchButton))
-        ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({ name: 'conversation.session.header.actions', id: 'dsh-personal-agent-consult-end', order: 6, locale: NS, inject: () => ({}) }, ConsultationEndButton))
         try { ctx.inject(['sidebarRight', 'sidebarRightTabs'], (scope) => { try { const tabs = scope.get ? scope.get('sidebarRightTabs') : scope.sidebarRightTabs; if (tabs && typeof tabs.register === 'function') scope.effect(() => tabs.register({ id: STATUS_TAB_ID, kind: STATUS_KIND, title: () => '任务状态', keepMounted: true }), 'dsh-personal-agent: status tab') } catch (error) {} try { const slots = scope.get ? scope.get('slots') : scope.slots; if (slots && typeof slots.inject === 'function') slots.inject('sidebar.right.pane.tab', () => slots.register({ name: 'sidebar.right.pane.tab', key: STATUS_TAB_ID, locale: NS, inject: () => ({}) }, SecretaryStatusTab)) } catch (error) {} }) } catch (error) {}
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'dsh-personal-agent-status-rail', locale: NS, inject: () => ({}) }, FloatingStatusRail))
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'dsh-personal-agent-consult-end-overlay', locale: NS, inject: () => ({}) }, ConsultationEndOverlay))
