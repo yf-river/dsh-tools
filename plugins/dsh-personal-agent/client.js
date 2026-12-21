@@ -328,7 +328,8 @@ window.__ModuleLoader__.load({
       '.dspa-float-rail button{font-family:inherit}',
       '.dspa-float-rail .dspa-rail{height:auto;width:auto;flex:1 1 auto;min-height:0;min-width:0;border-radius:16px;box-shadow:0 1px 2px rgb(27 40 33 / .06),0 16px 40px -18px rgb(27 40 33 / .28);background:var(--p-surface)}',
       '@media (max-width:980px){.dspa-float-rail{display:none}}',
-      '.dspa-open-chat{margin-left:auto;border:1px solid var(--p-line2);background:#fff;color:var(--p-ink);border-radius:999px;padding:6px 12px;font:13px var(--p-sans);cursor:pointer;white-space:nowrap} .dspa-open-chat:hover{border-color:var(--p-accent);color:var(--p-accent)}',
+      '.dspa-open-chat{margin-right:10px;border:1px solid var(--p-line2);background:#fff;color:var(--p-ink);border-radius:999px;padding:6px 12px;font:13px var(--p-sans);cursor:pointer;white-space:nowrap;flex:none} .dspa-open-chat:hover{border-color:var(--p-accent);color:var(--p-accent)}',
+      '.dspa-workbench-col{width:100%;height:calc(100vh - 172px);min-height:460px;overflow-y:auto}',
       '.dspa-header-workbench{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;margin-left:4px;border:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));background:var(--dsw-alias-fill-tsp-secondary,rgba(0,0,0,.04));color:var(--dsw-alias-label-primary,#0f1115);border-radius:999px;font:12px var(--dsw-alias-font-sans,-apple-system,BlinkMacSystemFont,PingFang SC,sans-serif);cursor:pointer;white-space:nowrap;line-height:1} .dspa-header-workbench:hover{border-color:var(--dsw-alias-brand-primary,#4d6bfe);color:var(--dsw-alias-brand-primary,#4d6bfe)} .dspa-header-workbench svg{flex:none}',
       '@media (prefers-reduced-motion:reduce){.dspa-root *{transition:none!important;animation:none!important}}'
     ].join('')
@@ -1372,13 +1373,10 @@ window.__ModuleLoader__.load({
         h('style', null, CSS),
         h('div', { className: 'dspa-app' },
           h('nav', { className: 'dspa-tabs', role: 'tablist', 'aria-label': '人生搭子视图' },
-            tabs.map(([key, label]) => h('button', { key, type: 'button', role: 'tab', className: 'dspa-tab', 'aria-selected': tab === key ? 'true' : 'false', onClick: () => switchTab(key) }, label)),
-            h('button', { type: 'button', className: 'dspa-open-chat', title: '回到人生搭子对话', onClick: () => openSessionRef.current(secretarySid) }, '← 回到对话')),
+            h('button', { type: 'button', className: 'dspa-open-chat', title: '回到人生搭子对话', onClick: () => openSessionRef.current(secretarySid) }, '← 回到对话'),
+            tabs.map(([key, label]) => h('button', { key, type: 'button', role: 'tab', className: 'dspa-tab', 'aria-selected': tab === key ? 'true' : 'false', onClick: () => switchTab(key) }, label))),
           h('main', { className: 'dspa-stage' },
-            h('div', { className: 'dspa-split', ref: splitRef },
-              h('div', { className: 'dspa-main-col' }, body),
-              h('div', { className: 'dspa-resizer' + (drag ? ' active' : ''), role: 'separator', 'aria-orientation': 'vertical', 'aria-label': '拖动调整状态屏宽度', 'aria-valuenow': railW, 'aria-valuemin': 300, 'aria-valuemax': 900, tabIndex: 0, onPointerDown: startDrag }),
-              h('div', { className: 'dspa-rail-wrap', style: { width: railW + 'px', flex: '0 0 auto', minWidth: 0, height: '100%', display: 'flex' } }, rail())))),
+            h('div', { className: 'dspa-main-col dspa-workbench-col' }, body))),
         h('div', { className: 'dspa-toast' + (toast ? ' show' : ''), role: 'status', 'aria-live': 'polite' }, toast))
     }
 
