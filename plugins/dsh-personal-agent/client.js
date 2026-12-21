@@ -275,7 +275,7 @@ window.__ModuleLoader__.load({
 '.dspa-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 22px 6px;flex-wrap:wrap}',
 '.dspa-tabs{display:flex;flex-wrap:wrap;gap:2px;padding:0 22px;border-bottom:1px solid var(--p-line);align-items:center}',
 '.dspa-stage{flex:1;padding:14px 22px 20px;min-height:0}',
-'.dspa-split{display:flex;align-items:stretch;gap:0;height:calc(100vh - 172px);min-height:460px;width:100%;--dspa-read:920px}',
+'.dspa-split{display:flex;align-items:stretch;gap:0;height:calc(100vh - 172px);min-height:460px;width:100%;--dspa-read:1040px}',
 // 对话页：像原生会话一样撑满面板，输入框贴在底部
 '.dspa-app-chat{height:100%;min-height:0}',
 '.dspa-app-chat .dspa-stage{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding-bottom:0;flex:1 1 auto}',
@@ -290,6 +290,10 @@ window.__ModuleLoader__.load({
 '.dspa-resizer:focus-visible{outline:2px solid var(--p-accent);outline-offset:-4px;border-radius:6px}',
 '.dspa-chat-scroll{flex:1;min-height:0;overflow-y:auto;padding:24px 16px 12px;display:flex;flex-direction:column;scrollbar-gutter:stable}',
 '.dspa-chat-col{width:100%;max-width:var(--dspa-read);margin:0 auto;display:flex;flex-direction:column;min-height:0;flex:1 1 auto}',
+'.dspa-model-wrap{position:relative;display:inline-flex;min-width:0}',
+'.dspa-model-chip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+'.dspa-model-chip-effort{color:var(--p-muted);font-size:12px;flex:none}',
+'.dspa-model-chip[aria-expanded="true"] .dspa-model-chev{transform:rotate(180deg)}',
 '.dspa-model-chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--p-muted);background:transparent;border:0;border-radius:8px;padding:4px 8px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;font-family:inherit;line-height:20px}',
 '.dspa-model-chip:hover,.dspa-model-chip[aria-expanded="true"]{background:var(--p-surface2);color:var(--p-ink2)}',
 '.dspa-model-pop{position:absolute;left:0;bottom:calc(100% + 8px);max-width:min(340px,calc(100vw - 48px));z-index:30;background:var(--p-surface);border:1px solid var(--p-line2);border-radius:12px;box-shadow:0 10px 30px -10px rgb(27 40 33 / .3);padding:10px;min-width:260px;display:flex;flex-direction:column;gap:8px}',
@@ -302,6 +306,29 @@ window.__ModuleLoader__.load({
 '.dspa-model-pop .dspa-effort{appearance:none;border:1px solid var(--p-line2);background:transparent;border-radius:999px;padding:3px 10px;font:12px var(--p-sans);color:var(--p-ink2);cursor:pointer}',
 '.dspa-model-pop .dspa-effort.active{background:var(--p-accent);border-color:var(--p-accent);color:#fff}',
 '.dspa-model-pop .dspa-model-hint{font-size:11px;color:var(--p-muted);margin:0}',
+'.dspa-model-menu{position:absolute;right:0;bottom:calc(100% + 8px);z-index:40;min-width:min(250px,calc(100vw - 32px));max-width:min(320px,calc(100vw - 32px));background:var(--p-surface);border:1px solid var(--p-line);border-radius:14px;box-shadow:0 12px 32px -12px rgb(27 40 33 / .35);padding:5px;display:flex;flex-direction:column;gap:1px}',
+'.dspa-model-menu .dspa-menu-cell{appearance:none;border:0;background:transparent;border-radius:9px;padding:8px 10px;min-height:40px;font:13px var(--p-sans);color:var(--p-ink);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;width:100%}',
+'.dspa-model-menu .dspa-menu-cell:hover{background:var(--p-surface2)}',
+'.dspa-model-menu .dspa-menu-cell-label{font-weight:500;flex:none}',
+'.dspa-model-menu .dspa-menu-cell-val{color:var(--p-muted);font-size:12px;display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+'.dspa-model-menu .dspa-menu-chev{font-size:10px;color:var(--p-muted);flex:none}',
+'.dspa-model-menu-head{display:flex;align-items:center;gap:6px;padding:4px 6px 6px;border-bottom:1px solid var(--p-line);margin-bottom:2px}',
+'.dspa-model-menu-back{appearance:none;border:0;background:transparent;border-radius:7px;width:26px;height:26px;font-size:14px;color:var(--p-ink2);cursor:pointer;flex:none}',
+'.dspa-model-menu-back:hover{background:var(--p-surface2)}',
+'.dspa-model-menu-title{font-size:12px;font-weight:600;color:var(--p-ink2)}',
+'.dspa-model-menu .dspa-menu-opt{appearance:none;border:0;background:transparent;border-radius:9px;padding:8px 10px;min-height:38px;font:13px var(--p-sans);color:var(--p-ink);cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;width:100%}',
+'.dspa-model-menu .dspa-menu-opt:hover{background:var(--p-surface2)}',
+'.dspa-model-menu .dspa-menu-opt.active{background:var(--p-accent-soft);font-weight:600}',
+'.dspa-model-menu .dspa-menu-opt small{font-size:11px;color:var(--p-accent);font-weight:600}',
+'.dspa-model-menu .dspa-menu-empty{font-size:12px;color:var(--p-muted);padding:10px;margin:0}',
+'.dspa-composer-wrap{width:100%;max-width:calc(var(--dspa-read) + 260px);display:flex;flex-direction:column;align-items:stretch;align-self:center}',
+'.dspa-voice-btn{appearance:none;border:0;background:transparent;width:32px;height:32px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:var(--p-ink2);cursor:pointer;flex:none;padding:0}',
+'.dspa-voice-btn:hover,.dspa-voice-btn[aria-pressed="true"]{background:var(--p-accent-soft);color:var(--p-accent)}',
+'.dspa-voice-btn.recording{background:var(--p-accent);color:#fff}',
+'.dspa-voice-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--p-accent);white-space:nowrap}',
+'.dspa-voice-status i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--p-accent)}',
+'.dspa-composer-bar .right{display:flex;align-items:center;gap:8px;margin-left:auto}',
+
 '.dspa-prov-row{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px 2px}',
 '.dspa-prov{appearance:none;border:1px solid var(--p-line2);background:transparent;border-radius:999px;padding:4px 12px;min-height:28px;font:12px var(--p-sans);color:var(--p-ink2);cursor:pointer}',
 '.dspa-prov:hover{border-color:var(--p-ink2)}',
@@ -360,10 +387,10 @@ window.__ModuleLoader__.load({
 '@keyframes dspa-blink{0%,80%,100%{opacity:.25}40%{opacity:1}}',
 '.dspa-focus-form input{flex:1;min-width:0;border:1px solid var(--p-line2);background:#fff;border-radius:9px;padding:8px 10px;font:13px var(--p-sans);color:var(--p-ink);min-height:34px;outline:none}',
       '.dspa-focus-form input:focus{border-color:var(--p-accent);box-shadow:0 0 0 3px var(--p-accent-soft)}',
-      '.dspa-composer{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 16px 10px;background:linear-gradient(180deg,rgba(245,241,232,0),var(--p-bg) 30%)}',
-'.dspa-composer-inner{width:100%;max-width:calc(var(--dspa-read) + 32px);border:1px solid var(--p-line);background:var(--p-surface);border-radius:18px;padding:10px 12px 8px;display:flex;flex-direction:column;gap:6px;box-shadow:0 8px 24px -18px rgb(27 40 33 / .35)}',
+      '.dspa-composer{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 16px 10px;background:linear-gradient(180deg,rgba(245,241,232,0),var(--p-bg) 30%)}',
+'.dspa-composer-inner{width:100%;max-width:calc(var(--dspa-read) + 260px);border:1px solid var(--p-line);background:var(--p-surface);border-radius:20px;padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px;box-shadow:0 8px 24px -18px rgb(27 40 33 / .35)}',
 '.dspa-composer-inner:focus-within{border-color:var(--p-line2)}',
-'.dspa-composer-inner textarea{width:100%;border:0;outline:none;resize:none;background:transparent;font:14px/24px var(--p-sans);color:var(--p-ink);min-height:24px;max-height:180px;padding:4px 6px 0}',
+'.dspa-composer-inner textarea{width:100%;border:0;outline:none;resize:none;background:transparent;font:15px/26px var(--p-sans);color:var(--p-ink);min-height:66px;max-height:220px;padding:4px 6px 0}',
 '.dspa-composer-inner textarea::placeholder{color:var(--p-muted);opacity:.75}',
 '.dspa-composer-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px}',
 '.dspa-composer-bar .left,.dspa-composer-bar .right{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--p-muted);min-width:0}',
@@ -377,7 +404,7 @@ window.__ModuleLoader__.load({
 '.dspa-quick button{appearance:none;border:1px solid var(--p-line);background:var(--p-surface);color:var(--p-ink2);border-radius:999px;padding:6px 14px;font-size:13px;cursor:pointer;min-height:32px}',
 '.dspa-quick button:hover{border-color:var(--p-line2);background:var(--p-surface2)}',
 '.dspa-quick button:disabled{opacity:.5;cursor:default}',
-'.dspa-composer-dock{width:100%;max-width:calc(var(--dspa-read) + 32px);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 6px 0;font-size:12px;color:var(--p-muted);min-width:0}',
+'.dspa-composer-dock{width:100%;max-width:calc(var(--dspa-read) + 260px);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 6px 0;font-size:12px;color:var(--p-muted);min-width:0}',
 '.dspa-dock-stats{display:flex;align-items:center;gap:12px;min-width:0;flex-wrap:wrap}',
 '.dspa-dock-stat{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums}',
 '.dspa-context{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}',
@@ -393,7 +420,7 @@ window.__ModuleLoader__.load({
       '.dspa-step-flag{flex:none}',
       '.dspa-step-args{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8;min-width:0}',
       '.dspa-live .dspa-answer{opacity:.95}',
-      '@media (max-width:640px){.dspa-composer-dock{gap:6px;flex-wrap:wrap}.dspa-dock-stats{gap:8px}.dspa-context-track{width:52px}.dspa-empty-chat h2{font-size:22px}}',
+      '@media (max-width:640px){.dspa-composer-dock{gap:6px;flex-wrap:wrap}.dspa-dock-stats{gap:8px}.dspa-context-track{width:52px}.dspa-empty-chat h2{font-size:22px}.dspa-composer-bar{flex-wrap:wrap;row-gap:4px}.dspa-composer-bar .left{flex:1 1 100%;min-height:0}.dspa-composer-bar .left:empty{display:none}.dspa-composer-bar .right{margin-left:auto}.dspa-voice-status{white-space:normal;font-size:11px;line-height:1.4}.dspa-model-menu{min-width:min(240px,calc(100vw - 24px))}}',
       '@media (max-width:640px){.dspa-ov-profile,.dspa-ov-tiles{grid-template-columns:1fr}}',
 '@media (max-width:980px){.dspa-app-chat{height:auto;min-height:100%}.dspa-app-chat .dspa-stage{overflow:visible}.dspa-split{flex-direction:column;height:auto;min-height:0}.dspa-chat-pane{height:64vh}.dspa-rail-wrap{width:auto!important;flex:1 1 auto!important;height:auto!important}.dspa-rail{width:auto!important;height:auto;max-height:none}.dspa-resizer{display:none}}',
       '.dspa-thinking .dots span{animation:none;opacity:.55}',
@@ -632,6 +659,11 @@ window.__ModuleLoader__.load({
       const [taskFilter, setTaskFilter] = useState('all')
       const [waitForm, setWaitForm] = useState({ id: '', text: '', at: '' })
       const [showModelPop, setShowModelPop] = useState(false)
+      const [modelPane, setModelPane] = useState('root')
+      const [voiceState, setVoiceState] = useState('idle')
+      const [voiceError, setVoiceError] = useState('')
+      const voiceRecRef = useRef(null)
+      const modelHoldUntil = useRef(0)
       const modelPopRef = useRef(null)
       const chatEnd = useRef(null)
       const splitRef = useRef(null)
@@ -651,7 +683,7 @@ window.__ModuleLoader__.load({
         if (body.state) setState(body.state)
         return body
       }
-      const refreshChat = async () => { try { const r = await api('chatHistory'); if (r && r.ok) setChatData({ messages: r.messages || [], running: !!r.running, usage: r.usage || null, metrics: r.metrics || null, model: r.model || null, streamText: r.streamText || '', title: r.title || '' }) } catch (error) { /* transient poll errors are ignored */ } }
+      const refreshChat = async () => { try { const r = await api('chatHistory'); if (r && r.ok) setChatData((prev) => ({ messages: r.messages || [], running: !!r.running, usage: r.usage || null, metrics: r.metrics || null, model: Date.now() < modelHoldUntil.current && prev.model ? prev.model : (r.model || null), streamText: r.streamText || '', title: r.title || '' })) } catch (error) { /* transient poll errors are ignored */ } }
       const run = async (action, payload, okText) => {
         try { const r = await api(action, payload); if (okText) showToast(okText); return r } catch (error) { showToast('没成功：' + (error.message || String(error))); return null }
       }
@@ -672,6 +704,7 @@ window.__ModuleLoader__.load({
         document.addEventListener('keydown', onKey)
         return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey) }
       }, [showModelPop])
+      useEffect(() => { if (tab !== 'chat') return; const ta = document.querySelector('.dspa-composer-inner textarea'); if (ta && !ta.value) ta.style.height = '66px'; }, [tab])
       useEffect(() => { if (tab !== 'chat') return; const scroll = () => { const sc = document.querySelector('.dspa-chat-scroll'); if (sc) sc.scrollTop = sc.scrollHeight; else if (chatEnd.current) chatEnd.current.scrollIntoView({ block: 'end' }) }; scroll(); const raf = requestAnimationFrame(scroll); return () => cancelAnimationFrame(raf) }, [tab, chatData.messages && chatData.messages.length, chatData.running, chatData.streamText, sending])
       useEffect(() => { if (state && !insight && !insightErr) loadInsight() }, [state !== null])
       useEffect(() => { const t = setInterval(() => setNowTick(Date.now()), 30000); return () => clearInterval(t) }, [])
@@ -875,44 +908,80 @@ window.__ModuleLoader__.load({
         const sessModel = chatData.model || {}
         const modelNow = sessModel.model || (state.modelSettings && state.modelSettings.model) || msForm.model || '未设置'
         const effortNow = sessModel.effort || sessModel.reasoningEffort || (state.modelSettings && state.modelSettings.reasoningEffort) || ''
-        const openModelPop = () => { if (!showModelPop) loadModelOpts(); setShowModelPop(!showModelPop) }
+        const openModelPop = () => { if (!showModelPop) { loadModelOpts(); setModelPane('root') } setShowModelPop(!showModelPop) }
         const pickModel = async (patch) => {
           const mp = modelOpts && modelOpts.ok ? modelOpts : null
-          const provider = (patch && patch.provider) || msForm.provider || (mp && mp.current && mp.current.provider) || sessModel.provider || ''
-          const model = (patch && patch.model) || msForm.model || modelNow
-          const reasoningEffort = patch && patch.reasoningEffort !== undefined ? patch.reasoningEffort : (effortNow || msForm.reasoningEffort || '')
+          const sessProvider = sessModel.provider || (mp && mp.current && mp.current.provider) || msForm.provider || ''
+          const isModelPick = !!(patch && patch.model && !patch.reasoningEffort)
+          const provider = isModelPick ? (msForm.provider || sessProvider) : sessProvider
+          const model = isModelPick ? patch.model : (sessModel.model || modelNow)
+          const prevEffort = effortNow || (msForm.reasoningEffort || '')
+          const reasoningEffort = patch && patch.reasoningEffort !== undefined ? patch.reasoningEffort : prevEffort
           if (!provider || !model) return
+          setShowModelPop(false); setModelPane('root')
+          modelHoldUntil.current = Date.now() + 2500
+          setChatData((prev) => ({ ...prev, model: Object.assign({}, prev.model || {}, { provider, model, effort: reasoningEffort, reasoningEffort }) }))
+          setMsForm((f) => ({ ...f, provider, model, reasoningEffort }))
           try {
             const r = await api('selectChatModel', { provider, model, reasoningEffort })
-            if (r && r.ok) { setShowModelPop(false); await refreshChat() }
-          } catch (error) { showToast('切换模型失败：' + (error.message || String(error))) }
+            if (r && r.ok && r.model) setChatData((prev) => ({ ...prev, model: Object.assign({}, prev.model || {}, { provider: r.model.provider || provider, model: r.model.model || model, effort: r.model.effort !== undefined ? r.model.effort : reasoningEffort, reasoningEffort: r.model.effort !== undefined ? r.model.effort : reasoningEffort }) }))
+            if (!r || !r.ok) { showToast('切换模型失败：' + ((r && r.error) || '')); await refreshChat() }
+          } catch (error) { showToast('切换模型失败：' + (error.message || String(error))); await refreshChat() }
         }
-        const modelPop = () => h('div', { className: 'dspa-model-pop', role: 'dialog', 'aria-label': '选择模型' },
-          ...(!modelOpts || !modelOpts.ok
-            ? [h('p', { key: 'msg', className: 'dspa-model-hint' }, modelOpts && modelOpts.error ? '读不到可选项：' + modelOpts.error : '正在读取可选模型…')]
-            : [
-                (modelOpts.providers || []).length > 1 ? h('div', { key: 'prov' },
-                  h('div', { className: 'dspa-model-group' }, '提供方'),
-                  h('div', { className: 'dspa-prov-row', role: 'group', 'aria-label': '提供方' }, (modelOpts.providers || []).map(pv => {
-                    const active = pv.id === (msForm.provider || modelOpts.current.provider)
-                    return h('button', { key: pv.id, type: 'button', className: 'dspa-prov' + (active ? ' active' : ''), 'aria-pressed': active ? 'true' : 'false', onClick: async () => { if (active) return; setMsForm((f) => ({ ...f, provider: pv.id })); try { const r = await api('modelOptions', { provider: pv.id }); if (r.ok) { setModelOpts(r); setMsForm((f) => ({ ...f, provider: pv.id, model: (r.models[0] && r.models[0].id) || f.model, reasoningEffort: f.reasoningEffort || (r.current && r.current.reasoningEffort) || '' })) } } catch {} } }, pv.name || pv.id)
-                  }))) : null,
-                h('div', { key: 'models' },
-                  h('div', { className: 'dspa-model-group' }, '模型'),
-                  (modelOpts.models || []).map(m => {
-                    const active = m.id === (msForm.model || modelOpts.current.model)
-                    return h('button', { key: m.id, type: 'button', className: 'dspa-model-opt' + (active ? ' active' : ''), role: 'menuitemradio', 'aria-checked': active ? 'true' : 'false', title: m.description || m.id, onClick: () => pickModel({ model: m.id }) },
-                      h('span', null, m.name || m.id),
-                      active ? h('small', null, '当前') : null)
-                  })),
-                (modelOpts.efforts || []).length ? h('div', { key: 'efforts' },
-                  h('div', { className: 'dspa-model-group' }, '思考强度'),
-                  h('div', { className: 'dspa-efforts' }, (modelOpts.efforts || []).map(e => {
-                    const active = e.id === (msForm.reasoningEffort || effortNow || modelOpts.current.reasoningEffort || '')
-                    return h('button', { key: e.id, type: 'button', className: 'dspa-effort' + (active ? ' active' : ''), 'aria-pressed': active ? 'true' : 'false', onClick: () => pickModel({ reasoningEffort: e.id }) }, e.name || e.id)
-                  }))) : null,
-                h('p', { key: 'hint', className: 'dspa-model-hint' }, '切换后立即对当前会话生效')
-              ]))
+        const chooseProvider = async (pv) => {
+          try {
+            const r = await api('modelOptions', { provider: pv })
+            if (r && r.ok) {
+              const first = (r.models && r.models[0] && r.models[0].id) || msForm.model
+              setModelOpts(r)
+              setMsForm((f) => ({ ...f, provider: pv, model: first, reasoningEffort: (r.efforts && r.efforts[0] && r.efforts[0].id) || '' }))
+            }
+          } catch {}
+        }
+        const effortLabel = (id) => {
+          const e = (modelOpts && modelOpts.efforts || []).find(x => x.id === id)
+          return e ? (e.name || e.id) : (id || '默认')
+        }
+        const modelLabel = (id) => {
+          const m = (modelOpts && modelOpts.models || []).find(x => x.id === id)
+          return m ? (m.name || m.id) : (id || '未选择')
+        }
+        const curProviderId = msForm.provider || (modelOpts && modelOpts.current && modelOpts.current.provider) || sessModel.provider || ''
+        const curModelId = (modelPane === 'model' && msForm.provider && msForm.provider !== (sessModel.provider || '')) ? (msForm.model || modelNow) : modelNow
+        const curEffortId = effortNow
+        const modelPop = () => h('div', { className: 'dspa-model-menu', role: 'dialog', 'aria-label': '模型设置' },
+          modelPane === 'root' ? [
+            h('button', { key: 'model', type: 'button', className: 'dspa-menu-cell', role: 'menuitem', onClick: () => setModelPane('model') },
+              h('span', { className: 'dspa-menu-cell-label' }, '模型'),
+              h('span', { className: 'dspa-menu-cell-val' }, modelLabel(curModelId), h('span', { className: 'dspa-menu-chev', 'aria-hidden': 'true' }, '›'))),
+            h('button', { key: 'effort', type: 'button', className: 'dspa-menu-cell', role: 'menuitem', onClick: () => setModelPane('effort') },
+              h('span', { className: 'dspa-menu-cell-label' }, '推理等级'),
+              h('span', { className: 'dspa-menu-cell-val' }, effortLabel(curEffortId), h('span', { className: 'dspa-menu-chev', 'aria-hidden': 'true' }, '›')))
+          ] : h(React.Fragment, null,
+            h('div', { className: 'dspa-model-menu-head' },
+              h('button', { type: 'button', className: 'dspa-model-menu-back', 'aria-label': '返回', onClick: () => setModelPane('root') }, '‹'),
+              h('span', { className: 'dspa-model-menu-title' }, modelPane === 'model' ? '选择模型' : '推理等级')),
+            modelPane === 'model'
+              ? (!modelOpts || !modelOpts.ok
+                  ? h('p', { className: 'dspa-menu-empty' }, modelOpts && modelOpts.error ? '读不到可选模型：' + modelOpts.error : '正在读取可选模型…')
+                  : [
+                      (modelOpts.providers || []).length > 1 ? h('div', { key: 'prov', className: 'dspa-prov-row', role: 'group', 'aria-label': '提供方' },
+                        (modelOpts.providers || []).map(pv => h('button', { key: pv.id, type: 'button', className: 'dspa-prov' + (pv.id === curProviderId ? ' active' : ''), 'aria-pressed': pv.id === curProviderId ? 'true' : 'false', onClick: () => chooseProvider(pv.id) }, pv.name || pv.id))) : null,
+                      (modelOpts.models || []).map(m => {
+                        const active = m.id === curModelId
+                        return h('button', { key: m.id, type: 'button', className: 'dspa-menu-opt' + (active ? ' active' : ''), role: 'menuitemradio', 'aria-checked': active ? 'true' : 'false', title: m.description || m.id, onClick: () => pickModel({ model: m.id }) },
+                          h('span', null, m.name || m.id),
+                          active ? h('span', { 'aria-hidden': 'true' }, '✓') : null)
+                      })
+                    ])
+              : ((modelOpts && modelOpts.efforts) || []).length
+                  ? (modelOpts.efforts || []).map(e => {
+                      const active = e.id === (effortNow || curEffortId)
+                      return h('button', { key: e.id, type: 'button', className: 'dspa-menu-opt' + (active ? ' active' : ''), role: 'menuitemradio', 'aria-checked': active ? 'true' : 'false', onClick: () => pickModel({ reasoningEffort: e.id }) },
+                        h('span', null, e.name || e.id),
+                        active ? h('span', { 'aria-hidden': 'true' }, '✓') : null)
+                    })
+                  : h('p', { className: 'dspa-menu-empty' }, '当前模型没有可选的推理等级')))
         const empty = !turns.length && !chatRunning
           ? h('div', { className: 'dspa-empty-chat' },
               h('h2', null, '今天想做点什么？'),
@@ -961,9 +1030,11 @@ window.__ModuleLoader__.load({
           onChange: (e) => { setInput(e.target.value); const el = e.target; el.style.height = 'auto'; el.style.height = Math.min(168, el.scrollHeight) + 'px' },
           onKeyDown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }
         })
-        const modelChip = h('div', { ref: modelPopRef, style: { position: 'relative' } },
+        const modelChip = h('div', { ref: modelPopRef, className: 'dspa-model-wrap' },
           h('button', { type: 'button', className: 'dspa-model-chip', title: '切换模型与思考强度', 'aria-haspopup': 'dialog', 'aria-expanded': showModelPop ? 'true' : 'false', onClick: openModelPop },
-            modelNow + (effortNow ? ' · ' + effortNow : ''), ' ▾'),
+            h('span', { className: 'dspa-model-chip-name' }, modelNow),
+            effortNow ? h('span', { className: 'dspa-model-chip-effort' }, effortNow) : null,
+            h('span', { 'aria-hidden': 'true' }, showModelPop ? '▴' : '▾')),
           showModelPop ? modelPop() : null)
         const metrics = chatData.metrics || {}
         const fmtCompact = (n) => {
@@ -986,16 +1057,77 @@ window.__ModuleLoader__.load({
         const statsDock = (speedStat || cacheStat || contextStat)
           ? h('div', { className: 'dspa-composer-dock' }, h('div', { className: 'dspa-dock-stats' }, speedStat, cacheStat, contextStat))
           : null
+        const stopVoice = () => { const rec = voiceRecRef.current; if (rec) { try { rec.stream.getTracks().forEach(t => t.stop()) } catch {} ; try { rec.context.close() } catch {}; voiceRecRef.current = null } setVoiceState('idle') }
+        const startVoice = async () => {
+          if (voiceState === 'recording') { stopVoice(); return }
+          setVoiceError('')
+          if (window.isSecureContext === false) { setVoiceError('当前是 HTTP 访问，浏览器不允许麦克风；请用 HTTPS 或本机 localhost 打开'); showToast('当前是 HTTP 访问，浏览器不允许麦克风'); return }
+          if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof MediaRecorder === 'undefined') { setVoiceError('这个浏览器不支持录音'); showToast('这个浏览器不支持录音'); return }
+          if (chatRunning || sending) { showToast('等这一轮回复完再录音'); return }
+          setVoiceState('requesting')
+          try {
+            const st = await api('speechStatus').catch(() => null)
+            if (!st || !st.ok || !st.available) { setVoiceState('idle'); const msg = (st && st.error) || '本实例未启用语音识别'; setVoiceError(msg); showToast(msg); return }
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false })
+            const recorder = new MediaRecorder(stream)
+            const chunks = []
+            const context = new AudioContext()
+            recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data) }
+            recorder.onstop = async () => {
+              try { stream.getTracks().forEach(t => t.stop()); try { await context.close() } catch {} } catch {}
+              voiceRecRef.current = null
+              if (chunks.length === 0) { setVoiceState('idle'); return }
+              setVoiceState('transcribing')
+              try {
+                const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
+                const decoded = await new AudioContext().decodeAudioData(await blob.arrayBuffer())
+                const targetRate = 16000
+                const offline = new OfflineAudioContext(1, Math.max(1, Math.floor(decoded.duration * targetRate)), targetRate)
+                const src = offline.createBufferSource(); src.buffer = decoded; src.connect(offline.destination); src.start()
+                const rendered = await offline.startRendering()
+                const samples = rendered.getChannelData(0)
+                const bytes = new Uint8Array(44 + samples.length * 2)
+                const view = new DataView(bytes.buffer)
+                const text = (at, val) => { for (let i = 0; i < val.length; i++) bytes[at + i] = val.charCodeAt(i) }
+                text(0, 'RIFF'); view.setUint32(4, bytes.length - 8, true); text(8, 'WAVE'); text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, targetRate, true); view.setUint32(28, targetRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, samples.length * 2, true)
+                for (let i = 0; i < samples.length; i++) { const v = Math.max(-1, Math.min(1, samples[i])); view.setInt16(44 + i * 2, Math.round(v * (v < 0 ? 32768 : 32767)), true) }
+                let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192))
+                const audioBase64 = btoa(bin)
+                const r = await api('speechTranscribe', { audioBase64 })
+                if (r && r.ok && r.text) { setInput((prev) => prev ? prev + r.text : r.text); showToast('已转成文字，可修改后发送') }
+                else { const msg = (r && r.error) || '没有听清，再说一次'; setVoiceError(msg); showToast('语音转文字失败：' + msg) }
+              } catch (error) { setVoiceError(error.message || String(error)); showToast('语音转文字失败：' + (error.message || String(error))) } finally { setVoiceState('idle') }
+            }
+            recorder.start()
+            voiceRecRef.current = { recorder, stream, context }
+            setVoiceState('recording')
+          } catch (error) {
+            setVoiceState('idle')
+            const msg = error && error.name === 'NotAllowedError' ? '没有麦克风权限，请在浏览器地址栏允许后重试' : '打不开麦克风：' + (error.message || String(error))
+            setVoiceError(msg); showToast(msg)
+          }
+        }
+        const voiceBtn = h('button', { type: 'button', className: 'dspa-voice-btn' + (voiceState === 'recording' ? ' recording' : ''), title: voiceState === 'recording' ? '停止录音' : voiceState === 'transcribing' ? '正在转成文字…' : '语音输入', 'aria-label': voiceState === 'recording' ? '停止录音' : '语音输入', 'aria-pressed': voiceState === 'recording' ? 'true' : 'false', disabled: voiceState === 'transcribing' || chatRunning || sending, onClick: startVoice },
+          voiceState === 'recording'
+            ? h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true }, h('rect', { x: 6, y: 6, width: 12, height: 12, rx: 2 }))
+            : h('svg', { width: 17, height: 17, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
+                h('rect', { x: 9, y: 3, width: 6, height: 11, rx: 3, stroke: 'currentColor', strokeWidth: 1.8 }),
+                h('path', { d: 'M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' })))
+        const voiceNote = voiceState === 'recording'
+          ? h('span', { className: 'dspa-voice-status', role: 'status' }, h('i', { 'aria-hidden': 'true' }), '正在录音，再点一下结束')
+          : voiceState === 'transcribing'
+            ? h('span', { className: 'dspa-voice-status', role: 'status' }, '正在转成文字…')
+            : voiceError ? h('span', { className: 'dspa-voice-status', role: 'status' }, voiceError) : null
         const sendBtn = chatRunning
           ? h('button', { type: 'button', className: 'dspa-send stop', 'aria-label': '停止这一轮', title: '停止这一轮', onClick: stopChat }, '停止')
           : h('button', { type: 'button', className: 'dspa-send', disabled: sending || !input.trim(), 'aria-label': '发送消息', title: '发送', onClick: send },
               h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true },
                 h('path', { d: 'M12 19V5M12 5l-6 6M12 5l6 6', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' })))
         const composerBar = h('div', { className: 'dspa-composer-bar' },
-          h('div', { className: 'left' }, modelChip),
-          h('div', { className: 'right' }, sendBtn))
+          h('div', { className: 'left' }, voiceNote),
+          h('div', { className: 'right' }, modelChip, voiceBtn, sendBtn))
         const composer = h('div', { className: 'dspa-composer' },
-          h('div', { className: 'dspa-composer-inner' }, textarea, composerBar), statsDock)
+          h('div', { className: 'dspa-composer-wrap' }, h('div', { className: 'dspa-composer-inner' }, textarea, composerBar), statsDock))
         const scrollCol = h('div', { className: 'dspa-chat-scroll' },
           h('div', { className: 'dspa-chat-col' }, empty, flow))
         const pane = h('div', { className: 'dspa-chat-pane' }, scrollCol, composer)

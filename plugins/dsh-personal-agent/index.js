@@ -1182,6 +1182,29 @@ export function apply(ctx, rawConfig) {
   function scheduleRetrospective(taskId) {
     setTimeout(() => { runRetrospective(taskId).catch(error => logger?.warn?.('retro failed: ' + (error?.message || error))) }, 50)
   }
+  // ── 语音输入：复用 DSH 宿主已注册的语音识别服务；没配识别提供方就明确说不可用 ──
+  const speechService = () => { try { return ctx.get('speechToText') || null } catch { return null } }
+  async function speechStatus() {
+    const svc = speechService()
+    if (!svc || typeof svc.snapshot !== 'function') return { ok: false, available: false, error: '本实例未启用语音识别', providers: [] }
+    try {
+      const snap = svc.snapshot()
+      const providers = (snap.providers || []).map(p => ({ id: p.id, name: p.name || p.id, location: p.location, languages: p.languages || [], preparation: p.preparation && p.preparation.phase || 'ready' }))
+      const usable = providers.filter(p => p.preparation === 'ready' || p.preparation === 'standby' || p.preparation === 'waking')
+      return { ok: true, available: usable.length > 0, providers, selection: snap.selection || null, error: usable.length ? '' : '本实例没有可用的语音识别提供方' }
+    } catch (error) { return { ok: false, available: false, error: error?.message || String(error), providers: [] } }
+  }
+  async function speechTranscribe(body) {
+    const svc = speechService()
+    if (!svc || typeof svc.resolve !== 'function' || typeof svc.transcribe !== 'function') throw new Error('本实例未启用语音识别')
+    const encoded = String(body.audioBase64 || '')
+    if (!encoded) throw new Error('没有收到录音')
+    const audio = Buffer.from(encoded, 'base64')
+    const spec = svc.resolve({ audio, ...(body.providerId ? { providerId: String(body.providerId) } : {}), ...(body.language ? { language: String(body.language) } : {}) })
+    const out = await svc.transcribe(spec, AbortSignal.timeout(60000))
+    return { text: String(out && out.text || '').trim(), audioSeconds: out && out.audioSeconds || 0, inferenceSeconds: out && out.inferenceSeconds || 0 }
+  }
+
   // ── 给模型的任务工具：直接改同一本任务账（不入库任何 UI 状态） ──
   // 人生搭子人设：只在秘书会话的系统提示词里追加一段，其他会话不受影响。
   const SECRETARY_PROMPT = [
@@ -1274,6 +1297,8 @@ export function apply(ctx, rawConfig) {
             case 'scheduleEdit': { try { const sv = ctx.get('schedule'); if (!sv) { send(response, 200, { ok: false, error: 'DSH 日程服务不可用' }); return } const action = body.op === 'toggle' ? 'update' : body.op; const req = action === 'delete' ? { id: body.id, action: 'delete' } : { id: body.id, action: 'update', patch: { active: !!body.active } }; const r = await sv.edit(req); send(response, 200, { ok: true, result: r && r.code ? r : { id: r.id, status: r.status } }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
             case 'insight': { await load(); try { const ins = await collectInsight(state); send(response, 200, { ok: true, insight: ins, digest: insightDigest(ins) }); } catch (error) { send(response, 200, { ok: true, insight: null, digest: '', error: error?.message || String(error) }); } return }
             case 'chat': { const r = await handleChat(body.message); send(response, 200, { ok: true, ...r }); return }
+            case 'speechStatus': { try { send(response, 200, await speechStatus()); } catch (error) { send(response, 200, { ok: false, available: false, error: error?.message || String(error), providers: [] }); } return }
+            case 'speechTranscribe': { try { const r = await speechTranscribe(body); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), text: '' }); } return }
             case 'chatSend': { await load(); try { const r = await chatSend(body.message); send(response, 200, { ok: true, ...r, state: stripState(state) }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
             case 'chatHistory': { await load(); try { const r = await secretaryChat(); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), messages: [], running: false }); } return }
             case 'cancelChat': { try { const r = await cancelChat(); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
