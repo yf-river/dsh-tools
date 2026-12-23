@@ -6,6 +6,7 @@ DeepSeek Harness 的技能与插件集合。
 |---|---|---|
 | `skills/` | Markdown 文档，任务匹配时加载进 agent 上下文 | 只有 agent |
 | `plugins/` | 可运行代码，注入浏览器或 Host；小到单个 UI 插件，大到完整产品 bundle | 人 + agent |
+| `forks/` | 上游开源项目的源码快照（如 OpenViking 服务端），供二次开发与追溯 | 开发者 |
 
 两者解决的是不同问题：技能让 agent **知道怎么做**，插件**提供运行时能力**。
 
@@ -126,6 +127,14 @@ Claude Code 提示词覆盖层插件：在 `system-prompt/assemble` 把 `deploym
 ### [dsh-openviking-memory](./plugins/dsh-openviking-memory/README.md)
 
 OpenViking 的 DSH 记忆插件：自动召回、会话采集、`viking://` URI 保护和 OpenViking MCP 工具面。fork 自 [`volcengine/OpenViking`](https://github.com/volcengine/OpenViking) 的 `examples/dsh-memory-plugin`，包名改为 `@yf-river/dsh-openviking-memory`，作为本仓库二次开发的起点。
+
+---
+
+## forks/
+
+### [forks/openviking](./forks/openviking/README.md)
+
+[`volcengine/OpenViking`](https://github.com/volcengine/OpenViking) 的源码快照（AGPL-3.0，第三方代码），对应上游 `main` 的 `887bc79b0`（2026-12-23）。分支 `yf-river/fork` 的本地工作区在 `/data/ida/ai/openviking-fork`；上游没有 push 权限，所以在这里留一份可追溯的源码快照：同步上游时在本地快进后，用 `git archive HEAD | tar -x -C forks/openviking` 覆盖本目录再提交。这个目录不是 DSH 插件，不进 profile 的依赖；`plugins/dsh-openviking-memory` 是从 `forks/openviking/examples/dsh-memory-plugin` 抽出来的插件 fork。
 
 ---
 

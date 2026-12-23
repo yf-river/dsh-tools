@@ -8,4 +8,4 @@ OpenViking Context for DeepSeek Harness：给 DSH 提供 OpenViking 自动召回
 
 **当前已验证**：`node --test *.test.mjs` 67 项全部通过（含包名、bundle、doctor、URI guard、召回与 MCP 测试）；`npm run check` 通过。
 
-完整使用说明见 [README.md](./README.md)。本地 OpenViking 源码工作区在 `/data/ida/ai/openviking-fork`（分支 `yf-river/fork`，跟到上游 `main` 的 887bc79b0），插件原样在 `examples/dsh-memory-plugin`。
+完整使用说明见 [README.md](./README.md)。本地 OpenViking 源码工作区在 `/data/ida/ai/openviking-fork`（分支 `yf-river/fork`，跟到上游 `main` 的 887bc79b0），插件原样在 `examples/dsh-memory-plugin`；同一提交的完整源码快照也收在仓库的 [`forks/openviking`](../../forks/openviking/README.md)。

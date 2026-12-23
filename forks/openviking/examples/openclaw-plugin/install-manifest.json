@@ -1,0 +1,15 @@
+{
+  "manifestVersion": "1.0",
+  "pluginVersion": "2026.12.4",
+  "plugin": {
+    "id": "openviking",
+    "kind": "context-engine",
+    "slot": "contextEngine"
+  },
+  "compatibility": {
+    "minOpenclawVersion": "2026.8.1",
+    "recommendedOpenclawVersion": "2026.8.1",
+    "minOpenvikingVersion": "0.4.1",
+    "recommendedOpenvikingVersion": "0.4.1"
+  }
+}
