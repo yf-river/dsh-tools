@@ -52,7 +52,7 @@ function env(fn) {
 }
 
 test('WORKER_LEAN_RULES carries minimal-deliverable, dry-run, one-deliverable rules', () => {
-  for (const k of ['最小可交付优先', '先复现/确认最小改动→验证→按固定汇报交回', '额外发现只记进「顺手发现并修的问题」或「新问题」', '先用 3 个样本做小范围 dry-run 确认规则', '写成一个脚本一次全量模拟', '禁止十几条临时命令反复手算预算/归因', '预算临界先截断并汇报', '一次只做一个交付物', '不同任务不要共用一个 deliveryId 串行排队']) {
+  for (const k of ['最小可交付优先', '先复现/确认最小改动→验证→按固定汇报交回', '额外发现只记进「范围外动作」或「新问题」', '替换式任务按删除清单验收，不以新增一层实现代替旧实现退场', '先用 3 个样本做小范围 dry-run 确认规则', '写成一个脚本一次全量模拟', '禁止十几条临时命令反复手算预算/归因', '预算临界先截断并汇报', '一次只做一个交付物', '不同任务不要共用一个 deliveryId 串行排队']) {
     assert.ok(WORKER_LEAN_RULES.includes(k), 'WORKER_LEAN_RULES missing: ' + k)
   }
   assert.ok(!WORKER_LEAN_RULES.includes('约 30 分钟'), 'must not ask Worker to hand back after 30 minutes')
@@ -79,7 +79,8 @@ test('SECRETARY_PROMPT includes dispatch item 16 with split/deliveryId/dry-run r
     assert.ok(prompt.includes('16. 派活减负'))
     assert.ok(prompt.includes('派活不做事前写范围预测'))
     for (const n of ['1. 理解先于回答', '8. Worker 完成后由你复核', '11. 分清', '14. 任务卡是派活的载体', '15. 对照任务卡验收']) assert.ok(prompt.includes(n), 'missing item ' + n)
-    assert.ok(!prompt.includes('17. '))
+    assert.ok(prompt.includes('17. 换架构 / 换实现按首次实现来做'))
+    assert.match(prompt, /换架构 \/ 换实现按首次实现来做/)
   } finally { if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome; rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 20 }) }
 })
 

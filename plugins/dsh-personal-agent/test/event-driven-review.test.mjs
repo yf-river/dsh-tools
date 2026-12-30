@@ -75,12 +75,11 @@ const REPORT = [
   '新问题：无',
   '改动文件：/data/ida/dsh-plugin/dsh-tools/plugins/dsh-personal-agent/client.js；/data/ida/ai/secretary-workspace/evidence/demo/report.json',
   '生效方式：已热加载。',
-  '原要求核对（强制）：', '- 只调顺序 → 已完成（client.js）',
-  '本次要求内改动：client.js',
-  '顺手发现并修的问题：无',
+  '原要求核对：', '- 只调顺序 → 已完成（client.js）',
+  '范围外动作：无',
 ].join('\n')
 const MERGE_OK = { ok: true, stage: 'done', syntax: { changed: [] }, tests: { total: 158, pass: 158, fail: 0, files: 15, ok: true }, durationMs: 5, note: '合并检查通过（158 项全过）', output: '' }
-const evidenceOf = () => ['改动文件：/data/ida/dsh-plugin/dsh-tools/plugins/dsh-personal-agent/client.js', '合并检查：合并检查通过（158 项全过）（语法检查 0 个改动文件，全量单测 158 项全过）', '原要求核对（强制）']
+const evidenceOf = () => ['改动文件：/data/ida/dsh-plugin/dsh-tools/plugins/dsh-personal-agent/client.js', '合并检查：合并检查通过（158 项全过）（语法检查 0 个改动文件，全量单测 158 项全过）', '原要求核对']
 const verdictOf = (decision, extra = {}) => JSON.stringify({ decision, summary: '证据齐全，判定：' + decision, why: '改动文件：/data/ida/dsh-plugin/dsh-tools/plugins/dsh-personal-agent/client.js；合并检查：合并检查通过（158 项全过）（语法检查 0 个改动文件，全量单测 158 项全过）', evidence: evidenceOf(), confidence: 'high', risk: 'low', effectiveMethod: 'hot-reload', reworkItems: [], question: '', recommend: '', options: [], newProblems: [], ...extra })
 
 function judgeTask(extra = {}) {

@@ -56,7 +56,7 @@ function env(fn) {
   }
 }
 
-test('dispatch brief carries the new handover template: fixed four lines + requirement checks + two change sections + rules', env(async (dir) => {
+test('dispatch brief carries the replacement-style handover template: fixed four lines + requirement checks + scope actions', env(async (dir) => {
   const stateFile = join(dir, 'personal-agent', 'state.json')
   const h = harness(dir)
   apply(h.ctx, { stateFile })
@@ -65,13 +65,13 @@ test('dispatch brief carries the new handover template: fixed four lines + requi
   assert.match(out.text, /已创建任务/)
   const prompt = h.workerPrompts.map(p => p.content.map(c => c.text || '').join('\n')).join('\n')
   assert.match(prompt, /汇报末尾必须按固定四行写/)
-  for (const k of ['结论：', '新决定：', '新问题：', '改动文件：', '原要求核对', '已完成\/未做\/待验证', '本次要求内改动：', '顺手发现并修的问题：']) assert.ok(prompt.includes(k), 'brief missing ' + k)
+  for (const k of ['结论：', '新决定：', '新问题：', '改动文件：', '原要求核对', '已完成\/未做\/待验证', '范围外动作：', '替换式交付', '已删除清单 + 全仓检索无残留 + 当前链路验证']) assert.ok(prompt.includes(k), 'brief missing ' + k)
+  assert.doesNotMatch(prompt, /本次要求内改动|顺手发现并修的问题/)
   assert.match(prompt, /先用 grep 在代码\/构建层查注册与引用（组件名、addTab、register 等）确认真实挂载/)
   assert.match(prompt, /确认挂载才改，未确认挂载就不改/)
   assert.match(prompt, /只说明不改|只说明不修改/)
   assert.match(prompt, /主线改完先交付并逐条核对原要求/)
   assert.match(prompt, /只写进「新问题」交回|只写进「新问题」交回/)
-  assert.match(prompt, /顺手发现并修的问题/)
   assert.ok(prompt.includes(COPY_ONLY_UI_NOTE), 'copy-only note must be in brief')
   assert.match(prompt, /这次请先读并遵循这些 skill：ui\n/)
   assert.doesNotMatch(prompt, /这次请先读并遵循这些 skill：[^\n]*dsh-restart/)

@@ -12,9 +12,9 @@ export function setNow(state, date) { Object.defineProperty(state, '_now', { val
 
 function dayKeyOf(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) }
 
-/** 项目底稿：挂在现有 stream 上（stream 就是后台资料夹/项目），旧 state 缺失时补空结构。 */
-export const BRIEF_LIMITS = { goal: 200, next: 200, item: 120, decisions: 40, questions: 20, totalChars: 6000, autoItem: 520, archiveVersions: 20 }
-export const BRIEF_FACT_DECISIONS = 4
+/** 项目底稿：挂在现有 stream 上（stream 就是后台资料夹/项目）。 */
+export const BRIEF_LIMITS = { item: 520, decisions: 40, totalChars: 6000 }
+const BRIEF_FACT_DECISIONS = 4
 
 /** 占位文本不算当前有效事实；底稿结论与对话注入都要过滤。 */
 export function isPlaceholderBriefText(text) {
@@ -25,9 +25,9 @@ export function isPlaceholderBriefText(text) {
 export function factDecisions(b, limit = BRIEF_FACT_DECISIONS) {
   return (b?.decisions || []).filter(x => x && x.active !== false && !isPlaceholderBriefText(x.text)).slice(-limit)
 }
-export const ACTIVE_WINDOW_MS = 3 * 24 * 3600 * 1000
+const ACTIVE_WINDOW_MS = 3 * 24 * 3600 * 1000
 export function emptyBrief(at = Date.now()) {
-  return { version: 0, goal: '', decisions: [], openQuestions: [], next: '', goalHistory: [], links: { sessions: [], files: [], tasks: [] }, updatedAt: at, updatedBy: '' }
+  return { version: 0, decisions: [], links: { sessions: [], files: [], tasks: [] }, updatedAt: at, updatedBy: '' }
 }
 
 export function ensureBrief(stream, at = Date.now()) {
@@ -35,21 +35,13 @@ export function ensureBrief(stream, at = Date.now()) {
   if (!stream.brief || typeof stream.brief !== 'object') stream.brief = emptyBrief(at)
   const b = stream.brief
   if (!Number.isInteger(b.version) || b.version < 0) b.version = 0
-  if (typeof b.goal !== 'string') b.goal = ''
-  if (typeof b.next !== 'string') b.next = ''
-  // 向后兼容：旧数据只有 stream.goal / stream.next 时读进 brief（单一真源）。
-  if (!b.goal && typeof stream.goal === 'string' && stream.goal) b.goal = stream.goal
-  if (!b.next && typeof stream.next === 'string' && stream.next) b.next = stream.next
   if (!Array.isArray(b.decisions)) b.decisions = []
-  if (!Array.isArray(b.openQuestions)) b.openQuestions = []
-  if (!Array.isArray(b.goalHistory)) b.goalHistory = []
   if (!b.links || typeof b.links !== 'object') b.links = { sessions: [], files: [], tasks: [] }
   if (!Array.isArray(b.links.sessions)) b.links.sessions = []
   if (!Array.isArray(b.links.files)) b.links.files = []
   if (!Array.isArray(b.links.tasks)) b.links.tasks = []
   if (typeof b.updatedAt !== 'number') b.updatedAt = at
   if (typeof b.updatedBy !== 'string') b.updatedBy = ''
-  if (!Array.isArray(b.history)) b.history = []
   return b
 }
 
@@ -136,18 +128,18 @@ export function briefLinksOf(state, stream) {
 function syncBriefLinks(state, b, stream) {
   if (!state || !stream) return
   const auto = briefLinksOf(state, stream)
-  // links 只是自动汇总的索引：每次从归属任务重建，避免旧实现把整行 Markdown 或带说明的文字当文件名留下。
+  // links 只是自动汇总的索引：每次从归属任务重建，避免整行 Markdown 或带说明的文字当文件名留下。
   b.links.sessions = auto.sessions
   b.links.files = auto.files
   b.links.tasks = auto.tasks
   b.links.updatedAt = Date.now()
 }
 
-/** 自动沉淀进底稿的条目（结论+改动文件摘要）；压缩预算时只淘汰这类，不淘汰手写决定和已采纳建议。 */
+/** 自动沉淀进底稿的条目；压缩预算时只淘汰这类，不淘汰手写决定和已采纳建议。 */
 function isAutoSedimentItem(x) {
   if (!x || x.pinned === true) return false
   const key = String(x.key || '')
-  return x.kind === 'accept' || x.kind === 'file' || x.kind === 'accept-group' || /^(?:accept|accept-group|file|files):/.test(key) || (Array.isArray(x.taskIds) && x.taskIds.length > 0)
+  return x.kind === 'accept' || x.kind === 'accept-group' || /^(?:accept|accept-group):/.test(key) || (Array.isArray(x.taskIds) && x.taskIds.length > 0)
 }
 
 /** 项目活跃度只由任务活跃度算出，不落库、不设完结态：有进行中/待验收任务或最近活跃任务=活跃，否则休眠；新任务挂上自动醒来。 */
@@ -188,16 +180,15 @@ export function compactBrief(b) {
     return Array.from(seen.values()).slice(-limit)
   }
   b.decisions = clean(b.decisions || [], BRIEF_LIMITS.decisions).filter(x => !isPlaceholderBriefText(x.text))
-  b.openQuestions = []
   return b
 }
 
 export function briefChars(b) {
   if (!b) return 0
-  return String(b.goal || '').length + (b.decisions || []).reduce((n, x) => n + String(x.text || '').length, 0)
+  return (b.decisions || []).reduce((n, x) => n + String(x.text || '').length, 0)
 }
 
-/** 合并一次底稿补丁（替换式写入：同 id/key/文字即替换旧结论，不保留演进）；成功后 version +1，旧版本只留在 briefHistory 审计。 */
+/** 合并一次底稿补丁：同 id/key/文字即替换旧结论。 */
 export function applyBriefPatch(state, stream, patch = {}, options = {}) {
   const b = ensureBrief(stream)
   const at = Number(options.at) || Date.now()
@@ -214,14 +205,11 @@ export function applyBriefPatch(state, stream, patch = {}, options = {}) {
     if (value.length > limit && !options.autoCompact) throw Object.assign(new Error(label + ' 最多 ' + limit + ' 条（请先整理压缩）'), { status: 400 })
     return value.map(x => {
       const item = briefItem(x, at, by, fallbackSource)
-      // 验收自动沉淀（结论+改动文件摘要）可按预算写到 520 字；手写决定/待定问题仍是 120 字。
-      const limit = item.kind === 'accept' || item.kind === 'accept-group' || item.kind === 'file' ? Math.max(textLimit, BRIEF_LIMITS.autoItem) : textLimit
-      item.text = text(item.text, limit, label)
+      item.text = text(item.text, textLimit, label)
       return item
     }).filter(x => !isPlaceholderBriefText(x.text))
   }
-  const goal = patch.goal === undefined ? undefined : text(patch.goal, BRIEF_LIMITS.goal, '目标')
-  const decisions = list(patch.decisions, BRIEF_LIMITS.decisions, '已定决定', BRIEF_LIMITS.item)
+  const decisions = list(patch.decisions, BRIEF_LIMITS.decisions, '已定结论', BRIEF_LIMITS.item)
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase()
   const merge = (current, incoming, prefix, limit, replaceAll) => {
     if (!incoming) return
@@ -253,7 +241,7 @@ export function applyBriefPatch(state, stream, patch = {}, options = {}) {
     }
     if (current.length > limit) {
       if (options.autoCompact) current.splice(0, current.length - limit)
-      else throw Object.assign(new Error((prefix === 'd' ? '已定决定' : '待定问题') + ' 超过上限 ' + limit + ' 条：请先整理压缩（删去过时条目或归并），仍装不下就把项目拆开'), { status: 400 })
+      else throw Object.assign(new Error('已定结论超过上限 ' + limit + ' 条：请先整理压缩（删去过时条目或归并），仍装不下就把项目拆开'), { status: 400 })
     }
   }
   const budgetVictim = (b, freshKeys) => {
@@ -263,14 +251,6 @@ export function applyBriefPatch(state, stream, patch = {}, options = {}) {
     }
     return null
   }
-  if (options.archive !== false) {
-    if (!Array.isArray(b.history)) b.history = []
-    b.history.push({ version: b.version, at: b.updatedAt, by: b.updatedBy, goal: b.goal, next: b.next, decisions: JSON.parse(JSON.stringify(b.decisions || [])), openQuestions: JSON.parse(JSON.stringify(b.openQuestions || [])) })
-    b.history = b.history.slice(-BRIEF_LIMITS.archiveVersions)
-  }
-  const previousGoal = b.goal
-  if (goal !== undefined && goal !== previousGoal && previousGoal) b.goalHistory.push({ text: previousGoal, at, by })
-  if (goal !== undefined) b.goal = goal
   const replaceAll = patch.replace === true || patch.mode === 'replace'
   merge(b.decisions, decisions, 'd', BRIEF_LIMITS.decisions, replaceAll)
   if (Array.isArray(patch.links?.sessions)) b.links.sessions = patch.links.sessions.map(String).slice(0, 20)
@@ -289,7 +269,6 @@ export function applyBriefPatch(state, stream, patch = {}, options = {}) {
     }
     if (briefChars(b) > BRIEF_LIMITS.totalChars) throw Object.assign(new Error('项目底稿超过字数预算（' + BRIEF_LIMITS.totalChars + ' 字）：请整理压缩，仍装不下就拆分成多个项目'), { status: 400 })
   }
-  b.goalHistory = b.goalHistory.slice(-20)
   b.version += 1
   b.updatedAt = at
   b.updatedBy = by
@@ -297,35 +276,33 @@ export function applyBriefPatch(state, stream, patch = {}, options = {}) {
   return b
 }
 
-/** 纯事实快照渲染成发给秘书会话的一条普通 user 消息：目标 + 最近已定结论 + 相关链接。 */
+/** 纯事实快照渲染成发给秘书会话的一条普通 user 消息：最近已定结论 + 相关链接。 */
 export function renderBrief(stream) {
   const b = ensureBrief(stream)
-  const lines = ['【项目底稿】主线：' + String(stream.title || '') + '（版本 ' + b.version + '）',
-    '当前目标：' + (b.goal || '（还没定）'),
+  const lines = ['【项目底稿】' + String(stream.title || ''),
     '最近已定结论：' + (factDecisions(b).map(x => x.text).join('；') || '无')]
   if (b.links.files.length) lines.push('相关位置：' + b.links.files.slice(-4).join('、'))
   return lines.join('\n').slice(0, 1600)
 }
 
-/** 活跃项目小目录：每个项目一行（标题、目标、最近在干嘛），供秘书派活前判断归属；休眠项目不进目录。 */
+/** 活跃项目小目录：每个项目一行（标题、最近在干嘛），休眠项目不进目录。 */
 export function renderProjectCatalog(state, now = Date.now(), limit = 8) {
-  const list = (state?.streams || []).map(st => ({ st, b: ensureBrief(st), act: briefActivityOf(state, st, now) })).filter(x => x.act.active)
+  const list = (state?.streams || []).map(st => ({ st, act: briefActivityOf(state, st, now) })).filter(x => x.act.active)
   if (!list.length) return ''
-  const lines = list.sort((a, b) => b.act.lastActiveAt - a.act.lastActiveAt).slice(0, limit).map(({ st, b, act }) => {
+  const lines = list.sort((a, b) => b.act.lastActiveAt - a.act.lastActiveAt).slice(0, limit).map(({ st }) => {
     const ts = (state.tasks || []).filter(t => t && t.streamId === st.id && t.owner !== 'human').sort((a, b2) => Number(b2.updatedAt || b2.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0))
     const nowDoing = ts.find(t => t.state === 'doing')
     const recent = ts[0]
     const doing = nowDoing ? nowDoing.title : recent ? '最近：' + recent.title : '还没派过任务'
-    return '- [' + st.id + '] ' + st.title + '：' + (b.goal || '（目标未定）') + '｜' + doing
+    return '- [' + st.id + '] ' + st.title + '：' + doing
   })
-  return ['【活跃项目小目录】（派活时判断任务挂哪个项目；都不是就新建项目或作为一次性任务不挂。不要为琐碎小事建项目）', ...lines].join('\n').slice(0, 1200)
+  return ['【活跃项目小目录】（出卡时给「所属项目」候选；候选都不是才在名字后标（新建））', ...lines].join('\n').slice(0, 1200)
 }
 
 /** 底稿更新只发变化的部分，避免每轮重发整份底稿打断缓存前缀。 */
 export function renderBriefDiff(stream, previous) {
   const b = ensureBrief(stream)
   const changes = []
-  if (previous && b.goal !== previous.goal) changes.push('目标改为：' + (b.goal || '（空）'))
   const diffItems = (current, before, label) => {
     if (!Array.isArray(before)) return
     const oldBy = new Map(before.map(x => [typeof x === 'string' ? x : String(x.id || x.text || ''), typeof x === 'string' ? x : String(x.text || '')]))
@@ -335,45 +312,7 @@ export function renderBriefDiff(stream, previous) {
     if (changed.length) changes.push(label.replace('新增', '更新') + '：' + changed.map(x => x.text).join('；'))
   }
   diffItems(b.decisions, previous?.decisions, '新增决定')
-  return changes.length ? ['【底稿更新】' + String(stream.title || '') + '（版本 ' + b.version + '）', ...changes].join('\n').slice(0, 1200) : ''
-}
-
-/** 12/26 备份里的旧底稿（v5，已去掉后来出现的「无。」空问题），一次性恢复到 life-partner；幂等，仅在 life-partner 还没有任何底稿内容时补上。 */
-export const LEGACY_BACKUP_BRIEF = {
-  goal: '把人生搭子做成安静的推进助手：优先做任务复核和验收，记事放第二位，不主动弹窗打扰',
-  next: 'Worker 正在落实不主动弹窗；后续复核与验收流程按最高优先级对待，8081 验证后再核对 8080 生效',
-  decisions: [
-    { id: 'quiet-notebook', key: 'quiet-notebook', text: '方向：人生搭子先做成安静的记事和推进助手，不主动弹窗', active: true, source: '恢复自 2026-12-26 备份旧底稿', at: 1798099424780, by: 'worker-review' },
-    { id: 'no-popup', key: 'no-popup', text: '通知默认只放应用内/通知记录，不主动弹窗；保留任务状态屏上的待办与卡点', active: true, source: '恢复自 2026-12-26 备份旧底稿', at: 1798099424780, by: 'worker-review' },
-    { id: 'review-first', key: 'review-first', text: '优先级：任务复核和验收第一，记事第二', active: true, source: '恢复自 2026-12-26 备份旧底稿', at: 1798099424780, by: 'worker-review' },
-    { id: 'discuss-first', key: 'discuss-first', text: '工作约定：以后先讨论再动手，确认方案后才执行', active: true, source: '恢复自 2026-12-26 备份旧底稿', at: 1798099424780, by: 'worker-review' }
-  ],
-  goalHistory: [{ text: '把人生搭子做成安静的记事和推进助手：记底稿、记待办、盯任务推进，不主动弹窗打扰', at: 1798093252626, by: 'secretary' }]
-}
-
-export function restoreLifePartnerBrief(state) {
-  if (!state || !Array.isArray(state.streams)) return false
-  const st = state.streams.find(x => x && (x.id === 's1797849038235545' || x.title === 'life-partner'))
-  if (!st || !st.brief || typeof st.brief !== 'object') return false
-  const b = st.brief
-  if (b.restoredFromBackup) return false
-  if (Number(b.version) > 0 && (b.goal || (b.decisions && b.decisions.length) || (b.openQuestions && b.openQuestions.length))) return false
-  const at = 1798099424780
-  b.goal = LEGACY_BACKUP_BRIEF.goal
-  b.next = LEGACY_BACKUP_BRIEF.next
-  b.decisions = JSON.parse(JSON.stringify(LEGACY_BACKUP_BRIEF.decisions))
-  b.openQuestions = []
-  b.goalHistory = JSON.parse(JSON.stringify(LEGACY_BACKUP_BRIEF.goalHistory))
-  if (!b.links || typeof b.links !== 'object') b.links = { sessions: [], files: [], tasks: [] }
-  if (!Array.isArray(b.links.sessions)) b.links.sessions = []
-  if (!Array.isArray(b.links.files)) b.links.files = []
-  if (!Array.isArray(b.links.tasks)) b.links.tasks = []
-  b.history = Array.isArray(b.history) ? b.history : []
-  b.version = (Number(b.version) || 0) + 1
-  b.updatedAt = at
-  b.updatedBy = 'restore-20261226-backup'
-  b.restoredFromBackup = 'personal-agent-20261226-1350-pre-audit/state.json (secretary-test v5)'
-  return true
+  return changes.length ? ['【底稿更新】' + String(stream.title || ''), ...changes].join('\n').slice(0, 1200) : ''
 }
 
 export function ensureState(state) {
@@ -395,13 +334,7 @@ export function ensureState(state) {
   if (!state.modelSettings.buddyPreset) state.modelSettings.buddyPreset = 'buddy'
   if (!state.modelSettings.consultPreset) state.modelSettings.consultPreset = 'consult'
   if (!state.workerModelSettings || typeof state.workerModelSettings !== 'object' || Array.isArray(state.workerModelSettings)) state.workerModelSettings = {}
-  for (const st of state.streams) {
-    ensureBrief(st)
-    // 主线 goal/next 已并入 brief（单一真源）；删掉旧字段，避免两套并存。
-    if (st.goal !== undefined) delete st.goal
-    if (st.next !== undefined) delete st.next
-  }
-  restoreLifePartnerBrief(state)
+  for (const st of state.streams) ensureBrief(st)
   if (!state.focus || typeof state.focus !== 'object') state.focus = { date: '', items: [] }
   if (!Array.isArray(state.focus.items)) state.focus.items = []
   if (typeof state.focus.date !== 'string') state.focus.date = ''
@@ -601,7 +534,7 @@ export function resolveDecision(state, id, value) {
   return { label }
 }
 
-/** 同一次交付的关联字段：优先取 task.deliveryId / deliveryKey / acceptGroup / groupId；旧数据没有字段时各自成组。 */
+/** 同一次交付的关联字段：优先取 task.deliveryId / deliveryKey / acceptGroup / groupId。 */
 export function deliveryKeyOf(task) {
   if (!task || typeof task !== 'object') return ''
   const raw = task.deliveryId || task.deliveryKey || task.deliveryGroup || task.acceptGroup || task.groupId || task.batchId || ''
@@ -615,13 +548,12 @@ export function isTaskAccepted(task) {
   if (Number(task.acceptedAt) > 0) return true
   return taskEvents(task).some(e => e && e.type === 'verified')
 }
-/** 旧流程验收过的任务没有 acceptedAt，只有 verified 事件：视为已生效，避免升级后把历史完成项都显示成待生效。 */
 export function isTaskEffective(task) {
   if (!isTaskAccepted(task)) return false
   if (Number(task.effectiveAt) > 0) return true
   return !(Number(task.acceptedAt) > 0)
 }
-/** 任务当前卡在哪一步：验收 / 生效 / 已生效；兼容旧数据。 */
+/** 任务当前卡在哪一步：验收 / 生效 / 已生效。 */
 export function taskLifecycle(task) {
   if (!task || task.owner === 'human') return { stage: '', label: task && task.flagText || '', stuckAt: '', note: '' }
   if (task.state === 'doing' && task.flag === 'done') return { stage: 'verify', label: '待验收', stuckAt: '验收', note: '当前卡在验收：等你看 Worker 的产出。' }
@@ -647,7 +579,7 @@ export function pendingSecretaryReview(task) {
   return !!(task && task.owner !== 'human' && task.state === 'doing' && (s === 'pending' || s === 'notified' || s === 'running'))
 }
 /** 同交付等待合并复核的 follower：lead 的复核结论就是它的验收依据，可随 lead 一起验收。 */
-export function batchedSecretaryReview(task) {
+function batchedSecretaryReview(task) {
   return !!(task && task.owner !== 'human' && task.state === 'doing' && String(task.review && task.review.state || '') === 'batched')
 }
 /** 当前可以被验收的任务：待用户验收的、等秘书复核判断的，或随同交付 lead 等合并复核的。 */
@@ -669,7 +601,7 @@ export function acceptTask(state, t, options = {}) {
     if (note) t.acceptNote = note
   }
   addActionLedger(state, { key: 'accept:' + t.id, title: by === 'secretary' ? '秘书复核后收尾了「' + t.title + '」' : '你验收通过了「' + t.title + '」', source: by === 'secretary' ? '秘书复核' : '你的验收', reason: by === 'secretary' ? (String(options.why || '') + '；判定依据：' + String(options.basis || '复核记录')).slice(0, 400) : '你点了验收，任务进入已验收；刷新也不会重复执行。是否已在生产生效，由人生搭子核对后再标记。', evidence: by === 'secretary' ? '依据：复核 ' + String(options.basis || '') + '（置信度 ' + String(options.confidence || '') + '、风险 ' + String(options.risk || '') + '）' : '依据：任务 ' + t.id })
-  // 每次验收都尝试沉淀：同交付（deliveryId）已验收的任务合成一条结论+改动文件摘要写进底稿，避免一条交付占多条；历史漏收的重复验收或迁移时补上。
+  // 每次验收都尝试沉淀：同交付（deliveryId）已验收的任务合成一条结论写进底稿，避免一条交付占多条。
   if (options.deferSediment) return
   try {
     sedimentAcceptedDelivery(state, t, { at: t.acceptedAt, by })
@@ -688,9 +620,9 @@ export function keepReportTail(text, limit = 12000) {
   return s.slice(0, head) + '\n…\n' + s.slice(-tail)
 }
 
-/** Worker 汇报解析：固定四行（结论/新决定/新问题/改动文件）不变；其后的「原要求核对」「本次要求内改动」「顺手发现并修的问题」单独读出，供复核、验收与沉淀分开使用。 */
+/** Worker 汇报解析：固定四行（结论/新决定/新问题/改动文件）不变；其后的「原要求核对」「范围外动作」单独读出。 */
 export function parseReportLines(text) {
-  const out = { conclusion: '', newDecisions: [], newQuestions: [], files: '', requirementChecks: [], inScopeChanges: '', incidentalFixes: '' }
+  const out = { conclusion: '', newDecisions: [], newQuestions: [], files: '', requirementChecks: [], outOfScopeActions: '' }
   const labels = { '结论': 'conclusion', '新决定': 'newDecisions', '新问题': 'newQuestions', '改动文件': 'files' }
   let section = ''
   const cleanItem = (v) => String(v || '').replace(/^\s*(?:[-*•]|\d+[.、)]|[（(]\d+[)）])\s*/, '').replace(/\*\*/g, '').trim()
@@ -705,14 +637,13 @@ export function parseReportLines(text) {
       else out[key] = value
       continue
     }
-    const h = line.replace(/\*\*/g, '').match(/^\s*(?:#{1,4}\s*)?(?:[-*]\s*)?(原要求核对|本次要求内改动|顺手发现并修的问题)(?:\s*[（(][^）)]*[）)])?\s*[:：]\s*(.*)$/)
+    const h = line.replace(/\*\*/g, '').match(/^\s*(?:#{1,4}\s*)?(?:[-*]\s*)?(原要求核对|范围外动作)(?:\s*[（(][^）)]*[）)])?\s*[:：]\s*(.*)$/)
     if (h) {
       const rest = cleanItem(h[2])
-      section = h[1] === '原要求核对' ? 'checks' : (h[1] === '本次要求内改动' ? 'inScope' : 'incidental')
+      section = h[1] === '原要求核对' ? 'checks' : 'outOfScope'
       if (rest && !/^(无|无。|暂无|暂无。)$/.test(rest)) {
         if (section === 'checks') out.requirementChecks.push(rest.slice(0, 300))
-        else if (section === 'inScope') out.inScopeChanges = rest.slice(0, 500)
-        else out.incidentalFixes = rest.slice(0, 500)
+        else out.outOfScopeActions = rest.slice(0, 500)
       }
       continue
     }
@@ -720,11 +651,9 @@ export function parseReportLines(text) {
     const item = cleanItem(line)
     if (!item) continue
     if (section === 'checks') { if (out.requirementChecks.length < 20 && !out.requirementChecks.includes(item.slice(0, 300))) out.requirementChecks.push(item.slice(0, 300)); continue }
-    if (section === 'inScope') out.inScopeChanges = (out.inScopeChanges ? out.inScopeChanges + '；' : '') + item
-    else out.incidentalFixes = (out.incidentalFixes ? out.incidentalFixes + '；' : '') + item
+    out.outOfScopeActions = (out.outOfScopeActions ? out.outOfScopeActions + '；' : '') + item
   }
-  out.inScopeChanges = out.inScopeChanges.slice(0, 500)
-  out.incidentalFixes = out.incidentalFixes.slice(0, 500)
+  out.outOfScopeActions = out.outOfScopeActions.slice(0, 500)
   return out
 }
 
@@ -741,51 +670,7 @@ function rawFilesOfTask(t) {
   return String(parsed.files && parsed.files !== '无' ? parsed.files : (t.review?.files || '')).trim()
 }
 
-/** 改动文件路径在底稿里的紧凑写法：插件内相对路径、证据目录前缀，避免长绝对路径挤占 520 字预算。 */
-const BRIEF_PLUGIN_DIR = '/data/ida/dsh-plugin/dsh-tools/plugins/dsh-personal-agent/'
-const BRIEF_EVIDENCE_DIR = '/data/ida/ai/secretary-workspace/evidence/'
-export function briefFileLabel(p) {
-  const path = String(p || '').replace(/\/+/g, '/')
-  if (path.startsWith(BRIEF_PLUGIN_DIR)) return path.slice(BRIEF_PLUGIN_DIR.length)
-  if (path.startsWith(BRIEF_EVIDENCE_DIR)) return 'evidence/' + path.slice(BRIEF_EVIDENCE_DIR.length)
-  if (path.startsWith('/data/ida/dsh-plugin/dsh-tools/')) return path.slice('/data/ida/dsh-plugin/dsh-tools/'.length)
-  if (path.startsWith('/root/.dsh/')) return '~/.dsh/' + path.slice('/root/.dsh/'.length)
-  return path
-}
-
-/** 拼一条验收沉淀：结论 + 改动文件，总长不超过 limit；放不下时保留结论和尽量多的文件，其余以「…等N个」收尾（完整清单进 links.files）。 */
-export function fitAcceptDigest(conclusion, files, limit = BRIEF_LIMITS.autoItem) {
-  const concl = String(conclusion || '').replace(/\s+/g, ' ').trim()
-  const list = Array.from(new Set((files || []).filter(Boolean)))
-  if (!list.length) return concl.slice(0, limit)
-  const build = (c, kept) => {
-    const left = list.length - kept.length
-    const filesTxt = '改动文件：' + kept.join('、') + (left > 0 ? '…等' + list.length + '个' : '')
-    return (c ? c + '；' : '') + filesTxt
-  }
-  let c = concl
-  if (build(c, list).length <= limit) return build(c, list)
-  if (c.length > 180) c = c.slice(0, 179).replace(/[；;，,、\s]+$/, '') + '…'
-  if (build(c, list).length <= limit) return build(c, list)
-  for (let cLen = Math.min(c.length, 180); cLen >= 0; cLen -= 8) {
-    const cc = cLen >= c.length ? c : (cLen > 0 ? c.slice(0, cLen - 1).replace(/[；;，,、\s]+$/, '') + '…' : '')
-    const kept = []
-    for (const f of list) {
-      kept.push(f)
-      if (build(cc, kept).length > limit) { kept.pop(); break }
-    }
-    if (kept.length) return build(cc, kept)
-  }
-  return concl.slice(0, limit)
-}
-
-/** 一条验收沉淀的稳定 key：单任务用 accept:<id>；同交付（有 deliveryId）用 accept-group:<deliveryId> 归并。 */
-export function acceptSedimentKeyOf(t) {
-  const key = t && t.deliveryId ? String(t.deliveryId).trim() : ''
-  return key ? 'accept-group:' + key : 'accept:' + String(t && t.id || '')
-}
-
-/** 项目底稿里是否已经有这次验收的沉淀（按 key / 旧式逐条 accept:<id> 或同交付归并条目判断）。 */
+/** 项目底稿里是否已经有这次验收的沉淀。 */
 function sedimentCoveredBy(b, t) {
   const decisions = Array.isArray(b.decisions) ? b.decisions : []
   const deliveryKey = String(t.deliveryId || '')
@@ -793,7 +678,7 @@ function sedimentCoveredBy(b, t) {
   return decisions.some(d => d && (d.key === 'accept:' + t.id || d.id === 'd-accept-' + t.id || (Array.isArray(d.taskIds) && d.taskIds.includes(t.id))))
 }
 
-/** 验收通过自动沉淀进所属项目 brief：同交付已验收任务的结论与改动文件合成一条（≤520 字，文件完整清单进 links.files），按 key 去重，更新下一步与 links。 */
+/** 验收通过自动沉淀进所属项目 brief：同交付已验收任务的结论合成一条，文件进 links.files。 */
 export function sedimentAcceptedTask(state, t, options = {}) {
   const st = t && t.streamId ? streamOf(state, t.streamId) : null
   if (!st) return null
@@ -811,29 +696,18 @@ export function sedimentAcceptedDelivery(state, t, options = {}) {
   return writeSedimentForTasks(state, st, tasks, { ...options, at: Number(options.at) || Number(t.acceptedAt) || Date.now() })
 }
 
-/** 验收后写进底稿的下一步：已核对生效的就不再让人去核对，只提示继续推进。 */
-export function briefNextForAcceptedTask(t) {
-  const title = String(t && t.title || '').slice(0, 40)
-  const done = isTaskEffective(t)
-  return ('「' + title + '」' + (done ? '已验收并已生效，可继续推进下一步' : '已验收，核对是否已生效并推进下一步')).slice(0, BRIEF_LIMITS.next)
-}
-
-/** 归并条目文本 + 回写底稿的核心（sedimentAcceptedTask / 回填共用）。 */
+/** 可复用结论 + 回写底稿的核心。 */
 function writeSedimentForTasks(state, st, tasksIn, options = {}) {
   const b = ensureBrief(st)
   const tasks = tasksIn.slice().sort((a, b2) => Number(a.acceptedAt || a.createdAt || 0) - Number(b2.acceptedAt || b2.createdAt || 0))
   const first = tasks[0]
-  const latest = tasks[tasks.length - 1]
-  const head = options.anchorTask || latest
+  const head = options.anchorTask || tasks[tasks.length - 1]
   const deliveryKey = String(head.deliveryId || '').trim()
   const groupKey = deliveryKey ? 'accept-group:' + deliveryKey : 'accept:' + head.id
   const covered = deliveryKey ? sedimentCoveredBy(b, { ...head, deliveryId: deliveryKey }) : sedimentCoveredBy(b, head)
-  // 已沉淀过但后来被预算压缩淘汰的，不反复写回来；brief 被回退到更早版本（旧状态恢复）则重新补。
+  // 已沉淀过但后来被预算压缩淘汰的，不反复写回来。
   const allSettled = tasks.every(x => Number(x.briefSedimentedAt) > 0 && Number(b.version) >= Number(x.briefSedimentedVersion || 0))
-  // replaceLegacy：回填时把旧版逐条 accept/file 决定换成一条带文件的归并摘要，已有新式归并条的跳过。
-  const hasGroupItem = (b.decisions || []).some(d => d && d.key === groupKey)
-  if ((covered && !(options.replaceLegacy && deliveryKey && !hasGroupItem)) || allSettled) { syncBriefLinks(state, b, st); return { brief: b, changed: false, version: b.version } }
-  const decisionCapReached = (b.decisions || []).length >= BRIEF_LIMITS.decisions
+  if (covered || allSettled) { syncBriefLinks(state, b, st); return { brief: b, changed: false, version: b.version } }
   const conclusions = []
   const files = []
   for (const x of tasks) {
@@ -841,7 +715,7 @@ function writeSedimentForTasks(state, st, tasksIn, options = {}) {
     if (c && !conclusions.includes(c)) conclusions.push(c)
     for (const f of parseChangedFiles(rawFilesOfTask(x))) if (!files.includes(f)) files.push(f)
   }
-  const text = acceptGroupDigest(conclusions, files, BRIEF_LIMITS.autoItem)
+  const text = conclusions.join('；').slice(0, BRIEF_LIMITS.item)
   if (!text) {
     syncBriefLinks(state, b, st)
     for (const x of tasks) { x.briefSedimentedVersion = b.version; x.briefSedimentedAt = Number(options.at) || Date.now() }
@@ -849,36 +723,24 @@ function writeSedimentForTasks(state, st, tasksIn, options = {}) {
   }
   const at = Number(options.at) || Number(head.acceptedAt) || Date.now()
   const by = options.by || head.acceptedBy || 'user'
-  const item = { key: groupKey, id: deliveryKey ? 'd-accept-group-' + deliveryKey : 'd-accept-' + head.id, kind: deliveryKey ? 'accept-group' : 'accept', text, why: '', source: '任务验收:' + tasks.map(x => x.id).join(','), at, by, taskId: first.id, taskIds: tasks.map(x => x.id), deliveryKey, files }
-  const nextText = briefNextForAcceptedTask(latest)
+  const item = { key: groupKey, id: deliveryKey ? 'd-accept-group-' + deliveryKey : 'd-accept-' + head.id, kind: deliveryKey ? 'accept-group' : 'accept', text, why: '', source: '任务验收:' + tasks.map(x => x.id).join(','), at, by, taskId: first.id, taskIds: tasks.map(x => x.id), deliveryKey }
   const beforeVersion = Number(b.version) || 0
   try {
-    applyBriefPatch(state, st, { decisions: [item], next: nextText }, { at, updatedBy: 'accept', source: '任务验收:' + tasks.map(x => x.id).join(','), autoCompact: true })
+    applyBriefPatch(state, st, { decisions: [item], links: { files } }, { at, updatedBy: 'accept', source: '任务验收:' + tasks.map(x => x.id).join(','), autoCompact: true })
   } catch (error) {
     for (const x of tasks) x.briefSedimentError = String(error?.message || error).slice(0, 200)
     throw error
   }
   const nb = ensureBrief(st)
-  // 归并条目的 key 与单任务条目（历史 accept:t…）可能不同，用 deliveryKey/taskIds 一并识别；锚点任务必须命中，才说明这次交付真的写进去了。
+  // 锚点任务必须命中，才说明这次交付真的写进去了。
   const present = (nb.decisions || []).some(d => d && (d.key === groupKey || (deliveryKey && d.deliveryKey === deliveryKey) || (Array.isArray(d.taskIds) && d.taskIds.includes(head.id))))
   if (!present) {
     const err = Object.assign(new Error('项目底稿容量不足，验收结论未写入'), { status: 500 })
     for (const x of tasks) x.briefSedimentError = err.message
     throw err
   }
-  // 替换旧式逐条记录：新归并条已写入后，移走同任务旧的 accept:/file: 拆分条（旧版本留在 history 审计），不让同一交付占两份位置。
-  if (options.replaceLegacy) {
-    const ids = new Set(tasks.map(x => x.id))
-    const before = (nb.decisions || []).length
-    nb.decisions = (nb.decisions || []).filter(d => {
-      if (!d || d.key === groupKey || d.pinned === true) return true
-      const legacyKey = /^(?:accept|file|files):/.test(String(d.key || ''))
-      if (!legacyKey) return true
-      const belongs = (d.taskId && ids.has(d.taskId)) || tasks.some(x => String(d.key || '').startsWith('file:' + x.id + ':'))
-      return !belongs
-    })
-    if (nb.decisions.length !== before) { nb.updatedBy = 'accept-migration'; syncBriefLinks(state, nb, st) }
-  }
+  for (const f of files) if (!nb.links.files.includes(f)) nb.links.files.push(f)
+  nb.links.files = nb.links.files.slice(-60)
   for (const x of tasks) { x.briefSedimentedVersion = nb.version; x.briefSedimentedAt = at; delete x.briefSedimentError }
   return { brief: nb, changed: Number(nb.version) !== beforeVersion, version: nb.version }
 }
@@ -888,11 +750,6 @@ function sedimentDeliveryGroupInternal(state, st, t, options = {}) {
   const tasks = deliveryKey ? (state.tasks || []).filter(x => x && x.owner !== 'human' && x.streamId === st.id && String(x.deliveryId || '').trim() === deliveryKey && isTaskAccepted(x)) : [t]
   if (!tasks.includes(t)) tasks.push(t)
   return writeSedimentForTasks(state, st, tasks, { ...options, anchorTask: t })
-}
-
-/** 两栏停用：新问题不再进底稿；保留导出供旧调用方兼容，恒不改动。 */
-export function appendOpenQuestions(state, stream, texts, options = {}) {
-  return null
 }
 
 /** 合并验收：一次通过同一交付里所有待验收的关联任务；返回实际验收的任务。 */
@@ -941,14 +798,13 @@ export function reconcileBatchedFollowers(state) {
   return released
 }
 
-/** 把 Worker 汇报里的「原要求核对」「本次要求内改动」「顺手发现并修的问题」整理成复核/验收通知里的独立小节。 */
+/** 把 Worker 汇报里的「原要求核对」「范围外动作」整理成复核/验收通知里的独立小节。 */
 export function reportSectionNoticeLines(task) {
   const parsed = parseReportLines(String(task && task.report || ''))
   const out = []
   if (parsed.requirementChecks.length) out.push('原要求核对（Worker 自报，请逐条对照证据；非「已完成」的条目重点看）：\n' + parsed.requirementChecks.map((x, i) => (i + 1) + '. ' + x).join('\n'))
   else out.push('原要求核对：Worker 没有逐条列出（视为未核对，请对照任务单逐条检查）。')
-  if (parsed.inScopeChanges) out.push('本次要求内改动：' + parsed.inScopeChanges)
-  if (parsed.incidentalFixes) out.push('顺手发现并修的问题（独立于主线，单独看待）：' + parsed.incidentalFixes)
+  if (parsed.outOfScopeActions) out.push('范围外动作（独立于主线，单独看待）：' + parsed.outOfScopeActions)
   return out
 }
 
@@ -1030,7 +886,7 @@ export function buildReviewNotice(state, task, at = Date.now()) {
     group.length ? '同一交付的其它任务：' + group.map(x => x.id + '「' + String(x.title || '') + '」').join('；') : '',
     batch.length > 1 ? '这次交付全部 Worker 汇报摘要：\n' + batch.map((x, i) => (i + 1) + '. ' + x.id + '「' + String(x.title || '') + '」：' + (String(x.report || '').replace(/\s+/g, ' ').trim().slice(0, 280) || '（无文字汇报）')).join('\n') : '',
     t.review?.mergeCheck ? '交付合并检查：' + t.review.mergeCheck : '',
-    '请你处理：对照任务单和证据复核；先逐条核对 Worker 的「原要求核对」是否属实（每条原要求是否完成、对应文件或测试是否真的覆盖），再看「本次要求内改动」是否守住边界；「顺手发现并修的问题」单独看待，不作为主线完成或未完成的结论；Worker 带回来的新问题（含单测抖动）若阻塞本次目标验证，才退回或建决策卡，否则只留作独立新问题交回，不阻塞主线。确实完整完成且低风险就直接调用 task_accept（任务 id：' + String(t.id) + '，同一次交付的任务会一并验收，可附一句批语）。需要的话核对 8080 是否已加载新代码，再用 task_effective 附上依据标记已生效。偏差分三层处理：执行偏差（Worker 理解对了但没做好、漏了要求）由你带着具体缺口调用 task_feedback 发回原 Worker 补，不找用户；理解偏差（任务卡本身就写偏了）回到用户这里带着「我当初以为是这样」确认，不让 Worker 继续瞎改；还有一层是外部条件变了/范围本身要改，同样回用户确认。确认后的结论沉淀进项目底稿。不要只按文字里有某个关键词判风险或完成度。',
+    '请你处理：对照任务单和证据复核；先逐条核对 Worker 的「原要求核对」是否属实（每条原要求是否完成、对应文件或测试是否真的覆盖）；「范围外动作」单独看待，不作为主线完成或未完成的结论；Worker 带回来的新问题（含单测抖动）若阻塞本次目标验证，才退回或建决策卡，否则只留作独立新问题交回，不阻塞主线。确实完整完成且低风险就直接调用 task_accept（任务 id：' + String(t.id) + '，同一次交付的任务会一并验收，可附一句批语）。需要的话核对 8080 是否已加载新代码，再用 task_effective 附上依据标记已生效。偏差分三层处理：执行偏差（Worker 理解对了但没做好、漏了要求）由你带着具体缺口调用 task_feedback 发回原 Worker 补，不找用户；理解偏差（任务卡本身就写偏了）回到用户这里带着「我当初以为是这样」确认，不让 Worker 继续瞎改；还有一层是外部条件变了/范围本身要改，同样回用户确认。确认后的结论沉淀进项目底稿。不要只按文字里有某个关键词判风险或完成度。',
     '这条是系统内部通知，不是用户的新指令，也不要当成普通用户对话回复。'
   ].filter(Boolean)
   if (batch.length) {
@@ -1166,12 +1022,12 @@ export function processReminders(state) {
   }
 }
 
-export function advanceReminderLedger(state, d) {
+function advanceReminderLedger(state, d) {
   addLedgerIfAbsent(state, { key: 'remind:' + d.id + ':' + d.reminded, title: '再提醒一次：' + d.title, source: '未处理提醒', tier: d.reminded >= 2 ? 'digest' : 'now', status: 'delivered', reason: '到点了还没收到回答，按约定再提醒一次；这已经是第 ' + d.reminded + ' 次，仍不擅自动手。', evidence: '依据：这张卡上的提醒约定' })
 }
 
 
-/** 主线：按标题精确匹配，没有就建一条（只有标题、目标、下一步三个文本，没有状态）。 */
+/** 按标题精确匹配，没有就建一条。 */
 export function ensureStream(state, title) {
   const name = String(title || '').trim().slice(0, 40)
   if (!name) return null
@@ -1238,7 +1094,6 @@ export function processWaits(state) {
 export const TASK_KINDS = ['work', 'decision', 'suggestion']
 export const ADAPTER_KINDS = ['source', 'executor', 'sink', 'presentation']
 
-/** 给任务补齐第一阶段新字段，旧 state 读入后自动兼容。 */
 /** Stable signature for the kind of task the secretary is allowed to learn from. */
 export function reviewCategoryOf(task) {
   return String(task?.title || '').replace(/\s+/g, ' ').trim().slice(0, 40)
@@ -1265,7 +1120,7 @@ export function undoReviewRejection(state, id) {
   return state.reviewRejections.length < before
 }
 
-/** 派活前给用户确认的任务卡（第一版最小结构）：只承载要做什么/要解决什么/怎么算做完/边界/怎么验证/需用户定的/默认假设。旧任务或派给用户的任务没有这个形状时为 null。 */
+/** 派活前给用户确认的任务卡；不是这个形状时为 null。 */
 export function normalizeTaskCard(input) {
   if (!input || typeof input !== 'object') return null
   const pick = (value, max) => (Array.isArray(value) ? value.map(x => String(x ?? '').trim()).filter(Boolean).slice(0, 8).map(x => x.slice(0, 300)).join('\n') : String(value ?? '').trim()).slice(0, max)
@@ -1277,11 +1132,12 @@ export function normalizeTaskCard(input) {
     verification: pick(input.verification, 600),
     decisions: pick(input.decisions, 800),
     assumptions: pick(input.assumptions, 600),
+    project: pick(input.project, 80),
   }
   return Object.values(card).some(Boolean) ? card : null
 }
 
-const TASK_CARD_LABELS = [['what', '要做什么'], ['problem', '要解决什么'], ['definitionOfDone', '怎么算做完'], ['boundary', '不做什么 / 边界'], ['verification', '怎么验证'], ['decisions', '需要你定的'], ['assumptions', '默认假设']]
+const TASK_CARD_LABELS = [['what', '要做什么'], ['problem', '要解决什么'], ['definitionOfDone', '怎么算做完'], ['boundary', '不做什么 / 边界'], ['verification', '怎么验证'], ['decisions', '需要你定的'], ['assumptions', '默认假设'], ['project', '所属项目']]
 
 /** 把任务卡渲染成给 Worker / 秘书看的文字；空卡返回空串。 */
 export function renderTaskCard(input) {
@@ -1354,7 +1210,7 @@ function decisionStamp(at) {
   return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())
 }
 
-/** 复核材料里的「原口径 + 变更 + 最终口径 + 用户原话」；没有会话决定的旧任务不加这一段。 */
+/** 复核材料里的「原口径 + 变更 + 最终口径 + 用户原话」。 */
 export function conversationDecisionNoticeLines(task) {
   const list = conversationDecisionsOf(task)
   if (!list.length) return []
@@ -1381,7 +1237,7 @@ export function addTaskEvent(state, taskId, type, data = {}) {
 }
 
 /** 建议卡的结构化展示字段（标题动作句 / 怎么做 / 为什么 / 现状证据）；旧卡没有这些字段时为 null。 */
-export function normalizeHumanCard(input) {
+function normalizeHumanCard(input) {
   if (!input || typeof input !== 'object') return null
   const pick = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
   const card = { title: pick(input.title, 40), action: pick(input.action, 120), why: pick(input.why, 300), evidence: pick(input.evidence, 600) }
@@ -1617,71 +1473,3 @@ export function doneTasksByDay(state, now = Date.now()) {
 }
 
 export function snapshot(state) { return JSON.parse(JSON.stringify(state)) }
-
-/** 判断一条已验收的 AI 任务是否明确属于某个项目（如 life-partner）：只认标题/说明/方案里的产品专有词，不按日期或 session 乱挂。 */
-export const PROJECT_ATTRIBUTION_KEYWORDS = ['dsh-personal-agent', 'personal-agent', '人生搭子', 'life-partner', '速记本', '建议卡', '助理任务栏', '项目底稿', '状态屏', 'dsh-tools/skills/dsh-restart', 'dsh-restart skill', '派活 skill', '秘书', 'Worker 汇报', 'Worker 独立模型', '规则真实任务验证', '本地 HTML']
-export function taskBelongsToProject(t, stream, keywords = PROJECT_ATTRIBUTION_KEYWORDS) {
-  if (!t || !stream || t.owner === 'human' || !isTaskAccepted(t)) return false
-  if (t.streamId) return t.streamId === stream.id
-  const text = [t.title, t.detail, t.plan].filter(Boolean).join(' ')
-  if (!text) return false
-  if (stream.title === 'life-partner') return keywords.some(k => text.includes(k))
-  return text.includes(String(stream.title || ''))
-}
-
-/** 归并条目的内容：同交付多条结论去重拼接 + 汇总紧凑改动文件；超长时由 fitAcceptDigest 截断而不是丢文件。 */
-export function acceptGroupDigest(conclusions, files, limit = BRIEF_LIMITS.autoItem) {
-  const parts = []
-  for (const c of (conclusions || [])) { const v = String(c || '').replace(/\s+/g, ' ').trim(); if (v && !parts.includes(v)) parts.push(v) }
-  const list = []
-  for (const f of (files || [])) { const v = briefFileLabel(f); if (v && !list.includes(v)) list.push(v) }
-  // 多条结论按「；」连接，取所有结论（每条本身 ≤120 字），截断到 limit
-  const joined = parts.join('；')
-  return fitAcceptDigest(joined, list, limit)
-}
-
-/** 存量已验收任务补挂项目 + 把之前没收进底稿的交付按组补写（幂等）；只动已验收任务，不挤掉手写决定与已采纳建议。 */
-export function backfillProjectSediment(state, stream, options = {}) {
-  if (!state || !stream) return { attached: [], groupsWritten: [], groupsSkipped: [], failed: [], versionBefore: 0, versionAfter: 0 }
-  const before = ensureBrief(stream)
-  const versionBefore = before.version
-  const attached = []
-  const groupsWritten = []
-  const groupsSkipped = []
-  const failed = []
-  const now = Number(options.now) || Date.now()
-  const tasks = (state.tasks || []).filter(t => t && t.owner !== 'human' && isTaskAccepted(t))
-  if (options.attach !== false) {
-    for (const t of tasks) {
-      if (t.streamId === stream.id) continue
-      if (!taskBelongsToProject(t, stream, options.keywords)) continue
-      const prev = t.streamId || ''
-      t.streamId = stream.id
-      t.streamAssignedBy = 'backfill-project-sediment'
-      t.streamAssignedAt = now
-      addTaskEvent(state, t.id, 'stream-changed', { at: now, from: prev || null, to: stream.id, by: 'backfill-project-sediment', note: '存量已验收任务按标题/说明里的产品专有词补挂项目' })
-      attached.push(t.id)
-    }
-  }
-  const inProject = tasks.filter(t => t.streamId === stream.id && !(options.exclude || []).includes(t.id))
-  const byKey = new Map()
-  for (const t of inProject) {
-    const k = acceptSedimentKeyOf(t)
-    if (!byKey.has(k)) byKey.set(k, [])
-    byKey.get(k).push(t)
-  }
-  for (const [k, groupTasks] of byKey) {
-    const b = ensureBrief(stream)
-    if ((b.decisions || []).some(d => d && d.key === k)) { groupsSkipped.push(k); continue }
-    // 已结算过的任务（曾被写入、后被容量淘汰）不重复补写；只有从没结算过或底稿被回退到更早版本的才补。
-    if (groupTasks.every(t => Number(t.briefSedimentedAt) > 0 && Number(b.version) >= Number(t.briefSedimentedVersion || 0))) { groupsSkipped.push(k); continue }
-    try {
-      const res = writeSedimentForTasks(state, stream, groupTasks, { at: Math.max(...groupTasks.map(t => Number(t.acceptedAt) || 0)) || now, replaceLegacy: options.replaceLegacy !== false })
-      if (res && res.changed) groupsWritten.push(k)
-      else groupsSkipped.push(k)
-    } catch (error) { failed.push({ key: k, ids: groupTasks.map(t => t.id), error: String(error?.message || error).slice(0, 200) }) }
-  }
-  syncBriefLinks(state, ensureBrief(stream), stream)
-  const after = ensureBrief(stream)
-  return { attached, groupsWritten, groupsSkipped, failed, versionBefore, versionAfter: after.version, decisions: after.decisions.length, chars: briefChars(after), budget: BRIEF_LIMITS.totalChars }
-}

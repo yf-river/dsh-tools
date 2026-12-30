@@ -12,11 +12,10 @@ const REPORT = [
   '新问题：无',
   '改动文件：index.js、lib/review-judge.mjs、test/review-judge.test.mjs',
   '生效方式：待秘书统一重载（需要启用插件或重启生产）。',
-  '原要求核对（强制，每行一条；照任务单/任务卡/说明把用户的原要求逐条列出，不合并、不漏项）：',
+  '原要求核对：',
   '- 按最终有效口径判断 → 已完成（lib/review-judge.mjs）',
   '- 放宽逐字证据 → 已完成（test/review-judge.test.mjs）',
-  '本次要求内改动：index.js、lib/review-judge.mjs、test/review-judge.test.mjs',
-  '顺手发现并修的问题：无',
+  '范围外动作：无',
 ].join('\n')
 const MERGE_OK = { ok: true, stage: 'done', syntax: { changed: [] }, tests: { total: 283, pass: 283, fail: 0, files: 38, ok: true }, durationMs: 5, note: '合并检查通过（283 项全过）', output: '' }
 const verdictOf = (decision, extra = {}) => JSON.stringify({ decision, summary: '材料齐，按最终有效口径判定：' + decision, why: '依据改动文件与全量单测通过，按最终有效口径判断', evidence: ['改动文件：index.js、lib/review-judge.mjs、test/review-judge.test.mjs', '合并检查通过（283 项全过）'], confidence: 'high', risk: 'low', effectiveMethod: 'restart', reworkItems: decision === 'reject' ? ['补一项具体产出'] : [], question: '', recommend: '', options: [], newProblems: [], ...extra })

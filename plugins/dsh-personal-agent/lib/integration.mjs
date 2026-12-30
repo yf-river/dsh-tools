@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { addTaskEvent, ensureTaskShape } from './core.mjs'
 
-/** 在 handleChat 里：用户回复一张派给你的任务时，找到它并由调用方走 answerHumanTask。 */
+/** 用户回复一张派给你的任务时，找到它并由调用方走 answerHumanTask。 */
 export function findOpenHumanTaskForText(tasks = [], text = '') {
   const t = String(text || '').trim()
   if (!t) return null

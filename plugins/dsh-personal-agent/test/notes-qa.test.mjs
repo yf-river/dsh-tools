@@ -164,7 +164,7 @@ test('qa: clean turn has no signals and prompt includes evidence and effects', (
 
 test('qa: six kinds, semantic-first prompt and objective ledger facts', () => {
   assert.deepEqual(QA_KINDS, ['职责越界', '该落账没落账', '绕路', '派活组织', '沟通质量', '工具故障'])
-  for (const phrase of ['验收后必须核对生产实例', '安静原则', '结论强度与样本匹配', '派活组织', '重复卡', '以模型对窗口事实的语义判断为主']) assert.ok(QA_REVIEW_SYSTEM.includes(phrase), phrase)
+  for (const phrase of ['验收后必须核对生产实例', '安静原则', '结论强度与样本匹配', '派活组织', '重复卡', '以模型对窗口事实的语义判断为主', '替换式任务若只新增一层实现', '本轮新产生兼容层', '归入「派活组织」类 finding']) assert.ok(QA_REVIEW_SYSTEM.includes(phrase), phrase)
   assert.equal(parseQaVerdict('{"findings":[{"level":"soft","kind":"派活组织","evidence":"两件无关的事共用一个交付组","why":"阻塞验收","suggestion":"拆卡"}]}').findings[0].kind, '派活组织')
   const start = 1798200000000, end = start + QA_BUCKET_MS
   const state = {

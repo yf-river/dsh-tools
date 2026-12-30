@@ -66,7 +66,7 @@ test('full-8081: 创建/排队/执行/交回/验收/生效/通知记录逐级可
   const t = task('t-flow'); s.tasks.push(t)
   assert.equal(t.state, 'doing')
   const card = normalizeTaskCard({ what: '做一件事', problem: '解决一件事', definitionOfDone: '证据齐', boundary: '不改生产', verification: '单测', decisions: '没有', assumptions: '先 8081' })
-  assert.equal(Object.keys(card).length, 7)
+  assert.equal(Object.keys(card).length, 8)
   assert.match(renderTaskCard(card), /做一件事/)
   t.card = card; ensureTaskShape(t)
   const notice = buildReviewNotice(s, t)

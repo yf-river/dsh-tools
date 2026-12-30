@@ -1151,13 +1151,13 @@ window.__ModuleLoader__.load({
     }
     function streamsOf(s) { return s.streams || [] }
     function streamNameOf(s, id) { const st = (s.streams || []).find(x => x.id === id); return st ? st.title : '' }
-    /** 项目卡是纯事实快照：目标 + 最近已定结论 + 相关链接；旧数据的待定/下一步不再读。 */
+    /** 项目卡只保留最近已定结论与相关链接。 */
     function briefOf(st) {
-      if (!st) return { version: 0, goal: '', decisions: [], links: { sessions: [], files: [], tasks: [] } }
+      if (!st) return { version: 0, decisions: [], links: { sessions: [], files: [], tasks: [] } }
       const b = st.brief && typeof st.brief === 'object' ? st.brief : {}
       const facts = (x) => { const v = String(x && x.text || '').trim(); return v && !/^(?:无|无。|暂无|暂无。|（无）|\(无\)|未定|（还没定）|没有|待补|占位.*)$/.test(v) }
       const decisions = Array.isArray(b.decisions) ? b.decisions.filter(x => x && x.active !== false && facts(x)) : []
-      return { version: Number(b.version) || 0, goal: b.goal || st.goal || '', decisions, links: b.links && typeof b.links === 'object' ? b.links : { sessions: [], files: [], tasks: [] } }
+      return { version: Number(b.version) || 0, decisions, links: b.links && typeof b.links === 'object' ? b.links : { sessions: [], files: [], tasks: [] } }
     }
     /** 项目活跃度只按任务活跃度算（不设状态字段）：有进行中/待验收任务或最近 3 天有任务或更新 = 活跃，否则休眠。 */
     function projectActiveOf(s, st, now) {
@@ -2127,7 +2127,7 @@ window.__ModuleLoader__.load({
         for (const [k, items] of map) {
           if (k === '__none__') { for (const t of items) out.push(runningRow(t)) }
           else if (items.length === 1) out.push(runningRow(items[0]))
-          else { const pr = streamsOf(st).find(x => x.id === k); const pb = briefOf(pr); out.push(h('div', { key: 'pg-' + k, className: 'dspa-rail-pgroup', role: 'group', 'aria-label': '项目：' + pr.title }, h('button', { type: 'button', className: 'dspa-rail-pgroup-head', 'aria-expanded': railProjectOpen[k] ? 'true' : 'false', title: '看这个项目的底稿', onClick: () => setRailProjectOpen((prev) => ({ ...prev, [k]: !prev[k] })) }, h('span', { className: 'dspa-rail-pgroup-name' }, pr.title), h('span', { className: 'dspa-rail-pgroup-n' }, items.length + ' 项')), railProjectOpen[k] ? h('div', { className: 'dspa-rail-pcard' }, h('p', { className: 'dspa-rail-pcard-line' }, h('strong', null, '目标'), pb.goal || '（还没定）'), pb.decisions.length ? h('p', { className: 'dspa-rail-pcard-line' }, h('strong', null, '最近已定结论'), pb.decisions.slice(-4).map(x => x.text).join('；')) : null) : null, h('div', { className: 'dspa-rail-pgroup-list' }, items.map(runningRow)))) }
+          else { const pr = streamsOf(st).find(x => x.id === k); const pb = briefOf(pr); out.push(h('div', { key: 'pg-' + k, className: 'dspa-rail-pgroup', role: 'group', 'aria-label': '项目：' + pr.title }, h('button', { type: 'button', className: 'dspa-rail-pgroup-head', 'aria-expanded': railProjectOpen[k] ? 'true' : 'false', title: '看这个项目的底稿', onClick: () => setRailProjectOpen((prev) => ({ ...prev, [k]: !prev[k] })) }, h('span', { className: 'dspa-rail-pgroup-name' }, pr.title), h('span', { className: 'dspa-rail-pgroup-n' }, items.length + ' 项')), railProjectOpen[k] ? h('div', { className: 'dspa-rail-pcard' }, pb.decisions.length ? h('p', { className: 'dspa-rail-pcard-line' }, h('strong', null, '最近已定结论'), pb.decisions.slice(-4).map(x => x.text).join('；')) : null) : null, h('div', { className: 'dspa-rail-pgroup-list' }, items.map(runningRow)))) }
         }
         return out
       })()
@@ -2241,7 +2241,7 @@ window.__ModuleLoader__.load({
       const [wmConfigured, setWmConfigured] = useState(false)
       const [insight, setInsight] = useState(null)
       const [insightErr, setInsightErr] = useState(null)
-      const [streamEdit, setStreamEdit] = useState(null) // { id, title, goal }
+      const [streamEdit, setStreamEdit] = useState(null) // { id, title }
       const [taskFilter, setTaskFilter] = useState('all')
       const [taskQuery, setTaskQuery] = useState('')
       const [taskStatusFilter, setTaskStatusFilter] = useState('all')
@@ -2569,7 +2569,6 @@ window.__ModuleLoader__.load({
                   const move = async (e) => { await run('taskSetStream', { id: t.id, streamId: e.target.value, by: 'user' }, e.target.value ? '已改归属' : '已设为不挂项目') }
                   return h('div', { className: 'dspa-project-card dspa-card compact', style: { margin: '0 0 12px', background: 'var(--p-surface2)' } },
                     h('div', { className: 'dspa-project-card-head' }, h('strong', null, '所属项目 · ' + pst.title), h('button', { type: 'button', className: 'dspa-btn small', onClick: () => setProjectCardOpen((prev) => ({ ...prev, [t.id]: !prev[t.id] })) }, open ? '收起项目卡' : '看项目卡')),
-                    h('p', { className: 'dspa-project-card-line' }, h('strong', null, '目标：'), pb.goal || '（还没定）'),
                     open ? h('div', { className: 'dspa-project-card-body' },
                       pb.decisions.length ? h('div', null, h('span', { className: 'dspa-eyebrow' }, '最近已定结论'), pb.decisions.slice(-4).map((x, i) => h('p', { key: 'pd' + i, className: 'dspa-project-card-item' }, x.text + (x.source ? '（' + x.source + '）' : '')))) : null,
                       (pb.links && pb.links.files || []).length ? h('p', { className: 'dspa-project-card-line' }, h('strong', null, '相关文件：'), pb.links.files.slice(-4).join('、')) : null) : null,
@@ -2836,14 +2835,13 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dspa-wb-streams' },
             h('span', { className: 'dspa-wb-streams-label' }, '项目'),
             h('button', { type: 'button', className: 'dspa-btn small' + (taskFilter === 'all' ? ' primary' : ''), onClick: () => setTaskFilter('all') }, '全部'),
-            streams.map((st) => { const pb = briefOf(st); const act = projectActiveOf(state, st, Date.now()); return h('button', { key: st.id, type: 'button', className: 'dspa-btn small' + (taskFilter === st.id ? ' primary' : ''), title: (pb.goal || '') + (act ? '' : '（休眠）'), onClick: () => setTaskFilter(st.id) }, st.title + (act ? '' : ' · 休眠')) }),
+            streams.map((st) => { const pb = briefOf(st); const act = projectActiveOf(state, st, Date.now()); return h('button', { key: st.id, type: 'button', className: 'dspa-btn small' + (taskFilter === st.id ? ' primary' : ''), title: act ? st.title : st.title + '（休眠）', onClick: () => setTaskFilter(st.id) }, st.title + (act ? '' : ' · 休眠')) }),
             h('button', { type: 'button', className: 'dspa-btn small' + (taskFilter === 'none' ? ' primary' : ''), onClick: () => setTaskFilter('none') }, '未归类'),
             h('details', { className: 'dspa-wb-streams-more' }, h('summary', null, '管理项目', h('span', { className: 'dspa-chev', 'aria-hidden': 'true' }, '▸')),
-              h('button', { type: 'button', className: 'dspa-link-btn', onClick: () => setStreamEdit(streamEdit ? null : { id: '', title: '', goal: '' }) }, streamEdit && !streamEdit.id ? '收起' : '＋ 新增项目'),
-              streams.map((st) => { const pb = briefOf(st); return h('div', { key: st.id, className: 'dspa-wb-stream-info' }, h('strong', null, st.title), h('span', null, '目标：' + (pb.goal || '未定')), h('span', null, '已定结论 ' + pb.decisions.length + ' 条'), h('span', null, '在跑 ' + state.tasks.filter(x => x.streamId === st.id && x.state === 'doing' && x.flag === 'run').length + ' · 待验收 ' + state.tasks.filter(x => x.streamId === st.id && x.state === 'doing' && x.flag === 'done').length), h('button', { type: 'button', className: 'dspa-btn small', onClick: () => setStreamEdit({ id: st.id, title: st.title, goal: pb.goal || '' }) }, '编辑')) }),
+              h('button', { type: 'button', className: 'dspa-link-btn', onClick: () => setStreamEdit(streamEdit ? null : { id: '', title: '' }) }, streamEdit && !streamEdit.id ? '收起' : '＋ 新增项目'),
+              streams.map((st) => { const pb = briefOf(st); return h('div', { key: st.id, className: 'dspa-wb-stream-info' }, h('strong', null, st.title), h('span', null, '已定结论 ' + pb.decisions.length + ' 条'), h('span', null, '在跑 ' + state.tasks.filter(x => x.streamId === st.id && x.state === 'doing' && x.flag === 'run').length + ' · 待验收 ' + state.tasks.filter(x => x.streamId === st.id && x.state === 'doing' && x.flag === 'done').length), h('button', { type: 'button', className: 'dspa-btn small', onClick: () => setStreamEdit({ id: st.id, title: st.title }) }, '编辑')) }),
               streamEdit ? h('form', { className: 'dspa-wb-stream-form', onSubmit: async (e) => { e.preventDefault(); const r = await run('streamSave', streamEdit, streamEdit.id ? '项目已更新' : '项目已创建'); if (r && r.ok) setStreamEdit(null) } },
-                h('input', { type: 'text', value: streamEdit.title, placeholder: '项目名，如「DSH token 优化」', 'aria-label': '项目名', disabled: !!streamEdit.id, onChange: (e) => setStreamEdit({ ...streamEdit, title: e.target.value }) }),
-                h('input', { type: 'text', value: streamEdit.goal, placeholder: '目标（一句话，写进项目底稿）', 'aria-label': '项目目标', onChange: (e) => setStreamEdit({ ...streamEdit, goal: e.target.value }) }),
+                h('input', { type: 'text', value: streamEdit.title, placeholder: '项目名，如 CWE / CWT', 'aria-label': '项目名', onChange: (e) => setStreamEdit({ ...streamEdit, title: e.target.value }) }),
                 h('button', { type: 'submit', className: 'dspa-btn primary small' }, streamEdit.id ? '保存' : '创建'),
                 h('button', { type: 'button', className: 'dspa-btn small', onClick: () => setStreamEdit(null) }, '取消')) : null)),
           !anyVisible ? h('div', { className: 'dspa-wb-empty', role: 'status' }, h('strong', null, all.length ? '没有符合条件的任务' : '还没有任务'), h('p', null, all.length ? '换个关键词，或者清掉状态筛选再看看。' : '在对话里让搭子派一件事，或者点右上角「+ 派一件事」。'), all.length ? h('button', { type: 'button', className: 'dspa-btn small', onClick: resetFilters }, '清空筛选') : null) : null,
@@ -2868,7 +2866,7 @@ window.__ModuleLoader__.load({
               h('form', { className: 'dspa-wb-dispatch-form', onSubmit: (e) => { e.preventDefault(); void submitDispatch() } },
                 h('input', { type: 'text', value: dispatchForm.title, maxLength: 80, placeholder: '要办什么，一句话', 'aria-label': '任务标题', autoFocus: true, onChange: (e) => setDispatchForm({ ...dispatchForm, title: e.target.value }) }),
                 h('textarea', { value: dispatchForm.detail, maxLength: 1200, placeholder: '补充细节（可选）：做到什么程度、有什么要求', 'aria-label': '任务说明', onChange: (e) => setDispatchForm({ ...dispatchForm, detail: e.target.value }) }),
-                h('select', { value: dispatchForm.projectId || '', 'aria-label': '归入项目', className: 'dspa-wb-project-select', onChange: (e) => setDispatchForm({ ...dispatchForm, projectId: e.target.value }) }, h('option', { value: '' }, '不挂项目（一次性任务）'), streams.map((st) => { const pb = briefOf(st); return h('option', { key: st.id, value: st.id }, '归入项目：' + st.title + (pb.goal ? '（' + String(pb.goal).slice(0, 18) + '）' : '')) })),
+                h('select', { value: dispatchForm.projectId || '', 'aria-label': '归入项目', className: 'dspa-wb-project-select', onChange: (e) => setDispatchForm({ ...dispatchForm, projectId: e.target.value }) }, h('option', { value: '' }, '不挂项目（一次性任务）'), streams.map((st) => { return h('option', { key: st.id, value: st.id }, '归入项目：' + st.title) })),
                 h('div', { className: 'dspa-wb-dispatch-actions' }, h('button', { type: 'button', className: 'dspa-btn small', disabled: dispatchBusy, onClick: () => setDispatchOpen(false) }, '取消'), h('button', { type: 'submit', className: 'dspa-btn primary small', disabled: dispatchBusy || !dispatchForm.title.trim() }, dispatchBusy ? '正在派…' : '派给搭子'))))) : null)
       }
 

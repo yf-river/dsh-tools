@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 process.env.OPENVIKING_BASE = 'http://127.0.0.1:9'
 import { apply, SECRETARY_DISPATCH_RULES } from '../index.js'
+import { normalizeTaskCard, renderTaskCard } from '../lib/core.mjs'
 
 function secretaryPrompt() {
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
@@ -30,7 +31,7 @@ test('item 13 covers four dispatch scenarios plus internal follow-ups', () => {
 test('item 14 keeps the seven-field card, no-padding rule and pre-confirmation dispatch ban', () => {
   const block = secretaryPrompt()
   for (const f of ['①要做什么', '②要解决什么', '③怎么算做完', '④不做什么 / 边界', '⑤怎么验证', '⑥需要你定的', '⑦结尾请用户回“可以”或改哪条']) assert.ok(block.includes(f), 'missing card field ' + f)
-  for (const k of ['七栏结构不变、每栏简短、不填满不凑', '不硬凑', '不要凑', '用户确认前不调用 task_create、不派 Worker、不改代码', '确认前不调用 task_create、不派 Worker', '把任务卡写进 task_create 的 card（what/problem/definitionOfDone/boundary/verification/decisions/assumptions', 'detail 写清目标、交付物、边界与怎么算完成，并传 plan / goal / skills', '用户确认前不调用 task_create']) assert.ok(block.includes(k), 'item 14 missing: ' + k)
+  for (const k of ['七栏加「所属项目」元信息一栏，每栏简短、不填满不凑', '不硬凑', '不要凑', '用户确认前不调用 task_create、不派 Worker、不改代码', '确认前不调用 task_create、不派 Worker', '把任务卡写进 task_create 的 card（含 project，按卡内容自然填）', 'detail 写清目标、交付物、边界与怎么算完成，并传 plan / goal / skills', '用户确认前不调用 task_create']) assert.ok(block.includes(k), 'item 14 missing: ' + k)
 })
 
 test('item 14 requires read-only investigations to show the investigation method in field 5', () => {
@@ -71,6 +72,10 @@ test('assembled secretary persona prompt contains the narrowed card rules', asyn
     const result = await assemble({ sections: [] }, { session: { id: 'sec-1' } }, async () => ({ sections: [] }))
   const prompt = result.sections.find(s => s.name === 'personal-agent:secretary-persona')?.text || ''
   for (const k of ['凡是要交给 Worker 动工的任务一律先给七栏任务卡并等用户确认', '多步只读查因类任务', '讨论中不改代码、不派任务、不调用 task_create', '仍须先按第 13/14 条出卡确认', '不填满不凑']) assert.ok(prompt.includes(k), 'assembled prompt missing: ' + k)
-  assert.ok(prompt.includes('新建项目一律用中文名，项目名要能概括同一目标的这组任务；已有项目沿用其中文名，不要新建英文项目名'), 'assembled prompt missing Chinese project naming rule')
+  for (const k of ['项目名取长期存在的系统 / 平台 / 能力域', '最终以用户卡上确认的「所属项目」为准', '17. 换架构 / 换实现按首次实现来做', '七栏加「所属项目」元信息一栏', '④不做什么 / 边界（明确排除项；替换式任务写「旧实现退场清单」）', '替换式任务写「全仓检索旧符号无残留 + 当前链路单测/真实会话通过」']) assert.ok(prompt.includes(k), 'assembled prompt missing: ' + k)
+  assert.doesNotMatch(prompt, /新建项目一律用中文名|七栏结构不变/)
+  const card = normalizeTaskCard({ what: '修 A', project: 'CWE' })
+  assert.equal(card.project, 'CWE')
+  assert.match(renderTaskCard(card), /所属项目：CWE/)
   } finally { if (prev === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prev; rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 20 }) }
 })

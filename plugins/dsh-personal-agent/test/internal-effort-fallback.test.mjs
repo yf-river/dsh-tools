@@ -96,24 +96,10 @@ test('judge off request falls back to catalog effort high and completes model ->
   assert.ok(saved.gate.some(g => String(g.key).startsWith('review-judge:') && g.tier === 'inapp'))
 }))
 
-test('chat keeps an effort the model supports', withPlugin(async (dir) => {
-  const file = setupState(dir, { workerModelSettings: { provider: 'codebuddy', model: 'm-off', reasoningEffort: 'off', preset: 'ptc' } })
-  const fake = fakeCtx()
-  apply(fake.ctx, { stateFile: file })
-  const res = await fake.request({ action: 'chat', message: '你好' })
-  assert.equal(res.ok, true)
-  assert.ok(fake.streams.some(s => s.reasoningEffort === 'off'))
-  assert.equal(fake.logs.some(l => l.includes('effort unsupported')), false)
-}))
-
-test('judge still requests off and 8000 tokens; callModel owns the fallback', withPlugin(async (dir) => {
-  const file = setupState(dir, {})
-  const fake = fakeCtx()
-  apply(fake.ctx, { stateFile: file })
+test('callModel requires an explicit system prompt and keeps supported effort resolution', () => {
   const INDEX = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
   assert.match(INDEX, /maxTokens: 8000, reasoningEffort: 'off'/)
+  assert.match(INDEX, /if \(!system\) throw new Error\('LLM_SYSTEM_REQUIRED'\)/)
   assert.match(INDEX, /await supportedReasoningEfforts\(ms.provider, ms.model\)/)
-  const res = await fake.request({ action: 'chat', message: '你好' })
-  assert.equal(res.ok, true)
-  assert.equal(fake.streams[0].reasoningEffort, 'low')
-}))
+  assert.doesNotMatch(INDEX, /SYSTEM_PROMPT|OUTPUT_CONTRACT|handleChat|case 'chat'/)
+})

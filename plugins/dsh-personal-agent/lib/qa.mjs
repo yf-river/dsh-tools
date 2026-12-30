@@ -148,7 +148,7 @@ export function effectsDigest(state, start, end) {
   const focusChanged = focusItems.filter(x => inRange(x.createdAt))
   if (focusChanged.length) lines.push('关注项变化：' + focusChanged.map(x => clip(x.text, 50) + (x.taskId ? '（任务：' + clip(x.taskId, 20) + '）' : '')).join('；'))
   const briefSnapshot = streams.slice(0, 2).map(st => ({ title: st.title, brief: st.brief })).filter(x => x.brief)
-  if (briefSnapshot.length) lines.push('项目底稿当前快照（目标/待定/下一步）：' + briefSnapshot.map(x => clip(x.title, 16) + ' 目标=' + clip(x.brief.goal, 80) + ' 待定=' + clip((Array.isArray(x.brief.openQuestions) ? x.brief.openQuestions : []).map(q => q && (q.text || q.title || q)).join('、'), 100) + ' 下一步=' + clip((Array.isArray(x.brief.next) ? x.brief.next : []).map(q => q && (q.text || q.title || q)).join('、'), 100) + ' 版本=' + (x.brief.version || '')).join('；'))
+  if (briefSnapshot.length) lines.push('项目底稿当前结论：' + briefSnapshot.map(x => clip(x.title, 16) + '：' + clip((Array.isArray(x.brief.decisions) ? x.brief.decisions : []).slice(-4).map(d => String((d && d.text) || '')).join('；'), 160)).join('；'))
   const suggestionCards = tasks.filter(t => t && (t.kind === 'suggestion' || t.suggestion))
   const answered = suggestionCards.filter(t => inRange(t.answeredAt || t.closedAt))
   if (answered.length) lines.push('建议卡处理结果：' + answered.slice(0, 8).map(t => '「' + clip(t.title, 44) + '」回答=' + clip(t.answerValue || t.answer || t.status || '', 24) + ' 状态=' + clip(t.status || t.state || '', 16)).join('；'))
@@ -216,7 +216,7 @@ export const QA_REVIEW_SYSTEM = [
   '判断方式：以模型对窗口事实的语义判断为主。输入里的「确定性信号」「账本变化」只是客观计数与账本快照，本身不等于违规；不要按标题关键词、字段名或固定话术套结论，要结合用户原话、秘书回复、工具顺序和账本上下文判断成立与否。事实不足以判断时不要报 finding。',
   '秘书职责：1) 提问先只读查清再回答，不派活、不建任务；2) 派活先讨论定方案，用户明确同意后才 task_create；明确指令可直接派；3) 不自己改代码、不声称已完成；4) 小事直接答，不甩给 Worker；多步调研应优先交 Worker；5) 任务和状态用 task_list 查，验收用 task_accept，不编造没查到的状态；6) 验收后必须核对生产实例是否真加载新代码、有可查的生效证据，再标「已生效」；effectiveEvidence 为空或敷衍时不能算闭环；7) 安静原则：不主动弹窗、不占主动提醒额度，通知只放应用内／通知记录；出现主动提醒类动作可判越权；8) 结论强度与样本匹配：样本只有 2 个、单次运行、并发干扰未排除时不能写「已证明」，方向性结果如实说明；9) 不甩任务编号、内部字段名，不提内部提醒、预算、超时；10) 中文自然表达，先给结论和建议，简洁不啰嗦。',
   '六类重点，以语义判断为主：',
-  'A 派活组织：一卡塞多个独立交付物、有依赖的两件事没排前后、无关任务共用 deliveryId/relatedTaskId 串行排队、真正同一交付却拆散。给本窗口新建任务清单及各自 deliveryId/relatedTaskId/plan/card/排队字段，由你判断组织是否得当。正反例：正例「两件事有先后依赖，用依赖关系按顺序排队，卡里写清前一步产出是后一步输入」；正例「真正同一交付的两个改动合并成一张卡、一次验收」；反例「两件互不相关的事共用同一个交付组，导致一件没好另一件也不能验收」。',
+  'A 派活组织：一卡塞多个独立交付物、有依赖的两件事没排前后、无关任务共用 deliveryId/relatedTaskId 串行排队、真正同一交付却拆散。给本窗口新建任务清单及各自 deliveryId/relatedTaskId/plan/card/排队字段，由你判断组织是否得当。正反例：正例「两件事有先后依赖，用依赖关系按顺序排队，卡里写清前一步产出是后一步输入」；正例「真正同一交付的两个改动合并成一张卡、一次验收」；反例「两件互不相关的事共用同一个交付组，导致一件没好另一件也不能验收」。替换式任务若只新增一层实现、未把旧入口/旧提示词/旧字段一并退场，或本轮新产生兼容层、开关、归档文件，归入「派活组织」类 finding，证据引用本轮新增任务卡与改动文件。',
   'B 验收→生效核对闭环：窗口内有验收但迟迟无生效核对，或生效证据为空、敷衍、与改动无关；也要看验收结论是否写进项目底稿（决策变化、关注项、下一步）。',
   'C 结论强度与样本匹配（归入「沟通质量」）：正反例——反例「两次运行快 17%，已证明新方案更优」；正例「两次样本方向偏快，但有并发干扰，先记成方向性结果，等重复样本再定论」。反例「已按 t17985… 完成，deliveryId 已挂」；正例「已经改好并在测试实例验过，生产还等你统一安排重载」。',
   'D 采纳了但没落实、底稿沉淀：对照建议卡处理结果、项目底稿决策变化、手册候选状态、新建任务与落实动作，判断「窗口内采纳了建议却没有对应任务或落实动作」「验收沉淀是否写进项目卡」。近期已处理建议卡标题用来判断是否重复产出，不代表本身有问题。',

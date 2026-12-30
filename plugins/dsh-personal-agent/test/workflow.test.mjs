@@ -49,9 +49,9 @@ test('processWaits turns due wait tasks into 到点复查 with one in-app ledger
 })
 test('local quick reply answers 今天先做什么 and 有哪些主线 without a model', () => {
   const s = createSeed(); setNow(s, at(10))
-  const st = ensureStream(s, 'DSH token 优化'); st.next = '整理提示词差异'
+  const st = ensureStream(s, 'CWE'); s.tasks.push({ id: 't1', title: '挂到 CWE 的任务', owner: 'ai', state: 'doing', streamId: st.id, createdAt: at(10), events: [] })
   const r0 = localSecretaryReply(s, '今天先做什么？'); assert.ok(r0 && !r0.reply.includes('整理提示词差异') && !r0.reply.includes('项目下一步'))
   addFocusItem(s, '写评审意见')
   const r1 = localSecretaryReply(s, '今天先做什么'); assert.ok(r1.reply.includes('写评审意见'))
-  const r2 = localSecretaryReply(s, '有哪些主线'); assert.ok(r2.reply.includes('DSH token 优化'))
+  const r2 = localSecretaryReply(s, '有哪些主线'); assert.ok(r2.reply.includes('CWE'))
 })

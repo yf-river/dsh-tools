@@ -54,10 +54,9 @@ const REPORT = [
   '新问题：无',
   '改动文件：index.js',
   '生效方式：待秘书统一重载（需要启用插件或重启生产）。',
-  '原要求核对（强制）：',
+  '原要求核对：',
   '- 改运行期代码 → 已完成（index.js）',
-  '本次要求内改动：index.js',
-  '顺手发现并修的问题：无',
+  '范围外动作：无',
 ].join('\n')
 const MERGE_OK = { ok: true, stage: 'done', syntax: { changed: [] }, tests: { total: 321, pass: 321, fail: 0, files: 44, ok: true }, durationMs: 5, note: '合并检查通过（321 项全过）', output: '' }
 const verdictOf = (decision, extra = {}) => JSON.stringify({ decision, summary: '材料齐，按最终有效口径判定：' + decision, why: '依据改动文件与合并检查通过', evidence: ['改动文件：index.js', '合并检查通过（321 项全过）'], confidence: 'high', risk: 'low', effectiveMethod: 'restart', reworkItems: decision === 'reject' ? ['补一项具体产出'] : [], question: '要不要安排 8080 重载', recommend: '交回秘书统一安排', options: [], newProblems: [], ...extra })
@@ -145,7 +144,7 @@ test('例外决策卡走润色：短文本、截止时间、一键处理、原�
   assert.equal(card.deadline, '不急')
   assert.equal(card.options.length, 2)
   assert.equal(card.decisionPolish.source, 'model')
-  assert.doesNotMatch(card.title + card.reason + card.detail, /判定依据|原要求核对|合并检查|Worker 汇报|本次要求内改动/)
+  assert.doesNotMatch(card.title + card.reason + card.detail, /判定依据|原要求核对|合并检查|Worker 汇报|范围外动作/)
   const ledger = saved.gate.find(g => String(g.key).startsWith('review-judge-material:'))
   assert.ok(ledger)
   assert.match(ledger.evidence, /判定依据/)

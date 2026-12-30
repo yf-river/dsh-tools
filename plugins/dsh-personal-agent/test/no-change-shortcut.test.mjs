@@ -18,8 +18,7 @@ const readonlyReport = (phrase = '不用处理') => [
   '生效方式：' + phrase + '。',
   '原要求核对（强制）：',
   '- 只读核对 → 已完成（本次汇报）',
-  '本次要求内改动：无',
-  '顺手发现并修的问题：无',
+  '范围外动作：无',
 ].join('\n')
 const docReport = readonlyReport('不用处理（纯只读验收，无代码变更、无重启）').replace('只读查因', '文档类核对')
 const runtimeReport = [
@@ -30,8 +29,7 @@ const runtimeReport = [
   '生效方式：待秘书统一重载（需要启用插件或重启生产）。',
   '原要求核对（强制）：',
   '- 改运行期代码 → 已完成（index.js）',
-  '本次要求内改动：index.js',
-  '顺手发现并修的问题：无',
+  '范围外动作：无',
 ].join('\n')
 const verdictOf = (decision, extra = {}) => JSON.stringify({ decision, summary: '材料齐，按最终口径判定：' + decision, why: '依据改动文件与合并检查通过', evidence: ['改动文件：index.js', '合并检查通过（354 项全过）'], confidence: 'high', risk: 'low', effectiveMethod: 'restart', reworkItems: [], question: '', recommend: '', options: [], newProblems: [], ...extra })
 

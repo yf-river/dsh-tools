@@ -62,22 +62,21 @@ test('ensureState backfills brief, injection bookkeeping and preset defaults', (
   assert.equal(s.modelSettings.consultPreset, 'consult')
 })
 
-test('applyBriefPatch increments version, records goal history and rejects oversize fields', () => {
+test('applyBriefPatch increments version and keeps only current-fact fields', () => {
   const s = createSeed()
   const st = { id: 's1', title: '主线 A' }; s.streams.push(st)
   applyBriefPatch(s, st, { goal: '先把 8081 验证完', decisions: [{ text: '不改 8080' }], openQuestions: ['缓存会不会断'] }, { at: 1000, updatedBy: 'user' })
   assert.equal(st.brief.version, 1)
-  assert.equal(st.brief.goal, '先把 8081 验证完')
-  assert.equal(st.brief.decisions.length, 1)
+  assert.deepEqual(Object.keys(st.brief).sort(), ['decisions', 'links', 'updatedAt', 'updatedBy', 'version'])
+  assert.deepEqual(st.brief.decisions.map(x => x.text), ['不改 8080'])
   assert.equal(st.brief.updatedBy, 'user')
-  applyBriefPatch(s, st, { goal: '切到 buddy 预设', next: '跑一轮 A/B' }, { at: 2000 })
+  applyBriefPatch(s, st, { decisions: [{ text: '切到 buddy 预设' }] }, { at: 2000 })
   assert.equal(st.brief.version, 2)
-  assert.equal(st.brief.goalHistory[0].text, '先把 8081 验证完')
-  assert.throws(() => applyBriefPatch(s, st, { goal: 'x'.repeat(201) }), /最多 200 字/)
   assert.throws(() => applyBriefPatch(s, st, { decisions: Array.from({ length: 41 }, () => 'x') }), /最多 40 条/)
   assert.equal(st.brief.version, 2)
-  assert.match(renderBrief(st), /主线：主线 A/)
-  assert.match(renderBriefDiff(st, { goal: '旧目标', next: '跑一轮 A/B', decisions: [], openQuestions: [] }), /目标改为/)
+  assert.match(renderBrief(st), /^【项目底稿】主线 A/)
+  assert.match(renderBriefDiff(st, { decisions: [] }), /^【底稿更新】主线 A/)
+  assert.doesNotMatch(renderBriefDiff(st, { decisions: [] }), /目标改为|版本/)
 })
 
 test('acceptTask records who accepted and the review basis', () => {
@@ -164,30 +163,26 @@ test('secretary allow list keeps the buddy header baseline and only masks inheri
   assert.equal(HEADER_TOOLS.filter(name => !ALLOW_LIST.includes(name)).length, 59)
 })
 
-test('brief tools and HTTP briefSave share one versioned brief', async () => {
+test('brief_save writes current facts and brief_get reads them back', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pa-brief-')); const prevHome = process.env.DSH_HOME; process.env.DSH_HOME = dir
   try {
     const stateFile = setupState(dir, { streams: [{ id: 's1', title: '主线 A', createdAt: 1000 }], tasks: [{ id: 't1', streamId: 's1', owner: 'ai', state: 'doing', flag: 'run', events: [] }] })
     const fake = fakeCtx(); apply(fake.ctx, { stateFile })
     fake.attach('sec-1'); await new Promise(resolve => setTimeout(resolve, 20))
-    const out = await fake.tool('brief_save', { goal: '把 8081 跑通', openQuestions: ['缓存会不会断'] })
-    assert.match(out.text, /版本 1/)
+    const out = await fake.tool('brief_save', { goal: '把 8081 跑通', decisions: ['把 8081 跑通'], openQuestions: ['缓存会不会断'] })
+    assert.equal(out.text, '底稿已更新：主线 A')
     const got = await fake.tool('brief_get', {})
     assert.match(got.text, /把 8081 跑通/)
-    const http = await fake.request({ action: 'briefSave', streamId: 's1', patch: { next: '下一步：跑 A/B' } })
-    assert.equal(http.ok, true)
     const saved = JSON.parse(readFileSync(stateFile, 'utf8'))
-    assert.equal(saved.streams[0].brief.version, 2)
-    assert.equal(saved.streams[0].brief.next, '', '两栏停用后 briefSave 不再写下一步')
-    const read = await fake.request({ action: 'briefGet', streamId: 's1' })
-    assert.equal(read.brief.version, 2)
+    assert.equal(saved.streams[0].brief.version, 1)
+    assert.deepEqual(Object.keys(saved.streams[0].brief).sort(), ['decisions', 'links', 'updatedAt', 'updatedBy', 'version'])
   } finally { if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome; rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 20 }) }
 })
 
 test('agent/pre-step sends one snapshot, then only a diff when version grows', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pa-prestep-')); const prevHome = process.env.DSH_HOME; process.env.DSH_HOME = dir
   try {
-    const stateFile = setupState(dir, { streams: [{ id: 's1', title: '主线 A', createdAt: 1000, brief: { version: 3, goal: '跑通 8081', decisions: [], openQuestions: [], next: '', goalHistory: [], links: { sessions: [], files: [] }, updatedAt: 1000, updatedBy: 'user' } }] })
+    const stateFile = setupState(dir, { streams: [{ id: 's1', title: '主线 A', createdAt: 1000, brief: { version: 3, decisions: [], links: { sessions: [], files: [], tasks: [] }, updatedAt: 1000, updatedBy: 'user' } }] })
     const fake = fakeCtx(); apply(fake.ctx, { stateFile })
     const enter = () => ({ kind: 'enter', messages: [{ role: 'user', content: [{ type: 'text', text: '你好' }] }] })
     const first = await fake.preStep({ agent: { session: { id: 'sec-1' } } }, enter())
@@ -198,12 +193,12 @@ test('agent/pre-step sends one snapshot, then only a diff when version grows', a
     assert.equal(first.messages[2].source.form, 'status')
     const again = await fake.preStep({ agent: { session: { id: 'sec-1' } } }, enter())
     assert.equal(again.messages.length, 1)
-    await fake.request({ action: 'briefSave', streamId: 's1', patch: { goal: '改成 buddy 预设' } })
+    await fake.created('sec-1')
+    await fake.tool('brief_save', { decisions: ['改成 buddy 预设'] })
     const diff = await fake.preStep({ agent: { session: { id: 'sec-1' } } }, enter())
-    // 底稿更新后，状态里的活跃项目小目录目标也变了，所以这一轮会同时附上底稿 diff 和最新状态。
     const diffMsg = diff.messages.find(m => /【底稿更新】/.test(m.content[0].text))
     assert.ok(diffMsg, 'missing brief diff message')
-    assert.match(diffMsg.content[0].text, /【底稿更新】.*目标改为/s)
+    assert.equal(diffMsg.content[0].text, '【底稿更新】主线 A\n新增决定：改成 buddy 预设')
     const after = await fake.preStep({ agent: { session: { id: 'sec-1' } } }, enter())
     assert.equal(after.messages.length, 1)
     const saved = JSON.parse(readFileSync(stateFile, 'utf8'))

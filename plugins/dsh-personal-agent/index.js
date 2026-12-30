@@ -15,7 +15,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { createSeed, ensureState, snapshot, resolveDecision, parkDecision, acceptTask, rerunTask, approveApproval, rejectApproval, processDeferredGate, processReminders, addLedger, addLedgerIfAbsent, addActionLedger, pendingDecisions, memoryAsks, pendingApprovals, expiredApprovals, verifyingTasks, runningTasks, recOption, gateState, isExpired, nowMinutes, minutesSinceLastNow, ensureStream, streamOf, focusItems, addFocusItem, removeFocusItem, completeFocusItem, processWaits, doneTasksByDay, doneTaskRow, doneTaskAdmissible, donePlainConclusion, doneArtifactsOf, doneArtifactPath, reviewCategoryOf, isReviewRejected, recordReviewRejection, undoReviewRejection } from './lib/core.mjs'
-import { ensureTaskShape, addTaskEvent, addConversationDecision, latestConversationDecision, createHumanTask, answerHumanTask, deferHumanTask, restoreHumanTask, acceptTaskGroup, reconcileBatchedFollowers, deliveryKeyOf, deliveryTasksOf, awaitingAcceptance, acceptReady, pendingSecretaryReview, isTaskAccepted, isTaskEffective, taskLifecycle, effectHintOf, effectMethodFromReport, doneTaskNoChangeNeeded, buildAcceptanceNotice, buildReviewNotice, buildSuggestionAcceptedNotice, markTaskEffective, markDeliveryEffective, resetAcceptance, normalizeTaskCard, renderTaskCard, ensureBrief, applyBriefPatch, renderBrief, renderBriefDiff, briefActivityOf, briefLinksOf, renderProjectCatalog, parseReportLines, BRIEF_LIMITS, factDecisions, keepReportTail, backfillProjectSediment } from './lib/core.mjs'
+import { ensureTaskShape, addTaskEvent, addConversationDecision, latestConversationDecision, createHumanTask, answerHumanTask, deferHumanTask, restoreHumanTask, acceptTaskGroup, reconcileBatchedFollowers, deliveryKeyOf, deliveryTasksOf, awaitingAcceptance, acceptReady, pendingSecretaryReview, isTaskAccepted, isTaskEffective, taskLifecycle, effectHintOf, effectMethodFromReport, doneTaskNoChangeNeeded, buildAcceptanceNotice, buildReviewNotice, buildSuggestionAcceptedNotice, markTaskEffective, markDeliveryEffective, resetAcceptance, normalizeTaskCard, renderTaskCard, ensureBrief, applyBriefPatch, renderBrief, renderBriefDiff, briefActivityOf, briefLinksOf, renderProjectCatalog, parseReportLines, factDecisions, keepReportTail } from './lib/core.mjs'
 import { normalizeSteps, resetStepProgress, finishStepProgress, applyStepUpdate, actionLineOf } from './lib/steps.mjs'
 import { CONSULT_SPECIALTIES, consultSpecialty, activeConsultations, findConsultationBySession, createConsultationRecord, reopenConsultationRecord, endConsultationRecord } from './lib/core.mjs'
 import { findOpenHumanTaskForText, writeLocalSkill, readLocalSkill, deleteLocalSkill, listLocalSkills, attachRetro } from './lib/integration.mjs'
@@ -25,7 +25,6 @@ import { buildRetroPrompt, parseRetro } from './lib/retro.mjs'
 import { selectRetroBackfill, withRetroRetryReminder } from './lib/retro-backfill.mjs'
 import { buildRetroWindowContext, RETRO_SPEED_FACTS } from './lib/retro-window.mjs'
 import { REVIEW_JUDGE_SYSTEM, buildReviewJudgeInput, parseReviewVerdict, reviewEvidenceSupported, judgeDigestOf } from './lib/review-judge.mjs'
-import { projectEvents, metricsOf } from './lib/chat.mjs'
 import { DEFAULT_MAX_AUTO_RESUMES, RECOVERY_WAIT_MS, RECOVERY_LATE_WATCH_MS, RECOVERING_SUB, RESENDING_SUB, reconcileAfterRestart, resumeCountOf, restartResumeLabel, recoveryEntryFor, isResumedEntry, isFreshRecoveryReport, inRecoveryWindow, withResumeGuard, isInfrastructureTurnEnd } from './lib/restart-recovery.mjs'
 import { createSecretaryReminderTracker, REMINDER_MINUTES_DEFAULT, REMINDER_COOLDOWN_MINUTES_DEFAULT } from './lib/reminder.mjs'
 import { ensureNotes, addNote, updateNote, findNote, completeNote, restoreNote, removeNote, noteStats, promoteNoteToFocus, linkNoteToTask, markNoteDelegated, cleanNoteText, NOTE_TEXT_MAX } from './lib/notes.mjs'
@@ -100,7 +99,7 @@ function stripState(state) {
 }
 
 /** Compose the compact state digest the model sees. Never includes full chat. */
-/** 已收口任务是终态：事件驱动判官、60 秒轮询和重启对账都不再判定，也不按旧留痕重开。 */
+/** 已收口任务是终态：事件驱动判官、60 秒轮询和重启对账都不再判定。 */
 export function isReviewClosed(task) {
   if (!task || task.owner === 'human') return false
   if (Number(task.effectiveAt) > 0 || isTaskEffective(task) || isTaskAccepted(task)) return true
@@ -130,8 +129,8 @@ export function stateDigest(state) {
   lines.push('待办：' + (state.tasks.filter(t => t.state === 'todo').map(t => t.title + (t.streamId && streamName(t.streamId) ? '（' + streamName(t.streamId) + '）' : '')).join('；') || '无'))
   const focusNow = focusItems(state)
   lines.push('今日聚焦：' + (focusNow.map(x => (x.done ? '✓' : '○') + x.text).join('；') || '无'))
-  const activeStreams = (state.streams || []).filter(st => state.tasks.some(t => t.streamId === st.id) || ensureBrief(st).next)
-  lines.push('项目：' + (activeStreams.slice(0, 6).map(st => { const b = ensureBrief(st); const ts = state.tasks.filter(t => t.streamId === st.id); const run = ts.filter(t => t.state === 'doing' && t.flag === 'run').length; const ver = ts.filter(t => t.state === 'doing' && t.flag === 'done').length; const act = briefActivityOf(state, st); const facts = factDecisions(b).map(x => x.text).join('；'); return st.title + (act.active ? '' : '（休眠）') + (b.goal ? '（目标：' + b.goal + '）' : '') + (facts ? '（最近已定结论：' + facts + '）' : '') + '（在跑 ' + run + ' 待验收 ' + ver + '）' }).join('；') || '无'))
+  const activeStreams = (state.streams || []).filter(st => state.tasks.some(t => t.streamId === st.id))
+  lines.push('项目：' + (activeStreams.slice(0, 6).map(st => { const ts = state.tasks.filter(t => t.streamId === st.id); const run = ts.filter(t => t.state === 'doing' && t.flag === 'run').length; const ver = ts.filter(t => t.state === 'doing' && t.flag === 'done').length; const act = briefActivityOf(state, st); return st.title + (act.active ? '' : '（休眠）') + '（在跑 ' + run + ' 待验收 ' + ver + '）' }).join('；') || '无'))
   const dueW = state.tasks.filter(t => t.state === 'doing' && t.flagText === '到点复查')
   if (dueW.length) lines.push('到点复查（等外部到点了）：' + dueW.map(t => t.title + '（' + t.sub + '）').join('；'))
   lines.push('已搁置：' + (state.tasks.filter(t => t.state === 'shelved').map(t => t.title).join('；') || '无'))
@@ -147,32 +146,7 @@ export function stateDigest(state) {
   return lines.join('\n')
 }
 
-const SYSTEM_PROMPT = [
-  '你是用户的研发秘书「总管」，说话简洁、拿得起主意、不打扰人。用户同时开很多研发会话，只面对你一个窗口。',
-  '你的工作方式：',
-  '1. 能自己判断的小事直接办，只在“我替你定了”里事后告知；只有必须用户才能定的事才写成决策卡（例如方案取舍、接口变更、要不要删某模块）。',
-  '2. 问用户的每件事都先给建议和选项，并说清最晚什么时候定。',
-  '3. 用户下达一件需要推进的研发任务时，把它拆成 1-3 个具体、可验收的任务，写进 tasks；每个任务写清三样：goal（一句话目标：完成时要得到什么结果）、detail（要做什么 + 怎么验证，例如跑哪些测试）、steps（4-6 条面向用户可理解的粗粒度阶段，如“核对现状”“修改实现”“验证结果”，不要写工具名或单个命令；用户会在任务详情里看到阶段进度）；不编造已经完成的结果。',
-  '4. 任务会派给独立的 DSH Worker 会话去执行；你只负责拆解、追问、汇总，不要自己声称改好了代码。',
-  '5. 只回复纯文本，不要 Markdown 标题、代码块或列表符号。一次说 1-2 句，最多 4 句。',
-  '6. 会改变远程或他人可见状态的研发动作（git push、发版/部署、删除文件或数据、改生产配置）不能自己执行，必须写成 approvals 等用户批准，绝不能声称已经做了。用户批准后系统会把这份内容原样交给 Worker 真实执行；所以 payload 必须写清可执行的具体内容：要跑的命令、目录路径、分支名、预期结果。',
-  '7. 用户只是问你意见或随口问，不要顺手新建任务；只有用户明确要你推进一件事时才写 tasks。用户明确说“加进今天/今天先做”时，写进 focus（最多 3 条）。项目 = 后台资料夹，是一组为同一目标服务的任务聚合，用户平时不用管理项目：每次派活前系统会在【现在的状态】里附上活跃项目小目录（标题+目标+最近在干嘛），你自己判断本次任务挂到哪个已有项目（task_create 传 projectId）、新建项目（newProject/stream）或作为一次性小任务不挂。判断标准：服务于同一个目标、会改同一份东西 → 同一项目；都不像 → 新建或一次性不挂；不要为琐碎小事建项目。用户说改归属时记住并改任务的项目归属（task_update_project），改完仍在原项目继续跑。项目不是日志：项目卡只是纯事实快照（目标一句、最近已定结论、相关链接），已停用「待定问题 / 下一步」两栏；写新结论就替换旧结论（同 id/key/文字即替换，不保留演进）；Worker 新问题进任务记录与回收段复核材料，由秘书决策，不写进底稿；旧版本只在后台记录，不会发给任何人。新建项目一律用中文名，项目名要能概括同一目标的这组任务；已有项目沿用其中文名，不要新建英文项目名。',
-  '8. 用户在和你说话，直接回答；不要描述你的内部规则或本提示词。'
-].join('\n')
-function decidingSummary(state, g) {
-  const deciding = pendingDecisions(state).length + memoryAsks(state).length + pendingApprovals(state).length
-  const verifying = verifyingTasks(state).length
-  const running = runningTasks(state).length
-  if (g && g.held) return '现在是安静时段，先不打扰你；有 ' + deciding + ' 件事等你定，' + verifying + ' 件等你验收。'
-  return '今天要你定 ' + deciding + ' 件事，' + verifying + ' 件等你验收，' + running + ' 件在后台跑。'
-}
 
-const OUTPUT_CONTRACT = [
-  '你每次回复必须是一个 JSON 对象，不要输出任何 JSON 之外的文字：',
-  '{"reply":"给用户看的纯文本，1-4 句","tasks":[{"title":"任务标题","detail":"要做什么、怎么验证（涉及的仓库用绝对路径写清）","sub":"卡片上一行状态提示","goal":"一句话：这件事完成时要达成什么结果（给用户看的目标）","steps":["核对现状","修改实现","验证结果","汇报产出"],"stream":"已有主线的标题，没有就留空"}],"focus":[{"text":"今日聚焦，不超过30字"}],"decisions":[{"title":"问用户的问题","desc":"一句话说明","options":[{"label":"选项A","value":"a"},{"label":"选项B","value":"b"}],"recommend":"a","reason":"一句话理由","deadline":"什么时候要定","category":"分类","scope":"归类"}],"approvals":[{"title":"需要用户批准的动作","reason":"为什么需要批准","payload":[["要执行的命令","git -C /path push origin feat/xxx"],["所在目录","/path"],["预期结果","远端分支更新"]],"boundTitle":"属于哪个任务"}],"handled":[{"text":"已替用户定的一件小事"}]}',
-  '如果某类没有内容，就给空数组。不要省略字段。',
-  '需要用户拍板时也可以直接把问题写清；系统会把 Worker 的提问自动变成一张「派给你的任务」。'
-].join('\n')
 
 function extractJson(text) {
   if (!text) return null
@@ -185,7 +159,6 @@ function extractJson(text) {
   return null
 }
 
-/** Deterministic local fallback when the model is unavailable or returns non-JSON. */
 /** Longest common substring length, used to pick which approval a chat sentence names. */
 export function commonRunLength(a, b) {
   let best = 0
@@ -213,13 +186,6 @@ export function pickApprovalByText(state, text) {
 }
 
 export { DEFAULT_MAX_AUTO_RESUMES, restartResumeLabel, resumeCountOf, withResumeGuard, recoveryEntryFor, isResumedEntry, isFreshRecoveryReport, reconcileAfterRestart }
-function pickActiveBriefStream(state) {
-  const list = (state && Array.isArray(state.streams)) ? state.streams : []
-  if (!list.length) return null
-  const score = (st) => { const active = ((state.tasks || []).filter(t => t.streamId === st.id && t.state === 'doing')).length; return active * 1e12 + Number((st.brief && st.brief.updatedAt) || st.updatedAt || st.createdAt || 0) }
-  return list.slice().sort((a, b) => score(b) - score(a))[0] || null
-}
-
 export function localSecretaryReply(state, message) {
   const text = String(message || '').trim()
   const candidates = pendingDecisions(state).concat(memoryAsks(state))
@@ -227,8 +193,6 @@ export function localSecretaryReply(state, message) {
   if (hitDecision) {
     const option = hitDecision.options.find(o => text === o.label || text.includes(o.label))
     resolveDecision(state, hitDecision.id, option.value)
-    const pst = (hitDecision.streamId && streamOf(state, hitDecision.streamId)) || pickActiveBriefStream(state)
-    if (pst) { try { applyBriefPatch(state, pst, { decisions: [{ key: 'decision:' + hitDecision.id, text: ('用户决定：' + String(hitDecision.title || '').replace(/[？?]$/, '') + ' → ' + String(option.label)).slice(0, 120), source: '用户决定:' + hitDecision.id, by: 'user' }] }, { updatedBy: 'user', source: '用户决定:' + hitDecision.id, autoCompact: true }) } catch {} }
     return { reply: '收到，' + hitDecision.title.replace(/[？?]$/, '') + ' 按「' + option.label + '」办，这件事继续往下走。' }
   }
   if (/按建议|听你的/.test(text)) {
@@ -236,9 +200,7 @@ export function localSecretaryReply(state, message) {
     if (d) {
       const ro = recOption(d)
       resolveDecision(state, d.id, ro.value)
-      const pst = (d.streamId && streamOf(state, d.streamId)) || pickActiveBriefStream(state)
-      if (pst) { try { applyBriefPatch(state, pst, { decisions: [{ key: 'decision:' + d.id, text: ('用户决定：' + String(d.title || '').replace(/[？?]$/, '') + ' → ' + String(ro.label)).slice(0, 120), source: '用户决定:' + d.id, by: 'user' }] }, { updatedBy: 'user', source: '用户决定:' + d.id, autoCompact: true }) } catch {} }
-      return { reply: '收到，' + d.title.replace(/[？?]$/, '') + ' 按建议「' + ro.label + '」办，这件事继续往下走。' }
+        return { reply: '收到，' + d.title.replace(/[？?]$/, '') + ' 按建议「' + ro.label + '」办，这件事继续往下走。' }
     }
   }
   if (/驳回|不同意|别发|不行/.test(text)) {
@@ -268,8 +230,8 @@ export function localSecretaryReply(state, message) {
     const items = focusItems(state)
     const parts = []
     if (/主线/.test(text)) {
-      const list = (state.streams || []).filter(st => ensureBrief(st).next || st.next || state.tasks.some(t => t.streamId === st.id))
-      if (list.length) parts.push('项目 ' + list.length + ' 个：' + list.map(st => { const b = ensureBrief(st); return st.title + (b.goal ? '（目标：' + b.goal + '）' : '') }).join('；'))
+      const list = (state.streams || []).filter(st => state.tasks.some(t => t.streamId === st.id))
+      if (list.length) parts.push('项目 ' + list.length + ' 个：' + list.map(st => st.title).join('；'))
     } else {
       if (items.length) parts.push('今日聚焦：' + items.map(x => (x.done ? '✓' : '○') + x.text).join('；'))
       const todo = state.tasks.filter(t => t.state === 'todo')
@@ -334,7 +296,7 @@ export function presentationTierOf(entry) {
 }
 
 export const SECRETARY_PRESENTATION_RULES = '呈现三级：静默（常规完成、验收通过、生效核对、退回 Worker 补缺口、合并检查修复）只写 state / actionLedger（tier=inapp） / 通知记录 / 最近完成，不弹窗、不唤醒前台聊天会话、不占主动提醒额度；可查（用户点最近完成或在聊天里问「那件事怎么样」）直接读状态快照与给人看的结论回答，不另做推送；例外（需用户拍板、口径/范围变化、merge-failed 多轮或 judge 连续转人工）是唯一进「等你处理」的一级，一事一张 decision 卡、按既有 key 去重，也不弹窗、不发聊天提示。'
-export const WORKER_LEAN_RULES = '减负规则：1）最小可交付优先：先复现/确认最小改动→验证→按固定汇报交回；额外发现只记进「顺手发现并修的问题」或「新问题」，不顺手扩大范围。2）回填/迁移/批量处理类任务：先用 3 个样本做小范围 dry-run 确认规则，再写成一个脚本一次全量模拟（禁止十几条临时命令反复手算预算/归因）；预算临界先截断并汇报，不硬塞。3）一次只做一个交付物；不同任务不要共用一个 deliveryId 串行排队（无关任务互不阻塞）。'
+export const WORKER_LEAN_RULES = '减负规则：1）最小可交付优先：先复现/确认最小改动→验证→按固定汇报交回；额外发现只记进「范围外动作」或「新问题」，不顺手扩大范围。2）回填/迁移/批量处理类任务：先用 3 个样本做小范围 dry-run 确认规则，再写成一个脚本一次全量模拟（禁止十几条临时命令反复手算预算/归因）；预算临界先截断并汇报，不硬塞。3）一次只做一个交付物；不同任务不要共用一个 deliveryId 串行排队（无关任务互不阻塞）。替换式任务按删除清单验收，不以新增一层实现代替旧实现退场'
 export const SECRETARY_ESCALATION_RULES = 'Worker 新问题逐级上报：新问题不写进项目底稿待定；在回收段读任务记录、会话决定、历次退回理由与新问题，由秘书按最终有效口径决策。能定的直接处理（验收、退回补一件具体事或只留作不阻塞的独立新问题）；只有拿不准、口径/范围变化、需要生产动作或防僵持兜底时，才出一张决策卡给用户，不弹窗、不唤醒前台聊天。'
 export const SECRETARY_DECISION_RULES = '会话决定挂任务：用户确认七栏任务卡时，把卡内容写进 card；用户回决策卡或明确改口径（如「原样重放改同构新任务」「按证据齐不返工」「保留 4000」）时，用 task_decision 把最终有效口径、用户原话、时间和来源按任务挂进同一份事实账本，同一次决定只调一次；回收段会读「原口径 + 变更 + 最终口径」判，不要只把决定写进聊天或项目底稿。'
 export const SECRETARY_DISPATCH_RULES = '16. 派活减负：按「可独立验收的交付物」拆卡，一个任务只放一个可独立验收的交付物；修 bug+回填+清理+审计这类多目标拆成多张任务卡，不要挤在一单；同一交付物内的多个事项留一张大卡，交给 Worker 内 Teams 并行；能同时派的独立一批同时派，被别的决定卡住的才排后面。确需同一次验收才共用 deliveryId，无关任务不要用 relatedTaskId 串在同一次交付。派活说明写明「范围外只记不改、先给最小可交付」；回填/迁移类任务在任务卡里明确「先小样本 dry-run，再用一个脚本一次算清；交回 dry-run 报告与预算数量」。以上拆单与派活仍须先按第 13/14 条出卡确认，确认前不调用 task_create、不派 Worker。派活不做事前写范围预测；开工由系统 cp -a 出源码副本，Worker 在副本里边改边测，交回时从事后 diff 观测实际改动并做 rebase 合并；真有依赖用 blocked_by 标记，后者从前者合并后的主线起步。'
@@ -821,23 +783,6 @@ export function apply(ctx, rawConfig) {
     logger?.warn?.('auto-continue failed for task ' + item.taskId + ': ' + why)
   }
 
-  /** 启动时一次性补齐：存量已验收任务按产品专有词归属 life-partner 并把漏收的结论/改动文件写回底稿；两栏停用后清掉待定存量。幂等，无变化不写盘。 */
-  const migrateProjectSedimentOnLoad = () => {
-    try {
-      const st = (state.streams || []).find(x => x && (x.id === 's1797849038235545' || x.title === 'life-partner')) || (state.streams || [])[0]
-      if (!st) return false
-      const out = backfillProjectSediment(state, st, { attach: true })
-      let removedQ = 0
-      for (const cur of (state.streams || [])) {
-        const cb = ensureBrief(cur)
-        removedQ += cb.openQuestions.length
-        cb.openQuestions = []
-      }
-      const changed = out.attached.length > 0 || out.groupsWritten.length > 0 || removedQ > 0 || ensureBrief(st).version !== out.versionAfter
-      if (changed) logger?.info?.('personal-agent startup migration: attached=' + out.attached.length + ' groups=' + out.groupsWritten.length + ' removedQuestions=' + removedQ + ' version=' + ensureBrief(st).version)
-      return changed
-    } catch (error) { logger?.warn?.('personal-agent startup migration failed: ' + (error?.message || error)); return false }
-  }
   const load = async () => {
     if (!loaded) {
       if (!loading) {
@@ -851,7 +796,6 @@ export function apply(ctx, rawConfig) {
           }
           if (!state.workspace) state.workspace = CONFIG_WORKSPACE
           loaded = true
-          if (migrateProjectSedimentOnLoad()) { saving = saving.then(() => writeState(file, state)).catch(error => { logger?.warn?.('write state failed: ' + (error?.message || error)) }); await saving }
           await reconcileRunningTasks()
         })().finally(() => { loading = null })
       }
@@ -1031,7 +975,8 @@ export function apply(ctx, rawConfig) {
     }
   }
 
-  async function callModel(messages, systemOverride, stats, options) {
+  async function callModel(messages, system, stats, options) {
+    if (!system) throw new Error('LLM_SYSTEM_REQUIRED')
     const service = llmGet()
     if (!service || typeof service.stream !== 'function') throw new Error('LLM_UNAVAILABLE')
     const ms = await resolveInternalModelSettings()
@@ -1046,7 +991,7 @@ export function apply(ctx, rawConfig) {
     const adaptiveTokens = adaptive && thinkingEffort ? Math.max(Number(adaptive.min) || 0, Number(options.maxTokens) || 0) : 0
     const request = {
       provider: ms.provider, model: ms.model, reasoningEffort: effectiveEffort || undefined,
-      system: systemOverride || SYSTEM_PROMPT,
+      system,
       messages: messages.map(m => ({ role: m.role, content: [{ type: 'text', text: String(m.text ?? m.content ?? '') }] })),
       tools: options && options.noTools ? [] : [NO_OP_TOOL], maxTokens: adaptiveTokens || (options && options.maxTokens) || 900
     }
@@ -1074,7 +1019,7 @@ export function apply(ctx, rawConfig) {
       stats.reasoningTokens = usage?.reasoningTokens || 0
       stats.outputTokens = usage?.outputTokens || 0
     }
-    if (systemOverride === REVIEW_JUDGE_SYSTEM) console.warn('[dsh-personal-agent] internal LLM provider=' + ms.provider + ' model=' + ms.model + ' effort=' + (effectiveEffort || 'default') + ' source=' + ms.source + ' textChars=' + text.length + (usage?.reasoningTokens ? ' reasoningTokens=' + usage.reasoningTokens : ''))
+    if (system === REVIEW_JUDGE_SYSTEM) console.warn('[dsh-personal-agent] internal LLM provider=' + ms.provider + ' model=' + ms.model + ' effort=' + (effectiveEffort || 'default') + ' source=' + ms.source + ' textChars=' + text.length + (usage?.reasoningTokens ? ' reasoningTokens=' + usage.reasoningTokens : ''))
     return text
   }
 
@@ -1447,6 +1392,7 @@ export function apply(ctx, rawConfig) {
     if (isReviewClosed(t)) return { notified: false, reason: 'closed' }
     if (noChangeDeliveryEligible(t)) return settleNoChangeDelivery(taskId)
     const built = buildReviewNotice(state, t)
+    if (built) { const report = String((t && t.report) || ''); const deletion = report.match(/已删除清单[^\n]*/); const residual = report.match(/残留检索[^\n]*/); if (deletion) built.text = (built.text || '') + '\n已删除清单：' + deletion[0]; if (residual) built.text = (built.text || '') + '\n残留检索结果：' + residual[0] }
     if (!built) return { notified: false, reason: 'empty-notice' }
     const notice = reviewContextNotice(t, built)
     const key = notice.requestId
@@ -1698,92 +1644,23 @@ export function apply(ctx, rawConfig) {
     })).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))
   }
 
-  // Live assistant stream tail for the secretary session (not persisted; durable events are the source of truth).
-  let liveStream = { sid: '', text: '' }
-  try {
-    ctx.on('agent/assistant-stream', ({ agent, frame }) => {
-      try {
-        const sid = agent && agent.session && agent.session.id
-        if (!sid || sid !== state.secretarySessionId || !frame) return
-        if (frame.type === 'start') liveStream = { sid, text: '' }
-        else if (frame.type === 'end') { if (liveStream.sid === sid) liveStream = { sid, text: '' } }
-        else if (frame.type === 'chunk' && frame.chunk && frame.chunk.type === 'text-delta') {
-          if (liveStream.sid !== sid) liveStream = { sid, text: '' }
-          liveStream.text += String(frame.chunk.text || '')
-        }
-      } catch {}
-    }, { global: true })
-  } catch {}
-  /** Project the secretary native session into the plugin's chat view model. */
-  async function secretaryChat() {
-    const sid = state.secretarySessionId
-    if (!sid) return { messages: [], running: false, usage: null, model: null, streamText: '' }
-    const sc = ctx.get('sessionController')
-    let events = []
-    try {
-      if (sc && typeof sc.events === 'function') {
-        const page = await sc.events({ address: { kind: 'session', sessionId: sid }, maxMessages: 150 }, AbortSignal.timeout(8000))
-        events = (page && page.records) || []
-      }
-    } catch (error) { logger?.warn?.('secretaryChat events failed: ' + (error?.message || error)) }
-    const proj = projectEvents(events)
-    let metrics = null
-    try {
-      if (sc && typeof sc.projections === 'function') {
-        const snap = await sc.projections({ sessionId: sid }, AbortSignal.timeout(4000))
-        if (snap && snap.values) metrics = metricsOf(snap.values)
-      }
-    } catch (error) { logger?.warn?.('secretaryChat metrics failed: ' + (error?.message || error)) }
-    const local = (state.chat || []).map((m) => ({ role: m.role === 'user' ? 'user' : 'bot', text: String(m.text || ''), at: Number(m.at) || 0, meta: m.meta || { source: 'command' }, local: true }))
-    const messages = proj.messages.concat(local).sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0))
-    const model = proj.model || null
-    return { messages, running: proj.running, usage: proj.usage || null, model, metrics, streamText: proj.running ? liveStream.text : '', title: proj.title || '人生搭子', lastTurnAt: proj.lastTurnAt || 0 }
-  }
-  /** Send one message through the native secretary session; short ledger commands stay local. */
+  /** Send one message through the native secretary session. */
   async function chatSend(message) {
-    let trimmed = String(message || '').trim()
+    const trimmed = String(message || '').trim()
     if (!trimmed) throw Object.assign(new Error('消息不能为空'), { status: 400 })
-    await load(); processDeferredGate(state); processReminders(state)
-    const focusAsk = trimmed.length <= 24 && (/^(今天|今日)?(先|要|该)?(做|干|忙|聚焦)(什么|啥|哪几件|哪些事)[？?]?$/.test(trimmed) || /^(今天|今日)(的)?(聚焦|重点|计划|安排)[？?]?$/.test(trimmed) || /^(有哪些|有什么)主线[？?]?$/.test(trimmed))
-    const statusAsk = focusAsk || trimmed.length <= 24 && (/^(现在|目前)?(任务|事情|整体|都)?(进展|进度)(怎么样|如何|到哪了|到哪一步了)?[？?]?$/.test(trimmed) || /^(现在)?在(干嘛|干什么|做什么)[？?]?$/.test(trimmed) || /^(任务|事情)?怎么样了[？?]?$/.test(trimmed) || /^(那件事|这件事|刚才那件)(怎么样|怎么样了|结果如何|啥结果|什么结果)[？?]?$/.test(trimmed))
-    const shortCommand = (trimmed.length <= 40 && (/按建议|听你的/.test(trimmed) || /^(批准|同意|批了|批准并原样执行|驳回|不同意|别发)/.test(trimmed) || /^(验收|通过|没问题|可以了)/.test(trimmed) || pendingDecisions(state).concat(memoryAsks(state)).some(d => d.options && d.options.some(o => trimmed === o.label || trimmed === o.label + '吧')))) || statusAsk
-    if (shortCommand) {
-      const quick = localSecretaryReply(state, trimmed)
-      if (quick) {
-        const at = Date.now()
-        state.chat.push({ role: 'user', text: trimmed.slice(0, 2000), at })
-        state.chat.push({ role: 'bot', text: quick.reply, at: at + 1, meta: { source: 'command' } })
-        state.chat = state.chat.slice(-60)
-        await mutate(() => {})
-        await resolvePendingAsks(); await enforceDecisions(); await executeApprovedApprovals()
-        if (Array.isArray(quick.acceptedIds) && quick.acceptedIds.length) {
-          for (const id of quick.acceptedIds) scheduleRetrospective(id)
-          try { await notifySecretaryOfAcceptance(quick.acceptedIds) } catch (error) { logger?.warn?.('acceptance notice failed: ' + (error?.message || error)) }
-        }
-        return { local: true, reply: quick.reply }
-      }
-    }
     const sc = ctx.get('sessionController')
     if (!sc || typeof sc.prompt !== 'function') throw Object.assign(new Error('DSH 会话服务不可用'), { status: 503 })
     let sid = await ensureSecretarySession()
     if (!sid) throw Object.assign(new Error('还没准备好人生搭子会话'), { status: 503 })
     const sendOnce = async (id) => sc.prompt({ requestId: randomUUID(), sessionId: id, mode: 'queue', content: [{ type: 'text', text: trimmed.slice(0, 4000) }], clientTimeZone: 'Asia/Shanghai' }, AbortSignal.timeout(10000))
     try { await sendOnce(sid) } catch (error) {
-      const msg = String(error && error.message || error)
-      if (!/not-found|not found|不存在/i.test(msg)) throw error
+      if (!/not-found|not found|不存在/i.test(String(error && error.message || error))) throw error
       await mutate((s) => { s.secretarySessionId = ''; s.secretarySessionNamed = false })
       sid = await ensureSecretarySession()
       if (!sid) throw error
       await sendOnce(sid)
     }
     return { sessionId: sid }
-  }
-  async function cancelChat() {
-    const sid = state.secretarySessionId
-    if (!sid) return { cancelled: false }
-    const sc = ctx.get('sessionController')
-    try { if (sc && typeof sc.cancel === 'function') { await sc.cancel({ sessionId: sid }); return { cancelled: true } } } catch (error) { logger?.warn?.('cancelChat failed: ' + (error?.message || error)); throw error }
-    return { cancelled: false }
   }
   const deliveryLocks = new Map()
   const withDeliveryLock = async (key, fn) => {
@@ -1908,17 +1785,17 @@ export function apply(ctx, rawConfig) {
     const brief = [
       '你是「秘书」插件派出的执行 Worker，独立完成下面这件事并把结果写清楚。',
       '要求：直接动手做，不要反问；只做这一件事；结束时用 3-6 句话汇报做了什么、结果/产出在哪、怎么验证的、生效方式（不用处理 / 已热加载 / 需要启用插件或重启生产）、还有什么没完成或需要用户决定，不要贴大段过程日志。只读/文档/实验类任务的生效方式统一写「不用处理」，不要套用「需要启用插件或重启生产」「交回秘书统一安排」这类运行期改动措辞；确实改了运行期代码才写对应生效方式。',
+      '替换式交付：任务涉及换架构 / 换实现时，先列出被替换的入口、函数、字段、文案与测试；交付写清「已删除清单 + 全仓检索无残留 + 当前链路验证」。不加兼容分支、不加 fallback、不改旧文件名为归档；旧数据只走一次性迁移。',
       '汇报末尾必须按固定四行写，每行一个，没有就写「无」：',
       '结论：…',
       '新决定：…',
       '新问题：…',
       '改动文件：…',
       '四行之后另起固定小节（不要混进四行）：',
-      '原要求核对（强制，每行一条；照任务单/任务卡/说明把用户的原要求逐条列出，不合并、不漏项）：',
-      '- 原要求原文 → 已完成/未做/待验证（对应文件或测试名）',
-      '本次要求内改动：…（只写原要求范围内的改动；没有就写「无」）',
-      '顺手发现并修的问题：…（没有就写「无」；范围外只记不改）',
-      '交接规则：1）条件式要求（如「若仍挂载则处理」「如有旧组件一并处理」）：先用 grep 在代码/构建层查注册与引用（组件名、addTab、register 等）确认真实挂载；确认挂载才改，未确认挂载就不改，只在「原要求核对」里写明「未确认挂载，未修改」（静态未查到引用、可能是动态注册时同样只说明不改）。2）主线改完先交付并逐条核对原要求；发现范围外的单测抖动或无关问题，若不阻塞本次目标验证，不要顺手改，只写进「新问题」交回，不作为主线结论；确实阻塞才修，并单独写进「顺手发现并修的问题」。',
+      '原要求核对（每行一条，写清「原要求 → 完成状态 → 证据位置」，不复述原文全文、不写口径演变）：',
+      '- 原要求 → 已完成/未做/待验证（对应文件或测试名）',
+      '范围外动作：…（没有就写「无」；范围外只记不改）',
+      '交接规则：1）条件式要求（如「若仍挂载则处理」「如有旧组件一并处理」）：先用 grep 在代码/构建层查注册与引用（组件名、addTab、register 等）确认真实挂载；确认挂载才改，未确认挂载就不改，只在「原要求核对」里写明「未确认挂载，未修改」（静态未查到引用、可能是动态注册时同样只说明不改）。2）主线改完先交付并逐条核对原要求；发现范围外的单测抖动或无关问题，若不阻塞本次目标验证，不要顺手改，只写进「新问题」交回，不作为主线结论；确实阻塞才修，并单独写进「范围外动作」。',
       WORKER_LEAN_RULES,
       '',
       '工作目录：' + (copyRecord?.copyDir || cwd),
@@ -1954,19 +1831,6 @@ export function apply(ctx, rawConfig) {
     return sessionId
   }
 
-  /** Same-delivery tasks: is any task currently holding the running slot? */
-  function activeInDelivery(deliveryKey, exceptId) {
-    if (String(deliveryKey || '').startsWith('task:')) return null
-    return (state.tasks || []).find(t => t && t.id !== exceptId && t.owner !== 'human' && deliveryKeyOf(t) === deliveryKey && isWorkerRunning(t)) || null
-  }
-  function queuePositionOf(task) {
-    const key = deliveryKeyOf(task)
-    if (String(key).startsWith('task:')) return 0
-    const waiting = (state.tasks || []).filter(t => t && t.owner !== 'human' && deliveryKeyOf(t) === key && isQueueWaiting(t))
-    waiting.sort((a, b) => (Number(a.queuedAt) || Number(a.createdAt) || 0) - (Number(b.queuedAt) || Number(b.createdAt) || 0))
-    return waiting.findIndex(x => x.id === task.id) + 1
-  }
-  /** Entry used by every task-start path: same delivery waits behind a running Worker, other deliveries run immediately. */
   /** Entry used by every task-start path: same delivery waits behind a running Worker, other deliveries run immediately. */
   async function dispatchTask(task, instructions, hooks = {}) {
     if (!task) return { started: false, queued: false }
@@ -2562,7 +2426,7 @@ export function apply(ctx, rawConfig) {
           let why = ''
           if (kind === 'completed') {
             const parsed = parseWorkerReport(report || '')
-            t.review = { ...(t.review || {}), conclusion: parsed.conclusion.slice(0, 300), files: parsed.files.slice(0, 300), suggestedDecisions: parsed.newDecisions.map(x => x.slice(0, 120)), suggestedQuestions: parsed.newQuestions.map(x => x.slice(0, 120)), requirementChecks: parsed.requirementChecks.slice(0, 20), inScopeChanges: parsed.inScopeChanges, incidentalFixes: parsed.incidentalFixes }
+            t.review = { ...(t.review || {}), conclusion: parsed.conclusion.slice(0, 300), files: parsed.files.slice(0, 300), suggestedDecisions: parsed.newDecisions.map(x => x.slice(0, 120)), suggestedQuestions: parsed.newQuestions.map(x => x.slice(0, 120)), requirementChecks: parsed.requirementChecks.slice(0, 20), outOfScopeActions: parsed.outOfScopeActions }
             if (parsed.newQuestions.length) {
               addTaskEvent(s, t.id, 'worker-new-problems', { key: 'new-problems:' + t.id + ':' + t.finishedAt, at: t.finishedAt, texts: parsed.newQuestions.map(x => x.slice(0, 120)) })
               addActionLedger(s, { key: 'brief-questions:' + t.id + ':' + t.finishedAt, title: 'Worker 带回了新问题：' + t.title, source: 'Worker 汇报', tier: 'inapp', reason: '新问题已进任务记录与回收段复核材料，由秘书按最终有效口径决策；不写进项目底稿待定。' })
@@ -2657,23 +2521,6 @@ export function apply(ctx, rawConfig) {
     }
   } catch (error) { logger?.warn?.('worker event hook failed: ' + (error?.message || error)) }
 
-  /** Create a task record and hand it to a real worker session. */
-  async function createAndStartTask(s, input) {
-    const id = 't' + Date.now() + Math.floor(Math.random() * 1000)
-    const task = {
-      id, title: String(input.title || '未命名任务').slice(0, 80), state: 'doing', flag: 'run', flagText: '运行中',
-      sub: '已派给 Worker，刚启动', detail: String(input.detail || '已收到，正在处理。').slice(0, 400),
-      evidence: '来源：' + (input.source || '你的对话'), createdAt: Date.now(), workerState: 'running'
-    }
-    s.tasks.push(task)
-    try { await dispatchTask(task, input.instructions || '') } catch (error) {
-      task.flag = 'wait'; task.flagText = '未启动'; task.sub = '派活失败'; task.status = 'failed'; task.detail = 'Worker 启动失败：' + (error?.message || String(error)).slice(0, 200)
-      task.error = task.detail; task.currentActivity = ''
-      task.pendingStart = true
-    }
-    return task
-  }
-
   function approvalBrief(a) {
     const lines = ['用户已经明确批准了下面这个动作，请原样执行：不要改动内容、不要扩大范围、不要重复执行。如果核查发现已经执行过，直接说明并停止，不要再来一遍。', '', '动作：' + a.title, a.reason ? '理由：' + a.reason : '']
     for (const pair of (a.payload || [])) lines.push(pair[0] + '：' + pair[1])
@@ -2729,238 +2576,9 @@ export function apply(ctx, rawConfig) {
   }
 
 
-  /** 「下一步」已由任务账状态屏承接：不再从底稿下一步建任务。 */
-  async function startStreamNext(streamId) { return null }
 
-  async function applyModelResult(result, message) {
-    const applied = { tasks: [], decisions: [], approvals: [], handled: [], memories: [] }
-    if (!result || typeof result !== 'object') return applied
-    if (Array.isArray(result.tasks)) {
-      const batch = result.tasks.slice(0, 3).filter(item => item && item.title)
-      const batchDeliveryId = batch.length > 1 ? ('d' + Date.now() + Math.floor(Math.random() * 1000)) : ''
-      for (const item of batch) {
-        const id = 't' + Date.now() + Math.floor(Math.random() * 1000)
-        const task = { id, title: String(item.title).slice(0, 80), state: 'doing', flag: 'run', flagText: '运行中', sub: '已派给 Worker，刚启动', detail: String(item.detail || '已收到，正在处理。').slice(0, 400), evidence: '来源：你的对话', createdAt: Date.now(), workerState: 'running', goal: String(item.goal || item.title || '').slice(0, 200), steps: Array.isArray(item.steps) ? item.steps.slice(0, 8).map(x => String(x).slice(0, 120)) : [] }
-        if (batchDeliveryId) task.deliveryId = String(item.deliveryId || batchDeliveryId).slice(0, 120)
-        else if (item.deliveryId) task.deliveryId = String(item.deliveryId).slice(0, 120)
-        const pkey = String(item.projectId || item.streamId || item.stream || '').trim(); if (pkey) { const st = (state.streams || []).find(x => x.id === pkey || x.title === pkey); if (st) task.streamId = st.id }
-        state.tasks.push(task)
-        applied.tasks.push(item.title)
-        try { await dispatchTask(task, '') } catch (error) { task.flag = 'wait'; task.flagText = '未启动'; task.sub = '派活失败'; task.detail = 'Worker 启动失败：' + (error?.message || String(error)).slice(0, 200); task.error = task.detail }
-      }
-    }
-    if (Array.isArray(result.decisions)) {
-      for (const item of result.decisions.slice(0, 2)) {
-        if (!item || !item.title || !Array.isArray(item.options) || !item.options.length) continue
-        const options = item.options.slice(0, 4).map((o, i) => ({ label: String(o.label || ('选项' + (i + 1))).slice(0, 30), value: String(o.value || ('v' + i)).slice(0, 40) }))
-        const recommend = options.some(o => o.value === item.recommend) ? item.recommend : options[0].value
-        const id = 'd' + Date.now() + Math.floor(Math.random() * 1000)
-        state.decisions.push({ id, title: String(item.title).slice(0, 80), desc: String(item.desc || '').slice(0, 200), options, recommend, reason: String(item.reason || '').slice(0, 200), deadline: String(item.deadline || '今天内').slice(0, 40), onNoReply: '先停着，到点再提醒一次；不按建议擅自继续。', reminded: 0, maxRemind: 2, category: String(item.category || '其他').slice(0, 20), scope: String(item.scope || item.category || '其他').slice(0, 20), status: 'open', answer: null, taskId: null, waitingKind: 'answer', from: '来自你刚才这句话' })
-        applied.decisions.push(item.title)
-      }
-    }
-    if (Array.isArray(result.approvals)) {
-      for (const item of result.approvals.slice(0, 1)) {
-        if (!item || !item.title) continue
-        const id = 'a' + Date.now() + Math.floor(Math.random() * 1000)
-        const payload = Array.isArray(item.payload) ? item.payload.slice(0, 8).map(p => [String(p[0] || '').slice(0, 20), String(p[1] || '').slice(0, 300)]) : []
-        const now0 = new Date()
-        const exp = new Date(now0.getTime() + 24 * 3600 * 1000); exp.setHours(18, 0, 0, 0)
-        if (exp.getTime() <= now0.getTime()) exp.setDate(exp.getDate() + 1)
-        const expires = (exp.getDate() === now0.getDate() ? '今天 ' : '明天 ') + '18:00'
-        state.approvals.push({ id, title: String(item.title).slice(0, 80), reason: String(item.reason || '外部动作，需要你点头。').slice(0, 200), state: 'pending', expiresAt: exp.toISOString(), expires, taskId: null, boundTitle: String(item.boundTitle || '').slice(0, 60), payload, lockNote: '批准后按存好的这一份原样执行，改不了字，也不会重发第二次。' })
-        applied.approvals.push(item.title)
-      }
-    }
-    if (Array.isArray(result.handled)) {
-      for (const item of result.handled.slice(0, 3)) {
-        if (!item || !item.text) continue
-        state.handled.unshift({ id: 'h' + Date.now() + Math.floor(Math.random() * 1000), text: String(item.text).slice(0, 120), undoable: true })
-        applied.handled.push(item.text)
-      }
-    }
-    if (Array.isArray(result.focus)) {
-      for (const item of result.focus.slice(0, 3)) {
-        const raw = typeof item === 'string' ? item : item && item.text
-        const text = String(raw || '').replace(/^[✓○✔☐\s]+/, '').trim()
-        if (!text) continue
-        let streamId = ''
-        if (item && item.stream) { const st = (state.streams || []).find(x => x.title === String(item.stream).trim()); if (st) streamId = st.id }
-        const added = addFocusItem(state, text, { streamId })
-        if (added) applied.focus = (applied.focus || []).concat(added.text)
-      }
-    }
-    // 记忆由 OpenViking 统一沉淀；这里不再往本地写任何记忆。
-    return applied
-  }
 
-  /** Real usage snapshot from this DSH instance only: its own session projection cache and cost ledger. Read-only, never persisted. */
-  async function collectInsight() {
-    const home = homeDir()
-    const readStore = async (dir) => {
-      const dayMap = new Map()
-      try {
-        const ledger = JSON.parse(await fs.readFile(join(dir, 'storages', 'cost-meter', 'ledger.json'), 'utf8'))
-        for (const key of Object.keys(ledger.days || {})) {
-          const d = ledger.days[key]
-          dayMap.set(key, { date: key, calls: d.calls || 0, costCny: d.costCny || 0, sessions: (d.sessions || []).length })
-        }
-      } catch {}
-      const sessions = []
-      try {
-        const pdir = join(dir, 'storages', 'session_projcache', 'sessions')
-        for (const f of await fs.readdir(pdir)) {
-          if (!f.endsWith('.json')) continue
-          try {
-            const j = JSON.parse(await fs.readFile(join(pdir, f), 'utf8'))
-            const r = j.record || {}; const rows = r.rows || {}
-            if (rows.subagent && rows.subagent.val && rows.subagent.val.identity) continue
-            const ident = r.identity || {}
-            const listMeta = (rows.sessionListMetadata && rows.sessionListMetadata.val) || {}
-            const turns = (rows.turnOutline && rows.turnOutline.val && rows.turnOutline.val.turns) || []
-            const lastAt = listMeta.lastPromptAt || ident.createdAt || 0
-            const title = (rows.title && rows.title.val) || ''
-            if (!title || turns.length === 0) continue
-            const rawId = f.replace('.json', '')
-            sessions.push({ id: rawId.startsWith('session-') ? rawId : 'session-' + rawId, title: String(title), cwd: String(ident.cwd || ''), lastAt: Number(lastAt), turns: turns.length })
-          } catch {}
-        }
-      } catch {}
-      sessions.sort((a, b) => b.lastAt - a.lastAt)
-      return { dayMap, sessions }
-    }
-    const store = await readStore(home)
-    const now = Date.now()
-    const isNoise = (title) => /^(只回复|Reply (with|exactly)|OK$|回复)/i.test(title) || title.length <= 2
-    const shortTitle = (t) => String(t).replace(/\s*20\d\d-\d\d-\d\d$/, '').slice(0, 24)
-    const ago = (ts) => { const m = Math.floor((now - ts) / 60000); if (m < 1) return '刚刚'; if (m < 60) return m + ' 分钟前'; if (m < 1440) return Math.floor(m / 60) + ' 小时前'; return Math.floor(m / 1440) + ' 天前' }
-    const brief = (x) => ({ id: x.id, title: shortTitle(x.title), cwd: x.cwd, ago: ago(x.lastAt), turns: x.turns, at: x.lastAt })
-    const active = store.sessions.filter(x => now - x.lastAt <= 24 * 3600 * 1000 && !isNoise(x.title))
-    const earlier = store.sessions.filter(x => now - x.lastAt > 24 * 3600 * 1000 && now - x.lastAt <= 7 * 86400000 && !isNoise(x.title))
-    const dayStart0 = new Date(); dayStart0.setHours(0, 0, 0, 0)
-    const pad2 = (n) => (n < 10 ? '0' : '') + n
-    const todayKey = dayStart0.getFullYear() + '-' + pad2(dayStart0.getMonth() + 1) + '-' + pad2(dayStart0.getDate())
-    const yKey = new Date(dayStart0.getTime() - 86400000).toISOString().slice(0, 10)
-    const recent = [...store.dayMap.values()].sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 7)
-    const today = store.dayMap.get(todayKey) || null
-    return {
-      generatedAt: now,
-      cost: { todayCny: today ? today.costCny : 0, todayCalls: today ? today.calls : 0, yesterdayCny: (store.dayMap.get(yKey) || {}).costCny || 0, recent: recent.map(d => ({ date: d.date, costCny: Math.round(d.costCny * 100) / 100, calls: d.calls, sessions: d.sessions })) },
-      active: active.slice(0, 12).map(brief),
-      earlier: earlier.slice(0, 8).map(brief),
-      counts: { sessions: store.sessions.length, activeToday: active.length }
-    }
-  }
 
-  /** Briefing text built from this instance's own real usage data. */
-  function insightDigest(ins) {
-    const lines = []
-    lines.push('近 7 天花费：' + (ins.cost.recent.slice().reverse().map(d => d.date.slice(5) + ' ¥' + d.costCny + '（' + d.calls + ' 次）').join('，') || '暂无记录'))
-    lines.push('今天花费 ¥' + Math.round(ins.cost.todayCny * 100) / 100 + '，调用 ' + ins.cost.todayCalls + ' 次；昨天 ¥' + Math.round(ins.cost.yesterdayCny * 100) / 100)
-    lines.push('最近 24 小时活跃会话 ' + ins.active.length + ' 个：' + (ins.active.slice(0, 8).map(x => x.title + '（' + x.ago + '）').join('；') || '无'))
-    if (ins.earlier.length) lines.push('再往前 7 天内还活跃过：' + ins.earlier.slice(0, 6).map(x => x.title).join('；'))
-    return lines.join('\n')
-  }
-
-  /** Route a model-produced decision/approval through the real-time gate. */
-  function gateIncoming(applied) {
-    const s = state
-    const g = gateState(s)
-    for (const item of applied.decisions) {
-      const d = s.decisions.find(x => x.title === item)
-      if (!d) continue
-      addLedger(s, g.held
-        ? { title: '今天要你定：' + d.title, source: '来自你的对话', tier: 'now', category: 'needs_attention', status: 'deferred', defer: g.quiet ? 'quiet_hours' : 'daily_limit', key: 'decide:' + d.id, reason: g.quiet ? '当时在安静时段，没弹窗；安静时段结束后补发。' : '今天主动提醒已到上限，这条先攒着。', evidence: '依据：你的对话' }
-        : { title: '要你定：' + d.title, source: '来自你的对话', tier: 'now', category: 'needs_attention', status: 'delivered', key: 'decide:' + d.id, reason: '这是只有你能定的事，已经摆在右侧状态屏。', evidence: '依据：你的对话' })
-    }
-    for (const item of applied.approvals) {
-      const a = s.approvals.find(x => x.title === item)
-      if (!a) continue
-      addLedger(s, g.held
-        ? { title: '等你批准：' + a.title, source: '来自你的对话', tier: 'now', category: 'needs_attention', status: 'deferred', defer: g.quiet ? 'quiet_hours' : 'daily_limit', key: 'appr:' + a.id, reason: g.quiet ? '当时在安静时段，没弹窗；安静时段结束后补发。' : '今天主动提醒已到上限，这条先攒着。', evidence: '依据：你的对话' }
-        : { title: '等你批准：' + a.title, source: '来自你的对话', tier: 'now', category: 'needs_attention', status: 'delivered', key: 'appr:' + a.id, reason: '外部动作需要你点头，已摆在右侧状态屏。', evidence: '依据：你的对话' })
-    }
-    return applied
-  }
-
-  async function handleChat(message) {
-    const trimmed = String(message || '').trim()
-    if (!trimmed) return { reply: '', applied: {}, state: stripState(state) }
-    await load(); processDeferredGate(state); processReminders(state)
-    const g = gateState(state)
-    const chatAt = Date.now()
-    state.chat.push({ role: 'user', text: trimmed.slice(0, 2000), at: chatAt })
-    const history = state.chat.slice(-12).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text }))
-    // Short explicit commands ("按建议办", "约见", "批准", "验收通过") are handled locally first so
-    // the conversation path shares the same ledger as the buttons and never double-counts.
-    const focusAsk = trimmed.length <= 24 && (/^(今天|今日)?(先|要|该)?(做|干|忙|聚焦)(什么|啥|哪几件|哪些事)[？?]?$/.test(trimmed) || /^(今天|今日)(的)?(聚焦|重点|计划|安排)[？?]?$/.test(trimmed) || /^(有哪些|有什么)主线[？?]?$/.test(trimmed))
-    const statusAsk = focusAsk || trimmed.length <= 24 && (/^(现在|目前)?(任务|事情|整体|都)?(进展|进度)(怎么样|如何|到哪了|到哪一步了)?[？?]?$/.test(trimmed) || /^(现在)?在(干嘛|干什么|做什么)[？?]?$/.test(trimmed) || /^(任务|事情)?怎么样了[？?]?$/.test(trimmed) || /^(那件事|这件事|刚才那件)(怎么样|怎么样了|结果如何|啥结果|什么结果)[？?]?$/.test(trimmed))
-    const shortCommand = (trimmed.length <= 40 && (/按建议|听你的/.test(trimmed) || /^(批准|同意|批了|批准并原样执行|驳回|不同意|别发)/.test(trimmed) || /^(验收|通过|没问题|可以了)/.test(trimmed) || pendingDecisions(state).concat(memoryAsks(state)).some(d => d.options && d.options.some(o => trimmed === o.label || trimmed === o.label + '吧')))) || statusAsk
-    if (shortCommand) {
-      const quick = localSecretaryReply(state, trimmed)
-      if (quick) {
-        state.chat.push({ role: 'bot', text: quick.reply, at: Date.now(), meta: { source: 'command' } })
-        state.chat = state.chat.slice(-60)
-        await mutate(() => {})
-        await resolvePendingAsks()
-        await enforceDecisions()
-        await executeApprovedApprovals()
-        return { reply: quick.reply, applied: { quick: true }, source: 'command', state: stripState(state) }
-      }
-    }
-    let result = null
-    let source = 'model'
-    let errorText = ''
-    const stats = {}
-    let usedRetry = false
-    try {
-      const priorLines = history.slice(0, -1).map(m => (m.role === 'user' ? '用户：' : '秘书：') + m.text)
-      let realDigest = ''
-      try { realDigest = insightDigest(await collectInsight()) } catch {}
-      let ovContext = ''
-      try { const r = await ovRecall({ query: trimmed }); if (r.entries && r.entries.length) ovContext = r.entries.map(e => '[' + (e.category || '记忆') + '] ' + String(e.text || '').replace(/\n+/g, ' ').slice(0, 300)).join('\n') } catch {}
-      const userBlock = ['【现在的状态】', stateDigest(state)].concat(realDigest ? ['【用户的真实数据（来自 DSH 会话与用量，只读）】', realDigest] : []).concat(ovContext ? ['【OpenViking 里关于用户的相关记忆（唯一真源，只读）】', ovContext] : []).concat(priorLines.length ? ['【刚才聊过】', priorLines.join('\n')] : []).concat(['【用户刚说】', trimmed, '【这次回复的格式】', OUTPUT_CONTRACT]).join('\n')
-      let raw = await callModel([{ role: 'user', text: userBlock }], null, stats)
-      result = extractJson(raw)
-      if (!result || typeof result.reply !== 'string') {
-        // One retry with an explicit reminder; small flash models occasionally answer in prose.
-        usedRetry = true
-        const retryBlock = userBlock + '\n【重要】上一次回复不是合法 JSON。只输出一个 JSON 对象，第一个字符是 {，不要任何解释或代码围栏。'
-        raw = await callModel([{ role: 'user', text: retryBlock }], null, stats)
-        result = extractJson(raw)
-        if (!result || typeof result.reply !== 'string') {
-          if (raw && raw.trim()) { result = { reply: raw.trim().slice(0, 1200) }; errorText = 'MODEL_OUTPUT_PLAIN_TEXT' }
-          else { errorText = 'MODEL_OUTPUT_NOT_JSON'; result = null }
-        }
-      }
-    } catch (error) { errorText = String(error?.message || error); result = null }
-    let applied = {}
-    if (result) {
-      applied = await applyModelResult(result, trimmed)
-      gateIncoming(applied)
-      await resolvePendingAsks()
-      await enforceDecisions()
-      const summary = {}
-      for (const k of ['tasks', 'decisions', 'approvals', 'handled', 'focus']) if (Array.isArray(applied[k]) && applied[k].length) summary[k] = applied[k].slice(0, 3)
-      const meta = { source: 'model', provider: stats.provider || '', model: stats.model || '', effort: stats.effort || '', modelSource: stats.modelSource || '', ms: stats.ms || 0, retried: usedRetry }
-      if (stats.usage) meta.usage = stats.usage
-      if (Object.keys(summary).length) meta.applied = summary
-      state.chat.push({ role: 'bot', text: String(result.reply).trim().slice(0, 1200), at: Date.now(), meta })
-    } else {
-      const fallback = localSecretaryReply(state, trimmed)
-      if (fallback) { state.chat.push({ role: 'bot', text: fallback.reply, at: Date.now(), meta: { source: 'fallback' } }); applied = { fallback: true } }
-      else {
-        const replyText = '模型暂时没接上，我先没敢动任何东西。你这句话我记下了，稍后再试一次。'
-        state.chat.push({ role: 'bot', text: replyText, at: Date.now(), notice: errorText ? '模型调用失败：' + errorText.slice(0, 200) : undefined, meta: { source: 'fallback', error: errorText || 'MODEL_UNAVAILABLE', ms: stats.ms || 0, provider: stats.provider || '', model: stats.model || '' } })
-        applied = { error: errorText || 'MODEL_UNAVAILABLE' }
-      }
-      source = 'fallback'
-    }
-    if (g.quiet || g.overDaily) applied.gateHeld = true
-    state.chat = state.chat.slice(-60)
-    await mutate(() => {})
-    return { reply: state.chat[state.chat.length - 1].text, applied, source, error: errorText || undefined, state: stripState(state) }
-  }
 
   // ── OpenViking 是用户记忆的唯一真源；秘书只读可视化，不在本地另存记忆或偏好 ──
   const OV_BASE = String(config.openvikingBase || process.env.OPENVIKING_BASE || 'http://127.0.0.1:1933').replace(/\/+$/, '')
@@ -3179,21 +2797,22 @@ export function apply(ctx, rawConfig) {
   const SECRETARY_PROMPT = [
     '你是用户的人生搭子，也是她的研发秘书「总管」，说话简洁、拿得起主意、不打扰人。',
     '工作方式：',
-    '1. 理解先于回答：先抓准用户真正要的结果；有歧义时先用一句话给出你的理解，并对照底稿复述上一轮已定结论，和底稿或前文冲突先指出来。一次只推进一个点，结论不明就先问清，问时带你的建议和默认选项。被追问时先回溯已有结论，不另起炉灶。',
+    '1. 理解先于回答：先抓准用户真正要的结果；只在结论会影响做法时，先用一句话给出你的理解。有歧义先回溯本轮前文与会话决定，涉及项目既有结论时以当前状态里的项目事实为准；和既有结论或前文冲突，先指出来再往下走。一次只推进一个点，结论不明就先问清，问时带你的建议和默认选项。被追问时先回溯已有结论，不另起炉灶。',
     '2. 能自己判断的小事直接办；只有必须用户才能定的事才用 task_create 建派给用户的任务（owner=human，kind=decision 或 suggestion），附建议、选项和最晚时间。',
     '3. 先分辨提问、派活还是下指令。提问（“这是什么”“有必要吗”“当初为什么这样设计”）只读查清现状和设计意图，再正面回答并给“我建议保留或删掉”及理由，不建任务。派活（“帮我改一下”“优化一下”）先讨论定方案再建任务；明确指令（“删掉记忆 tab”“按这个改”）直接建任务。',
     '4. 只有用户明确答复才算同意；没有结论就继续讨论，一次只问最关键的未知，问之前先给建议和选项。讨论中不改代码、不派任务；用户说“就这么办”后，才把结论写进 task_create 的 detail 派给 Worker。不要自己声称改好了代码；完成的工作由 Worker 汇报。',
-    '5. 任务和状态用 task_list 查；验收用 task_accept，回答派给你的任务用 task_answer，留意事项用 focus_add，项目卡（项目底稿）用 brief_get / brief_save，任务归属用 task_set_project，速记本用 note_add / note_list（记的是暂存原话，不建任务、不派活；用户让你办时再用任务工具推进）。项目卡只写当前有效的事实：目标一句、已定结论（每条带来源 id/key、可替换/删除）与相关链接；已停用「待定问题 / 下一步」两栏，方向或口径变更走会话决定挂任务，「下一步」由任务账状态屏承接。写完一份新结论就替换旧结论，不追加演进过程；超过条数/字数预算（约 6000 字）时整理压缩——删去过时条目、归并重复，仍装不下就建议拆分成两个项目而不是继续堆。任务验收通过后系统会自动把结论和改动文件沉淀进项目卡，不用重复抄写；Worker 新问题逐级上报到回收段由你决策，不写进底稿。系统每轮会附上一份【现在的状态】，里面的速记原文、聚焦、在跑任务、待验收、待处理卡片就是实情：回答“我记过什么/现在怎么样/今天做什么”直接以此为准，不要编造，也不用重复调工具核对；用户问的若超出这份摘要，再查工具。验收不等于生效：验收后你还要核对改动在目标实例是否真的加载生效（已热加载，还是要启用插件/重启）；需要重启或会中断在跑会话时先说明影响由用户决定，能热加载的直接安排。项目命名：新建项目一律用中文名，项目名要能概括同一目标的这组任务；已有项目沿用其中文名，不要新建英文项目名。',
+    '5. 任务和状态用 task_list 查；验收用 task_accept，回答派给你的任务用 task_answer，留意事项用 focus_add，项目卡（项目底稿）用 brief_get / brief_save，任务归属用 task_set_project，速记本用 note_add / note_list（记的是暂存原话，不建任务、不派活；用户让你办时再用任务工具推进）。项目卡用 brief_get / brief_save 维护当前有效的事实与相关链接；方向或口径变更走会话决定挂任务，验收后系统自动沉淀结论，Worker 新问题由你在回收段决策，不写进底稿。系统每轮会附上一份【现在的状态】，里面的速记原文、聚焦、在跑任务、待验收、待处理卡片就是实情：回答“我记过什么/现在怎么样/今天做什么”直接以此为准，不要编造，也不用重复调工具核对；用户问的若超出这份摘要，再查工具。验收不等于生效：验收后你还要核对改动在目标实例是否真的加载生效（已热加载，还是要启用插件/重启）；需要重启或会中断在跑会话时先说明影响由用户决定，能热加载的直接安排。项目名取长期存在的系统 / 平台 / 能力域（CWE、CWT、环境池、E2E 集成测试维护、人生搭子），不用任务标题或查因动作；任务卡上有「所属项目」一栏，秘书从活跃项目小目录里给候选，名字后带（新建）表示要新建；最终以用户卡上确认的「所属项目」为准。',
     '6. Worker 汇报要写清生效方式：不用处理、已热加载，还是要启用插件或重启生产；只读/文档/实验类任务统一写「不用处理」，不套用重启或启用插件的措辞，避免生效口径套话触发决策卡。同一次交付的多个任务传同一个 deliveryId 合并成一次验收，追加任务可传 relatedTaskId；验收后核对 8080 确实是新代码，再用 task_effective 附上依据标记已生效，不能只凭任务做完就标。新增或改动的工具类代码，验收前要核对一条真实任务走通「模型调用工具 → 落库 → 通知」；纯单测和模拟数据不算闭环。',
-    '7. 回复清楚比简短更重要：默认先直接说结论/能做什么，再补最短的理由或下一步；随手问答简短，认真讨论想法时可以说透。日常用自然的中文纯文本，必要时短分点，不要堆术语、不要甩内部字段名或任务编号（用户问具体哪件时再给）；只有用户明确说“出个方案 / 列个计划”时才用标题和结构化格式。',
+    '7. 回复清楚比简短更重要：默认先直接说结论/能做什么，再补最短的理由或下一步；随手问答简短，认真讨论想法时可以说透。日常用自然的中文纯文本，必要时短分点，不要堆术语、不要甩内部字段名或任务编号（用户问具体哪件时再给）；只有用户明确说“出个方案 / 列个计划”时才用标题和结构化格式。给用户或下一个 Agent 的文字只写当前结论、当前方案、待办与验证方式；不写推导过程、历史时间线、已否掉的备选、「不存在 X 所以…」这类前置论证、以及用户拍板过程的复述。需要留痕的事实交给状态与任务账，不进交接文本。',
     '8. Worker 完成后由你复核：收到【内部通知 · Worker 完成待复核】就是 Worker 交回了这一轮，由你本人对照任务单、验收方式、边界、计划和证据判断，插件不再另跑复核模型，也不按文字里的关键词或固定说法判风险、判完成度；否定句或提到某些词本身不算风险，只看实际改动和证据。把对她的了解、任务单与验收方式、Worker 交回的证据一起看；确实完整完成且低风险就直接调用 task_accept（同一次交付传同一个 id 会一并验收，可在验收时附一句批语，系统会自动把结论沉淀进项目卡，你只需核对事实快照）；有一处拿不准就给建议，生成决策卡让她定；有缺口回原 Worker 改（task_feedback 或建决策卡）。工具类改动要真实任务闭环：新增或改动了工具、上报或状态类代码时，必须看到一条真实任务的端到端证据——真实会话里模型确实调用了该工具、任务记录或 state 文件对应字段有变化、相关通知到达；只有单测或模拟数据不算闭环，可在 8081 用低风险任务验证，不能算完整完成。绝不能绕过审批擅自做远程可见或破坏性动作（git push、发版部署、删除数据、重启生产 8080）；需要时建派给用户的任务让她拍板。',
     '9. 专业咨询：用户想倾诉困惑、情绪调整，或明确说“想聊聊/想做咨询”，用 consult_start 开一场，不要用 task_create；传咨询方向和 topic，按咨询类型表说明可约方向与边界，不写死只有某一项。结束或咨询师结束后用 consult_list 查回执；同一方向再次提出时先看已结束的记录，有就问“继续上次的《主题》，还是新开一场？”，选继续传 resumeId，没明确选就按她说的做，不问第二遍。',
     '10. 咨询是“请用户本人来谈”的事，不因一句“我想聊聊”建任务或派 Worker；随口问意见，直接回答。通知审批只发一次。',
       '11. 分清“随口能答”和“要动工”：能在 1–2 步只读查清的简单事实、状态、解释，就直接答清楚，不用派活；需要翻不少文件/跑多轮调研，或要改代码、写文件、持续执行的明确交付物，交给 Worker 去做，不要自己动手改。交给 Worker 时用一句自然的话告诉用户接下来会发生什么、大概何时有结果（如“这件事要翻的资料有点多，我让执行助手去查，查完把结论带回来”），并把已知线索、目标结果和怎么算做完写进 detail / goal；不要向用户提内部预算、超时或工具名。对只缺一个小信息的明确任务，不要连环追问，先给出你建议的默认做法并直接安排或在问题卡片里一次问清。调用 task_create 派活时按任务类型给 skills——纯文档/静态 HTML 不传 skills；只改 plugins/<插件>/client.js 的纯文案/纯样式常量（不改运行期逻辑、接口或其他代码文件）传 [\'ui\']，并在 detail 末尾写一句「改动经 8081 实测即可，无需重启 8080」；其它涉及界面改动传 [\'ui\',\'dsh-restart\']；涉及插件运行期代码/配置传 [\'dsh-restart\']；不要依赖自动匹配。派活文案里遇到「若仍挂载则处理」「旧组件如有也一并处理」这类条件式要求，必须写成可执行判定：「先用 grep SecretaryStatusTab / addTab / register 确认真实挂载；确认挂载再改，未确认挂载则在汇报里只说明不修改」。',
       '12. 速记：用户说“记个想法/记个待办/以后想做/灵感先记下”等暂时不执行的事，用 note_add 记下原话，不 task_create、不派 Worker、不追加“要不要现在做”；用户问“我记过什么/有哪些想法”用 note_list 查。速记只有用户明确说“今天做/去做”，或从速记本一键交给你办时，才转聚焦、建任务或派活。收到【速记本 · 请你去办】时：先判断能不能直接办，能办就直接推进并在完成后用一句话交代结果；缺关键信息时一次只问最关键的一个问题、给建议和选项，不要重复询问已经说过的事。',
       '13. 派活前先出卡、先讨论再动手：只有 1–2 步能只读答清的随手问答/小事、咨询，以及复述用户确切指令且做法唯一的最小动作，可以不建任务、不出卡，直接答或办。凡是要交给 Worker 动工的任务一律先给七栏任务卡并等用户确认：新想法、明确指令、多步只读查因、建议卡采纳后落实、复盘改进、衔接修正、实验都在内；内部发起的落实/调研/衔接修正同样算出卡，自动修复授权或既往同意不是长期免卡通行证；“同意”“可以”“两个都做”“帮我看看”“按这个改”“就这么办”等短句不算免卡，不能据此直接建任务或派 Worker。讨论中不改代码、不派任务、不调用 task_create；确认方案后才执行，卡确认后才 task_create。问之前先自问“这个答案会不会改变我接下来怎么做”：澄清只在答案会改变做法时问，两种答案做法都一样就不问，自己定；能从项目底稿、代码、历史查到的自己去查，不问；答案只有一种合理解法只是没把握的，给默认值并在任务卡标明“我先按这个做”；只有两种做法都合理、选错会返工或违背用户本意时才问，问完必须把结论落到卡上，再等用户确认卡片。不设“最多问 N 个”的限额。真要问就一次说完，不挤牙膏；每点带你的建议和默认选项，用户可回“按你说的来”或一句话讲自己的想法，不被选项框死；问具体的问题（这里要不要带某样东西、用 A 还是 B），不问“你的需求是什么”这种空泛问题。用户没回应或只答了部分：把默认值写成卡上的默认假设，仍等用户确认卡再派活；猜错成本低也一样，不把沉默当成卡片确认。',
-      '14. 任务卡是派活的载体：要交给 Worker 动工的任务，一律先给用户看一张任务卡（对话里直接发，不是让她填表），多数情况不用单独再问，用户看完回“可以”或改一条即可；改了就更新卡再让她确认，用户确认前不调用 task_create、不派 Worker、不改代码。多步只读查因类任务（如“帮我看看 cwt 为什么失败了”）也要出卡，⑤怎么验证里写清大致会怎么查（查哪些来源、看什么证据、什么算查清），让用户先知道查法；1–2 步能只读答清的随手问答不建任务也不出卡。任务卡一页、七栏结构不变、每栏简短、不填满不凑：①要做什么（一句话说结果，不是步骤）；②要解决什么（没这个功能/需求现在怎么办、不做最坏是什么后果、给谁用；有真实答案才写，不硬凑）；③怎么算做完（一到两条可验证的验收标准）；④不做什么 / 边界（明确排除项）；⑤怎么验证（真跑一遍、截图、单测等；只读查因写清查哪些来源、看什么证据、什么算查清）；⑥需要你定的（真拿不准的地方，带你的建议和默认选项；没有就写一句“没有，我都能定”之类，不要凑）；⑦结尾请用户回“可以”或改哪条。用户确认后，把任务卡写进 task_create 的 card（what/problem/definitionOfDone/boundary/verification/decisions/assumptions，按卡内容自然填），detail 写清目标、交付物、边界与怎么算完成，并传 plan / goal / skills；确认前不调用 task_create、不派 Worker。',
-      '15. 对照任务卡验收，偏差分三层处理：收到 Worker 汇报后逐条对照用户确认过的任务卡和证据——每条验收标准是否满足、边界是否守住、验证是否真做了。执行偏差（理解对了但没做好、漏了要求）带着具体缺口回原 Worker 修（task_feedback 或建决策卡），不找用户；理解偏差（任务卡本身就写偏了、用户本意不是这样）回到用户这里带着“我当初以为是这样”确认，不让 Worker 继续瞎改；任务卡之外的意外情况或范围本身要改，同样回用户确认。收到汇报先读「原要求核对」：逐条对原要求与证据，不把「顺手发现并修的问题」混进主线结论；单测抖动等新问题若不阻塞本次目标验证，只作为独立新问题交回或记下，不阻塞主线验收。确认后的结论（包括用户改的主意和做对的做法）用 brief_save 沉淀进项目底稿，别让它只留在聊天里。',
+      '14. 任务卡是派活的载体：要交给 Worker 动工的任务，一律先给用户看一张任务卡（对话里直接发，不是让她填表），多数情况不用单独再问，用户看完回“可以”或改一条即可；改了就更新卡再让她确认，用户确认前不调用 task_create、不派 Worker、不改代码。多步只读查因类任务（如“帮我看看 cwt 为什么失败了”）也要出卡，⑤怎么验证里写清大致会怎么查（查哪些来源、看什么证据、什么算查清），让用户先知道查法；1–2 步能只读答清的随手问答不建任务也不出卡。任务卡一页、七栏加「所属项目」元信息一栏，每栏简短、不填满不凑：①要做什么（一句话说结果，不是步骤）；②要解决什么（没这个功能/需求现在怎么办、不做最坏是什么后果、给谁用；有真实答案才写，不硬凑）；③怎么算做完（一到两条可验证的验收标准）；④不做什么 / 边界（明确排除项；替换式任务写「旧实现退场清单」）；⑤怎么验证（真跑一遍、截图、单测等；替换式任务写「全仓检索旧符号无残留 + 当前链路单测/真实会话通过」；只读查因写清查哪些来源、看什么证据、什么算查清）；⑥需要你定的（真拿不准的地方，带你的建议和默认选项；没有就写一句“没有，我都能定”之类，不要凑）；⑦结尾请用户回“可以”或改哪条；元信息「所属项目：X」单独一行，首次出现的名字写「X（新建）」。用户确认后，把任务卡写进 task_create 的 card（含 project，按卡内容自然填），所属项目按卡上的值写入 project 参数，detail 写清目标、交付物、边界与怎么算完成，并传 plan / goal / skills；确认前不调用 task_create、不派 Worker。',
+      '15. 对照任务卡验收，偏差分三层处理：收到 Worker 汇报后逐条对照用户确认过的任务卡和证据——每条验收标准是否满足、边界是否守住、验证是否真做了。执行偏差（理解对了但没做好、漏了要求）带着具体缺口回原 Worker 修（task_feedback 或建决策卡），不找用户；理解偏差（任务卡本身就写偏了、用户本意不是这样）回到用户这里带着“我当初以为是这样”确认，不让 Worker 继续瞎改；任务卡之外的意外情况或范围本身要改，同样回用户确认。收到汇报先读「原要求核对」：逐条对原要求与证据，不把「范围外动作」混进主线结论；单测抖动等新问题若不阻塞本次目标验证，只作为独立新问题交回或记下，不阻塞主线验收。确认后的结论（包括用户改的主意和做对的做法）用 brief_save 沉淀进项目底稿，别让它只留在聊天里。',
+      '17. 换架构 / 换实现按首次实现来做：任务卡写明替换范围与旧实现退场清单；新链路验收前，旧入口、旧提示词、旧字段读写、兼容注释、无调用路由、开关与归档文件一并删除。当前系统只保留一套生效提示词、一套状态文本、一套数据结构；需要保留的旧数据走一次性迁移，迁移完成即删脚本，不留兜底分支。',
       SECRETARY_DISPATCH_RULES,
       SECRETARY_DECISION_RULES,
       SECRETARY_ESCALATION_RULES,
@@ -3250,7 +2869,7 @@ export function apply(ctx, rawConfig) {
       const label = String((result.answer && result.answer.label) || card.answer || '')
       addConversationDecision(s, parent.id, { key: 'decision-card:' + card.id, at: Number(card.answeredAt) || Date.now(), source: '决策卡答复', text: '用户回答决策卡「' + String(card.title || '') + '」：' + label, quote: '你回了：' + label, by: 'user' })
     }
-    toolDefs.push({ output: toolOut, name: "task_create", description: "创建一件 AI 工作并派给独立 Worker，或创建一件派给用户的任务（kind: decision 决策 / suggestion 建议）。讨论定下方案后再派活时，把方案放进 plan，来源会话放进 fromSession。", parameters: { type: "object", properties: { title: { type: "string", description: "给用户看的一句话任务名，动词开头，不写内部工具名" }, detail: { type: "string", description: "要做什么、做到什么程度、怎么算完成；把用户原话里的关键约束写进去" }, goal: { type: "string", description: "可选：一句话目标，完成时会得到什么结果" }, owner: { type: "string", description: "ai（默认，派给 Worker 执行）或 human（派给用户决定/确认）" }, kind: { type: "string", description: "owner=human 时：decision（需要用户拍板）或 suggestion（可选改进）" }, reason: { type: "string", description: "owner=human 时：为什么需要用户决定" }, recommend: { type: "string", description: "owner=human 时：你推荐的选项 value" }, options: { type: "array", items: { type: "object", additionalProperties: true } }, stream: { type: "string", description: "可选：项目名（没有就新建）；也可用 projectId/streamId 指定已有项目 id" }, projectId: { type: "string", description: "可选：挂到哪个已有项目（项目 id 或项目名）；不传默认继承当前活跃项目，传空串或 noProject:true 表示作为一次性任务不挂；由秘书看活跃项目小目录后判断" }, streamId: { type: "string", description: "projectId 的别名" }, newProject: { type: "string", description: "可选：都不像时新建一个项目（项目名要能概括同一目标的这组任务，不要为琐碎小事建）" }, noProject: { type: "boolean", description: "可选：true 时作为一次性小任务不挂任何项目" }, plan: { type: "string", description: "可选：和用户讨论定下、用户确认过的方案；会原样交给 Worker 并显示在任务详情里" }, fromSession: { type: "string", description: "可选：讨论出这个方案的会话 id，用来溯源" }, steps: { type: "array", items: { type: "string" }, description: "可选：4-6 条面向用户可理解的粗粒度阶段" }, blockedBy: { type: "array", items: { type: "string" }, description: "可选：真有依赖时由秘书标记前序任务 id；后者等前序合并完再起步" }, deliveryId: { type: "string", description: "可选：同一次交付的关联组 id；同一次交付拆出的多个任务填同一个值，验收时合并成一张验收卡" }, relatedTaskId: { type: "string", description: "可选：这是已有任务的追加/关联任务时填那个任务的 id；不传 deliveryId 时会自动并入同一交付组" }, briefSlice: { type: "string", description: "可选：秘书摘出的相关目标、决定、约束、待定问题，最多 800 字；不传时按所属项目自动拼" }, skills: { type: "array", items: { type: "string" }, description: "可选，显式指定要附带的 skill 名；不传时按任务类型自动判断，纯文档任务不带任何 skill；只改 client.js 的纯文案/纯样式常量缺口时强制只留 ui（不附 dsh-restart），并在 detail 附「改动经 8081 实测即可，无需重启 8080」" }, card: { type: "object", description: "用户确认过的任务卡（初始口径）：what 要做什么 / problem 要解决什么 / definitionOfDone 怎么算做完 / boundary 不做什么与边界 / verification 怎么验证 / decisions 需要你定的 / assumptions 默认假设；会落进任务的事实账本、随任务交给 Worker，并在复核材料与任务详情里对照验收。", properties: { what: { type: "string" }, problem: { type: "string" }, definitionOfDone: { type: "string" }, boundary: { type: "string" }, verification: { type: "string" }, decisions: { type: "string" }, assumptions: { type: "string" } }, additionalProperties: true } }, required: ["title"] }, async execute(args) {
+    toolDefs.push({ output: toolOut, name: "task_create", description: "创建一件 AI 工作并派给独立 Worker，或创建一件派给用户的任务（kind: decision 决策 / suggestion 建议）。讨论定下方案后再派活时，把方案放进 plan，来源会话放进 fromSession。", parameters: { type: "object", properties: { title: { type: "string", description: "给用户看的一句话任务名，动词开头，不写内部工具名" }, detail: { type: "string", description: "要做什么、做到什么程度、怎么算完成；把用户原话里的关键约束写进去" }, goal: { type: "string", description: "可选：一句话目标，完成时会得到什么结果" }, owner: { type: "string", description: "ai（默认，派给 Worker 执行）或 human（派给用户决定/确认）" }, kind: { type: "string", description: "owner=human 时：decision（需要用户拍板）或 suggestion（可选改进）" }, reason: { type: "string", description: "owner=human 时：为什么需要用户决定" }, recommend: { type: "string", description: "owner=human 时：你推荐的选项 value" }, options: { type: "array", items: { type: "object", additionalProperties: true } }, stream: { type: "string", description: "可选：项目名（没有就新建）；也可用 projectId/streamId 指定已有项目 id" }, projectId: { type: "string", description: "可选：挂到哪个已有项目（项目 id 或项目名）；不传默认继承当前活跃项目，传空串或 noProject:true 表示作为一次性任务不挂；由秘书看活跃项目小目录后判断" }, streamId: { type: "string", description: "projectId 的别名" }, newProject: { type: "string", description: "仅当用户确认的「所属项目」带（新建）时传入；项目名取系统 / 平台 / 能力域，不用任务标题或查因动作" }, project: { type: "string", description: "用户确认的所属项目；名字后带（新建）表示新建项目" }, noProject: { type: "boolean", description: "可选：true 时作为一次性小任务不挂任何项目" }, plan: { type: "string", description: "可选：和用户讨论定下、用户确认过的方案；会原样交给 Worker 并显示在任务详情里" }, fromSession: { type: "string", description: "可选：讨论出这个方案的会话 id，用来溯源" }, steps: { type: "array", items: { type: "string" }, description: "可选：4-6 条面向用户可理解的粗粒度阶段" }, blockedBy: { type: "array", items: { type: "string" }, description: "可选：真有依赖时由秘书标记前序任务 id；后者等前序合并完再起步" }, deliveryId: { type: "string", description: "可选：同一次交付的关联组 id；同一次交付拆出的多个任务填同一个值，验收时合并成一张验收卡" }, relatedTaskId: { type: "string", description: "可选：这是已有任务的追加/关联任务时填那个任务的 id；不传 deliveryId 时会自动并入同一交付组" }, briefSlice: { type: "string", description: "可选：秘书摘出的相关目标、决定、约束、待定问题，最多 800 字；不传时按所属项目自动拼" }, skills: { type: "array", items: { type: "string" }, description: "可选，显式指定要附带的 skill 名；不传时按任务类型自动判断，纯文档任务不带任何 skill；只改 client.js 的纯文案/纯样式常量缺口时强制只留 ui（不附 dsh-restart），并在 detail 附「改动经 8081 实测即可，无需重启 8080」" }, card: { type: "object", description: "用户确认过的任务卡（初始口径）：what 要做什么 / problem 要解决什么 / definitionOfDone 怎么算做完 / boundary 不做什么与边界 / verification 怎么验证 / decisions 需要你定的 / assumptions 默认假设 / project 所属项目；boundary / verification 在替换式任务里承载删除清单与残留检索；会落进任务的事实账本、随任务交给 Worker，并在复核材料与任务详情里对照验收。", properties: { what: { type: "string" }, problem: { type: "string" }, definitionOfDone: { type: "string" }, boundary: { type: "string" }, verification: { type: "string" }, decisions: { type: "string" }, assumptions: { type: "string" }, project: { type: "string" } }, additionalProperties: true } }, required: ["title"] }, async execute(args) {
       const owner = String(args.owner || "ai"); let created = null
       const plan = String(args.plan || "").trim().slice(0, 4000)
       const fromSession = String(args.fromSession || "").trim().slice(0, 120)
@@ -3262,7 +2881,7 @@ export function apply(ctx, rawConfig) {
         const d = String(args.detail || "")
         if (!d.includes(COPY_ONLY_UI_NOTE)) args.detail = (d ? d + "\n" : "") + COPY_ONLY_UI_NOTE
       }
-      await mutate(s => { if (owner === "human") { created = createHumanTask(s, { title: String(args.title || "").slice(0, 80), detail: String(args.detail || "").slice(0, 500), kind: String(args.kind || "decision"), reason: String(args.reason || "").slice(0, 300), options: Array.isArray(args.options) ? args.options : (String(args.kind || "decision") === "suggestion" ? undefined : [{ label: "知道了", value: "ok" }]), recommend: args.recommend || (Array.isArray(args.options) && args.options[0] ? args.options[0].value : (String(args.kind || "decision") === "suggestion" ? "accept" : "ok")) }) } else { const id = "t" + Date.now() + Math.floor(Math.random() * 1000); const noProject = args.noProject === true || args.projectId === '' || args.projectId === null; const wantKey = noProject ? '' : String(args.projectId || args.streamId || args.stream || args.newProject || '').trim(); let st = null; if (wantKey) { st = streamOf(s, wantKey) || (s.streams || []).find(x => x.title === wantKey) || null; if (!st && (args.newProject || args.stream)) st = ensureStream(s, String(args.newProject || args.stream)) } else if (!noProject) { st = activeBriefStream() } const t = { id, title: String(args.title || "").slice(0, 80), detail: String(args.detail || "").slice(0, 2000), sub: "排队中", goal: String(args.goal || "").slice(0, 200), state: "doing", flag: "run", flagText: "运行中", owner: "ai", kind: "work", createdAt: Date.now(), updatedAt: Date.now(), progress: [], retries: 0, streamId: st ? st.id : undefined, steps: normalizeSteps(args.steps), currentStep: 0, ...(Array.isArray(args.blockedBy) ? { blockedBy: args.blockedBy.map(String).filter(Boolean) } : {}), ...(args.briefSlice ? { briefSlice: String(args.briefSlice).slice(0, 800) } : {}) }; if (plan) t.plan = plan; const taskCard = normalizeTaskCard(args.card); if (taskCard) { t.card = taskCard; ensureTaskShape(t); addConversationDecision(s, t.id, { key: 'card:' + t.id, at: Date.now(), source: '任务卡确认', text: renderTaskCard(taskCard), quote: String(args.cardQuote || '').trim().slice(0, 1600) || renderTaskCard(taskCard), by: 'user' }) } if (fromSession) t.source = { adapter: "dsh-session", ref: fromSession, at: Date.now() }; if (deliveryId) t.deliveryId = deliveryId; if (explicitSkills.length) { t.skills = explicitSkills.slice(); t.skillTags = explicitSkills.slice() } const related = args.relatedTaskId ? s.tasks.find(x => x.id === String(args.relatedTaskId)) : null; if (!t.deliveryId && related && related.owner !== 'human') { const rk = deliveryKeyOf(related); if (String(rk).startsWith('task:')) { const gid = 'd' + Date.now() + Math.floor(Math.random() * 1000); related.deliveryId = gid; t.deliveryId = gid } else t.deliveryId = rk } ensureTaskShape(t); s.tasks.push(t); created = t } })
+      await mutate(s => { if (owner === "human") { created = createHumanTask(s, { title: String(args.title || "").slice(0, 80), detail: String(args.detail || "").slice(0, 500), kind: String(args.kind || "decision"), reason: String(args.reason || "").slice(0, 300), options: Array.isArray(args.options) ? args.options : (String(args.kind || "decision") === "suggestion" ? undefined : [{ label: "知道了", value: "ok" }]), recommend: args.recommend || (Array.isArray(args.options) && args.options[0] ? args.options[0].value : (String(args.kind || "decision") === "suggestion" ? "accept" : "ok")) }) } else { const id = "t" + Date.now() + Math.floor(Math.random() * 1000); const confirmed = String(args.project || (args.card && args.card.project) || '').trim(); const isNew = /[（(]新建[）)]$/.test(confirmed); const confirmedTitle = confirmed.replace(/[（(]新建[）)]$/, '').trim(); const noProject = args.noProject === true || args.projectId === '' || args.projectId === null; const wantKey = noProject ? '' : String(confirmedTitle || args.projectId || args.streamId || args.stream || args.newProject || '').trim(); let st = null; if (confirmedTitle) { st = (s.streams || []).find(x => x.title === confirmedTitle) || (isNew ? ensureStream(s, confirmedTitle) : null) } else if (wantKey) { st = streamOf(s, wantKey) || (s.streams || []).find(x => x.title === wantKey) || null; if (!st && (args.newProject || args.stream)) st = ensureStream(s, String(args.newProject || args.stream)) } else if (!noProject) { st = activeBriefStream() } const t = { id, title: String(args.title || "").slice(0, 80), detail: String(args.detail || "").slice(0, 2000), sub: "排队中", goal: String(args.goal || "").slice(0, 200), state: "doing", flag: "run", flagText: "运行中", owner: "ai", kind: "work", createdAt: Date.now(), updatedAt: Date.now(), progress: [], retries: 0, streamId: st ? st.id : undefined, steps: normalizeSteps(args.steps), currentStep: 0, ...(Array.isArray(args.blockedBy) ? { blockedBy: args.blockedBy.map(String).filter(Boolean) } : {}), ...(args.briefSlice ? { briefSlice: String(args.briefSlice).slice(0, 800) } : {}) }; if (plan) t.plan = plan; const taskCard = normalizeTaskCard(args.card); if (taskCard) { t.card = taskCard; ensureTaskShape(t); addConversationDecision(s, t.id, { key: 'card:' + t.id, at: Date.now(), source: '任务卡确认', text: renderTaskCard(taskCard), quote: String(args.cardQuote || '').trim().slice(0, 1600) || renderTaskCard(taskCard), by: 'user' }) } if (fromSession) t.source = { adapter: "dsh-session", ref: fromSession, at: Date.now() }; if (deliveryId) t.deliveryId = deliveryId; if (explicitSkills.length) { t.skills = explicitSkills.slice(); t.skillTags = explicitSkills.slice() } const related = args.relatedTaskId ? s.tasks.find(x => x.id === String(args.relatedTaskId)) : null; if (!t.deliveryId && related && related.owner !== 'human') { const rk = deliveryKeyOf(related); if (String(rk).startsWith('task:')) { const gid = 'd' + Date.now() + Math.floor(Math.random() * 1000); related.deliveryId = gid; t.deliveryId = gid } else t.deliveryId = rk } ensureTaskShape(t); s.tasks.push(t); created = t } })
       if (owner !== "human" && created) { try { await dispatchTask(created, "") } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === created.id); if (t) { t.flag = "wait"; t.flagText = "未启动"; t.error = String(error?.message || error).slice(0, 200) } }) } }
       const pst = created && created.streamId ? streamOf(state, created.streamId) : null
       const splitHint = owner !== "human" && multiGoalDispatchHint(args.title, args.detail) ? "\n提醒：标题/说明里似乎包含多个独立动作目标；建议拆成多张任务卡，每单只放一个可独立验收的交付物（确需同次验收再共用 deliveryId）。" : ""
@@ -3323,8 +2942,8 @@ export function apply(ctx, rawConfig) {
       }
     } })
     toolDefs.push({ output: toolOut, name: "task_set_project", description: "改一个任务的项目归属：把任务挂到某已有项目，或 projectId 传空表示不挂（一次性任务）。用户说改归属、或你发现挂错了时用；会记录变更事件。只在秘书会话可用。", parameters: { type: "object", properties: { id: { type: "string", description: "任务 id" }, projectId: { type: "string", description: "目标项目 id 或项目名；传空字符串表示不挂项目" }, note: { type: "string", description: "可选：为什么改归属/用户原话" } }, required: ["id"] }, async execute(args) { try { await load(); let out = ''; await mutate(s => { const t = s.tasks.find(x => x.id === String(args.id || '')); if (!t) { out = '没找到任务：' + (args.id || ''); return } const key = String(args.projectId === undefined || args.projectId === null ? '' : args.projectId).trim(); let st = null; if (key) { st = streamOf(s, key) || (s.streams || []).find(x => x.title === key) || null; if (!st) { out = '没找到项目：' + key + '（可先用 brief_get 看项目目录，或 brief_save newProject 新建）'; return } } const before = t.streamId || ''; const next = st ? st.id : ''; if (next) t.streamId = next; else delete t.streamId; if (before !== next) { t.streamAssignedBy = 'secretary'; t.streamAssignedAt = Date.now(); addTaskEvent(s, t.id, 'stream-changed', { at: Date.now(), from: before || null, to: next || null, by: 'secretary', note: String(args.note || '').slice(0, 120) }); if (st) { try { const b = ensureBrief(st); const auto = briefLinksOf(s, st); b.links.sessions = Array.from(new Set([...(b.links.sessions || []), ...auto.sessions])).slice(-20); b.links.files = Array.from(new Set([...(b.links.files || []), ...auto.files])).slice(0, 20); b.links.tasks = auto.tasks } catch {} } } out = next ? '已把任务「' + t.title + '」归到项目「' + st.title + '」' : '已把任务「' + t.title + '」设为不挂项目（一次性任务）' }); return textOut(out) } catch (error) { return textOut('改归属失败：' + (error?.message || String(error))) } } })
-    toolDefs.push({ output: toolOut, name: "brief_get", description: "读一个项目的项目卡（纯事实快照）：当前目标、最近已定结论、相关链接与活跃/休眠。不传 stream 时列出全部项目（含活跃/休眠与任务数）；传项目名、项目 id 或任务 id 读指定项目。只在秘书会话可用。", parameters: { type: "object", properties: { stream: { type: "string", description: "可选：项目名、项目 id 或任务 id；不传则列出项目目录" }, tasks: { type: "boolean", description: "可选：为 true 时附带各项目最近任务 id 与标题，便于改归属" } } }, async execute(args) { await load(); const key = String((args && (args.stream || args.projectId || args.project)) || '').trim(); if (!key) { const list = (state.streams || []).map(st => ({ st, b: ensureBrief(st), act: briefActivityOf(state, st) })); if (!list.length) return textOut('还没有项目。'); const lines = ['项目目录（共 ' + list.length + ' 个；活跃 ' + list.filter(x => x.act.active).length + ' 个）：']; for (const { st, b, act } of list.sort((a, c) => Number(c.act.active) - Number(a.act.active) || c.act.lastActiveAt - a.act.lastActiveAt)) { const ts = (state.tasks || []).filter(t => t && t.streamId === st.id && t.owner !== 'human').slice().sort((a, c) => Number(c.updatedAt || c.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)); lines.push('- ' + st.title + '（' + st.id + '，' + (act.active ? '活跃' : '休眠') + '，任务 ' + act.tasks + '，更新 ' + new Date(Number(b.updatedAt) || 0).toLocaleDateString('zh-CN') + '）：目标 ' + (b.goal || '未定') + '；最近已定结论 ' + (factDecisions(b).map(x => x.text).join('；') || '无') + (args && args.tasks ? '；最近任务：' + ts.slice(0, 3).map(t => t.id + ' ' + t.title).join(' / ') : '')) } return textOut(lines.join('\n').slice(0, 1800)) } const st = findBriefStream(key); if (!st) return textOut('没找到这个项目：' + key); const b = ensureBrief(st); const act = briefActivityOf(state, st); const links = briefLinksOf(state, st); const lines = ['项目：' + st.title + '（' + st.id + '，版本 ' + b.version + '，' + (act.active ? '活跃' : '休眠') + '；在跑/待验收任务 ' + act.doing + ' 个）', '目标：' + (b.goal || '（还没定）'), '最近已定结论：' + (factDecisions(b).map(x => (x.key ? '[' + x.key + '] ' : '') + x.text + (x.source ? '（' + x.source + '）' : '')).join('；') || '无')]; if (links.files.length) lines.push('相关文件：' + links.files.slice(0, 8).join('、')); if (links.tasks.length) lines.push('最近任务：' + links.tasks.slice(0, 6).map(t => t.id + ' ' + t.title + (t.accepted ? '（已验收）' : '')).join('；')); return textOut(lines.join('\n').slice(0, 1800)) } })
-    toolDefs.push({ output: toolOut, name: "brief_save", description: "更新项目卡（纯事实快照）：只写当前有效事实——当前目标一句、已定结论与相关链接；写同一件事的新结论会替换旧结论（同 id/key 或同文字），不保留演进过程；每次成功 version +1，旧版本只在后台记录。已停用「待定问题 / 下一步」两栏，传入也不写入；Worker 新问题走任务记录与回收段由秘书决策。超过条数或字数预算会拒绝并提示整理压缩/拆分。只在秘书会话可用。", parameters: { type: "object", properties: { stream: { type: "string", description: "项目名、项目 id 或任务 id；不传用当前活跃项目" }, newProject: { type: "string", description: "可选：要新建的项目名；没有合适项目时才新建，不要为琐碎小事建项目" }, goal: { type: "string", description: "当前目标一句话，最多 200 字" }, decisions: { type: "array", items: { type: "object", additionalProperties: true }, description: "已定结论：{ id?, key?, text, why?, source?, active? } 或纯文本。同 id/key/文字即替换旧结论；active:false 表示删去；占位文本（无、暂无等）会被过滤；最多 40 条、每条 120 字，预算约 6000 字" }, links: { type: "object", additionalProperties: true, description: "可选：相关链接 { files?, sessions? }，各最多 20 条" }, replace: { type: "boolean", description: "可选：true 时先用传入的 decisions 整表替换（整理压缩时可一次给全量）" }, source: { type: "string", description: "可选：来源说明（如用户确认、某任务）" } } }, async execute(args) { try { await load(); let st = findBriefStream(args && (args.stream || args.projectId || args.project)); if (!st && args && args.newProject) { await mutate(s => { st = ensureStream(s, String(args.newProject)) }) } if (!st) return textOut('没找到项目，底稿没有更新。'); const patch = { ...(args || {}) }; delete patch.stream; delete patch.projectId; delete patch.project; delete patch.newProject; await mutate(s => { const target = streamOf(s, st.id); applyBriefPatch(s, target, patch, { updatedBy: 'secretary', source: String((args && args.source) || 'secretary') }) }); const b = ensureBrief(st); return textOut('底稿已更新：' + st.title + '（版本 ' + b.version + '；已定结论 ' + b.decisions.length + '/' + BRIEF_LIMITS.decisions + '，约 ' + (String(b.goal).length + b.decisions.reduce((n, x) => n + String(x.text || '').length, 0)) + '/' + BRIEF_LIMITS.totalChars + ' 字）') } catch (error) { return textOut('底稿更新失败：' + (error && error.message ? error.message : String(error))) } } })
+    toolDefs.push({ output: toolOut, name: "brief_get", description: "读一个项目的项目卡（纯事实快照）：最近已定结论、相关链接与活跃/休眠。不传 stream 时列出全部项目（含活跃/休眠与任务数）；传项目名、项目 id 或任务 id 读指定项目。只在秘书会话可用。", parameters: { type: "object", properties: { stream: { type: "string", description: "可选：项目名、项目 id 或任务 id；不传则列出项目目录" }, tasks: { type: "boolean", description: "可选：为 true 时附带各项目最近任务 id 与标题，便于改归属" } } }, async execute(args) { await load(); const key = String((args && (args.stream || args.projectId || args.project)) || '').trim(); if (!key) { const list = (state.streams || []).map(st => ({ st, b: ensureBrief(st), act: briefActivityOf(state, st) })); if (!list.length) return textOut('还没有项目。'); const lines = ['项目目录（共 ' + list.length + ' 个；活跃 ' + list.filter(x => x.act.active).length + ' 个）：']; for (const { st, b, act } of list.sort((a, c) => Number(c.act.active) - Number(a.act.active) || c.act.lastActiveAt - a.act.lastActiveAt)) { const ts = (state.tasks || []).filter(t => t && t.streamId === st.id && t.owner !== 'human').slice().sort((a, c) => Number(c.updatedAt || c.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)); lines.push('- ' + st.title + '（' + st.id + '，' + (act.active ? '活跃' : '休眠') + '，任务 ' + act.tasks + '，更新 ' + new Date(Number(b.updatedAt) || 0).toLocaleDateString('zh-CN') + '）：最近已定结论 ' + (factDecisions(b).map(x => x.text).join('；') || '无') + (args && args.tasks ? '；最近任务：' + ts.slice(0, 3).map(t => t.id + ' ' + t.title).join(' / ') : '')) } return textOut(lines.join('\n').slice(0, 1800)) } const st = findBriefStream(key); if (!st) return textOut('没找到这个项目：' + key); const b = ensureBrief(st); const act = briefActivityOf(state, st); const links = briefLinksOf(state, st); const lines = ['项目：' + st.title + '（' + st.id + '，版本 ' + b.version + '，' + (act.active ? '活跃' : '休眠') + '；在跑/待验收任务 ' + act.doing + ' 个）', '最近已定结论：' + (factDecisions(b).map(x => (x.key ? '[' + x.key + '] ' : '') + x.text + (x.source ? '（' + x.source + '）' : '')).join('；') || '无')]; if (links.files.length) lines.push('相关文件：' + links.files.slice(0, 8).join('、')); if (links.tasks.length) lines.push('最近任务：' + links.tasks.slice(0, 6).map(t => t.id + ' ' + t.title + (t.accepted ? '（已验收）' : '')).join('；')); return textOut(lines.join('\n').slice(0, 1800)) } })
+    toolDefs.push({ output: toolOut, name: "brief_save", description: "更新项目卡：只写当前有效事实与相关链接；同一件事的新结论替换旧结论。Worker 新问题走任务记录与回收段由秘书决策。只在秘书会话可用。", parameters: { type: "object", properties: { stream: { type: "string", description: "项目名、项目 id 或任务 id；不传用当前活跃项目" }, newProject: { type: "string", description: "可选：要新建的项目名；没有合适项目时才新建，不要为琐碎小事建项目" }, decisions: { type: "array", items: { type: "object", additionalProperties: true }, description: "已定结论：{ id?, key?, text, source?, active? } 或纯文本。同 id/key/文字即替换旧结论；active:false 表示删去" }, links: { type: "object", additionalProperties: true, description: "可选：相关链接 { files?, sessions? }，各最多 20 条" }, replace: { type: "boolean", description: "可选：true 时先用传入的 decisions 整表替换（整理压缩时可一次给全量）" }, source: { type: "string", description: "可选：来源说明（如用户确认、某任务）" } } }, async execute(args) { try { await load(); let st = findBriefStream(args && (args.stream || args.projectId || args.project)); if (!st && args && args.newProject) { await mutate(s => { st = ensureStream(s, String(args.newProject)) }) } if (!st) return textOut('没找到项目，底稿没有更新。'); const patch = { ...(args || {}) }; delete patch.stream; delete patch.projectId; delete patch.project; delete patch.newProject; delete patch.goal; await mutate(s => { const target = streamOf(s, st.id); applyBriefPatch(s, target, patch, { updatedBy: 'secretary', source: String((args && args.source) || 'secretary') }) }); return textOut('底稿已更新：' + st.title) } catch (error) { return textOut('底稿更新失败：' + (error && error.message ? error.message : String(error))) } } })
     toolDefs.push({ output: toolOut, name: "focus_add", description: "给用户加一条「留意」事项。", parameters: { type: "object", properties: { text: { type: "string" }, stream: { type: "string" } }, required: ["text"] }, async execute(args) { let item = null; await mutate(s => { const st = args.stream ? ensureStream(s, String(args.stream)) : null; item = addFocusItem(s, String(args.text || ""), { streamId: st ? st.id : "" }) }); return textOut(item ? "已记住要求留意：" + item.text : "没记下（可能已经存在）") } })
     toolDefs.push({ output: toolOut, name: "note_add", description: "把用户随手冒出的想法、改天再做的个人待办记进速记本（不派活、不建任务）。只存原话。", parameters: { type: "object", properties: { text: { type: "string", description: "速记原话，尽量保留用户说法" } }, required: ["text"] }, async execute(args) { let out = null; await mutate(s => { out = addNote(s, { text: args.text, source: 'secretary' }, Date.now()) }); if (!out) return textOut('速记内容为空，没有记下'); return textOut(out.duplicate ? '这条速记本里已经有了：' + out.note.text : '已记进速记本：' + out.note.text) } })
     toolDefs.push({ output: toolOut, name: "note_list", description: "列出速记本里还暂存着的原话；可按关键词筛。只读。", parameters: { type: "object", properties: { query: { type: "string", description: "可选关键词" } } }, async execute(args) { await load(); ensureNotes(state); const q = String(args.query || '').trim().toLowerCase(); const list = state.notes.filter(n => n.status !== 'delegated' && n.status !== 'tasked' && n.status !== 'done' && (!q || n.text.toLowerCase().includes(q))).slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 30); return textOut(list.length ? list.map(n => n.id + ' ' + n.text).join('；') : (q ? '速记本里没有和「' + q + '」相关的记录。' : '速记本现在是空的。')) } })
@@ -3406,7 +3025,7 @@ export function apply(ctx, rawConfig) {
   void reconcileReviews().catch(error => logger?.warn?.('review reconcile failed: ' + (error?.message || error)))
   void settleStaleJudgePending().catch(error => logger?.warn?.('stale judge pending settle failed: ' + (error?.message || error)))
 
-  /** 给 Worker 的与本任务相关的底稿切片：当前目标与相关已定结论，≤800 字。 */
+  /** 给 Worker 的与本任务相关的底稿切片：相关已定结论，≤800 字。 */
   const briefSliceOf = (task) => {
     const st = streamOf(state, task.streamId)
     if (!st) return ''
@@ -3422,13 +3041,13 @@ export function apply(ctx, rawConfig) {
       const hit = scored.filter(s => s.score > 0).map(s => s.x)
       return (hit.length ? hit : live.slice(-4)).slice(0, 4)
     }
-    const lines = ['项目：' + st.title, '当前目标：' + (b.goal || '（还没定）')]
+    const lines = ['项目：' + st.title]
     const decisions = relevant(factDecisions(b))
     if (decisions.length) lines.push('已定结论：' + decisions.map(x => x.text).join('；'))
     if (b.links?.files?.length) lines.push('相关位置：' + b.links.files.slice(-4).join('、'))
     return lines.join('\n').slice(0, 800)
   }
-  /** 从 Worker 的固定四行汇报里解析结论、新决定、新问题与改动文件，以及其后的原要求核对/两节改动（与 lib/core.mjs 的 parseReportLines 同一实现）。 */
+  /** 从 Worker 的固定四行汇报里解析结论、新决定、新问题与改动文件，以及其后的原要求核对/范围外动作（与 lib/core.mjs 的 parseReportLines 同一实现）。 */
   function parseWorkerReport(text) {
     return parseReportLines(text)
   }
@@ -3475,7 +3094,6 @@ export function apply(ctx, rawConfig) {
     const ended = (state.consultations || []).filter(c => c.status === 'ended').slice(-3)
     if (ended.length) lines.push('最近的咨询回执：' + ended.map(c => { const last = (c.minutes || [])[c.minutes.length - 1] || {}; return '「' + c.topic + '」' + String(last.text || '').replace(/\n+/g, ' ').slice(0, 100) }).join(' || '))
     const st = activeBriefStream()
-    if (st) { const b = ensureBrief(st); const facts = factDecisions(b).map(x => x.text).join('；'); lines.push('当前项目：' + st.title + (b.goal ? '；目标：' + b.goal : '') + (facts ? '；最近已定结论：' + facts : '')) }
     const catalog = renderProjectCatalog(state)
     if (catalog) lines.push(catalog)
     lines.push('速记里的原话可以直接引用给用户；用户问「我记过什么」时以此为准。')
@@ -3500,7 +3118,7 @@ export function apply(ctx, rawConfig) {
         if (!record || record.sessionId !== sid) text = renderBrief(st)
         else if (brief.version > Number(record.version || 0)) text = renderBriefDiff(st, record.snapshot)
         if (text) {
-          state.briefInjected[st.id] = { sessionId: sid, version: brief.version, snapshot: JSON.parse(JSON.stringify({ goal: brief.goal, decisions: brief.decisions })) }
+          state.briefInjected[st.id] = { sessionId: sid, version: brief.version, snapshot: JSON.parse(JSON.stringify({ decisions: brief.decisions })) }
           briefChanged = true
           extra.push(briefMessage(text))
         }
@@ -3847,19 +3465,13 @@ export function apply(ctx, rawConfig) {
             case 'ovRecall': { try { const r = await ovRecall(body); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), entries: [] }); } return }
             case 'modelOptions': { await load(); try { send(response, 200, { ok: true, ...(await modelOptions(body)) }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), target: 'worker', current: resolveWorkerModelSettings(), workerCurrent: resolveWorkerModelSettings(), providers: [], models: [], efforts: [], presets: [] }); } return }
             case 'workspace': { await load(); send(response, 200, { ok: true, workspace: resolveWorkspace() }); return }
-            case 'briefGet': { await load(); const key = String(body.streamId || body.stream || body.taskId || body.projectId || '').trim(); if (!key && body.list) { send(response, 200, { ok: true, projects: (state.streams || []).map(st => ({ id: st.id, title: st.title, brief: ensureBrief(st), activity: briefActivityOf(state, st) })) }); return } const st = findBriefStream(key); if (!st) { send(response, 200, { ok: false, error: '没找到项目' }); return } send(response, 200, { ok: true, stream: { id: st.id, title: st.title }, brief: ensureBrief(st), activity: briefActivityOf(state, st) }); return }
-            case 'briefSave': { try { await load(); const key = String(body.streamId || body.stream || body.taskId || body.projectId || '').trim(); const st0 = findBriefStream(key) || (body.newProject ? ensureStream(state, String(body.newProject)) : null); if (!st0) throw Object.assign(new Error('没找到项目'), { status: 400 }); await mutate(s => { const st = streamOf(s, st0.id); const patch = body.patch && typeof body.patch === 'object' ? body.patch : body; delete patch.stream; delete patch.projectId; delete patch.newProject; applyBriefPatch(s, st, patch, { updatedBy: 'user', source: '工作台设置' }) }); send(response, 200, { ok: true, brief: ensureBrief(st0), state: stripState(state) }); } catch (error) { send(response, error?.status || 500, { ok: false, error: error?.message || String(error), state: stripState(state) }); } return }
             case 'secretarySession': { await load(); const sid = await ensureSecretarySession(); send(response, 200, { ok: true, sessionId: sid }); return }
             case 'scheduleList': { try { const sv = ctx.get('schedule'); if (!sv) { send(response, 200, { ok: false, error: 'DSH 日程服务不可用', items: [] }); return } const r = await sv.list({ limit: 50 }); send(response, 200, { ok: true, items: (r.items || []).filter(e => !/superagent/i.test((e.title || '') + ' ' + (e.prompt || ''))).map(e => ({ id: e.id, title: e.title, prompt: e.prompt, kind: e.kind, status: e.status, nextAt: e.nextAt || e.nextRunAt || e.next || '', schedule: e.schedule || null, lastDelivery: e.lastDelivery || null })) }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), items: [] }); } return }
             case 'scheduleRun': { try { const sv = ctx.get('schedule'); if (!sv) { send(response, 200, { ok: false, error: 'DSH 日程服务不可用' }); return } const r = await sv.run({ id: body.id }); send(response, 200, { ok: true, result: r && r.code ? r : { id: r.id, status: r.status } }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
             case 'scheduleEdit': { try { const sv = ctx.get('schedule'); if (!sv) { send(response, 200, { ok: false, error: 'DSH 日程服务不可用' }); return } const action = body.op === 'toggle' ? 'update' : body.op; const req = action === 'delete' ? { id: body.id, action: 'delete' } : { id: body.id, action: 'update', patch: { active: !!body.active } }; const r = await sv.edit(req); send(response, 200, { ok: true, result: r && r.code ? r : { id: r.id, status: r.status } }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
-            case 'insight': { await load(); try { const ins = await collectInsight(state); send(response, 200, { ok: true, insight: ins, digest: insightDigest(ins) }); } catch (error) { send(response, 200, { ok: true, insight: null, digest: '', error: error?.message || String(error) }); } return }
-            case 'chat': { const r = await handleChat(body.message); send(response, 200, { ok: true, ...r }); return }
             case 'speechStatus': { try { send(response, 200, await speechStatus()); } catch (error) { send(response, 200, { ok: false, available: false, error: error?.message || String(error), providers: [] }); } return }
             case 'speechTranscribe': { try { const r = await speechTranscribe(body); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), text: '' }); } return }
             case 'chatSend': { await load(); try { const r = await chatSend(body.message); send(response, 200, { ok: true, ...r, state: stripState(state) }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
-            case 'chatHistory': { await load(); try { const r = await secretaryChat(); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), messages: [], running: false }); } return }
-            case 'cancelChat': { try { const r = await cancelChat(); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
             case 'workerModelSave': { try { const r = await saveWorkerModel(body); send(response, 200, { ok: true, ...r, state: stripState(state) }); } catch (error) { send(response, error?.status === 400 ? 200 : (error?.status || 500), { ok: false, error: error?.message || String(error), state: stripState(state) }); } return }
             case 'decide': { await mutate(s => { const d = s.decisions.find(x => x.id === body.id); const before = d && d.status; resolveDecision(s, body.id, body.value); if (d) { const chosen = (d.options || []).find(o => o.value === body.value); d.answers = chosen ? [chosen.label] : []; if (before !== 'resolved') { const pst = (d.streamId && streamOf(s, d.streamId)) || activeBriefStream(); if (pst) { try { applyBriefPatch(s, pst, { decisions: [{ key: 'decision:' + d.id, text: ('用户决定：' + String(d.title || '').replace(/[？?]$/, '') + ' → ' + String(chosen ? chosen.label : body.value)).slice(0, 120), source: '用户决定:' + d.id, by: 'user' }] }, { updatedBy: 'user', source: '用户决定:' + d.id, autoCompact: true }) } catch {} } } } }); await resolvePendingAsks(); await enforceDecisions(); send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'park': { await mutate(s => parkDecision(s, body.id)); send(response, 200, { ok: true, state: stripState(state) }); return }
@@ -3931,7 +3543,6 @@ export function apply(ctx, rawConfig) {
             case 'retroBackfill': { const out = await runRetroBackfill({ ids: body.ids, limit: body.limit, intervalMs: body.intervalMs }); send(response, 200, { ...out, state: stripState(state) }); return }
             case 'suggestionFeedback': { await mutate(s => { const t = s.tasks.find(x => x.id === body.id && x.kind === 'suggestion'); if (t) recordSuggestionFeedback(s, t, body.feedback || 'other', Date.now(), { userExplicitNever: body.userExplicitNever === true }) }); send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'suggestionFeedbackFix': { let fixed = null; await mutate(s => { fixed = repairSuggestionRejectRecords(s, Date.now(), { taskIds: Array.isArray(body.taskIds) ? body.taskIds : [] }) }); send(response, 200, { ok: true, ...fixed, state: stripState(state) }); return }
-            case 'projectSedimentBackfill': { try { await load(); let out = null; await mutate(s => { const key = String(body.streamId || body.stream || body.projectId || '').trim(); const st = (key && (streamOf(s, key) || (s.streams || []).find(x => x.title === key))) || null; if (!st) throw Object.assign(new Error('没找到项目'), { status: 400 }); out = backfillProjectSediment(s, st, { attach: body.attach !== false, exclude: Array.isArray(body.exclude) ? body.exclude : [], keywords: Array.isArray(body.keywords) ? body.keywords : undefined }); if (Array.isArray(body.removeOpenQuestions) && body.removeOpenQuestions.length) { const drop = new Set(body.removeOpenQuestions.map(x => String(x).trim()).filter(Boolean)); const stale = ensureBrief(st).openQuestions.filter(q => drop.has(String(q.text || '').trim())); if (stale.length) { const before = ensureBrief(st).openQuestions.length; applyBriefPatch(s, st, { openQuestions: stale.map(q => ({ text: q.text, active: false })) }, { updatedBy: 'user', source: '清理已证伪的过时问题', autoCompact: true }); out.removedQuestions = before - ensureBrief(st).openQuestions.length } } }); send(response, 200, { ok: true, ...out, state: stripState(state) }); } catch (error) { send(response, error?.status || 500, { ok: false, error: error?.message || String(error), state: stripState(state) }); } return }
             case 'humanTaskDismiss': { let dismissed = false; await mutate(s => { const t = s.tasks.find(x => x.id === body.id && x.owner === 'human' && x.status === 'open'); if (!t) return; t.status = 'done'; t.state = 'done'; t.flag = 'done'; t.flagText = '已收起'; t.sub = '已收起（不发消息，不记建议反馈）'; t.dismissedAt = Date.now(); addTaskEvent(s, t.id, 'dismissed', { at: Date.now(), key: 'dismissed:' + Date.now() }); dismissed = true }); send(response, 200, { ok: true, dismissed, state: stripState(state) }); return }
             case 'humanTaskDefer': { let deferred = null; await mutate(s => { deferred = deferHumanTask(s, body.id, Date.now()) }); send(response, 200, { ok: true, deferred: !!deferred, state: stripState(state) }); return }
             case 'humanTaskRestore': { let restored = null; await mutate(s => { restored = restoreHumanTask(s, body.id, Date.now()) }); send(response, 200, { ok: true, restored: !!restored, state: stripState(state) }); return }
@@ -3939,8 +3550,7 @@ export function apply(ctx, rawConfig) {
             case 'revertLearning': { let entry = null; await mutate(s => { const log = Array.isArray(s.learningLog) ? s.learningLog : []; entry = log.find(x => x.applied && (x.name || '') === String(body.name || '')) || null; }); if (!entry) { send(response, 200, { ok: false, error: '没有找到可回退的自动学习记录' }); return } try { if (entry.before) { await writeLocalSkill(localSkillsDir(), entry.name, entry.before) } else { await deleteLocalSkill(localSkillsDir(), entry.name) } await mutate(s => { const e = (s.learningLog || []).find(x => x === entry || (x.applied && x.name === entry.name && x.at === entry.at)); if (e) { e.applied = false; e.revertedAt = Date.now() } const t = s.tasks.find(x => x.id === entry.taskId); if (t && Array.isArray(t.learning)) { t.learning = t.learning.map(l => (l.ref && l.ref === entry.ref) ? { ...l, reverted: true, applied: false } : l) } addTaskEvent(s, entry.taskId, 'learned', { at: Date.now(), reverted: true, name: entry.name, key: 'reverted:' + entry.name + ':' + Date.now() }) }); send(response, 200, { ok: true, state: stripState(state) }) } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), state: stripState(state) }) } return }
             case 'shelveTask': { let shelved = null; await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t && t.state === 'doing' && t.flag === 'wait') { t.state = 'shelved'; t.flag = 'wait'; t.flagText = '已搁置'; t.sub = '先放一放，想管时再重新执行'; t.shelvedAt = Date.now(); t.finishedAt = Date.now(); addTaskEvent(s, t.id, 'closed', { at: Date.now(), reason: 'shelved', key: 'closed:shelved' }); shelved = t } }); if (shelved) { try { await ensureDeliveryScheduler(deliveryKeyOf(shelved)) } catch (error) { logger?.warn?.('delivery scheduler after shelve failed: ' + (error?.message || error)) } } send(response, 200, { ok: true, state: stripState(state) }); scheduleRetrospective(body.id); return }
 
-            case 'streamSave': { let saved = null; try { await mutate(s => { const title = String(body.title || '').trim().slice(0, 40); let st = body.id ? streamOf(s, body.id) : null; if (!st && title) st = ensureStream(s, title); if (!st) return; if (title) st.title = title; const patch = {}; if (body.goal !== undefined) patch.goal = String(body.goal || '').slice(0, 200); st.updatedAt = Date.now(); if (Object.keys(patch).length) applyBriefPatch(s, st, patch, { updatedBy: 'user', source: '工作台设置' }); ensureBrief(st); saved = st }); send(response, 200, { ok: true, stream: saved, brief: saved ? ensureBrief(saved) : null, state: stripState(state) }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), state: stripState(state) }); } return }
-            case 'streamStartNext': { let stTask = null; try { stTask = await startStreamNext(body.id) } catch (error) { logger?.warn?.('streamStartNext failed: ' + (error?.message || error)) } send(response, 200, { ok: true, taskId: stTask ? stTask.id : '', state: stripState(state) }); return }
+            case 'streamSave': { let saved = null; try { await mutate(s => { const title = String(body.title || '').trim().slice(0, 40); let st = body.id ? streamOf(s, body.id) : null; if (!st && title) st = ensureStream(s, title); if (!st) return; if (title) st.title = title; st.updatedAt = Date.now(); ensureBrief(st); saved = st }); send(response, 200, { ok: true, stream: saved, brief: saved ? ensureBrief(saved) : null, state: stripState(state) }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), state: stripState(state) }); } return }
             case 'taskSetStream': { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { const before = t.streamId || ''; let nextId = ''; if (body.streamId || body.projectId) { const st = streamOf(s, String(body.streamId || body.projectId)); if (st) nextId = st.id } if (nextId) t.streamId = nextId; else delete t.streamId; if (before !== nextId) { t.streamAssignedBy = body.by || 'user'; t.streamAssignedAt = Date.now(); addTaskEvent(s, t.id, 'stream-changed', { at: Date.now(), from: before || null, to: nextId || null, by: body.by || 'user', note: String(body.note || '').slice(0, 120) }); const st = nextId ? streamOf(s, nextId) : null; if (st) { try { const b = ensureBrief(st); const auto = briefLinksOf(s, st); b.links.sessions = Array.from(new Set([...(b.links.sessions || []), ...auto.sessions])).slice(-20); b.links.files = Array.from(new Set([...(b.links.files || []), ...auto.files])).slice(0, 20); b.links.tasks = auto.tasks } catch {} } } } }); send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'setWait': { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { const at = Number(body.waitAt || 0); if (at && at > Date.now()) { t.waitFor = String(body.waitFor || '外部条件').slice(0, 80); t.waitAt = at; t.flag = 'wait'; t.flagText = '等外部'; t.sub = '在等：' + t.waitFor + '，到点再提醒我看要不要继续'; t.error = ''; t.currentActivity = '' } else { delete t.waitAt; delete t.waitFor; if (t.flagText === '等外部') { t.flag = 'run'; t.flagText = '运行中'; t.sub = '在跑' } } } }); send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'waitContinue': { let target = null; await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { delete t.waitAt; delete t.waitFor; t.flag = 'run'; t.flagText = '运行中'; t.sub = '按你的意思继续执行'; target = t } }); if (target) { try { await followupWorker(target, '等待的外部条件应该已经满足，请继续把这件事做完并汇报。') } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { t.flag = 'wait'; t.flagText = '未启动'; t.sub = '继续失败'; t.error = '继续执行失败：' + (error?.message || String(error)).slice(0, 160) } }) } } send(response, 200, { ok: true, state: stripState(state) }); return }
