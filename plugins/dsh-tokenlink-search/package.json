@@ -1,10 +1,10 @@
 {
   "name": "@yf-river/dsh-tokenlink-search",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "TokenLink web search provider for DeepSeek Harness.",
-  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "web-search", "tokenlink"],
+  "description": "TokenLink web search and decision providers for DeepSeek Harness.",
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "web-search", "decision", "tokenlink"],
   "license": "MIT",
   "main": "index.js",
   "exports": {

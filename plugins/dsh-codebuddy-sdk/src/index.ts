@@ -12,7 +12,7 @@ import { assertFrameBudget, DEFAULT_MAX_FRAMES } from './frame-budget.js'
 import { selectTools, type ToolPolicy } from './tool-policy.js'
 import { requestHistory, unsupported } from './history.js'
 import { isAbortLike, llmError } from './errors.js'
-import { runWorker } from './runtime.js'
+import { runWorker, stopIdleWorkers } from './runtime.js'
 import { readImages } from './images.js'
 import { CodeBuddySearchProvider } from './web.js'
 import { registerPlanFirstSkill } from './plan-first-skill.js'
@@ -176,9 +176,10 @@ class CodeBuddyAdapter extends LlmAdapter {
   async dispose(): Promise<void> {
     this.disposed = true
     this.discoverySession?.close()
-    for (const worker of this.active) worker.stop()
-    await Promise.all([...this.active].map(worker => worker.done))
-    this.active.clear()
+    // In-flight workers keep streaming through a plugin hot reload: the agent
+    // loop already holds their iterators, and new steps route to the replacement
+    // adapter. Killing them here cancels the provider request mid-turn.
+    stopIdleWorkers()
   }
 }
 

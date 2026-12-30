@@ -32,6 +32,19 @@ test('模型把 MCP 前缀写成单下划线时仍解析到已声明工具',()=>
  assert.throws(()=>bridge.harnessName('mcp__custom_tools_missing'),e=>e.code==='CODEBUDDY_UNKNOWN_TOOL')
 })
 
+test('模型用双冒号书写本地 MCP 前缀时仍映射到原工具，不存在的名字仍拒绝',()=>{
+ const bridge=new CodeBuddyToolBridge([{name:'run_code',description:'',parameters:schema},{name:'mcp__openviking__read',description:'',parameters:schema},{name:'ask_user_question',description:'',parameters:schema}])
+ assert.equal(bridge.harnessName('mcp__custom_tools::run_code'),'run_code')
+ assert.equal(bridge.harnessName('mcp__custom_tools::mcp__openviking__read'),'mcp__openviking__read')
+ assert.equal(bridge.harnessName('mcp__custom_flow_tools::ask_user_question'),'ask_user_question')
+ assert.equal(bridge.harnessName('mcp__custom_tools__run_code'),'run_code')
+ assert.throws(()=>bridge.harnessName('mcp__custom_tools::missing'),e=>e.code==='CODEBUDDY_UNKNOWN_TOOL')
+ assert.throws(()=>bridge.harnessName('mcp__custom_tools::mcp__openviking__write'),e=>e.code==='CODEBUDDY_UNKNOWN_TOOL')
+ assert.throws(()=>bridge.harnessName('mcp__custom_other::run_code'),e=>e.code==='CODEBUDDY_UNKNOWN_TOOL')
+ bridge.noteToolCall('colon-ok','mcp__custom_tools::run_code',{})
+ assert.throws(()=>bridge.noteToolCall('dangling-colon','mcp__custom_tools::missing',{}),e=>e.code==='CODEBUDDY_UNKNOWN_TOOL')
+})
+
 test('大小写、下划线变体和嵌套 MCP 名按唯一别名解析',()=>{
  const bridge=new CodeBuddyToolBridge([
   {name:'todo_write',description:'',parameters:schema},

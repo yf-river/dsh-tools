@@ -21,9 +21,13 @@
 - 决策也是真执行的：你在决策卡上选了之后，系统会按你的选择派一个 Worker（或继续关联任务的 Worker）去做，不再只是记录选择。
 - 不读取、不改动其他实例或 superagent 的数据：近况只读本实例自己的会话缓存与花费台账。
 
-## 助理默认模型设置
-- 助理（秘书对话与 Worker）默认的模型提供方 / 模型 / 思考强度 / 模式，可在通知记录页的「助理默认模型 / 思考强度 / 模式」里改，保存在 state 的 `modelSettings`；不设置时用 `cordis.patch.yml` 的 `config.provider/model/reasoningEffort/preset`（默认 codebuddy / deepseek-v4.1-flash / low / ptc）。
-- 下拉选项来自 DSH 运行时：提供方与模型来自 LLM 服务的真实目录，思考档位来自模型的 reasoning 元数据，模式来自已注册的 Agent 预设；接口 `modelOptions`。新设置对下一条对话和之后新建的 Worker 生效，已在运行的 Worker 不受影响。
+## 模型设置（搭子工作台 → 设置）
+- 秘书（人生搭子对话）不提供模型设置：它直接继承这条 DSH 会话自己在对话输入框里选的模型/思考强度，插件创建秘书会话时不再用插件设置去覆盖；专业咨询会话同样继承自己的 DSH 会话模型。状态里的 `modelSettings` 只保留 buddyPreset / consultPreset（会话预设），旧的 provider/model/reasoningEffort/preset 字段不再生效也不再接受写入，`selectChatModel` 接口已移除。
+- 「设置」页只保留 **Worker（派出去干活的执行者）** 一张卡，改的是 state 的 `workerModelSettings`，Worker 不继承秘书设置。
+- Worker 未单独保存过时用文件里的固定默认值（`config.provider/model/reasoningEffort`，默认 codebuddy / deepseek-v4.1-flash / low），并在卡片上标「尚未单独设置」；保存一次后就用保存的。接口 `workerModelSave` 校验提供方 / 模型 / 思考档位 / 模式合法后才落盘。
+- Worker 卡的提供方 / 模型 / 思考强度 / 模式下拉来自接口 `modelOptions` 返回的 `catalog` 与 `presets`，后端优先读 DSH 的 `modelController.catalog()`（与对话输入框 select model 同源），读不到时回退到 LLM 服务的真实目录；插件或别处改了模型后这里同步。
+- 新设置对之后新建的 Worker 生效，已在运行的 Worker 不受影响；每个新 Worker 启动时会把实际用的 `modelSelection`（provider / model / reasoningEffort / source）记在任务上。
+- 插件内部的 LLM 调用（质检、复盘、咨询纪要等）固定用插件配置的 `config.provider/model/reasoningEffort`，与秘书对话会话和 Worker 设置都解耦。
 
 ## 秘书工作区
 - 默认 `/data/ida/ai/secretary-workspace`，可在 `cordis.patch.yml` 的 `config.workspace` 或通知记录页的「秘书工作区」输入框里修改（写入 state，立即生效）。所有 Worker 都在这个目录里启动，任务说明里写的其他仓库用绝对路径去访问。
@@ -32,10 +36,20 @@
 - Worker 这一轮异常结束时（报错、被中断、输出超限、卡住），任务卡不会假装完成：会标成「出错了」或「中断了」，并在任务详情显示原因，可以点「重新执行」重跑，或打开它的会话看细节。
 - Worker 调用 ask_user_question 时会先被秘书拦截：秘书用 OpenViking 里用户表达过的偏好判断能否代答（例如语言偏好）；能代答就直接回答并让 Worker 继续，代答记录显示在任务详情「秘书代你回答过的问题」里；不能代答就挂成决策卡、任务显示「等你」，用户选定后答案直接递回 Worker 继续执行，不另起任务。
 
-## 任务详情：目标、步骤与当前在做什么
-- 每个任务由秘书拆解时带上 goal（目标）和 steps（建议步骤，2-5 条），Worker 的指令里也会收到这两项。
-- Worker 每调用一次工具，插件把这一步记进任务的 progress（最近 12 条，带时间）；任务详情显示目标、本次要走的步骤，以及「当前正在做什么」（运行中）或「执行过程」（结束后）的时间线；右侧「正在运行」里的任务点开就是任务详情。
-- 服务重启会中断正在运行的 Worker：启动时把这类任务恢复成「中断了」并提示可重新执行，不会永远停在运行中。
+## 任务详情：默认只显示当前动作，展开看阶段进度
+- 每个任务由秘书拆解时带上 goal（目标）和 steps（4-6 条面向用户可理解的粗粒度阶段，如“核对现状”“修改实现”“验证结果”，不写工具名）；Worker 的指令只要求开工时把 steps 定成 4-6 条面向用户可理解的粗粒度阶段用于展示，不再要求中途调用 task_step 汇报进度；task_step 工具与阶段进度展示仍保留。
+- 任务页右侧详情默认折叠：只显示绿点、任务标题和一句当前动作（优先 stepNote，其次当前步骤，再回退 currentActivity / sub），完整说明、目标、方案和工具日志都收在「展开详情」里，不默认占屏。
+- 展开后先看阶段进度：「第 N 步 / 共 M 步」及各步已完成/进行中/未开始；历史任务没有 steps 时从 progress 或当前动作降级展示，不报错。底部固定「需要你做的」：有待决定、待审批、待验收或等你处理时给出对应操作按钮，否则写「暂时不用你做什么」。
+- 「任务说明与原始日志」默认收起；「打开执行这个任务的会话」保留，放在展开区操作行，不喧宾夺主。
+- 重启后自动续上：启动（以及重启后的 45 秒核对窗口内每 2 秒）读取 restart-button 的恢复清单（优先用 DSH 上下文服务 restartRecovery，回退读 $DSH_HOME/storages/restart-resume/last-report.json，不依赖 HTTP 端口）；若任务的 Worker 会话被 restart-button 成功续跑（resumedSessions 命中），任务保持「运行中」，并重新挂上会话事件监听，不标「中断了」、不重复派 Worker。恢复失败、清单里没有该会话、恢复清单过期或窗口结束仍未续上，才标「中断了」进「卡住了」。会话事件监听也做了兜底：任务在 runningTurns 里缺失时，按 doing+run 且 sessionId 匹配自动重新挂上；Worker 的 turn/end 若发现会话已被 restart-button 续上（恢复清单命中且当前仍在跑/有待执行续跑通知），不把任务标中断、不派新 Worker。
+- 续跑防重与计数：任务记录 resilience.resumeCount / lastResumedAt / lastRecoveryAt；同一恢复报告只计一次。卡片与详情显示「重启后已自动续上，续跑第 N 次」和续跑时间。同一任务默认最多自动续跑 3 次（插件配置 maxAutoResumes 可调），超限后停止自动续跑并说明原因。Worker 启动指令、自动重试、重启续跑提示都带上「先核对工作区和任务进度，已经完成的部分不要重做；如果任务已验收，只汇报结果，不要重复执行」。
+
+## 验收与生效（2026-12-22）
+- 验收通过只进入「已验收 · 待生效」，不等同于已生效：acceptTask 路由、task_accept 工具和对话本地「验收通过」都会把同一交付组里待验收的关联任务一起通过（用 task.deliveryId；旧数据没有 deliveryId 时各自单独验收；task_create 支持 deliveryId，追加任务可用 relatedTaskId 自动并入原任务的交付组；模型一次对话拆出的多个任务自动归为同一 deliveryId）。
+- Worker 完成后走事件驱动复核：合并检查通过即由秘书复核调用 callModel（继承 Worker 模型设置）判定三选一——自动验收 / 退回原 Worker / 出「等你处理」决策卡，结论、理由、证据与生效方式落进 state、应用内通知记录和秘书状态快照。判官复用 buildReviewNotice 同款结构化材料，证据护栏要求引用能在材料里找到的原文，失败留痕并定时重试；判 accept 只有 effectiveMethod=no-change 才自动标已生效，其它生效方式仍需真实核对依据。所有内部通知不再使用 agent.followup 或发往秘书会话的 sc.prompt，只写应用内记录；需要人时只出现决策卡，无弹窗、无聊天提示。
+- 秘书核对生产 8080 已加载新代码后，用 task_effective（或 taskEffective 路由 / task_effective 工具）附上核对依据，才把任务标记「已生效」；没有验收或没有核对依据时拒绝。任务卡、状态屏、详情和最近完成列表都显示当前卡在验收还是生效；已验收待生效的任务会出现在状态屏「已验收 · 等生效」区，也会写进秘书上下文摘要。
+- 工具类改动的验收标准：新增或改动了工具注册、路由、上报或状态类代码时，必须有一条真实任务走通「真实会话里模型调用工具 → 任务记录或 state 文件对应字段变化 → 相关通知（followup / 秘书通知）到达」；只有 `node --test` 单测或 Playwright 渲染模拟数据不算闭环，复核判为有缺口（rework 或 advise），不能 accept。真实链路可在 8081 测试实例用低风险任务执行，不必在 8080 生产。
+- 兼容旧数据：旧流程验收过、只有 verified 事件而没有 acceptedAt 的任务视为已生效；重新执行、重新打开、开始任务会清掉验收与生效标记。
 
 ## 注意力与进展
 - 不弹窗打扰：Worker 做完或卡住，只在状态屏和通知记录里留一条（应用内，不占主动提醒额度）。
@@ -51,26 +65,108 @@
 - 今日聚焦：今天页顶部最多 3 条，可添加、打勾、移除；按本地日期存放，跨天自动清空视图（旧数据不删）。用户说“加进今天计划”时模型可写进 focus；直接问“今天先做什么”走本地规则回答，不调模型。今日聚焦不自动建任务。
 - 等外部：进行中的任务可在详情里填「在等什么」和复查时间，任务变成「等外部」，不进「卡住了」；到点后（由已有的状态轮询或任意一次状态读取触发）变成「到点复查」，出现在状态屏「正在运行」顶部，带「继续执行 / 延后一天 / 看详情」，通知记录留一条 in-app 记录，不弹窗、不占每日主动提醒额度、不自动续跑。
 
+## 咨询回执送达与授权回顾（2026-12-24）
+- 咨询结束时，回执通知秘书失败不再被当成送达：咨询记录保持 `notifiedAt: null`，`consultEnd` 与 `consultList` 返回 `pendingNotice`，咨询页显示「恢复后会自动补发」与「立即补发」按钮。通知记录里留一条应用内账本；状态读取、补发按钮和重启后的轮询都会重试，成功后写入 `notifiedAt` 且不重复发送。
+- 秘书自行收尾的任务可在详情里点「以后这类先问我」：撤销这次验收并回到待验收，写入 `reviewRejections`，并记进任务账和项目底稿供后续复核参考；验收判断由秘书本人看证据做出，没有文字关键词匹配或固定降级规则。授权回顾页列出已设范围、理由、最近复核与判定依据，可逐条恢复自动判断。
+
+## 速记本（2026-12-25）
+- 速记本存原话：`state.notes` 每条含 `text`（上限 280 字）、状态 `open`（待看）/ `focused`（今天做）/ `tasked`（已转任务）/ `done`（已划掉）、来源与时间；最多 500 条，满时先清最旧的已划掉记录。它不提醒、不派活、不进上下文；只有你自己打开「速记」页或在右侧状态屏点「记一笔」才看见。
+- 四个入口：工作台「速记本」页顶部输入框回车/点「记一笔」；右侧状态栏顶部的速记本区直接列出待办的一句话，每条是一张小卡片，行内左边是文字、右边是「do it」，上面带一行输入（不离开对话页，回车保存后立刻出现在列表里）；手机窄屏下状态栏收成右下角「速记本 · N 条」胶囊，点开是抽屉；对话里说“帮我记个想法：…”时秘书调用 `note_add` 工具；同一句话重复记会返回 duplicate，不会多出一条。
+- 速记本只做一件事：暂存一句话。没有筛选、状态标签、时间戳，也没有「今天做 / 直接建任务 / 划掉 / 删除」这些按钮；每条是一张小卡片，左边一句话，右边「编辑 / do it」。点「编辑」后在该条行内改文字：回车或「保存」提交（空文本不可保存、最多 280 字），Esc 或「取消」放弃改动，保存成功提示「已改好」并写入 state；点「do it」后这条会发给人生搭子（它接着判断和推进），并从速记本里消失——不需要再管它。已经划掉、已转任务或已交给搭子的旧速记不再显示。右侧状态屏的速记本区保持只读列表（只带「do it」）。
+
+## 质检报告（影子模式，2026-12-25）
+- 质检是独立值班视角：每个整半小时窗口结束后回看人生搭子这一段的原生会话事件（用户话、秘书回复、工具调用与报错、用时），外加这半小时的任务账/速记/聚焦变化；不修改秘书提示词、不提醒、不派活，只把报告存进 `state.qa.reports`（最多 8 份，窗口按本机时区）。
+- 报告分三层：`verdict` 为 `ok` / `soft` / `high`；`findings` 每条含 `level`、`kind`（职责越界 / 该落账没落账 / 绕路 / 沟通质量 / 工具故障）、`turn`、`evidence`（证据）、`why`、`suggestion`（建议）和 `windowKey`。规则信号（工具报错、反复调用同一工具、单轮超时、声称派活但没 task_create、工具全失败却像已完成）先确定性检测，再交给独立评审模型（`QA_REVIEW_SYSTEM`）做语义判断；模型返回非 JSON 会重试一次，仍失败才退回规则结果并写明原因，不假装模型已评审。
+- 工作台「质检」页：顶部显示“最近检查 N 个半小时窗口 · X 轮 · 工具报错 N 次 · 上次检查 HH:mm”，「值得你看」（high）与「可以更好」（soft）分卡显示证据、原因、建议；「检查过的窗口」列出每个窗口的判定、轮数、工具次数、报错次数、评审方式；空窗口不生成报告，「检查最近窗口」可手动补跑最近 8 个窗口（`qaRun {all:true}`），`qaSample {key,force}` 可对指定窗口强制重评。
+- 后台定时：每 1 分钟检查一次，半小时窗口结束后 4 分钟内自动补评最近有内容的窗口，并且每次进程启动都会补评一次最近有内容的未评窗口；同一时刻只跑一轮。模型调用超时 120 秒，模型不可用时该窗口记 `judge=rules` 并保留错误原因，后台失败只写 `lastError` 不影响主流程。
+- 实测样例（8081，2026-12-25）：21:00 窗口 1 轮 ok（模型评审，真实记录速记成功）；20:30 窗口 1 轮 ok（模型评审重试后成功）；18:30 窗口 4 轮、5 次工具、4 次报错，high，模型评审 + 工具故障确定性合并为 1 条证据「turn 20、21、22：工具 task_list 报错 ToolNotFoundError UNKNOWN_TOOL」；17:30 窗口 1 轮 ok。
+
+## 界面改版（2026-12-25）
+- 工作台顶栏改成固定 chrome：左边「← 回到对话」，中间胶囊式 tab，右边小标题「人生搭子 · 工作台」；内容区居中限宽 960px，纸感底色、深绿墨色与暖棕强调色保持原主题；所有页面统一 18px 内边距、16px 圆角、统一阴影。
+- 状态栏标题改为「现在的情况」，顶部显示「N 件等你」小胶囊；速记本作为第一区，每条是一张小卡片，显示全文和「do it」；后续依次是进行中的咨询、等你处理、卡住了、等你验收、AI 正在做、已验收等生效、过去的任务。
+- 速记页是独立的设计：一句话输入区，每条是一张小卡片、左文右操作；质检页是「5 个指标 + 发现卡 + 检查过的窗口列表」；空状态统一成虚线卡加圆形图标；任务、近况、通知记录、咨询、授权回顾等页面统一了卡片、按钮、标签与间距，去掉多余的内联样式。
+- 移动端（≤720px）修复了速记、任务列横向溢出；状态栏在 ≤980px 变成右下角胶囊按钮，点开为可滚动抽屉，不挤压对话正文。
+
 ## 文件
+- `lib/notes.mjs` 速记纯函数（增删、状态流转、转聚焦/转任务、统计）。
+- `lib/qa.mjs` 质检纯函数（半小时分桶、原生事件解析、确定性信号、影响摘要、评审提示词与 JSON 清洗、滚动保留）。
+- `test/notes-qa.test.mjs` 速记与质检纯逻辑测试（13 项）。
 - `index.js` 宿主端：状态持久化、HTTP 路由（前缀 `/plugin/dsh-personal-agent`）、模型对话、Worker 调度、OpenViking 代理。
 - `client.js` 浏览器端：React 面板，注册 `main` 与 `sidebar.panellist`（菜单名「秘书」）。
 - `lib/core.mjs` 纯状态逻辑（决策、审批、闸门、提醒），无 I/O，时间用真实时钟。
 - `lib/seed.mjs` 空初始状态。
 - `test/core.test.mjs` 单元测试：`npm test`。
 
+## Worker 派活减负（2026-12-29）
+- Worker 开工说明（`spawnWorkerNow` 的 brief）新增 `WORKER_LEAN_RULES`：最小可交付优先、回填/迁移类先 3 个样本 dry-run 再写一个脚本一次全量模拟（预算临界先截断并汇报）、一次只做一个交付物、不同任务不要共用一个 `deliveryId` 串行排队。
+- 秘书提示词 `SECRETARY_PROMPT` 新增第 16 条 `SECRETARY_DISPATCH_RULES`：一单一个可独立验收的交付物，多目标拆卡，确需同次验收才共用 `deliveryId`、无关任务不用 `relatedTaskId` 串联；派活说明写明「范围外只记不改、先给最小可交付」；回填/迁移类写明清 dry-run 与预算数量；skills 选择规则沿用第 11 条并保留原有条款。
+- `task_create` 返回文字在检测到标题/说明里有多个独立动作目标（如「修…+回填…+清理…+审计…」）时追加拆单提醒，不改变任务创建行为。
+- 测试：`test/dispatch-lean.test.mjs` 覆盖 `WORKER_LEAN_RULES`、`SECRETARY_PROMPT` 第 16 条、Worker brief、多目标提醒正反例。
+
 ## 验证
 ```sh
 node --test test/core.test.mjs test/workflow.test.mjs   # 20 项纯逻辑测试
 ```
-真实界面验证用 8081 实例 + Playwright：打开「秘书」，逐页操作；控制台应零报错、390px 宽无横向溢出。
+真实界面验证用 8081 实例 + Playwright：打开「秘书」，逐页操作；控制台应零报错、390px 宽无横向溢出。本地 HTML 验证的浏览器用本机已安装的 Chrome/Chromium 可执行文件，按顺序探测 `/usr/local/bin/google-chrome`、`/root/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome`、`/root/.cache/ms-playwright/chromium-1134/chrome-linux/chrome`，找到存在的就用 `executablePath`（Playwright）/ `--executable-path`（playwright-mcp）传入。
 
 ## 记忆（2026-12-18）
 - 用户记忆的唯一真源是 OpenViking（`http://127.0.0.1:1933`，可用 `config.openvikingBase` 或 `OPENVIKING_BASE` 覆盖）。秘书不在本地 state.json 里保存记忆、长期偏好或偏好候选，也不往 OpenViking 写。
 - 「记忆」页签是 OpenViking 用户记忆（`viking://user/default/memories`）的只读可视化：顶部先展示长期身份画像（profile.md 的字段与更新时间，soul.md 可折叠展开），下面用卡片展示偏好/实体/事件/经验四类；案例与任务轨迹收进「工作记录」折叠区，默认不占版面；支持按类别浏览、关键词搜索（search/find）和点开看全文（content/read）；API：ovMemories / ovSearch / ovRead / ovSummary / ovRecall。
 - 对话时用 OpenViking recall 取与这句话相关的记忆作为上下文；决策选择只记进账本，是否沉淀为长期偏好交由 OpenViking。
 
-## 复盘学习与 skill 归属（2026-12-19 更新）
+## 复盘学习与 skill 归属（2026-12-19 更新；建议卡结构化 2026-12-28）
+- 建议卡结构化：复盘提示词要求每条发现除原有 dimension/type/evidence/suggestion/basis/gap/benefit/how/risk 外，另给 cardTitle（动作句，≤24 字，动词开头，不截到半个词）、cardAction（≤60 字，改哪里改成什么）、cardWhy（1-2 句收益 + 现状/出处，不放轨迹细节）、可选 cardOptions（[{label,value}]，新卡 value 仅 accept/reject）。归一化时缺省从 suggestion/how/basis 兜底，超长按句读或字符上限截断；原字段继续保留用于自动档与落库。
+- 需要你确认的发现建为结构化建议卡：任务 title 用 cardTitle，detail 放 cardAction，reason 放 cardWhy，card 子对象保存 {title, action, why, evidence}，suggestion.evidence 保留证据原文；options 只给主操作（「按这个改（我派 Worker 落实）」，工具类首项为「按这个出方案（我派 Worker 落实）」）和次要「不改」（value=reject，只忽略这一条），不再生成「先放着」「以后同类不再提」。旧建议卡没有 card 字段时仍走旧样式，但同样提供「收起」。
+- 建议卡选项精简（2026-12-28）：所有建议卡渲染统一过滤 value=later/never 的旧选项，并把 reject 文案固定显示为「不改」（主操作保留原 label 与推荐高亮）；无选项/结构化默认卡只生成「采纳」+「不改」。非 suggestion 卡（decision/approval）选项保持原样。
+- 建议卡反馈语义（2026-12-28）：「不改」（reject）只记这一条不采纳，不通知秘书、不封禁维度、「收起」走 humanTaskDismiss 只把卡片标为已收起，不发消息、不记 suggestionFeedback、不封禁维度；旧数据/API 仍兼容 value=never 或显式 userExplicitNever=true（写入 rejectedSuggestionTypes 封禁整个维度）与 value=later 的搁置逻辑，只是 UI 不再提供入口。误写的旧 reject 用 suggestionFeedbackFix 修正为 dismissed 并按明确拒绝重建封禁表。
 - skill 的唯一真源是 DSH 本地 skills 目录：`$DSH_HOME/skills`（生产 8080 是 `/root/.dsh/skills`，测试 8081 是 `/root/.dsh-superagent-test/skills`）。OpenViking 不再存放 skill，也不再被复盘写回；它的长期记忆功能保持不变。
 - 复盘自动档（私有 skill）写到 `$DSH_HOME/skills/<name>/SKILL.md`，带 `name` / `description` 头，原子写；写前读旧内容、写后把前后内容与名字记进 `learningLog`，任务详情里可点「回退」恢复旧内容或删除新建目录。
-- 共享 skill、提示词、规则、偏好、工具改动仍生成派给你的确认任务，不自动生效；驳回某维度后同类建议不再提。
+- 共享 skill、提示词、规则、偏好、工具改动仍生成派给你的确认任务，不自动生效；旧数据/API 中显式标过 never 的维度仍按兼容规则跳过（UI 不再提供该入口）。
 - 派活时按任务标题/说明/标签从本机 skills 目录挑出显式 skill 写进任务说明并记入任务账（`task.skills`）。
+- 七条交接/派活改进（2026-12-29）：① `pickSkillsFor` 增加纯文案/纯样式常量硬分支（`isCopyOnlyClientChange`，见 `lib/adapters.mjs`）：仅改插件 `client.js` 的文案/样式常量且无运行期逻辑、接口或其他代码文件意图时只带 `ui`，显式传入的 `dsh-restart` 也会去掉，`task_create` 与派活 brief 附「改动经 8081 实测即可，无需重启 8080」；改逻辑/接口/多文件仍带 `ui + dsh-restart`。② Worker brief 末尾固定四行之后新增「原要求核对」（逐条标 已完成/未做/待验证 + 对应文件或测试）与「本次要求内改动」「顺手发现并修的问题」两节；`lib/core.mjs parseReportLines` 单独解析，复核/验收通知分开展示，`client.js` 的任务详情分节渲染，旧汇报原样兼容。③ 条件式要求（若仍挂载则处理）在 brief 与秘书提示词中写成可执行判定：先 grep 确认注册/引用，确认挂载才改，未确认只说明不改；顺手发现的问题不阻塞目标时只记为「新问题」。
+- 派活前澄清 + 任务卡（2026-12-28）：秘书只在答案会改变做法时才向用户提问（不设数量上限、一次问完、带建议和默认值），要交给 Worker 动工的任务先在对话里给出固定栏位任务卡，用户回“可以”或改一条后才调用 task_create；提问、随口问答、小事与明确指令不拦。task_create 可选传 `card`（what / problem / definitionOfDone / boundary / verification / decisions / assumptions），写入 task.card 并随任务交给 Worker、展示在任务详情里；旧任务没有 card 时行为不变。复核通知会带上用户确认过的任务卡，秘书对照验收：执行偏差回原 Worker（task_feedback），理解偏差或范围变化回用户确认，结论用 brief_save 沉淀进项目底稿。
+
+
+## 工作能力与路由（2026-12-26）
+- 每轮秘书对话前，插件自动附上一份实时状态快照（速记本原文、今日聚焦、正在执行、等你验收、卡住/待你决定、待处理卡片、进行中的咨询、最近回执、当前主线）。秘书回答“我记过什么/现在怎么样/今天做什么”以此为准，不再靠猜或重复查工具。任一轮的状态有变化时只在这轮追加更新，无变化不追加。
+- 路由规则更明确：1–2 步能只读查清的简单事实、状态、解释直接回答；需要翻多份文件/多轮调研、改代码、写文件或有明确交付物的持续工作，交给 Worker。泛泛的改进请求先给方案与建议，用户确认或明确指令后才派活；含糊的“帮我弄一下”先列候选反问。
+- 工具修正：task_answer 现在同时挂在秘书和 Worker 作用域，秘书能直接回答派给她的任务；task_create 的 schema 补齐了 goal 与 recommend 字段（之前执行时会读取但模型看不到声明）。Worker 创建时使用 workerModelSettings.preset 指定的预设（未设置时用 config.preset，默认 ptc），不再读旧的 modelSettings.preset。
+- 事件驱动复核（2026-12-29 起）：插件不再靠秘书聊天会话里的内部通知复核。合并检查通过后，后台无状态判官读同一份结构化复核材料（任务单、计划、任务卡、汇报全文、改动文件、生效方式、原要求核对、同交付其它任务），只输出严格 JSON 的三选一结论；判官模型跟 Worker 设置走，理由与证据必须来自材料，失败留痕可重试。自动验收走 acceptTaskGroup 并按生效方式决定是否标已生效，退回带具体缺口回原 Worker，需要人时只建一张「等你处理」决策卡。幂等键仍是任务 id + finishedAt，重启时待判或判失败的任务由后台重试，不回落用户验收；半小时质检和秘书状态快照都能读到「后台判定摘要」。
+- 质检评审返回非 JSON 时能从夹带的解释文字里提取可解析的 JSON，并记录原始失败输出以便诊断。
+
+## 同交付排队与交付合并检查（2026-12-28）
+- 同一交付（task.deliveryId 等，经 deliveryKeyOf / deliveryTasksOf 归组）的 AI 任务默认 FIFO 串行：任务进入待启动时若组内已有 Worker 在运行，本任务保持 doing、标记 flag=wait、flagText=排队中、workerState=queued，状态屏显示「排队中」而不进「卡住了」；所有启动入口（创建、批准/回答后的待启动队列、startTask/reopenTask/rerunTask/ingest、followup、retry）统一走 dispatchTask → 每组串行调度 ensureDeliveryScheduler，单任务交付与不同交付组照常并行。
+- 前序正常完成后调度下一个排队任务；前序失败、中断或等待重试时，后续排队任务标记 flagText=等待前序处理 并说明前序状态，不静默启动；用户搁置（shelveTask）前序后自动释放并继续队列。重启后从 state 文件中的 workerState/queuedAt 恢复：运行中的保持并继续追踪，已有完成/搁置前序的交付会继续推进排队任务。
+- 同一交付全部 Worker 交付后、在通知秘书复核之前自动跑交付合并检查（lib/delivery-check.mjs）：对 Worker 汇报里「改动文件」中落在插件目录内的 .js/.mjs 逐个 node --check，再在插件目录跑 node --test --test-reporter=tap test/*.test.mjs；子进程 spawn 不经 shell，默认超时 300000ms（mergeCheckTimeoutMs 可调），输出仅保留末尾 2000 字。插件配置 deliveryMergeCheck=false 可关闭；mergeCheckMaxFixes 默认 2。
+- 检查未通过不通知秘书验收：把失败阶段和末尾输出发回原 Worker 修复，修复轮次上限内循环；达到上限后任务标记 review.state='merge-failed'、flagText='合并检查失败'，发一条「交付合并检查未通过」内部通知升级给秘书/用户，不进入验收。检查通过后最后一次完成的任务发合并复核通知（含全部任务汇报摘要、改动文件与「合并检查通过（N 项全过）」），其余已交付任务进入随交付合并复核/待验收状态。
+- 单测覆盖排队、FIFO、失败阻塞与搁置释放、合并检查通过/失败回原 Worker/封顶升级、模块语法/单测/超时/输出截断；隔离 DSH 实例上通过 HTTP startTask 验证排队展示。
+
+## 副本执行与 rebase 合并（2026-12-29，层 1）
+- 开工由系统 `cp -a` 出一份插件源码快照到 `resolveWorkspace()` 下的 `work-copies/`，记基线哈希与基线时间；Worker 在副本里改码、跑 `node --check` 与相关单测，不改副本之外的生产路径。快照排除 `state.json`、会话、任务账、通知记录，state 始终单一。
+- 交回时才对副本做事后 diff 观测，从实际改动文件与符号登记冲突登记表，不做任何事前范围预测。合并走「基线 / 副本 / 主线」三路对比（`git merge-file --diff3`），把 diff 应用到当前主线而非旧基线；不重叠或同文件不同函数自动合并落库，并跑增量语法与相关单测。
+- 真撞同一段复用回收段 Agent 三选一：合并两边 / 原 Worker 在新基线重放那一小段 / 出决策卡，不静默选边；合并结果必过语法与相关单测才落库。跨 Worker 用应用内事件最终一致通知，不唤醒前台聊天会话。
+- 依赖队列由秘书用 `blocked_by`（`task_create` 或 `ingest` 的 `blockedBy`）标记，后者从前者合并后的主线起步；同一交付组 FIFO 保留，无依赖但同段改动不排队。HTTP 只读/动作入口：`copyStart` / `copyObserve` / `copyMerge`。
+- 已舍弃 `writeScopes` 整套：同文件排队、`pumpWriteScopeQueues`、30 分钟等待超时守卫与派活说明里的「声明写范围」段；保留 mutate 单飞写、deliveryLocks、mergeCheckRunning、各类幂等集合与同交付 FIFO。
+- 合并检查在原有按任务幂等之外全局串行：同时最多一个语法检查 + 全量单测，等待队列上限 `mergeCheckQueueMax`（默认 8）、等待超时 `mergeCheckQueueTimeoutMs`（默认 10 分钟）；满队列或超时不静默丢检查，写 `merge-check-queue-dropped` 事件、任务可见错误与应用内记录。运行期超时仍由 `mergeCheckTimeoutMs` 控制。
+- 收口窗口是流程约定：一批并行任务交回后统一复跑一次全量单测，再交秘书安排生产重载；不改代码、不自动重启生产。
+- 单测见 `test/copy-merge.test.mjs`（副本创建/清理、基线哈希、事后 diff 观测、rebase 合并、冲突三选一、state 单一、依赖队列与无写范围排队）与 `test/parallel-conflict-control.test.mjs`（合并检查串行与队列上限/超时留痕）。
+
+
+## 秘书工作手册与状态注入去重（2026-12-28）
+- 精简版工作手册草案：`/data/ida/docs/tapd/4-研发工具与Agent/20261228-人生搭子秘书工作手册草案/人生搭子秘书工作手册草案.md`；正文以 OpenViking 记忆为准：`viking://user/default/memories/preferences/default/人生搭子秘书工作手册.md`。手册只写长期分工、轻地图、工作习惯、高频剧本和维护方式；不重复 OpenViking 已管的偏好/知识，也不写进固定系统提示词。
+- 手册在秘书会话首轮或手册正文变化时由插件读 OpenViking 实时附上（`source.form=handbook`），其余轮次不重发，保护前缀缓存；固定 `SECRETARY_PROMPT` 只加一句指引，不内嵌手册正文。
+- 状态快照改为按轮去重：同一轮只在首步附加一次，后续工具步骤即使状态变化也不重发；去掉快照里的秒级当前时间，避免文本每步都变。
+- 半小时质检评审同时返回 `handbook` 候选（分工/地图/习惯/剧本，最多 2 条，去重后最多 3 条）；候选只进 `state.qa.handbook` 待确认，不自动改手册或提示词。质检页新增「手册候选」区：点「写进手册」才调用 `handbookDecide` 把规则追加到 OpenViking 手册对应小节，点「忽略」仅标记 dismissed。
+
+## 质检手册候选与「等你处理」建议卡（2026-12-29）
+- 手册候选与建议卡一一对应：候选产出、状态接口、质检页接口和插件启动时都会幂等补建存量卡；卡片文案用候选原文，附上依据和所属小节，选项只有「采纳 / 不改」。
+- 点「采纳」与质检页「写进手册」共用同一决定路径：写入 OpenViking 手册对应小节后把候选标为 accepted，并同步收起卡片；点「不改」把候选标为 dismissed，不改手册。两边状态一致，不重复出现。
+- 评审非法 JSON 现在先清 Markdown 围栏、截出 JSON 对象再解析；仍失败才退回规则检查，并把具体解析原因写进质检报告和日志，不再静默少一半模型产出。
+
+## UI 第二版落地：wally-open 白卡细描边（2026-12-28）
+- 视觉 token 对齐 wally-open：浅灰底 `#F7F8FA`、纯白卡 `#FFFFFF`、1px `#E5E8EC` 描边、hover/次区 `#FAFBFC`、轨道 `#EEF1F5`；三级文字 `#1B1F24 / #5A6472 / #98A2B3`；圆角三档 5px / 7px / 10px。朱砂 `#A83A21` 仍是主强调。
+- 右侧悬浮状态屏「助理任务栏」顺序与精简：卡住了（白卡 + 一行原因 + 朱砂「重新执行」，看详情/先搁置收进右上角小箭头菜单）→ 等你处理（标题 + 两行内简述 + 主操作/不改/收起，依据收进右上角小箭头，点开才显示）→ 进行中的咨询 → AI 正在做（不可点纯状态行：蓝点 + 标题 + 进度一句 + 等宽计时）→ 排队中 → 等你验收（只留标题 + 朱砂验收按钮，多任务保留「共 N 项，同一次验收」「一次验收通过 N 项」）→ 已验收 · 等生效（标题 + 一行说明，点击打开任务）→ 最近完成的任务（轻眉题 + 「今天 N 项 · 共 M 项」；今天在白卡内细线分隔，验收人圆徽「秘/你」+ 验收通过 + 等宽时间 + 弱化「• 已生效」；秘书批语去掉标签，左侧细竖线 + 一行小字，点行展开/默认折叠；过去按天折叠）→ 速记本（去掉计数与说明小字；占位「想到什么，记一句…」；朱砂「记一笔」；每条右侧朱砂文字「去做」；快捷记下成功只短暂悬浮「已记下」）。
+- 工作台「任务」页：页头只留「任务」大标题 + 搜索框（按标题/说明/批语）+ 「+ 派一件事」（打开面板，调用 `ingest` 的 `mode: 'todo'` 放入待办，不自动派 Worker）；六格 KPI 只留状态名 + 等宽数字；状态筛选 chips（全部/等你验收/等你处理/卡住了/AI 正在做/等生效/已完成）+ 「按最近更新排序」；按状态分组的白卡列表（卡住了、等你验收、等你处理、AI 正在做、已验收 · 等生效、最近完成四列表格：任务/主线/验收人/完成时间，去掉重复「状态」列，批语用细竖线常显）；主线筛选与管理折叠保留；待办/排队中/已搁置折叠区保留；任务详情与看详情改为白卡弹层（保留原详情与全部动作，Esc/×/遮罩关闭）。空状态带「清空筛选」。
+- 全部既有行为保留：重新执行、看详情、先搁置、验收通过/一次验收通过、采纳/不改/收起、记一笔、去做、打开任务、过去天折叠展开、秘书批语点开、筛选搜索；「AI 正在做」仍不可点。
+- 8081 实测（1440 与 390 宽）：Playwright 在真实 8081 加载新 bundle 后使用 mock state 与真实 state 各验证一次；无 console/page error，白卡/背景/强调色/圆角/分组/表格/弹层/动作均符合预期；产出在 `/data/ida/ai/secretary-workspace/evidence/personal-agent-ui-redesign-v2/verify/`。
+- 真实数据缺口说明：设计稿的「今天完成」KPI 来自 `/plugin/dsh-personal-agent` 的 `doneTasks`（按天分组，已完成任务）；设计稿「卡住了」的来源/时间行用真实任务可用的 `streamTitle/streamId` 与 `updatedAt/createdAt`；「AI 正在做」的计时起点依次取 `startedAt/dispatchAt/lastProgressAt/任务事件/createdAt`，真实任务无单独 startedAt 时从任务创建时刻起算；建议卡依据字段映射到真实 `card.why` 与 `card.evidence`（标签为「为什么」「证据 / 现状」）；建议卡多出的「收起」按钮保留真实语义；设计稿里「+ 派一件事」的真实落点为新建待办（不自动给 Worker 派活）。

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { userOvDir } from "./home.mjs";
 
 import { compressRecallContext } from "./recall-compress-core.mjs";
+import { readVlmConfig, requestRecallFilter } from "./recall-filter.mjs";
 
 const PREFERENCE_QUERY_RE = /prefer|preference|favorite|favourite|like|偏好|喜欢|爱好|更倾向/i;
 const TEMPORAL_QUERY_RE = /when|what time|date|day|month|year|yesterday|today|tomorrow|last|next|什么时候|何时|哪天|几月|几年|昨天|今天|明天/i;
@@ -433,6 +434,29 @@ function escapeXmlAttr(value) {
   return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
+function capRecallEntryText(entry, maxChars) {
+  const text = String(entry.text || "");
+  if (text.length <= maxChars) return entry;
+  return { ...entry, text: `${text.slice(0, maxChars)}...` };
+}
+
+function budgetedRecallEntries(entries, cfg) {
+  const budgetTotal = Math.max(200, Number(cfg.recallTokenBudget || 2000));
+  const maxChars = Math.max(50, Number(cfg.recallMaxContentChars || 500));
+  const maxItems = Math.max(1, Math.floor(Number(cfg.recallLimit || DEFAULT_CONTEXT_LIMIT)));
+  const kept = [];
+  let body = "";
+  for (const entry of entries) {
+    if (kept.length >= maxItems) break;
+    const line = renderRecallEntry(capRecallEntryText(entry, maxChars));
+    const candidate = body ? `${body}\n${line}` : line;
+    if (estimateTokens(wrapContext(candidate)) > budgetTotal) break;
+    body = candidate;
+    kept.push(entry);
+  }
+  return { text: body, entries: kept };
+}
+
 /** One `<memory>` fragment, attribute- and body-escaped exactly the way the
  * server's context assembler renders it, for entries re-rendered client-side. */
 function renderRecallEntry(entry) {
@@ -610,11 +634,73 @@ async function finalizeRecall(result, cfg, query, options, log, shortContext) {
   return { text: fallback, entries };
 }
 
+/** Server VLM config supplies the dedicated relevance endpoint and key. */
+function relevanceEndpoint(cfg) {
+  const path = String(cfg.ovConfigPath || "").trim() || join(userOvDir(), "ov.conf");
+  const vlm = readVlmConfig(path);
+  if (!vlm) return null;
+  return { ...vlm, endpoint: `${vlm.apiBase}/chat/completions` };
+}
+
+/**
+ * Ask a no-think model which assembled entries belong in this turn's block.
+ * A timeout falls back to the faster model; any failure drops the whole block.
+ */
+async function filterRecallEntries(cfg, query, entries, options, log) {
+  if (cfg.recallRelevanceFilter === false || !entries.length) return entries;
+  const endpoint = relevanceEndpoint(cfg);
+  if (!endpoint) {
+    log("recall_relevance_filter_skipped", { reason: "no_vlm_config" });
+    return entries;
+  }
+  const candidates = entries.slice(0, Math.max(1, Number(cfg.recallRelevanceMaxItems) || 10));
+  const call = (model, timeoutMs) => requestRecallFilter({
+    endpoint: endpoint.endpoint,
+    apiKey: endpoint.apiKey,
+    model,
+    thinking: cfg.recallRelevanceThinking,
+    timeoutMs,
+    query,
+    entries: candidates.map(entry => ({
+      uri: entry.uri, category: entry.category, score: Number(entry.score || 0).toFixed(2),
+      text: String(entry.text || "").slice(0, 900),
+    })),
+    signal: options.signal,
+  });
+  let keep;
+  try {
+    keep = await call(cfg.recallRelevanceModel, cfg.recallRelevanceTimeoutMs);
+    log("recall_relevance_filter", { model: cfg.recallRelevanceModel, keep });
+  } catch (error) {
+    const timedOut = error?.name === "AbortError" || /timed out|timeout/i.test(String(error?.message || ""));
+    if (!timedOut) {
+      log("recall_relevance_filter_failed", { error: String(error?.message || error) });
+      return [];
+    }
+    log("recall_relevance_filter_fallback", { error: String(error?.message || error) });
+    try {
+      // The fallback covers hy4-flash's measured P90, not a second full budget.
+      keep = await call(cfg.recallRelevanceFallbackModel, Math.min(cfg.recallRelevanceTimeoutMs, 1500));
+      log("recall_relevance_filter", { model: cfg.recallRelevanceFallbackModel, keep });
+    } catch (fallbackError) {
+      log("recall_relevance_filter_failed", { error: String(fallbackError?.message || fallbackError) });
+      return [];
+    }
+  }
+  return keep.map(index => candidates[index]).filter(entry => entry && String(entry.text || "").trim());
+}
+
 async function recallViaContextFace(fetchJSON, cfg, query, options, log) {
   const assembled = await fetchAssembledContext(fetchJSON, cfg, query, { ...options, log });
   if (assembled === null || assembled.error) return assembled;
   const { text, entries } = await finalizeRecall(assembled, cfg, query, options, log);
-  return { block: text ? wrapContext(text) : "", entries };
+  if (!text || !entries.length || cfg.recallRelevanceFilter === false) {
+    return { block: text ? wrapContext(text) : "", entries };
+  }
+  const kept = await filterRecallEntries(cfg, query, entries, options, log);
+  const budgeted = budgetedRecallEntries(kept, cfg);
+  if (!budgeted.text) return { block: "", entries: [] };
+  return { block: wrapContext(budgeted.text), entries: budgeted.entries };
 }
 
 /**
@@ -811,6 +897,17 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
   }
   if (!text) return emptyRecall("no_results");
   const unchanged = text === fallback.rendered;
+  if (cfg.recallRelevanceFilter !== false) {
+    const kept = await filterRecallEntries(cfg, trimmed, entries, options, log);
+    const budgeted = budgetedRecallEntries(kept, cfg);
+    if (!budgeted.text) return emptyRecall("no_results");
+    const block = wrapContext(budgeted.text);
+    return {
+      block, contentCount: budgeted.entries.length, hintCount: 0,
+      budgetUsed: estimateTokens(block), stage: "ranked",
+      entries: budgeted.entries,
+    };
+  }
   return {
     block: wrapContext(text), contentCount: unchanged ? fallback.contentCount : 1,
     hintCount: unchanged ? fallback.hintCount : 0,

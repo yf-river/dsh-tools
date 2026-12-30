@@ -1,21 +1,25 @@
 /**
- * TokenLink web search provider for DeepSeek Harness.
+ * TokenLink web search and decision provider for DeepSeek Harness.
  *
  * TokenLink exposes server-side web search through its OpenAI Responses API
  * (the `web_search` tool). This provider turns one search query into that
  * request and maps the returned answer plus Sources section onto DSH's
- * WebSearchResult.
+ * WebSearchResult. Its decision models use a separate System One endpoint
+ * that returns typed answers instead of generated text.
  */
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 export const name = 'tokenlink-search'
-export const inject = ['web']
+export const inject = ['web', 'tools']
 
 const DEFAULTS = {
   baseURL: 'https://tokenlink.woa.com/openapi/v1',
   model: 'hy4-flash',
+  decisionModel: 'Hy-Decision-Pro',
+  decisionModels: ['Hy-Decision-Lite', 'Hy-Decision-Flash', 'Hy-Decision-Pro'],
+  decisionTimeoutMs: 30000,
   apiKeyEnv: 'TOKENLINK_API_KEY',
   reasoningEffort: 'no_think',
   maxOutputTokens: 2048,
@@ -164,6 +168,34 @@ function recordUsage(logger, config, record) {
   }
 }
 
+function recordDecisionUsage(logger, config, record) {
+  logger.info('tokenlink/decision-usage %s', JSON.stringify(record))
+  if (!config.usageLogPath) return
+  try {
+    mkdirSync(dirname(config.usageLogPath), { recursive: true })
+    appendFileSync(config.usageLogPath, JSON.stringify(record) + '\n')
+  } catch (error) {
+    logger.warn('tokenlink-search: failed to write decision usage log: %s', String(error))
+  }
+}
+
+const decisionOutput = {
+  schema: {
+    type: 'object',
+    additionalProperties: true,
+    properties: {
+      text: { type: 'string' },
+      model: { type: 'string' },
+      id: { type: 'string' },
+      answers: { type: 'object', additionalProperties: true },
+      usage: { type: 'object', additionalProperties: true },
+      durationMs: { type: 'number' },
+    },
+    required: ['text', 'model', 'answers'],
+  },
+  render: (_args, value) => [{ type: 'text', text: String(value?.text || '') }],
+}
+
 export function apply(ctx, config = {}) {
   const cfg = resolveConfig(config)
   const logger = ctx.logger
@@ -227,6 +259,75 @@ export function apply(ctx, config = {}) {
     },
   }
   ctx.effect(() => ctx.web.registerSearchProvider(provider))
+  ctx.effect(() => ctx.tools.register({
+    name: 'tokenlink_decision',
+    description: 'Use TokenLink Hy-Decision Lite/Flash/Pro to evaluate typed questions against a state. Returns a yes/no probability (noul), a selected choice with probabilities and confidence (choice), or a weighted score with probabilities (score). Use for fast classification, routing, scoring and other decisions, not text generation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        model: { type: 'string', enum: cfg.decisionModels, description: 'Decision model. Defaults to Hy-Decision-Pro.' },
+        state: { description: 'The content or structured JSON state to evaluate.' },
+        questions: { type: 'object', additionalProperties: true, description: 'Named typed questions. Each value has type noul/choice/score, instructions, and criteria for choice/score.' },
+      },
+      required: ['state', 'questions'],
+    },
+    output: decisionOutput,
+    timeoutMs: cfg.decisionTimeoutMs,
+    async execute(args, exec) {
+      const startedAt = Date.now()
+      const model = args.model || cfg.decisionModel
+      const baseRecord = { at: new Date().toISOString(), tool: 'tokenlink_decision', model }
+      if (!cfg.decisionModels.includes(model)) {
+        throw new Error('不支持的决策模型：' + model + '（可选：' + cfg.decisionModels.join('、') + '）')
+      }
+      if (!args.state || !args.questions || typeof args.questions !== 'object' || Array.isArray(args.questions) || !Object.keys(args.questions).length) {
+        throw new Error('state 和至少一个 questions 是必填的')
+      }
+      const apiKey = resolveSecret(cfg)
+      if (!apiKey) {
+        const message = 'TokenLink 决策缺少 API key（TOKENLINK_API_KEY）'
+        recordDecisionUsage(logger, cfg, { ...baseRecord, ok: false, error: message })
+        throw new Error(message)
+      }
+      const timeout = AbortSignal.timeout(cfg.decisionTimeoutMs)
+      const combined = exec?.signal ? AbortSignal.any([exec.signal, timeout]) : timeout
+      let status = 0
+      let raw = ''
+      let body
+      try {
+        const response = await fetch(String(cfg.baseURL).replace(/\/+$/, '') + '/systemone', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + apiKey },
+          body: JSON.stringify({ model, state: args.state, questions: args.questions }),
+          signal: combined,
+        })
+        status = response.status
+        raw = await response.text()
+        try { body = JSON.parse(raw) } catch { body = undefined }
+      } catch (error) {
+        const message = exec?.signal?.aborted ? 'TokenLink 决策已取消' : timeout.aborted ? 'TokenLink 决策超时' : (error instanceof Error ? error.message : String(error))
+        recordDecisionUsage(logger, cfg, { ...baseRecord, ok: false, durationMs: Date.now() - startedAt, error: message })
+        throw new Error(message)
+      }
+      if (status < 200 || status >= 300 || !body?.answers || typeof body.answers !== 'object') {
+        const detail = body?.error?.message || raw.slice(0, 400)
+        const message = 'TokenLink 决策请求失败 (HTTP ' + status + '): ' + detail
+        recordDecisionUsage(logger, cfg, { ...baseRecord, ok: false, durationMs: Date.now() - startedAt, error: message })
+        throw new Error(message)
+      }
+      const durationMs = Date.now() - startedAt
+      const usage = body.usage || {}
+      recordDecisionUsage(logger, cfg, { ...baseRecord, ok: true, durationMs, inputTokens: Number(usage.input_tokens) || 0, outputTokens: Number(usage.output_tokens) || 0, questionCount: Object.keys(body.answers).length, id: body.id })
+      return {
+        text: JSON.stringify({ model: body.model || model, answers: body.answers, usage: body.usage, durationMs }, null, 2),
+        model: body.model || model,
+        ...(body.id ? { id: body.id } : {}),
+        answers: body.answers,
+        ...(body.usage ? { usage: body.usage } : {}),
+        durationMs,
+      }
+    },
+  }))
 }
 
-export const __test = { parseAnswer, parseSources, normalizeUsage, promptFor }
+export const __test = { parseAnswer, parseSources, normalizeUsage, promptFor, decisionOutput }

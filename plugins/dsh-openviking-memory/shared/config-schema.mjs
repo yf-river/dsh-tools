@@ -94,6 +94,12 @@ export const KNOBS = [
   { name: "recallContextTimeoutMs", type: "int", default: 0, min: 0, max: 600000, env: "OPENVIKING_RECALL_CONTEXT_TIMEOUT_MS", capability: "recall" },
   { name: "logRankingDetails", type: "bool", default: false, env: "OPENVIKING_LOG_RANKING_DETAILS", capability: "recall" },
   { name: "recallLedger", type: "bool", default: true, env: "OPENVIKING_RECALL_LEDGER", capability: "recall" },
+  { name: "recallRelevanceFilter", type: "bool", default: true, env: "OPENVIKING_RECALL_RELEVANCE_FILTER", capability: "recall" },
+  { name: "recallRelevanceModel", type: "string", default: "hy4", env: "OPENVIKING_RECALL_RELEVANCE_MODEL", capability: "recall" },
+  { name: "recallRelevanceFallbackModel", type: "string", default: "hy4-flash", env: "OPENVIKING_RECALL_RELEVANCE_FALLBACK_MODEL", capability: "recall" },
+  { name: "recallRelevanceThinking", type: "string", default: "no_think", env: "OPENVIKING_RECALL_RELEVANCE_THINKING", capability: "recall" },
+  { name: "recallRelevanceTimeoutMs", type: "int", default: 3500, min: 100, max: 60000, env: "OPENVIKING_RECALL_RELEVANCE_TIMEOUT_MS", capability: "recall" },
+  { name: "recallRelevanceMaxItems", type: "int", default: 10, min: 1, max: 50, env: "OPENVIKING_RECALL_RELEVANCE_MAX_ITEMS", capability: "recall" },
   { name: "recallQueryFilters", type: "list", default: [], env: "OPENVIKING_RECALL_QUERY_FILTERS", capability: "recall" },
   // Subtree URIs the recall search must never return. Without this there is no
   // way to keep generated directory files (viking://user/<space>/skills,

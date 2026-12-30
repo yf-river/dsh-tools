@@ -50,6 +50,8 @@ check('M6 用户只是提问时不动代码', prefixText.includes('they want you
 check('M9 不过度抽象/不加防御性代码/OWASP', prefixText.includes("Don't add features, refactor, or introduce abstractions beyond what the task requires") && prefixText.includes('OWASP top 10'))
 check('M13 注释只写 WHY', prefixText.includes('Only add one when the WHY is non-obvious') && prefixText.includes('multi-paragraph docstrings'))
 check('M7 信息够了就行动', prefixText.includes('## Act when you have enough information'))
+check('禁止把被否决方案带进最终产物', prefixText.includes('the reader who never saw the discussion must not learn that it was ever considered') && prefixText.includes('no "X (not Y)"') && prefixText.includes('A limitation is a real constraint of the shipped thing') && prefixText.includes('This applies to replies and to every file you write'))
+check('已删除旧措辞 narrate options', !prefixText.includes('narrate options you will not pursue'))
 check('M13 旧「不加注释」规则已替换', !prefixText.includes('Do not add inline comments within code unless explicitly requested'))
 
 console.log('\n=== 漂移哈希断言 ===')

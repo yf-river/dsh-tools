@@ -128,6 +128,19 @@ function ensureWarm(request: WorkerRequest): void {
   worker.send({ type: 'warm' }, () => {})
 }
 
+/**
+ * Stop workers that are not serving a request. Busy workers belong to an
+ * in-flight stream and are left alone so a plugin hot reload can finish it.
+ */
+export function stopIdleWorkers(): void {
+  for (const [key, list] of [...warmSlots]) {
+    for (const slot of [...list]) dropSlot(key, slot, true)
+  }
+  for (const slot of [...residentSlots]) {
+    if (!slot.busy) dropResident(slot, true)
+  }
+}
+
 process.once('exit', () => {
   for (const list of warmSlots.values()) {
     for (const slot of list) { try { slot.worker.kill('SIGKILL') } catch {} }

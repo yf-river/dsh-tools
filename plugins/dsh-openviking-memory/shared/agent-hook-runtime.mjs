@@ -386,6 +386,7 @@ export async function recallDetailsForPrompt(fetchJSON, cfg, prompt, cwd, log = 
     sessionId: options.sessionId || "",
     excludeUris: cfg.recallExcludeUris,
     log,
+    signal: options.signal,
     ...(options.runCompressor ? { runCompressor: options.runCompressor, localCompressorAvailable: true } : {}),
   });
   if (details.error) console.error(details.error);

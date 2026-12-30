@@ -1,0 +1,52 @@
+{
+  "name": "@yf-river/dsh-shopping-search",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Shopping research and comparison plugin for DSH: read-only multi-platform search via OpenCLI and a dedicated Mac Chrome, with a Steam game index handbook.",
+  "keywords": [
+    "dsh-plugin",
+    "shopping",
+    "price-compare",
+    "steam",
+    "taobao",
+    "xianyu",
+    "opencli"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "lib/**",
+    "mac/**",
+    "skills/**",
+    "opencli-clis/**",
+    "README.md",
+    "data/**",
+    "docs/**"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  }
+}

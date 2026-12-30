@@ -111,6 +111,17 @@ test('完整输出不得改写流式工具参数或遗漏工具',async()=>{
  await assert.rejects(()=>collect([raw({tool_calls:[call]},'tool_calls'),done([tool()])]),/参数.*不一致/)
  await assert.rejects(()=>collect([raw({tool_calls:[call]},'tool_calls'),done([])]),/数量.*不一致/)
 })
+test('网关返回双冒号工具名前缀时仍产出原名调用块',async()=>{
+ const name='mcp__custom_tools::run_code'
+ const bridge=new CodeBuddyToolBridge([{name:'run_code',description:'',parameters:{type:'object'}}])
+ const events=[raw({tool_calls:[{index:0,id:'a',type:'function',function:{name,arguments:'{\"code\":\"1+1\"}'}}]},'tool_calls'),done([{type:'function_call',callId:'a',name,arguments:'{\"code\":\"1+1\"}'}])]
+ const chunks=[]
+ for await(const chunk of translateStep((async function*(){yield* events})(),bridge,model))chunks.push(chunk)
+ const call=chunks.find(chunk=>chunk.type==='block-end'&&chunk.block.type==='tool-call')?.block
+ assert.equal(call?.name,'run_code')
+ assert.equal(call?.id,'a')
+ assert.equal(chunks.at(-1).reason.kind,'tool-calls')
+})
 test('错误结束原因即使带有合法工具也不会交付执行',async()=>{
  const chunks=[]
  await assert.rejects(async()=>{for await(const x of translateStep((async function*(){yield raw({tool_calls:[{index:0,id:'a',function:{name:'read',arguments:'{}'}}]},'error');yield done([{...tool(),arguments:'{}'}])})(),new CodeBuddyToolBridge([{name:'read',description:'',parameters:{type:'object'}}]),model))chunks.push(x)},e=>e.code==='INVALID_RESPONSE')

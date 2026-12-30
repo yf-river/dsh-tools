@@ -137,6 +137,8 @@ if (event.target !== event.currentTarget && event.target.closest?.('.my-row') !=
 
 **没有读过真实结果，不许说「修好了」。** agent-eyes 不可用时明确说明，让用户代为确认。
 
+**本地 HTML 验证统一用本机已安装的 Chrome/Chromium 可执行文件。** 按顺序探测 `/usr/local/bin/google-chrome`、`/root/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome`、`/root/.cache/ms-playwright/chromium-1134/chrome-linux/chrome`，找到第一个存在的就用 `executablePath`（Playwright）/ `--executable-path`（playwright-mcp）传入，不要直接用默认 chromium 等着失败；示例见 `/root/.dsh/skills/ui/references/dsh-ui-plugin-dev.md` 的「真实插件页面的低 Token 验收」。
+
 ## 七、插件包结构
 
 ```

@@ -44,6 +44,22 @@ window.__ModuleLoader__.load({
       'error.unauthorized': '当前页面未通过认证，无法重启。请从启动时打印的链接重新打开。',
       'warning.unsupervised': '未检测到守护进程（systemd / pm2）。此时重启会停掉服务且无法自动恢复，因此按钮已禁用。',
       'meta.tip': '提示：修改 client.js 之类的前端文件不需要重启，刷新页面即可。',
+      'recovery.title': '最近一次恢复',
+      'recovery.title.held': '恢复等待决定',
+      'recovery.none': '还没有恢复记录。',
+      'recovery.resumed': '已续跑会话',
+      'recovery.failed': '失败',
+      'recovery.skipped': '跳过',
+      'recovery.queued': '恢复排队输入',
+      'recovery.goals': '重新激活 goal',
+      'recovery.reading': '恢复未读提醒',
+      'recovery.held.body': '上次进程启动后不到 {min} 秒就退出，像是崩溃循环。为避免无限自动续跑，这次恢复已暂停，等你决定。',
+      'recovery.held.ran': '上次进程运行了约 {ms} 秒',
+      'recovery.held.resume': '继续续跑',
+      'recovery.held.dismiss': '忽略这次恢复',
+      'recovery.held.done': '已处理，重启后生效',
+      'recovery.held.failed': '操作失败',
+      'recovery.open': '查看详情',
     }
     const en = {
       'page.title': 'Restart the service',
@@ -62,6 +78,22 @@ window.__ModuleLoader__.load({
       'error.unauthorized': 'This page is not authenticated, so it cannot restart the service. Reopen the URL printed at launch.',
       'warning.unsupervised': 'No supervisor (systemd / pm2) was detected. Restarting would stop the service with no way back, so this button is disabled.',
       'meta.tip': 'Note: editing front-end files such as client.js needs no restart — reloading the page is enough.',
+      'recovery.title': 'Latest recovery',
+      'recovery.title.held': 'Recovery awaits your decision',
+      'recovery.none': 'No recovery recorded yet.',
+      'recovery.resumed': 'Sessions resumed',
+      'recovery.failed': 'Failed',
+      'recovery.skipped': 'Skipped',
+      'recovery.queued': 'Queued input restored',
+      'recovery.goals': 'Goals re-armed',
+      'recovery.reading': 'Reading reminders restored',
+      'recovery.held.body': 'The previous process exited less than {min} seconds after it started, which looks like a crash loop. Auto-resume is paused and waits for your decision.',
+      'recovery.held.ran': 'Previous process ran about {ms} seconds',
+      'recovery.held.resume': 'Resume this recovery',
+      'recovery.held.dismiss': 'Dismiss it',
+      'recovery.held.done': 'Handled',
+      'recovery.held.failed': 'The action failed',
+      'recovery.open': 'Open details',
     }
 
     /** Stylesheet, theme tokens only. */
@@ -83,6 +115,16 @@ window.__ModuleLoader__.load({
 .rst-warn{display:flex;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-md);border:.5px solid var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent)}
 .rst-error{font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary)}
 .rst-tip{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.rst-recovery{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-layer-1)}
+.rst-recovery-head{font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);font-weight:600}
+.rst-recovery-empty{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.rst-recovery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.rst-recovery-cell{display:flex;flex-direction:column;gap:2px;min-width:0}
+.rst-recovery-num{font-size:15px;line-height:22px;color:var(--dsw-alias-label-primary);font-weight:600}
+.rst-recovery-label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.rst-recovery-list{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);word-break:break-all}
+.rst-recovery-held{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-md);border:.5px solid var(--dsw-alias-state-warn-primary);background:color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.rst-recovery-actions{display:flex;gap:8px;flex-wrap:wrap}
 .rst-overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, #000 40%, transparent);z-index:60}
 .rst-dialog{width:min(420px,calc(100vw - 48px));padding:18px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-overlay);border:.5px solid var(--dsw-alias-border-l2);box-shadow:0 12px 32px color-mix(in srgb, #000 30%, transparent)}
 .rst-dialog-title{font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);font-weight:600;margin-bottom:6px}
@@ -123,6 +165,65 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Render the latest recovery summary and, when a crash-loop hold exists,
+     * the two decisions that clear it.
+     * @param t - bound translator.
+     * @param resume - the resume section of the status response.
+     * @param decide - posts the user's decision.
+     * @param deciding - whether a decision request is in flight.
+     * @param decisionError - failure text, or null.
+     * @returns the panel, or null before the first status response.
+     */
+    function recoveryPanel(t, resume, decide, deciding, decisionError) {
+      if (resume === null || resume === undefined) return null
+      const held = resume.held
+      const report = resume.lastReport
+      const children = []
+      children.push(h('div', { className: 'rst-recovery-head', key: 'head' }, held != null ? t('recovery.title.held') : t('recovery.title')))
+      if (held != null) {
+        const ranMs = typeof held.ranForMs === 'number' ? Math.round(held.ranForMs / 1000) : null
+        const minSeconds = typeof held.minUptimeMs === 'number' ? Math.round(held.minUptimeMs / 1000) : 60
+        children.push(h('div', { className: 'rst-recovery-held', key: 'held' },
+          h('div', null, t('recovery.held.body', { min: minSeconds })),
+          ranMs === null ? null : h('div', null, t('recovery.held.ran', { ms: ranMs })),
+          h('div', { className: 'rst-recovery-list' },
+            ...Object.keys(held.sessions ?? {}).map(id => h('div', { key: id }, id))),
+          h('div', { className: 'rst-recovery-actions' },
+            h('button', { type: 'button', className: 'rst-button', disabled: deciding, onClick: () => decide('resume') }, t('recovery.held.resume')),
+            h('button', { type: 'button', className: 'rst-button', 'data-variant': 'ghost', disabled: deciding, onClick: () => decide('dismiss') }, t('recovery.held.dismiss'))),
+          decisionError === null ? null : h('div', { className: 'rst-error' }, decisionError)))
+      } else if (report == null || report.status === undefined) {
+        children.push(h('div', { className: 'rst-recovery-empty', key: 'empty' }, t('recovery.none')))
+      } else if (report.status === 'dismissed') {
+        children.push(h('div', { className: 'rst-recovery-empty', key: 'dismissed' }, t('recovery.held.done')))
+      } else if (report.status === 'held') {
+        children.push(h('div', { className: 'rst-recovery-empty', key: 'held-note' }, t('recovery.held.done')))
+      } else {
+        const cell = (num, label) => h('div', { className: 'rst-recovery-cell' },
+          h('div', { className: 'rst-recovery-num' }, String(num)),
+          h('div', { className: 'rst-recovery-label' }, label))
+        const resumedIds = (report.resumed ?? []).map(item => item.sessionId)
+        const failed = report.failed ?? []
+        children.push(h('div', { className: 'rst-recovery-grid', key: 'grid' },
+          cell(resumedIds.length, t('recovery.resumed')),
+          cell(failed.length, t('recovery.failed')),
+          cell((report.skipped ?? []).length, t('recovery.skipped')),
+          cell(report.queuedRestored ?? 0, t('recovery.queued')),
+          cell(report.goalsRearmed ?? 0, t('recovery.goals')),
+          cell(report.readingRestored ?? 0, t('recovery.reading'))))
+        if (resumedIds.length > 0) {
+          children.push(h('div', { className: 'rst-recovery-list', key: 'resumed' },
+            ...resumedIds.map(id => h('div', { key: id }, id))))
+        }
+        if (failed.length > 0) {
+          children.push(h('div', { className: 'rst-recovery-list', key: 'failed' },
+            ...failed.map((item, index) => h('div', { key: `${item.sessionId}-${index}` }, `${item.sessionId}: ${item.error ?? ''}`))))
+        }
+      }
+      return h('div', { className: 'rst-recovery' }, children)
+    }
+
+    /**
      * The settings page.
      * @param props - the bound translator.
      * @returns the page.
@@ -133,7 +234,25 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState(null)
       const [attempts, setAttempts] = useState(0)
       const [supervised, setSupervised] = useState(true)
+      const [resume, setResume] = useState(null)
+      const [deciding, setDeciding] = useState(false)
+      const [decisionError, setDecisionError] = useState(null)
       const mounted = useRef(true)
+
+      const loadStatus = () => {
+        fetch(`${ROUTE}/status`, { method: 'GET', cache: 'no-store', credentials: 'same-origin' })
+          .then((response) => response.json())
+          .then((body) => {
+            if (!mounted.current) return
+            if (typeof body?.supervisor === 'string') setSupervised(true)
+            else setSupervised(body?.supervisor === 'systemd' || body?.supervisor === 'pm2')
+            if (body?.resume !== undefined) setResume(body.resume)
+          })
+          .catch(() => {
+            /* A failed probe is not proof of no supervisor; keep the button
+               available and let the POST reject if it truly is unsafe. */
+          })
+      }
 
       useEffect(() => () => {
         mounted.current = false
@@ -141,18 +260,28 @@ window.__ModuleLoader__.load({
 
       // Ask the Host once whether anything supervises this process; without one
       // the action is unsafe, so the button starts disabled and explains why.
-      useEffect(() => {
-        fetch(`${ROUTE}/status`, { method: 'GET', cache: 'no-store', credentials: 'same-origin' })
-          .then((response) => response.json())
-          .then((body) => {
-            if (mounted.current && typeof body?.supervisor === 'string') setSupervised(true)
-            else if (mounted.current) setSupervised(body?.supervisor === 'systemd' || body?.supervisor === 'pm2')
+      useEffect(() => { loadStatus() }, [])
+
+      const decide = (decision) => {
+        setDeciding(true)
+        setDecisionError(null)
+        fetch(`${ROUTE}/decision`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ decision }),
+        })
+          .then(async (response) => {
+            if (!response.ok) throw new Error(String(response.status))
+            if (mounted.current) loadStatus()
           })
           .catch(() => {
-            /* A failed probe is not proof of no supervisor; keep the button
-               available and let the POST reject if it truly is unsafe. */
+            if (mounted.current) setDecisionError(t('recovery.held.failed'))
           })
-      }, [])
+          .finally(() => {
+            if (mounted.current) setDeciding(false)
+          })
+      }
 
       const request = () => {
         setConfirming(false)
@@ -244,6 +373,7 @@ window.__ModuleLoader__.load({
           ),
         ),
         error === null ? null : h('div', { className: 'rst-error' }, error),
+        recoveryPanel(t, resume, decide, deciding, decisionError),
         h('div', { className: 'rst-tip' }, t('meta.tip')),
         confirming
           ? h(

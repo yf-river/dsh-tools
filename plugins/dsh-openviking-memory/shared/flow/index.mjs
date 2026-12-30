@@ -119,6 +119,7 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     sessionId: eventSessionId(host, read, nativeId),
     budgetMs: host.budgets?.[event] || 0,
     fetchJSON: withRequestBudget(agent.fetchJSON, host.budgets?.[event], writes ? cfg.captureTimeoutMs : cfg.timeoutMs, host.minRequestMs, read.signal),
+    signal: read.signal,
     // The peer the actor-peer header already carries, stamped into captured
     // messages because session writes read it from the body only.
     get peerId() { return counterpart ? "" : agent.effectivePeer.peerId; },

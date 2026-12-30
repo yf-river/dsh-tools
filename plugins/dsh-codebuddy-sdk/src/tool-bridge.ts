@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 
-const PREFIXES = ['mcp__custom_tools__', 'mcp__custom_tools_', 'mcp__custom_flow_tools__', 'mcp__custom_flow_tools_']
+// Some gateways spell the namespace separator as `::`; strip only the exact local server name.
+const CUSTOM_TOOL_SERVERS = ['mcp__custom_tools::', 'mcp__custom_flow_tools::', 'mcp__custom_tools__', 'mcp__custom_tools_', 'mcp__custom_flow_tools__', 'mcp__custom_flow_tools_']
 /** 别名长度上限；`mcp__<server>__` 前缀由 SDK 另加，故这里的余量按裸工具名计算。 */
 const ALIAS_MAX = 45
 function normalizeToolName(name: string): string {
@@ -47,7 +48,8 @@ export function codeBuddyToolName(name: string): string {
   return hashAlias(name)
 }
 function stripMcpPrefix(name: string): string {
-  for (const prefix of PREFIXES) if (name.startsWith(prefix)) return name.slice(prefix.length)
+  // Longest separator first, and strip only once: the remainder is the tool's own name.
+  for (const prefix of CUSTOM_TOOL_SERVERS) if (name.startsWith(prefix)) return name.slice(prefix.length)
   return name
 }
 /** 大小写和下划线差异可能来自模型输出；只在别名唯一时启用，避免误映射。 */

@@ -8,7 +8,7 @@ DSH token optimizer (v0.5): request-boundary and prompt-boundary reductions that
 | --- | --- | --- | --- |
 | 历史推理剥离 | `stripHistoricalReasoning`（true） | 在 LLM 请求边界把历史 assistant 的 reasoning 块去掉，并同步 `replayState.blocks`；带签名/redacted 的 thinking 块保留 | 历史推理每步重发；去掉只影响本次请求，会话日志保留完整原文 |
 | 工具结果上限（可恢复） | `toolResultMaxChars`（8000）、`toolResultHeadChars`（4000）、`toolResultTailChars`（1200）、`toolResultExcludeTools`（默认 read/edit/apply_patch/todo_write） | `tools/post-execute`：超限时先把全文写入 DSH 会话溢出存储（`ctx.spillStore.saveText`），再保留头尾并在中间插入含省略字数、全文位置与取回提示的标记 | 超长输出从产生那一步起就不进后续上下文；需要中段时模型可按 locator 用 read/grep 取回。溢出服务不可用或保存失败时降级为不可恢复的头尾截断（提示让模型重跑更窄的命令） |
-| PTC SDK 压缩 | `compressPtcSdkDocs`（true）、`ptcSdkDocMaxChars`（160） | 在 `system-prompt/assemble` 里压缩 `tools:sdk` 段的 JSDoc，保留类型声明 | PTC 系统提示的大头是 JSDoc 文案；非 PTC 模式下无该段，不生效 |
+| PTC SDK 压缩 | `compressPtcSdkDocs`（true）、`ptcSdkDocMaxChars`（160） | 在 `system-prompt/assemble` 里压缩 `tools:sdk` 段的 JSDoc，并把 `ToolOutputMap` 里重复出现的同一对象类型提成共享命名类型、只声明一次，其余成员引用别名；解析失败原样返回，变换幂等且逐字节稳定 | PTC 系统提示的大头是 JSDoc 文案和重复的输出类型；非 PTC 模式下无该段，不生效 |
 | 回合与输出预算规则 | `outputBudgetRules`（true） | `system-prompt/assemble` 追加一条固定文本 section（`optimizer:budget-rules`，order 10100，interpolate false） | 六条精简规则：按回合预算、先探针后动手、最小满足产物、限制转储、一次验收、两次失败换路。静态文本，不随步骤变化，不破坏前缀 |
 | 前缀复用观测 | `cacheTelemetry`（true） | 在每次主请求（无 purpose 的 prepared 行）算 system+tools 的哈希与逐条消息指纹，和同会话上一次请求比对 | `prepared` 行多出 `firstRequest`/`headStable`/`prefixReusedMessages`/`prefixReuseRatio`/`cacheBreak`；`usage` 行多出 `hitRate` = cacheRead/(input+cacheRead+cacheWrite)。只读观测，不改请求 |
 
@@ -18,7 +18,7 @@ DSH token optimizer (v0.5): request-boundary and prompt-boundary reductions that
 - `phase: "budget-rules"`：预算规则 section 被追加一次时记一行 `chars`。
 - `phase: "usage"`：每次流结束一行，含 `inputTokens`（未命中）、`outputTokens`、`cacheReadTokens`、`cacheWriteTokens`、`reasoningTokens`、`totalTokens`、`hitRate`。
 - `phase: "post-execute"`：每次截断一行，含 `tool`、`charsBefore`、`charsAfter`、`removedChars`、`spilled`（true 表示全文已写入溢出存储）。
-- `phase: "ptc-sdk"`：每次压缩一行，含 `changedDocs`、`charsBefore`、`charsAfter`、`removedChars`。
+- `phase: "ptc-sdk"`：每次压缩一行，含 `changedDocs`、`sharedTypes`（被别名替换的输出成员数）、`charsBefore`、`charsAfter`、`removedChars`。
 
 `configName` 用于区分同一 stats 文件里不同配置的行。
 

@@ -49,4 +49,16 @@ describe('dsh-codebuddy smoke', () => {
     assert.equal(finished, true)
   })
 
+  it('disposing the adapter keeps in-flight requests alive and only stops idle workers', async () => {
+    const { ctx, registered } = makeCtx()
+    apply(ctx, {})
+    const adapter = registered[0].adapter
+    let stopped = 0
+    const active = { stop() { stopped += 1 }, done: Promise.resolve() }
+    adapter.active.add(active)
+    await adapter.dispose()
+    assert.equal(stopped, 0, 'an in-flight worker is not cancelled by dispose')
+    assert.equal(adapter.active.has(active), true, 'dispose leaves ownership of the in-flight iterator')
+  })
+
 })

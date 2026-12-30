@@ -66,6 +66,11 @@ export const OVERRIDES = {
 a missing one fails the same way. `OPTIONAL_SECTIONS` documents sections that
 legitimately come and go with their host plugin.
 
+Sessions on the `buddy` or `consult` agent preset keep stock DSH sections: the
+overlay skips both the presence self-check and the rewrite for them, because
+their preset omits coding-only plugins. Other presets are checked on their own
+first assembly and keep the overlay.
+
 ## Upgrade procedure
 
 ```bash

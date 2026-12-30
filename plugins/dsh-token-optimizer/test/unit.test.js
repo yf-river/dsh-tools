@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stripHistoricalReasoning } from '../src/reasoning.js'
-import { truncateContent, compressSdkDocs, textLength } from '../src/content.js'
+import { truncateContent, compressSdkDocs, dedupeSdkOutputTypes, textLength } from '../src/content.js'
 import { apply, resolveConfig, DEFAULT_TRUNCATE_EXCLUDE, BUDGET_RULES } from '../src/index.js'
 
 function assistant(content, extra = {}) { return { role: 'assistant', content, ...extra } }
@@ -88,6 +88,98 @@ test('compressSdkDocs shortens JSDoc but keeps declarations', () => {
 test('compressSdkDocs leaves short docs unchanged', () => {
   const sdk = '/** short */\ninterface X { a: string }'
   assert.equal(compressSdkDocs(sdk, 180).changed, 0)
+})
+
+
+const sharedOutput = [
+  '{',
+  '    id: string;',
+  '    revision: number;',
+  '    objective: string;',
+  '    phase: "active" | "paused" | "blocked" | "complete";',
+  '}',
+].join('\n')
+
+function sdkWithShared(count) {
+  const members = Array.from({ length: count }, (_, index) => '  tool' + index + ': ' + sharedOutput + ';')
+  return [
+    '## Writing code for run_code',
+    '',
+    'type JsonValue = null | string',
+    '',
+    'interface ToolArgsMap {',
+    '  tool0: { x: string };',
+    '}',
+    '',
+    'interface ToolOutputMap {',
+    ...members,
+    '  plain: string;',
+    '}',
+    '',
+    'type ToolName = keyof ToolOutputMap',
+    '',
+    'declare const tools: { [K in ToolName]: () => Promise<ToolOutputMap[K]>; }',
+  ].join('\n')
+}
+
+test('dedupeSdkOutputTypes hoists a repeated output type into one named alias', () => {
+  const sdk = sdkWithShared(3)
+  const result = dedupeSdkOutputTypes(sdk)
+  assert.equal(result.changed, 3)
+  assert.ok(result.text.length < sdk.length)
+  assert.equal((result.text.match(/type SdkShared1 = /g) ?? []).length, 1)
+  assert.equal((result.text.match(/tool\d: SdkShared1;/g) ?? []).length, 3)
+  assert.equal(result.text.includes(sharedOutput + ';\n  tool1'), false)
+  assert.ok(result.text.includes('  plain: string;'))
+  assert.ok(result.text.startsWith('## Writing code for run_code'))
+  assert.ok(result.text.endsWith('declare const tools: { [K in ToolName]: () => Promise<ToolOutputMap[K]>; }'))
+})
+
+test('dedupeSdkOutputTypes is deterministic and idempotent', () => {
+  const sdk = sdkWithShared(4)
+  const first = dedupeSdkOutputTypes(sdk)
+  assert.equal(dedupeSdkOutputTypes(sdk).text, first.text)
+  assert.equal(dedupeSdkOutputTypes(first.text).text, first.text)
+  assert.equal(dedupeSdkOutputTypes(first.text).changed, 0)
+})
+
+test('dedupeSdkOutputTypes handles several distinct repeated types', () => {
+  const other = sharedOutput.replace('objective: string', 'summary: string')
+  const sdk = sdkWithShared(3).replace('  plain: string;', '  tool3: ' + other + ';\n  tool4: ' + other + ';\n  tool5: ' + other + ';\n  plain: string;')
+  const result = dedupeSdkOutputTypes(sdk)
+  assert.equal(result.changed, 6)
+  assert.ok(result.text.includes('type SdkShared1 = '))
+  assert.ok(result.text.includes('type SdkShared2 = '))
+  assert.equal((result.text.match(/SdkShared\d;/g) ?? []).length, 6)
+})
+
+test('dedupeSdkOutputTypes leaves unique types and unparsable text unchanged', () => {
+  const unique = sdkWithShared(1)
+  assert.equal(dedupeSdkOutputTypes(unique).text, unique)
+  assert.equal(dedupeSdkOutputTypes(unique).changed, 0)
+  const broken = sdkWithShared(3).replace('  plain: string;', '  broken: { unclosed;\n  plain: string;')
+  assert.deepEqual(dedupeSdkOutputTypes(broken), { text: broken, changed: 0 })
+  assert.equal(dedupeSdkOutputTypes('interface ToolOutputMap {\n  x: {\n    y: string;\n  };\n').text, 'interface ToolOutputMap {\n  x: {\n    y: string;\n  };\n')
+  assert.equal(dedupeSdkOutputTypes(123).text, 123)
+})
+
+test('SDK hook applies dedupe and docs compression together', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'token-optimizer-'))
+  const statsFile = join(dir, 'stats.jsonl')
+  const sdk = '/** ' + 'long prose '.repeat(30) + '*/\n' + sdkWithShared(3)
+  const { ctx, handlers } = makeCtx()
+  apply(ctx, { stripHistoricalReasoning: false, toolResultMaxChars: 0, statsFile })
+  const handler = handlers['system-prompt/assemble'][0]
+  const sections = [{ name: 'tools:sdk', order: 5000, text: sdk }]
+  const result = await handler({ sections }, {}, async () => ({ sections }))
+  assert.ok(result.sections[0].text.includes('type SdkShared1 = '))
+  assert.equal((result.sections[0].text.match(/SdkShared1;/g) ?? []).length, 3)
+  assert.ok(result.sections[0].text.length < sdk.length)
+  const rows = readFileSync(statsFile, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  const row = rows.find(entry => entry.phase === 'ptc-sdk')
+  assert.equal(row.sharedTypes, 3)
+  assert.ok(row.changedDocs > 0)
+  assert.ok(row.removedChars > 0)
 })
 
 test('resolveConfig defaults are the recommended profile', () => {

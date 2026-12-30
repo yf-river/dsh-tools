@@ -1,0 +1,4 @@
+# Shopping comparison (dsh-shopping-search): read-only Taobao/Xianyu search via OpenCLI + dedicated Mac Chrome CDP.
+- insert:
+    - id: dsh-shopping-search
+      name: '@yf-river/dsh-shopping-search'

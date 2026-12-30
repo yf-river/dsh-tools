@@ -1,0 +1,461 @@
+{
+  "schema": 1,
+  "updatedAt": "2026-12-23",
+  "region": "CN",
+  "currency": "CNY",
+  "priceNote": "价格为 2026-12-23 中国区 Steam 商店人民币快照，含当时促销；仅作索引参考，实时价格以下方工具或 Steam 页面为准。",
+  "sources": [
+    "Steam Store appdetails API（cc=CN，l=schinese/english）",
+    "Steam Low Price MCP（https://mcp.gamegeeker.com/mcp）"
+  ],
+  "categories": [
+    {
+      "id": "coop-puzzle",
+      "name": "双人解密",
+      "nameEn": "Co-op puzzle"
+    },
+    {
+      "id": "open-world-action",
+      "name": "开放世界打怪",
+      "nameEn": "Open-world action"
+    },
+    {
+      "id": "roguelike",
+      "name": "肉鸽",
+      "nameEn": "Roguelike"
+    }
+  ],
+  "entries": [
+    {
+      "id": "sackboy-a-big-adventure",
+      "category": "coop-puzzle",
+      "canonicalName": "麻布仔大冒险",
+      "englishName": "Sackboy: A Big Adventure",
+      "aliases": [
+        "麻布仔大冒险",
+        "Sackboy",
+        "Sackboy A Big Adventure"
+      ],
+      "steam": {
+        "appid": 1599660,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2022-10-27",
+        "url": "https://store.steampowered.com/app/1599660/"
+      },
+      "price": {
+        "current": 136.62,
+        "original": 414,
+        "discountPct": 67,
+        "currency": "CNY"
+      },
+      "note": "支持单人及多人合作平台跳跃。"
+    },
+    {
+      "id": "popucom",
+      "category": "coop-puzzle",
+      "canonicalName": "泡姆泡姆",
+      "englishName": "POPUCOM",
+      "aliases": [
+        "泡姆泡姆",
+        "POPUCOM",
+        "泡姆"
+      ],
+      "steam": {
+        "appid": 2543180,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2025-06-01",
+        "url": "https://store.steampowered.com/app/2543180/"
+      },
+      "price": {
+        "current": 42.9,
+        "original": 66,
+        "discountPct": 35,
+        "currency": "CNY"
+      },
+      "note": "双人/多人合作三消射击解谜。"
+    },
+    {
+      "id": "unravel-two",
+      "category": "coop-puzzle",
+      "canonicalName": "毛线小精灵 2",
+      "englishName": "Unravel Two",
+      "aliases": [
+        "毛线小精灵 2",
+        "毛线小精灵2",
+        "毛线小精灵",
+        "Unravel Two"
+      ],
+      "steam": {
+        "appid": 1225570,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2020-06-04",
+        "url": "https://store.steampowered.com/app/1225570/"
+      },
+      "price": {
+        "current": 17.7,
+        "original": 118,
+        "discountPct": 85,
+        "currency": "CNY"
+      },
+      "note": "双人本地合作解谜冒险。"
+    },
+    {
+      "id": "super-bunny-man",
+      "category": "coop-puzzle",
+      "canonicalName": "超级兔子人",
+      "englishName": "Super Bunny Man",
+      "aliases": [
+        "超级兔子人",
+        "Super Bunny Man"
+      ],
+      "steam": {
+        "appid": 673750,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2023-05-16",
+        "url": "https://store.steampowered.com/app/673750/"
+      },
+      "price": {
+        "current": 29,
+        "original": 58,
+        "discountPct": 50,
+        "currency": "CNY"
+      },
+      "note": "双人物理搞笑合作闯关。"
+    },
+    {
+      "id": "pizza-possum",
+      "category": "coop-puzzle",
+      "canonicalName": "负鼠闹翻天",
+      "englishName": "Pizza Possum",
+      "aliases": [
+        "负鼠大作战",
+        "负鼠闹翻天",
+        "负鼠",
+        "Pizza Possum"
+      ],
+      "steam": {
+        "appid": 1951230,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2023-09-28",
+        "url": "https://store.steampowered.com/app/1951230/"
+      },
+      "price": {
+        "current": 11.6,
+        "original": 29,
+        "discountPct": 60,
+        "currency": "CNY"
+      },
+      "note": "网络常见译名「负鼠大作战」不准确，Steam 官方中文名为「负鼠闹翻天」；单人/本地合作街机游戏。"
+    },
+    {
+      "id": "trine-enchanted-edition",
+      "category": "coop-puzzle",
+      "canonicalName": "三位一体：附魔版",
+      "englishName": "Trine Enchanted Edition",
+      "aliases": [
+        "三位一体：附魔版",
+        "三位一体",
+        "Trine"
+      ],
+      "series": "三位一体",
+      "steam": {
+        "appid": 35700,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2009-07-02",
+        "url": "https://store.steampowered.com/app/35700/"
+      },
+      "price": {
+        "current": 4.8,
+        "original": 48,
+        "discountPct": 90,
+        "currency": "CNY"
+      },
+      "note": "三位一体系列第 1 作。"
+    },
+    {
+      "id": "trine-2",
+      "category": "coop-puzzle",
+      "canonicalName": "三位一体 2：完整故事",
+      "englishName": "Trine 2: Complete Story",
+      "aliases": [
+        "三位一体 2：完整故事",
+        "三位一体",
+        "三位一体 2",
+        "三位一体2",
+        "Trine 2"
+      ],
+      "series": "三位一体",
+      "steam": {
+        "appid": 35720,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2013-06-06",
+        "url": "https://store.steampowered.com/app/35720/"
+      },
+      "price": {
+        "current": 6.8,
+        "original": 68,
+        "discountPct": 90,
+        "currency": "CNY"
+      },
+      "note": "三位一体系列第 2 作。"
+    },
+    {
+      "id": "trine-3",
+      "category": "coop-puzzle",
+      "canonicalName": "三位一体 3：神器之力",
+      "englishName": "Trine 3: The Artifacts of Power",
+      "aliases": [
+        "三位一体 3：神器之力",
+        "三位一体",
+        "三位一体 3",
+        "三位一体3",
+        "Trine 3"
+      ],
+      "series": "三位一体",
+      "steam": {
+        "appid": 319910,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2015-08-20",
+        "url": "https://store.steampowered.com/app/319910/"
+      },
+      "price": {
+        "current": 8.09,
+        "original": 80.96,
+        "discountPct": 90,
+        "currency": "CNY"
+      },
+      "note": "三位一体系列第 3 作。"
+    },
+    {
+      "id": "trine-4",
+      "category": "coop-puzzle",
+      "canonicalName": "三位一体 4：梦魇王子",
+      "englishName": "Trine 4: The Nightmare Prince",
+      "aliases": [
+        "三位一体 4：梦魇王子",
+        "三位一体",
+        "三位一体 4",
+        "三位一体4",
+        "Trine 4"
+      ],
+      "series": "三位一体",
+      "steam": {
+        "appid": 690640,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2019-10-08",
+        "url": "https://store.steampowered.com/app/690640/"
+      },
+      "price": {
+        "current": 11.8,
+        "original": 118,
+        "discountPct": 90,
+        "currency": "CNY"
+      },
+      "note": "三位一体系列第 4 作。"
+    },
+    {
+      "id": "trine-5",
+      "category": "coop-puzzle",
+      "canonicalName": "三位一体 5：发条阴谋",
+      "englishName": "Trine 5: A Clockwork Conspiracy",
+      "aliases": [
+        "三位一体 5：发条阴谋",
+        "三位一体",
+        "三位一体 5",
+        "三位一体5",
+        "Trine 5"
+      ],
+      "series": "三位一体",
+      "steam": {
+        "appid": 1436700,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2023-08-31",
+        "url": "https://store.steampowered.com/app/1436700/"
+      },
+      "price": {
+        "current": 35.64,
+        "original": 108,
+        "discountPct": 67,
+        "currency": "CNY"
+      },
+      "note": "三位一体系列第 5 作。"
+    },
+    {
+      "id": "trine-6",
+      "category": "coop-puzzle",
+      "canonicalName": "三位一体 6：时之羁绊",
+      "englishName": "Trine 6: Together in Time",
+      "aliases": [
+        "三位一体 6：时之羁绊",
+        "三位一体",
+        "三位一体 6",
+        "三位一体6",
+        "Trine 6"
+      ],
+      "series": "三位一体",
+      "steam": {
+        "appid": 2932260,
+        "exists": true,
+        "windows": true,
+        "status": "upcoming",
+        "releaseDate": "2027-03-04",
+        "url": "https://store.steampowered.com/app/2932260/"
+      },
+      "price": null,
+      "note": "Steam 页面已上线，预计 2027-03-04 发售，尚未定价。"
+    },
+    {
+      "id": "pvz-battle-for-neighborville",
+      "category": "open-world-action",
+      "canonicalName": "植物大战僵尸：和睦小镇保卫战",
+      "englishName": "Plants vs. Zombies: Battle for Neighborville",
+      "aliases": [
+        "植物大战僵尸：和睦小镇保卫战",
+        "植物大战僵尸 和睦小镇保卫战",
+        "和睦小镇保卫战",
+        "PvZ: Battle for Neighborville"
+      ],
+      "steam": {
+        "appid": 1262240,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2020-06-04",
+        "url": "https://store.steampowered.com/app/1262240/"
+      },
+      "price": {
+        "current": 47.4,
+        "original": 158,
+        "discountPct": 70,
+        "currency": "CNY"
+      },
+      "note": "第三人称团队射击/开放区域动作。"
+    },
+    {
+      "id": "minecraft-dungeons",
+      "category": "open-world-action",
+      "canonicalName": "我的世界：地下城",
+      "englishName": "Minecraft Dungeons",
+      "aliases": [
+        "我的世界：地下城",
+        "我的世界 地下城",
+        "我的世界地下城",
+        "Minecraft Dungeons"
+      ],
+      "steam": {
+        "appid": 1672970,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2021-09-22",
+        "url": "https://store.steampowered.com/app/1672970/"
+      },
+      "price": {
+        "current": 72,
+        "original": 144,
+        "discountPct": 50,
+        "currency": "CNY"
+      },
+      "note": "动作冒险地下城探索。"
+    },
+    {
+      "id": "lost-castle-2",
+      "category": "open-world-action",
+      "canonicalName": "失落城堡 2",
+      "englishName": "Lost Castle 2",
+      "aliases": [
+        "失落城堡 2",
+        "失落城堡2",
+        "失落城堡",
+        "Lost Castle 2"
+      ],
+      "steam": {
+        "appid": 2445690,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2026-06-10",
+        "url": "https://store.steampowered.com/app/2445690/"
+      },
+      "price": {
+        "current": 47.6,
+        "original": 68,
+        "discountPct": 30,
+        "currency": "CNY"
+      },
+      "note": "多人合作动作冒险续作。"
+    },
+    {
+      "id": "brotato",
+      "category": "roguelike",
+      "canonicalName": "土豆兄弟",
+      "englishName": "Brotato",
+      "aliases": [
+        "土豆兄弟",
+        "Brotato",
+        "土豆兄弟(Brotato)"
+      ],
+      "steam": {
+        "appid": 1942280,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2023-06-23",
+        "url": "https://store.steampowered.com/app/1942280/"
+      },
+      "price": {
+        "current": 13.2,
+        "original": 22,
+        "discountPct": 40,
+        "currency": "CNY"
+      },
+      "note": "Steam 官方接口 2026-12-23 快照价；第三方 MCP 当时缓存为 ¥9.90（-50%），以官方实时价为准。"
+    },
+    {
+      "id": "juicy-realm",
+      "category": "roguelike",
+      "canonicalName": "恶果之地",
+      "englishName": "Juicy Realm",
+      "aliases": [
+        "恶果之地",
+        "Juicy Realm",
+        "多汁领域"
+      ],
+      "steam": {
+        "appid": 732370,
+        "exists": true,
+        "windows": true,
+        "status": "released",
+        "releaseDate": "2018-05-03",
+        "url": "https://store.steampowered.com/app/732370/"
+      },
+      "price": {
+        "current": 19,
+        "original": 38,
+        "discountPct": 50,
+        "currency": "CNY"
+      },
+      "note": "Steam 中国区商店当前显示名为「多汁领域」，英文名 Juicy Realm，常被称作「恶果之地」。"
+    }
+  ]
+}

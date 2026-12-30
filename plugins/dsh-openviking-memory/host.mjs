@@ -82,6 +82,7 @@ const dsh = {
       resumed: payload.resumed === "resume" ? "resume" : "",
       // Only an idle agent takes an injected message at startup.
       defer: event === "agent/created" && payload.idle === false,
+      ...(payload.signal ? { signal: payload.signal } : {}),
     };
   },
   decode,

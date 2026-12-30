@@ -31,3 +31,16 @@ Prefer multiple sub-agents to parallelize your work. Time is a constraint, so pa
 If sub-agents are running, wait for them before yielding, unless the user asks an explicit question. If the user asks a question, answer it first, then continue coordinating sub-agents.
 
 When you delegate a piece of work to a sub-agent, do not duplicate that piece yourself: coordinate, and use the time for other independent work only.
+
+## Splitting criteria
+
+Split the execution process, not the deliverable: one task card stays one independently verifiable deliverable, and the multiple items inside that deliverable stay on one card and are parallelized with Teams inside the Worker.
+
+Spawn a sub-agent only when all of these hold:
+
+* Write scopes do not intersect. The system observes actual changes from the post-hoc diff afterwards; no secretary predicts or queues scopes before work starts.
+* No data dependency: a piece does not need another's output or a decision that has not been made. Genuine ordering goes into `blocked_by` on the shared task board, and the later piece starts from the merged mainline.
+* Results can be merged independently, and the main agent can actually merge them.
+* The independent work time is clearly larger than the coordination overhead of briefing, waiting and merging.
+
+There is no fixed cap on the number of sub-agents. For every new sub-agent, write why it is being spawned into the shared task graph (in the task description or the reason for claiming it) so the choice can be checked afterwards. Resource limits and measured benefit still constrain the decision: short tasks, and cases where coordination costs more than the gain, stay serial. Do not pick model tiers by task difficulty.

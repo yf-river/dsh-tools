@@ -18,7 +18,7 @@
 
 import { appendFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { compressSdkDocs, fullText, textLength, truncateContent } from './content.js'
+import { compressSdkDocs, dedupeSdkOutputTypes, fullText, textLength, truncateContent } from './content.js'
 import { stripHistoricalReasoning } from './reasoning.js'
 
 export const name = 'token-optimizer'
@@ -299,17 +299,19 @@ export function apply(ctx, rawConfig = {}) {
       for (const section of result.sections) {
         if (section.name !== 'tools:sdk' || typeof section.text !== 'string') continue
         const before = section.text.length
-        const compressed = compressSdkDocs(section.text, config.ptcSdkDocMaxChars)
-        if (compressed.changed > 0 && compressed.text.length < before) {
-          section.text = compressed.text
+        const deduped = dedupeSdkOutputTypes(section.text)
+        const docs = compressSdkDocs(deduped.text, config.ptcSdkDocMaxChars)
+        if (docs.text.length < before) {
+          section.text = docs.text
           if (statsOn) {
             writeStats(config.statsFile, {
               ...baseStats(),
               phase: 'ptc-sdk',
-              changedDocs: compressed.changed,
+              changedDocs: docs.changed,
+              sharedTypes: deduped.changed,
               charsBefore: before,
-              charsAfter: compressed.text.length,
-              removedChars: before - compressed.text.length,
+              charsAfter: docs.text.length,
+              removedChars: before - docs.text.length,
             })
           }
         }

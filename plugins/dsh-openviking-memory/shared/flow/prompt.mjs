@@ -66,6 +66,7 @@ export async function promptSubmit(ctx) {
         sessionId: ctx.sessionId,
         peer: ctx.peer,
         strictPeerScope: counterpart || host.facts?.strictPeerScope,
+        signal: ctx.signal,
         runCompressor: await host.compress?.(ctx.cfg, ctx.log, ctx),
       }).catch((error) => {
         logError("recall", error);

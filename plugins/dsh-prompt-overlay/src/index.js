@@ -14,6 +14,10 @@
  *      warning naming the section, because the upstream wording changed and the
  *      override may now conflict with it.
  *
+ * Sessions using a `buddy` or `consult` agent preset keep stock DSH sections:
+ * their preset omits coding-only plugins, so the presence self-check would fail
+ * and the coding persona would replace their own instructions.
+ *
  * Set `enabled: false` in the plugin config to fall back to stock DSH without
  * uninstalling. Set `failOnMissing: false` only when a section is legitimately
  * absent in some preset — the default is to fail loudly.
@@ -34,6 +38,9 @@ export const name = 'prompt-overlay'
 export const inject = ['systemPrompt']
 
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+/** Presets whose system prompt stays stock DSH, without the coding overlay. */
+const UNOVERRIDDEN_PRESETS = new Set(['buddy', 'consult'])
 
 /** Stable hash used for drift detection. */
 function sha256(text) {
@@ -117,13 +124,18 @@ export function apply(ctx, config) {
     },
   )
 
-  // Names verified once; a later assembly reuses the result so the check does
-  // not cost anything per step but still fires on the first turn after boot.
-  let verified = false
+  // Names verified once per preset; a later assembly reuses the result so the
+  // check does not cost anything per step but still fires on the first turn
+  // after boot. Presets have different section sets, so each is checked on its
+  // own first assembly.
+  const verified = new Set()
 
   ctx.on(
     'system-prompt/assemble',
     async (assembly, context, next) => {
+      const preset = context.session?.header?.agentPreset
+      if (UNOVERRIDDEN_PRESETS.has(preset)) return await next()
+
       try {
         await loading
       } catch {
@@ -135,8 +147,8 @@ export function apply(ctx, config) {
       const result = await next()
       const sections = result.sections
 
-      if (!verified) {
-        verified = true
+      if (!verified.has(preset)) {
+        verified.add(preset)
         const present = new Set(sections.map((section) => section.name))
         // A section targeted for removal is not required to exist: dropping a
         // section that a preset already omits is the desired end state, not a

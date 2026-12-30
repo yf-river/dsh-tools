@@ -16,6 +16,7 @@ export function createSeed() {
     streams: [],
     focus: { date: '', items: [] },
     consultations: [],
+    reviewRejections: [],
     activeTab: 'chat'
   }
 }
