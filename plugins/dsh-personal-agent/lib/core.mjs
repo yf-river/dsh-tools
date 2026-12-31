@@ -321,9 +321,6 @@ export function ensureState(state) {
   if (!Array.isArray(state.gate)) state.gate = []
   if (!Array.isArray(state.decisions)) state.decisions = []
   if (!Array.isArray(state.tasks)) state.tasks = []
-  if (!Array.isArray(state.approvals)) state.approvals = []
-  if (!Array.isArray(state.chat)) state.chat = []
-  if (!Array.isArray(state.handled)) state.handled = []
   if (state.gateRecordSeq === undefined) state.gateRecordSeq = 0
   if (state.nowDelivered === undefined) state.nowDelivered = 0
   if (state.deliveredToday === undefined) state.deliveredToday = 0
@@ -335,9 +332,6 @@ export function ensureState(state) {
   if (!state.modelSettings.consultPreset) state.modelSettings.consultPreset = 'consult'
   if (!state.workerModelSettings || typeof state.workerModelSettings !== 'object' || Array.isArray(state.workerModelSettings)) state.workerModelSettings = {}
   for (const st of state.streams) ensureBrief(st)
-  if (!state.focus || typeof state.focus !== 'object') state.focus = { date: '', items: [] }
-  if (!Array.isArray(state.focus.items)) state.focus.items = []
-  if (typeof state.focus.date !== 'string') state.focus.date = ''
   if (state.activeTab === undefined) state.activeTab = 'chat'
   if (!Array.isArray(state.notes)) state.notes = []
   if (!state.qa || typeof state.qa !== 'object') state.qa = { reports: [], signals: [], lastCheckedAt: 0, lastError: '' }
@@ -350,7 +344,6 @@ export function ensureState(state) {
   if (!Array.isArray(state.learningLog)) state.learningLog = []
   if (!Array.isArray(state.suggestions)) state.suggestions = []
   if (!Array.isArray(state.consultations)) state.consultations = []
-  if (!Array.isArray(state.reviewRejections)) state.reviewRejections = []
   for (const c of state.consultations) {
     if (typeof c.specialty !== 'string') c.specialty = 'psychology'
     if (typeof c.topic !== 'string') c.topic = ''
@@ -466,8 +459,6 @@ export function isExpired(state, approval) {
 
 export function pendingDecisions(state) { return state.decisions.filter(d => d.status === 'open' || d.status === 'parked') }
 export function memoryAsks(state) { return state.decisions.filter(d => d.status === 'gate') }
-export function pendingApprovals(state) { return state.approvals.filter(a => a.state === 'pending' && !isExpired(state, a)) }
-export function expiredApprovals(state) { return state.approvals.filter(a => a.state === 'pending' && isExpired(state, a)) }
 export function runningTasks(state) { return state.tasks.filter(t => t.state === 'doing' && t.flag === 'run') }
 export function verifyingTasks(state) { return state.tasks.filter(t => t.state === 'doing' && t.flag === 'done') }
 export function recOption(d) { return d.options.find(o => o.value === d.recommend) || d.options[0] }
@@ -893,7 +884,7 @@ export function buildReviewNotice(state, task, at = Date.now()) {
     group.length ? '同一交付的其它任务：' + group.map(x => x.id + '「' + String(x.title || '') + '」').join('；') : '',
     batch.length > 1 ? '这次交付全部 Worker 汇报摘要：\n' + batch.map((x, i) => (i + 1) + '. ' + x.id + '「' + String(x.title || '') + '」：' + (String(x.report || '').replace(/\s+/g, ' ').trim().slice(0, 280) || '（无文字汇报）')).join('\n') : '',
     t.review?.mergeCheck ? '交付合并检查：' + t.review.mergeCheck : '',
-    '请你处理：对照任务单和证据复核；先逐条核对 Worker 的「原要求核对」是否属实（每条原要求是否完成、对应文件或测试是否真的覆盖）；「范围外动作」单独看待，不作为主线完成或未完成的结论；Worker 带回来的新问题（含单测抖动）若阻塞本次目标验证，才退回或建决策卡，否则只留作独立新问题交回，不阻塞主线。确实完整完成且低风险就直接调用 task_accept（任务 id：' + String(t.id) + '，同一次交付的任务会一并验收，可附一句批语）。需要的话核对 8080 是否已加载新代码，再用 task_effective 附上依据标记已生效。偏差分三层处理：执行偏差（Worker 理解对了但没做好、漏了要求）由你带着具体缺口调用 task_feedback 发回原 Worker 补，不找用户；理解偏差（任务卡本身就写偏了）回到用户这里带着「我当初以为是这样」确认，不让 Worker 继续瞎改；还有一层是外部条件变了/范围本身要改，同样回用户确认。确认后的结论沉淀进项目底稿。不要只按文字里有某个关键词判风险或完成度。',
+    '请你处理：对照任务单和证据复核；先逐条核对 Worker 的「原要求核对」是否属实（每条原要求是否完成、对应文件或测试是否真的覆盖）；「范围外动作」单独看待，不作为主线完成或未完成的结论；Worker 带回来的新问题（含单测抖动）若阻塞本次目标验证，才退回或建决策卡，否则只留作独立新问题交回，不阻塞主线。确实完整完成且低风险就直接调用 task_accept（任务 id：' + String(t.id) + '，同一次交付的任务会一并验收，可附一句批语）。需要的话核对 8080 是否已加载新代码，再用 task_effective 附上依据标记已生效。偏差分三层处理：执行偏差（Worker 理解对了但没做好、漏了要求）按具体缺口退回原 Worker 补，不找用户；理解偏差（任务卡本身就写偏了）回到用户这里带着「我当初以为是这样」确认，不让 Worker 继续瞎改；还有一层是外部条件变了/范围本身要改，同样回用户确认。确认后的结论沉淀进项目底稿。不要只按文字里有某个关键词判风险或完成度。',
     '这条是系统内部通知，不是用户的新指令，也不要当成普通用户对话回复。'
   ].filter(Boolean)
   if (batch.length) {
@@ -977,21 +968,6 @@ export function rerunTask(t) {
   if (Array.isArray(t.steps) && t.steps.length) { t.currentStep = 0; t.stepNote = ''; t.stepUpdatedAt = 0 }
 }
 
-export function approveApproval(state, a) {
-  if (isExpired(state, a)) return false
-  if (a.state !== 'pending') return false
-  a.state = '已批准'
-  addActionLedger(state, { key: 'approve:' + a.id, title: '你批准了「' + a.title + '」', source: '你的审批', reason: '你点头后，按存好的那一份原样执行；重复点也不会发两次。', evidence: '依据：审批 ' + a.id + '，属于 ' + (a.boundTitle || '独立动作') })
-  return true
-}
-
-export function rejectApproval(state, a) {
-  if (a.state !== 'pending') return false
-  a.state = '已驳回'
-  addActionLedger(state, { key: 'reject:' + a.id, title: '你驳回了「' + a.title + '」', source: '你的审批', reason: '你驳回了这个外部动作，已按你的意思不执行。', evidence: '依据：审批 ' + a.id })
-  return true
-}
-
 /** Deliver ledger entries that were deferred for quiet hours once quiet ends. */
 export function processDeferredGate(state) {
   if (inQuiet(state)) return
@@ -1037,43 +1013,6 @@ export function ensureStream(state, title) {
 
 export function streamOf(state, id) { return (state.streams || []).find(x => x.id === id) || null }
 
-/** 今日聚焦按本地日期存，跨天自动视为空（旧日期数据保留不删）。 */
-export function focusItems(state) {
-  const today = dayKeyOf(nowDate(state))
-  if (!state.focus || state.focus.date !== today) return []
-  return state.focus.items || []
-}
-
-export function addFocusItem(state, text, extra = {}) {
-  const value = String(text || '').replace(/^[✓○✔☐\s]+/, '').trim().slice(0, 60)
-  if (!value) return null
-  const today = dayKeyOf(nowDate(state))
-  if (!state.focus || state.focus.date !== today) state.focus = { date: today, items: [] }
-  if (state.focus.items.some(x => x.text === value)) return null
-  if (state.focus.items.length >= 3) return null
-  const item = { text: value, done: false, ...(extra.streamId ? { streamId: String(extra.streamId) } : {}), ...(extra.taskId ? { taskId: String(extra.taskId) } : {}), createdAt: nowDate(state).getTime() }
-  state.focus.items.push(item)
-  return item
-}
-
-export function removeFocusItem(state, text) {
-  if (!state.focus || !Array.isArray(state.focus.items)) return false
-  const before = state.focus.items.length
-  state.focus.items = state.focus.items.filter(x => x.text !== String(text || ''))
-  return state.focus.items.length !== before
-}
-
-export function completeFocusItem(state, text) {
-  const item = focusItems(state).find(x => x.text === String(text || ''))
-  if (!item) return null
-  item.done = true
-  if (item.taskId) {
-    const t = state.tasks.find(x => x.id === item.taskId)
-    if (t && t.state === 'todo') { t.state = 'done'; t.flag = 'done'; t.flagText = '已完成'; t.sub = '已完成'; t.detail = t.detail || '已完成。'; t.doneAt = nowDate(state).getTime() }
-  }
-  return item
-}
-
 /** 到点的等外部任务：从「等外部」变成「到点复查」，在通知记录留一条 in-app 提醒（不弹窗、不占主动提醒额度）。 */
 export function processWaits(state) {
   const now = nowDate(state).getTime()
@@ -1095,27 +1034,6 @@ export const ADAPTER_KINDS = ['source', 'executor', 'sink', 'presentation']
 /** Stable signature for the kind of task the secretary is allowed to learn from. */
 export function reviewCategoryOf(task) {
   return String(task?.title || '').replace(/\s+/g, ' ').trim().slice(0, 40)
-}
-
-export function isReviewRejected(state, task) {
-  const category = reviewCategoryOf(task)
-  if (!category) return false
-  return (state?.reviewRejections || []).some(x => x.category === category)
-}
-
-export function recordReviewRejection(state, task, reason = '', at = nowDate(state).getTime()) {
-  const category = reviewCategoryOf(task)
-  if (!category || (state.reviewRejections || []).some(x => x.category === category)) return null
-  state.reviewRejections = Array.isArray(state.reviewRejections) ? state.reviewRejections : (state.reviewRejections = [])
-  const entry = { id: 'rr' + at + Math.floor(Math.random() * 1000), taskId: task.id, category, title: String(task.title || '').slice(0, 80), reason: String(reason || '').trim().slice(0, 300), at }
-  state.reviewRejections.push(entry)
-  return entry
-}
-
-export function undoReviewRejection(state, id) {
-  const before = (state.reviewRejections || []).length
-  state.reviewRejections = (state.reviewRejections || []).filter(x => x.id !== id)
-  return state.reviewRejections.length < before
 }
 
 /** 派活前给用户确认的任务卡；不是这个形状时为 null。 */

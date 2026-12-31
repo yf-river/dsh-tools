@@ -9,14 +9,9 @@ export function createSeed() {
     gateRecordSeq: 0,
     decisions: [],
     tasks: [],
-    approvals: [],
     gate: [],
-    chat: [],
-    handled: [],
     streams: [],
-    focus: { date: '', items: [] },
     consultations: [],
-    reviewRejections: [],
     activeTab: 'chat'
   }
 }

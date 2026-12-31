@@ -1,9 +1,7 @@
 /** 速记本：收下「以后想做」的念头，不派活、不催办。纯函数，无 I/O。 */
-import { addFocusItem } from './core.mjs'
-
 export const NOTE_TEXT_MAX = 280
 export const NOTE_MAX_ITEMS = 500
-export const NOTE_STATUS = ['open', 'focused', 'delegated', 'tasked', 'done']
+export const NOTE_STATUS = ['open', 'delegated', 'done']
 
 export function ensureNotes(state) {
   if (!state || typeof state !== 'object') return []
@@ -66,7 +64,7 @@ export function updateNote(state, id, input = {}, at = Date.now()) {
 export function restoreNote(state, id, at = Date.now()) {
   const note = findNote(state, id)
   if (!note || note.status !== 'done') return note
-  note.status = note.taskId ? 'tasked' : (note.delegatedAt ? 'delegated' : (note.focusDate ? 'focused' : 'open'))
+  note.status = note.delegatedAt ? 'delegated' : 'open'
   delete note.doneAt
   note.updatedAt = at
   return note
@@ -83,33 +81,9 @@ export function removeNote(state, id) {
 export function noteStats(state) {
   const notes = ensureNotes(state)
   const open = notes.filter(n => n.status === 'open')
-  const focused = notes.filter(n => n.status === 'focused')
-  const tasked = notes.filter(n => n.status === 'tasked')
   const delegated = notes.filter(n => n.status === 'delegated')
   const done = notes.filter(n => n.status === 'done')
-  return { total: notes.length, open: open.length, focused: focused.length, delegated: delegated.length, tasked: tasked.length, done: done.length, openTexts: open.map(n => n.text), recentOpen: open.slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 8) }
-}
-
-/** 今天做：把速记转成今日聚焦的一条；聚焦上限 3 条，由 addFocusItem 决定。 */
-export function promoteNoteToFocus(state, id, at = Date.now()) {
-  const note = findNote(state, id)
-  if (!note) return { ok: false, error: '没找到这条速记' }
-  if (note.status === 'done') return { ok: false, error: '这条已经划掉了，先恢复再转今天做' }
-  const added = addFocusItem(state, note.text)
-  if (!added) {
-    const items = (state.focus && Array.isArray(state.focus.items)) ? state.focus.items : []
-    const reason = items.some(x => x.text === note.text.slice(0, 60)) ? '今日聚焦里已经有这一条' : '今日聚焦最多 3 条，先划掉或移出一条再加'
-    return { ok: false, error: reason }
-  }
-  note.status = 'focused'; note.focusDate = state.focus.date; note.updatedAt = at
-  return { ok: true, focus: added }
-}
-
-export function linkNoteToTask(state, id, taskId, at = Date.now()) {
-  const note = findNote(state, id)
-  if (!note) return null
-  note.status = 'tasked'; note.taskId = String(taskId || ''); note.linkedAt = at; note.updatedAt = at
-  return note
+  return { total: notes.length, open: open.length, delegated: delegated.length, done: done.length, openTexts: open.map(n => n.text), recentOpen: open.slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 8) }
 }
 
 export function markNoteDelegated(state, id, at = Date.now()) {
@@ -118,5 +92,3 @@ export function markNoteDelegated(state, id, at = Date.now()) {
   note.status = 'delegated'; note.delegatedAt = at; note.updatedAt = at
   return note
 }
-
-export function isNoteStatus(value) { return NOTE_STATUS.includes(value) }

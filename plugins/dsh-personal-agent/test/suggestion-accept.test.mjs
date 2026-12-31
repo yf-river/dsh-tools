@@ -94,17 +94,18 @@ test('integration: accept with already-notified key does not resend to the secre
   } finally { if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome; rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 20 }) }
 })
 
-test('integration: an existing pending suggestion notice is retried in-app once and stays idempotent', async () => {
+test('integration: an existing pending suggestion notice is auto-flushed once and stays idempotent', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pa-suggest-retry-')); const prevHome = process.env.DSH_HOME; process.env.DSH_HOME = dir
   try {
     const stateFile = setupState(dir, { tasks: [suggestionCard({ status: 'done', answerValue: 'accept', events: [{ type: 'answered', at: 10, value: 'accept' }], suggestionNoticePending: true, suggestionNoticeLastError: 'earlier failure', suggestionNoticeAttempts: 1 })] })
     const { ctx, request, followups, prompts } = fakeCtx()
     apply(ctx, { stateFile })
     await new Promise(resolve => setTimeout(resolve, 20))
-    const retried = await request({ action: 'suggestionNoticeRetry' })
-    assert.equal(retried.ok, true); assert.deepEqual(retried.delivered, ['s-card-1'])
-    assert.equal(followups.length, 0); assert.equal(prompts.length, 0)
     const saved = JSON.parse(readFileSync(stateFile, 'utf8'))
+    assert.equal(saved.tasks.find(t => t.id === 's-card-1').suggestionNoticePending, false, 'startup hook delivers pending notice')
+    const retried = await request({ action: 'suggestionNoticeRetry' })
+    assert.equal(retried.ok, true); assert.deepEqual(retried.delivered, [])
+    assert.equal(followups.length, 0); assert.equal(prompts.length, 0)
     const card = saved.tasks.find(t => t.id === 's-card-1')
     assert.equal(card.suggestionNoticePending, false); assert.ok(card.suggestionNotifiedAt > 0)
     assert.ok(saved.gate.some(g => String(g.key).startsWith('suggestion-notice:')))

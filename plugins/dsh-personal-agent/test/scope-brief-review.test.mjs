@@ -103,7 +103,7 @@ test('agent-scoped registration: secretary gets all tools, worker two, consult o
     await new Promise(resolve => setTimeout(resolve, 40))
     const sec = of(), worker = of(), consult = of(), other = of()
     await fake.created('sec-1', sec); await fake.created('worker-1', worker); await fake.created('consult-1', consult); await fake.created('plain-1', other)
-    assert.deepEqual([...sec.map.keys()].sort(), ['brief_get', 'brief_save', 'consult_list', 'consult_start', 'focus_add', 'note_add', 'note_done', 'note_list', 'task_accept', 'task_answer', 'task_create', 'task_decision', 'task_effective', 'task_feedback', 'task_list', 'task_set_project'].sort())
+    assert.deepEqual([...sec.map.keys()].sort(), ['brief_get', 'brief_save', 'consult_list', 'consult_start', 'note_add', 'note_done', 'note_list', 'task_accept', 'task_answer', 'task_create', 'task_decision', 'task_effective', 'task_list', 'task_set_project'].sort())
     assert.deepEqual([...worker.map.keys()].sort(), ['task_answer', 'task_step'])
     assert.deepEqual([...consult.map.keys()], ['consult_end'])
     assert.deepEqual([...other.map.keys()], [])
@@ -130,7 +130,7 @@ test('secretary registers and restricts through the scoped tools service', async
     }
     const tools = { ctx: { tools: scoped }, restrict() { throw new Error('global restrict used') } }
     await fake.created('sec-1', tools)
-    assert.equal(calls.filter(call => typeof call === 'string' && call.startsWith('register:')).length, 16)
+    assert.equal(calls.filter(call => typeof call === 'string' && call.startsWith('register:')).length, 14)
     assert.deepEqual(calls.at(-1), { allow: [...ALLOW_LIST] })
   } finally { if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome; rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 20 }) }
 })
@@ -157,7 +157,7 @@ test('secretary allow list keeps the buddy header baseline and only masks inheri
   assert.equal(ALLOW_LIST.length, 21)
   assert.equal(new Set(ALLOW_LIST).size, 21)
   for (const name of ALLOW_LIST) assert.ok(HEADER_TOOLS.includes(name), name + ' missing from buddy request/header')
-  const secretaryTools = ['brief_get', 'brief_save', 'consult_list', 'consult_start', 'focus_add', 'task_accept', 'task_create', 'task_effective', 'task_list']
+  const secretaryTools = ['brief_get', 'brief_save', 'consult_list', 'consult_start', 'task_accept', 'task_create', 'task_effective', 'task_list']
   assert.equal(secretaryTools.some(name => ALLOW_LIST.includes(name)), false)
   assert.equal(ALLOW_LIST.includes('run_code'), false)
   assert.equal(HEADER_TOOLS.filter(name => !ALLOW_LIST.includes(name)).length, 59)

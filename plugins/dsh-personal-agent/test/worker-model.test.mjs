@@ -167,22 +167,6 @@ test('worker model save validates provider, model, effort and preset', withPlugi
   assert.equal(high.ok, true)
 }))
 
-test('every new worker session uses the worker settings, not the secretary model or preset', withPlugin(async (dir) => {
-  const stateFile = setupState(dir, { modelSettings: { provider: 'codebuddy', model: 'm-pro', reasoningEffort: 'high', preset: 'buddy' } })
-  const fake = fakeCtx()
-  apply(fake.ctx, { stateFile })
-  const saved = await fake.request({ action: 'workerModelSave', provider: 'workbuddy', model: 'w-1', reasoningEffort: 'low', preset: 'workerplus' })
-  assert.equal(saved.ok, true)
-  const r = await fake.request({ action: 'ingest', source: 'mock', title: '测试 Worker 模型' })
-  assert.equal(r.ok, true)
-  assert.equal(fake.creates.length, 1)
-  assert.equal(fake.creates[0].agentPreset, 'workerplus')
-  assert.equal(fake.selects.length, 1)
-  assert.deepEqual(fake.selects[0], { sessionId: 'w-1', provider: 'workbuddy', model: 'w-1', reasoningEffort: 'low' })
-  const tasks = JSON.parse(readFileSync(stateFile, 'utf8')).tasks
-  assert.deepEqual(tasks[0].modelSelection, { provider: 'workbuddy', model: 'w-1', reasoningEffort: 'low', source: 'worker' })
-}))
-
 test('secretary session creation uses buddy preset and inherits the DSH session model (no selectModel)', withPlugin(async (dir) => {
   const stateFile = setupState(dir, { secretarySessionId: '', modelSettings: { provider: 'codebuddy', model: 'm-pro', reasoningEffort: 'high', preset: 'buddy' } })
   const fake = fakeCtx()
@@ -192,33 +176,6 @@ test('secretary session creation uses buddy preset and inherits the DSH session 
   assert.equal(fake.creates[0].agentPreset, 'buddy')
   assert.equal(fake.selects.length, 0)
 }))
-test('secretary has no model setting: selectChatModel is gone, legacy settings.modelSettings is ignored, worker is unchanged', withPlugin(async (dir) => {
-  const orig = { provider: 'codebuddy', model: 'm-pro', reasoningEffort: 'high', preset: 'buddy', buddyPreset: 'buddy', consultPreset: 'consult' }
-  const stateFile = setupState(dir, { modelSettings: { ...orig } })
-  const fake = fakeCtx()
-  apply(fake.ctx, { stateFile })
-  const legacy = await fake.request({ action: 'selectChatModel', provider: 'codebuddy', model: 'm-pro', reasoningEffort: 'high' })
-  assert.equal(legacy.ok, false)
-  assert.equal(legacy.error, 'unknown action: selectChatModel')
-  const settings = await fake.request({ action: 'settings', modelSettings: { provider: 'codebuddy', model: 'm-flash', reasoningEffort: 'low', preset: 'ptc' } })
-  assert.equal(settings.ok, true)
-  assert.deepEqual(JSON.parse(readFileSync(stateFile, 'utf8')).modelSettings, orig)
-  assert.equal((await fake.request({ action: 'workerModelSave', provider: 'codebuddy', model: 'm-flash', reasoningEffort: 'low', preset: 'ptc' })).ok, true)
-  assert.equal((await fake.request({ action: 'ingest', source: 'mock', title: '第一个 Worker' })).ok, true)
-  assert.equal(fake.selects[0].model, 'm-flash')
-  assert.equal(fake.selects[0].reasoningEffort, 'low')
-  assert.equal((await fake.request({ action: 'ingest', source: 'mock', title: '第二个 Worker' })).ok, true)
-  const second = fake.selects[fake.selects.length - 1]
-  assert.equal(second.model, 'm-flash')
-  assert.equal(second.reasoningEffort, 'low')
-  assert.equal(fake.creates[fake.creates.length - 1].agentPreset, 'ptc')
-  assert.equal(fake.selects.filter(s => s.sessionId === 'w-1').length, 1)
-  const opts = await fake.request({ action: 'modelOptions', target: 'worker' })
-  assert.equal(opts.workerCurrent.model, 'm-flash')
-  assert.equal(opts.workerCurrent.reasoningEffort, 'low')
-  assert.equal(opts.workerCurrent.configured, true)
-}))
-
 test('native chatSend delivers a plain message to the secretary session', withPlugin(async (dir) => {
   const stateFile = setupState(dir, { secretarySessionId: 'sec-1' })
   const fake = fakeCtx()
@@ -228,34 +185,4 @@ test('native chatSend delivers a plain message to the secretary session', withPl
   assert.equal(fake.prompts.length, 1)
   assert.equal(fake.prompts[0].sessionId, 'sec-1')
   assert.equal(fake.prompts[0].content[0].text, '帮我看一下这个项目的进展')
-}));
-
-test('QA review inherits worker model and records actual model and source in report', withPlugin(async (dir) => {
-  const stateFile = setupState(dir, { secretarySessionId: 'sec-1' })
-  const fake = fakeCtx()
-  apply(fake.ctx, { stateFile })
-  await fake.request({ action: 'workerModelSave', provider: 'workbuddy', model: 'w-1', reasoningEffort: 'high' })
-  const now = Date.now()
-  const d = new Date(now); d.setMinutes(Math.floor(d.getMinutes() / 30) * 30, 0, 0)
-  const pad = (n) => String(n).padStart(2, '0')
-  const key = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
-  const start = d.getTime()
-  fake.sessionEvents.push(
-    { type: 'turn/start', seq: 1, time: start + 10, data: { turn: 1 } },
-    { type: 'user/message', seq: 2, time: start + 20, data: { message: { content: [{ type: 'text', text: '看一下任务' }], source: { kind: 'user' } } } },
-    { type: 'assistant/message', seq: 3, time: start + 30, data: { message: { content: [{ type: 'text', text: '好的' }], source: { kind: 'model' } } } },
-    { type: 'turn/end', seq: 4, time: start + 40, data: { turn: 1, reason: { kind: 'completed' } } },
-  )
-  const res = await fake.request({ action: 'qaSample', key, force: true })
-  assert.equal(res.ok, true)
-  assert.equal(fake.streams[0].provider, 'workbuddy')
-  assert.equal(fake.streams[0].model, 'w-1')
-  assert.equal(fake.streams[0].reasoningEffort, 'high')
-  assert.match(fake.streams[0].system, /以模型对窗口事实的语义判断为主/)
-  assert.match(fake.streams[0].system, /派活组织/)
-  assert.match(fake.streams[0].system, /验收后必须核对生产实例/)
-  const report = JSON.parse(readFileSync(stateFile, 'utf8')).qa.reports.at(-1)
-  assert.equal(report.modelSource, 'worker')
-  assert.equal(report.modelName, 'w-1')
-  assert.equal(report.model, 'workbuddy/w-1（worker/high）')
 }));

@@ -6,7 +6,7 @@ import { stateDigest } from '../index.js'
 test('seed and old state get consultations array', () => {
   const s = createSeed()
   assert.deepEqual(s.consultations, [])
-  const old = { gateSettings: { quietStart: 22, quietEnd: 8, cooldownMin: 5, dailyLimit: 12 }, tasks: [], decisions: [], approvals: [], gate: [], chat: [], handled: [], streams: [], focus: { date: '', items: [] } }
+  const old = { gateSettings: { quietStart: 22, quietEnd: 8, cooldownMin: 5, dailyLimit: 12 }, tasks: [], decisions: [], approvals: [], gate: [], chat: [], handled: [], streams: [] }
   ensureState(old)
   assert.deepEqual(old.consultations, [])
 })

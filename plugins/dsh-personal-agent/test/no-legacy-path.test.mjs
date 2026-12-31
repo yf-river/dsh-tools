@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 const INDEX = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 const CLIENT = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const CHAT = readFileSync(new URL('../lib/chat.mjs', import.meta.url), 'utf8')
-const TOOLS = ['brief_get', 'brief_save', 'consult_end', 'consult_list', 'consult_start', 'focus_add', 'note_add', 'note_done', 'note_list', 'task_accept', 'task_answer', 'task_create', 'task_decision', 'task_effective', 'task_feedback', 'task_list', 'task_set_project', 'task_step']
+const TOOLS = ['brief_get', 'brief_save', 'consult_end', 'consult_list', 'consult_start', 'note_add', 'note_done', 'note_list', 'task_accept', 'task_answer', 'task_create', 'task_decision', 'task_effective', 'task_list', 'task_set_project', 'task_step']
 
 test('only the current prompt set remains', () => {
   for (const symbol of ['SYSTEM_PROMPT', 'OUTPUT_CONTRACT', 'handleChat', "case 'chat'"]) assert.ok(!INDEX.includes(symbol), 'legacy path remains: ' + symbol)
@@ -16,6 +16,13 @@ test('only the current prompt set remains', () => {
   assert.match(INDEX, /DECISION_CARD_POLISH_SYSTEM/)
   assert.match(INDEX, /QA_REVIEW_SYSTEM/)
   assert.match(INDEX, /REVIEW_JUDGE_SYSTEM/)
+})
+
+test('QA clock is aligned to the half-hour bucket instead of a 60s poll', () => {
+  assert.match(INDEX, /QA half-hour clock/)
+  assert.match(INDEX, /scheduleQaClock\(ok \? QA_BUCKET_MS - \(Date\.now\(\) % QA_BUCKET_MS\) : QA_CLOCK_RETRY_MS\)/)
+  assert.match(INDEX, /QA_CLOCK_RETRY_MS/)
+  assert.doesNotMatch(INDEX, /QA half-hour review/)
 })
 
 test('callModel requires an explicit system prompt', () => {
@@ -36,5 +43,5 @@ test('native secretary session projection and message delivery remain', () => {
 
 test('all 18 secretary tools are declared', () => {
   for (const name of TOOLS) assert.ok(INDEX.includes('name: "' + name + '"'), 'missing tool declaration: ' + name)
-  assert.equal(new Set(TOOLS).size, 18)
+  assert.equal(new Set(TOOLS).size, 16)
 })

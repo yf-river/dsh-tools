@@ -72,38 +72,7 @@ test('secretary prompt keeps 1-15, adds clarification principle, task card field
   for (const f of ['①【元信息】','②【要做什么】','③【为什么做，要解决什么问题】','④【怎么算做完】','⑤【不做什么 / 边界】']) assert.ok(HANDBOOK.includes(f), 'missing card field ' + f)
   assert.ok(block.includes('她确认后：按 task_create 的参数声明'))
   assert.ok(block.includes('换架构 / 换实现：按首次实现来做'))
-  assert.equal(src.includes('name: "task_feedback"'), true)
   assert.equal(src.includes('用户确认过的任务卡（请逐条对照完成）'), true)
-}))
-
-test('task_feedback tool sends concrete execution gap back to the same worker only for review/verify tasks', tmp(async (dir) => {
-  const tasks = [
-    { id: 't-verify', title: '待验收', owner: 'ai', state: 'doing', flag: 'done', flagText: '待验收', detail: '完成', events: [], sessionId: 'worker-1' },
-    { id: 't-run', title: '在跑', owner: 'ai', state: 'doing', flag: 'run', flagText: '运行中', events: [], sessionId: 'worker-2' },
-  ]
-  const stateFile = setupState(dir, { tasks })
-  const fake = fakeCtx(); apply(fake.ctx, { stateFile })
-  await new Promise(r => setTimeout(r, 20))
-  fake.agents.set('worker-1', { session: { id: 'worker-1' } })
-  fake.agents.set('worker-2', { session: { id: 'worker-2' } })
-  const reg = new Map()
-  const scoped = { register(d) { reg.set(d.name, d); return () => reg.delete(d.name) }, restrict() { return () => {} } }
-  for (const cb of fake.events['agent/created'] || []) await cb({ agent: { session: { id: 'sec-1' }, ctx: { tools: { ctx: { tools: scoped }, restrict() { return () => {} } } } } })
-  const def = reg.get('task_feedback')
-  assert.ok(def, 'task_feedback registered')
-  const bad = await def.execute({ id: 't-run', feedback: '缺一条' }, {})
-  assert.match(bad.text, /不在待复核或待验收/)
-  assert.equal(fake.prompts.length, 0)
-  const blank = await def.execute({ id: 't-verify', feedback: '   ' }, {})
-  assert.match(blank.text, /不能为空/)
-  const good = await def.execute({ id: 't-verify', feedback: '验收标准第 2 条没做到：缺少截图' }, {})
-  assert.match(good.text, /已把缺口发回原 Worker/)
-  assert.equal(fake.prompts.length, 1)
-  assert.equal(fake.prompts[0].sessionId, 'worker-1')
-  assert.match(fake.prompts[0].content[0].text, /缺少截图/)
-  assert.match(fake.prompts[0].content[0].text, /对照任务卡/)
-  const saved = JSON.parse(readFileSync(stateFile, 'utf8'))
-  assert.equal(saved.tasks.find(t => t.id === 't-verify').flag, 'run')
 }))
 
 test('task_create persists card and dispatch prompt carries the user-confirmed card alongside detail/plan', tmp(async (dir) => {

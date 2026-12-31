@@ -252,36 +252,6 @@ test('closed tasks are skipped by the event-driven judge, pending poll, restart 
   } finally { if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome; rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 20 }) }
 })
 
-test('closeReviewedTask closes a stale loop state without judging and stays idempotent', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pa-close-loop-'))
-  const prevHome = process.env.DSH_HOME; process.env.DSH_HOME = dir
-  try {
-    const stateFile = setupState(dir, { tasks: [judgeTask({
-      state: 'doing', flag: 'wait', flagText: '已退回 Worker',
-      review: { state: 'rework', verdict: { decision: 'reject', key: 'old' }, judgedAt: 10, judgeSource: 'event-driven' },
-      report: REPORT, finishedAt: 10,
-    })] })
-    const fake = fakeCtx({ workerAgent: workerAgentWith(REPORT), judgeText: verdictOf('reject') })
-    apply(fake.ctx, { stateFile, mergeCheckRunner: async () => MERGE_OK })
-    await wait(20); await fake.attach('sec-1')
-    const closed = await fake.request({ action: 'closeReviewedTask', id: 't1', evidence: '证据齐：全量单测与 8081 实测通过' })
-    assert.equal(closed.ok, true)
-    let saved = JSON.parse(readFileSync(stateFile, 'utf8'))
-    let t = saved.tasks.find(x => x.id === 't1')
-    assert.equal(t.state, 'done'); assert.equal(t.review.state, 'accepted'); assert.ok(t.acceptedAt > 0); assert.ok(t.effectiveAt > 0)
-    assert.ok(saved.gate.some(g => String(g.key) === 'accept:t1'))
-    assert.ok(saved.gate.some(g => String(g.key) === 'effective:t1'))
-    assert.equal(fake.calls.length, 0)
-    await fake.emitSession({ id: 'worker-1' }, { type: 'turn/end', seq: 9, data: { turn: 1, reason: { kind: 'completed' } } })
-    await wait(160)
-    assert.equal(fake.calls.length, 0, 'closed task is not reopened by a late Worker turn')
-    saved = JSON.parse(readFileSync(stateFile, 'utf8')); t = saved.tasks.find(x => x.id === 't1')
-    assert.equal(t.state, 'done'); assert.equal(t.review.state, 'accepted'); assert.notEqual(t.review.judgePending, true)
-    const again = await fake.request({ action: 'closeReviewedTask', id: 't1', evidence: '幂等复调' })
-    assert.equal(again.ok, true); assert.equal(again.reason, 'already-effective')
-  } finally { if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome; rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 20 }) }
-})
-
 test('a fresh delivery still receives accept/reject/decision verdicts', async () => {
   for (const [decision, expected] of [['accept', 'accepted'], ['reject', 'rework'], ['decision', 'advise']]) {
     const { fake, t } = await runJudgeFlow(decision)

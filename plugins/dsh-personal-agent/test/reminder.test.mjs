@@ -170,19 +170,19 @@ test('new secretary turn restarts the clock and replaces the old turn timer', as
 
 test('resolveConfig defaults reminder thresholds and keeps positive overrides', () => {
   const defaults = resolveConfig({})
-  assert.equal(defaults.reminderMinutes, 1)
+  assert.equal(defaults.reminderMinutes, 3)
   assert.equal(defaults.reminderCooldownMinutes, 3)
   const custom = resolveConfig({ reminderMinutes: 2, reminderCooldownMinutes: 2.5 })
   assert.equal(custom.reminderMinutes, 2)
   assert.equal(custom.reminderCooldownMinutes, 2.5)
   const invalid = resolveConfig({ reminderMinutes: 0, reminderCooldownMinutes: -1, stateFile: '/tmp/test.json' })
-  assert.equal(invalid.reminderMinutes, 1)
+  assert.equal(invalid.reminderMinutes, 3)
   assert.equal(invalid.reminderCooldownMinutes, 3)
 })
 
 test('cordis.patch.yml carries reminder defaults', () => {
   const yml = readFileSync(join(HERE, '..', 'cordis.patch.yml'), 'utf8')
-  assert.match(yml, /^\s+reminderMinutes: 1\s*$/m)
+  assert.match(yml, /^\s+reminderMinutes: 3\s*$/m)
   assert.match(yml, /^\s+reminderCooldownMinutes: 3\s*$/m)
 })
 

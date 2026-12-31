@@ -1,19 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { pickApprovalByText, localSecretaryReply } from '../index.js'
-import { createSeed, ensureState, resolveDecision, parkDecision, acceptTask, acceptTaskGroup, rerunTask, approveApproval, rejectApproval, addLedger, addLedgerIfAbsent, pendingDecisions, pendingApprovals, expiredApprovals, inQuiet, gateState, isExpired, recOption, setNow, taskDoneAt, doneTasksByDay, doneEarlierDays, doneTaskRow, deliveryKeyOf, deliveryTasksOf, isTaskAccepted, isTaskEffective, taskLifecycle, effectHintOf, buildAcceptanceNotice, markTaskEffective, markDeliveryEffective, resetAcceptance, acceptReady, reconcileBatchedFollowers } from '../lib/core.mjs'
+import { localSecretaryReply } from '../index.js'
+import { createSeed, ensureState, resolveDecision, parkDecision, acceptTask, acceptTaskGroup, rerunTask, addLedger, addLedgerIfAbsent, pendingDecisions, inQuiet, gateState, isExpired, recOption, setNow, taskDoneAt, doneTasksByDay, doneEarlierDays, doneTaskRow, deliveryKeyOf, deliveryTasksOf, isTaskAccepted, isTaskEffective, taskLifecycle, effectHintOf, buildAcceptanceNotice, markTaskEffective, markDeliveryEffective, resetAcceptance, acceptReady, reconcileBatchedFollowers } from '../lib/core.mjs'
 
 const at = (h, m = 0) => new Date(2026, 11, 18, h, m, 0)
-
-test('fresh state is empty and real: no demo tasks, decisions or gate rows', () => {
-  const s = createSeed()
-  assert.equal(s.tasks.length, 0)
-  assert.equal(s.decisions.length, 0)
-  assert.equal(s.gate.length, 0)
-  assert.equal(s.chat.length, 0)
-  assert.equal(s.version, 2)
-  for (const k of ['nowHour', 'nowMin', 'baseDate', 'simDayOffset', 'routines', 'memories', 'preferences']) assert.equal(k in s, false)
-})
 
 test('quiet hours wrap midnight using wall clock', () => {
   const s = createSeed()
@@ -65,19 +55,6 @@ test('parking a decision shelves its task', () => {
   assert.equal(s.tasks[0].state, 'shelved')
 })
 
-test('approval expiry follows real wall clock; approve is idempotent', () => {
-  const s = createSeed()
-  const a = { id: 'a1', title: '发邮件', state: 'pending', expiresAt: new Date(2026, 11, 18, 18).toISOString() }
-  s.approvals.push(a)
-  setNow(s, at(17)); assert.equal(isExpired(s, a), false); assert.equal(pendingApprovals(s).length, 1)
-  setNow(s, at(18)); assert.equal(isExpired(s, a), true); assert.equal(pendingApprovals(s).length, 0); assert.equal(expiredApprovals(s).length, 1)
-  assert.equal(approveApproval(s, a), false)
-  setNow(s, at(17)); assert.equal(approveApproval(s, a), true); assert.equal(a.state, '已批准')
-  assert.equal(s.gate.filter(g => g.key === 'approve:a1').length, 1)
-  approveApproval(s, a); assert.equal(s.gate.filter(g => g.key === 'approve:a1').length, 1)
-  rejectApproval(s, a); assert.equal(a.state, '已批准') // rejecting an approved action does nothing
-})
-
 test('accept task moves to done with one ledger entry', () => {
   const s = createSeed()
   const t = { id: 't2', title: '拼好的报告', state: 'doing', flag: 'done', flagText: '待验收', sub: '', detail: '' }
@@ -106,25 +83,6 @@ test('user actions do not consume the daily now budget', () => {
   assert.equal(row !== null, true)
   assert.equal(s.nowDelivered, before)
   assert.equal(addLedgerIfAbsent(s, { title: '你点了验收', tier: 'inapp', noCount: true, key: 'k1' }), null)
-})
-
-test('approval created in chat gets a real ISO expiry', () => {
-  const s = createSeed()
-  s.approvals.push({ id: 'a1', title: '发送周报邮件给 3 位协作同事', state: 'pending', expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(), payload: [] })
-  assert.equal(pickApprovalByText(s, '批准吧'), s.approvals[0]) // only one, ambiguous wording still resolves it
-  const reply = localSecretaryReply(s, '批准发送周报邮件')
-  assert.equal(s.approvals[0].state, '已批准')
-  assert.equal(reply.reply.includes('批准了'), true)
-})
-
-test('chat reject works and names the approval', () => {
-  const s = createSeed()
-  s.approvals.push({ id: 'a1', title: '发送周报邮件给 3 位协作同事', state: 'pending', expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(), payload: [] })
-  s.approvals.push({ id: 'a2', title: '提交青年人才住房补贴预申请', state: 'pending', expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(), payload: [] })
-  assert.equal(pickApprovalByText(s, '批准吧'), undefined)
-  localSecretaryReply(s, '驳回发送周报邮件')
-  assert.equal(s.approvals[0].state, '已驳回')
-  assert.equal(s.approvals[1].state, 'pending')
 })
 
 test('按建议办 picks a pending decision and resumes its task', () => {

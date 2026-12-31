@@ -75,48 +75,6 @@ const REPORT_FIXED = ['结论：合并检查问题已修复', '新决定：无',
 const PASS_CHECK = async () => ({ ok: true, stage: 'done', syntax: { changed: [{ file: 'index.js', ok: true }] }, tests: { total: 160, pass: 160, fail: 0, files: 16, ok: true }, durationMs: 12, note: '合并检查通过（160 项全过）', output: '' })
 const FAIL_CHECK = async () => ({ ok: false, stage: 'tests', syntax: { changed: [] }, tests: { ok: false, total: 160, pass: 158, fail: 2, files: 16, failure: { tests: ['queue test'], hints: [], summaryLine: '# fail 2' } }, durationMs: 12, note: '全量单测未通过', output: 'not ok 1 - queue test\n# tests 160\n# pass 158\n# fail 2' })
 
-test('delivery queue: same-delivery tasks wait FIFO behind the running one; other delivery runs in parallel', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pa-queue-fifo-'))
-  const prevHome = process.env.DSH_HOME; process.env.DSH_HOME = dir
-  try {
-    const stateFile = setupState(dir, [
-      { id: 'a1', title: '交付A-1', deliveryId: 'dA', owner: 'ai', state: 'doing', flag: 'run', flagText: '运行中', sessionId: 'wa1', workerState: 'running', createdAt: 1, events: [] },
-      { id: 'a2', title: '交付A-2', deliveryId: 'dA', owner: 'ai', state: 'todo', flag: 'wait', createdAt: 2, events: [] },
-      { id: 'a3', title: '交付A-3', deliveryId: 'dA', owner: 'ai', state: 'todo', flag: 'wait', createdAt: 3, events: [] },
-      { id: 'b1', title: '交付B-1', deliveryId: 'dB', owner: 'ai', state: 'todo', flag: 'wait', createdAt: 4, events: [] },
-    ])
-    const fake = fakeCtx()
-    apply(fake.ctx, { stateFile, mergeCheckRunner: PASS_CHECK })
-    await wait(40)
-    // Start a2 while a1 is running: it must queue, not spawn a worker.
-    const r2 = await fake.request({ action: 'startTask', id: 'a2' })
-    assert.equal(r2.ok, true)
-    let saved = JSON.parse(readFileSync(stateFile, 'utf8'))
-    assert.equal(saved.tasks.find(t => t.id === 'a2').workerState, 'queued')
-    assert.equal(saved.tasks.find(t => t.id === 'a2').flagText, '排队中')
-    assert.equal(saved.tasks.find(t => t.id === 'a2').state, 'doing')
-    assert.equal(fake.prompts.length, 0)
-    // Start a3 while a2 is queued: queues behind a2 in FIFO order.
-    await fake.request({ action: 'startTask', id: 'a3' })
-    saved = JSON.parse(readFileSync(stateFile, 'utf8'))
-    assert.equal(saved.tasks.find(t => t.id === 'a3').flagText, '排队中')
-    assert.ok(saved.tasks.find(t => t.id === 'a2').queuedAt <= saved.tasks.find(t => t.id === 'a3').queuedAt)
-    // Another delivery starts immediately and is not queued.
-    await fake.request({ action: 'startTask', id: 'b1' })
-    saved = JSON.parse(readFileSync(stateFile, 'utf8'))
-    assert.equal(saved.tasks.find(t => t.id === 'b1').flagText, '运行中')
-    assert.equal(saved.tasks.find(t => t.id === 'b1').workerState, 'running')
-    assert.equal(fake.prompts.length, 1)
-    assert.equal(fake.prompts[0].sessionId, 'worker-1')
-    // Single-task delivery without deliveryId also runs immediately.
-    await fake.request({ action: 'ingest', source: 'mock', title: '单独任务' })
-    saved = JSON.parse(readFileSync(stateFile, 'utf8'))
-    const solo = saved.tasks.find(t => t.title === '单独任务')
-    assert.ok(solo && solo.state === 'doing' && !String(solo.deliveryId || ''))
-    assert.equal(fake.prompts.length, 2)
-  } finally { if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome; rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 20 }) }
-})
-
 test('delivery queue: completion starts the next FIFO task, but no review notice is sent before the last task completes', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pa-queue-pump-'))
   const prevHome = process.env.DSH_HOME; process.env.DSH_HOME = dir

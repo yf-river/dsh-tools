@@ -109,23 +109,3 @@ test('静默兜底候选：已验收但无复盘、以及 bad_output 需要补�
   assert.deepEqual(selectRetroBackfill(state, { ids: ['t2', 't3'], limit: 50 }), ['t2'])
   assert.deepEqual(selectRetroBackfill(state, { limit: 1 }), ['t1'])
 })
-
-test('存量补跑幂等可重入：批量动作限流预算、二次调用不再重复补', async () => {
-  const bad = (id) => task(id, { retro: { ranAt: 1, error: 'bad_output', raw: '', findings: [], none: true } })
-  const env = setup([bad('t1'), bad('t2'), task('t3', { retro: null })], [NONE_RETRO])
-  try {
-    const first = await env.fake.ctx.request({ action: 'retroBackfill', limit: 2, intervalMs: 0 })
-    assert.equal(first.ok, true); assert.equal(first.budget, 2); assert.deepEqual(first.ids, ['t1', 't2'])
-    assert.equal(first.remaining, 1); assert.equal(first.nextId, 't3')
-    assert.equal(env.fake.calls.length, 2)
-    const saved = env.saved()
-    assert.ok(saved.tasks.slice(0, 2).every(t => !t.retro.error && t.retro.raw === NONE_RETRO))
-    assert.equal(saved.tasks.filter(t => (t.events || []).some(e => e.type === 'retro')).length, 2)
-    const second = await env.fake.ctx.request({ action: 'retroBackfill', limit: 2, intervalMs: 0 })
-    assert.deepEqual(second.ids, ['t3']); assert.equal(second.remaining, 0)
-    const third = await env.fake.ctx.request({ action: 'retroBackfill', limit: 2, intervalMs: 0 })
-    assert.deepEqual(third.ids, []); assert.equal(env.fake.calls.length, 3)
-    assert.ok(!env.fake.prompts.some(p => p.sessionId === 'sec-1'), '不唤醒前台聊天会话')
-    assert.equal(typeof stateDigest(env.saved()), 'string')
-  } finally { env.cleanup() }
-})

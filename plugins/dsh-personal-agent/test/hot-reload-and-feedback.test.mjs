@@ -85,13 +85,13 @@ test('hot reload releases the previous instance agent-scoped tools so the new in
   const newFake = fakeCtx(); apply(newFake.ctx, { stateFile })
   await new Promise(resolve => setTimeout(resolve, 20))
   await created(newFake, 'sec-1', registry); await created(newFake, 'worker-1', registry)
-  assert.equal(registry.tools.size, 16)
+  assert.equal(registry.tools.size, 14)
   assert.equal(registry.restrictions.length, 1)
   await created(newFake, 'sec-1', registry)
   await oldFake.events['agent/created'][0]({ agent: { session: { id: 'sec-1' }, ctx: { tools: registry, register() { throw new Error('disposed instance must not reattach') }, restrict() { throw new Error('disposed instance must not reattach') } } } })
   const worker = await newFake.request({ action: 'state' })
   assert.equal(worker.ok, true)
-  assert.equal(registry.tools.size, 16)
+  assert.equal(registry.tools.size, 14)
   const createdTask = await registry.tools.get('task_create').execute({ title: '热重载后新任务', detail: '证明秘书工具写进新实例状态' }, {})
   assert.match(createdTask.text, /已创建任务/)
   const fresh = await newFake.request({ action: 'state' })
@@ -119,49 +119,7 @@ test('a failed second attach rolls back partial registrations and keeps later at
   assert.deepEqual(registry.restrictions, [])
   await created(fake, 'sec-1', flaky)
   assert.equal(registry.restrictions.length, 1)
-  assert.equal(registry.tools.size, 16)
-}))
-
-test('taskFeedback refuses tasks that are not awaiting acceptance and never spawns a worker for them', tmp(async (dir) => {
-  const tasks = [
-    { id: 'h-closed', title: '已关闭建议', owner: 'human', kind: 'suggestion', status: 'done', state: 'done', flag: 'done', flagText: '已关闭', events: [] },
-    { id: 'h-open', title: '等用户回答', owner: 'human', kind: 'suggestion', status: 'open', state: 'doing', flag: 'wait', flagText: '等你', events: [] },
-    { id: 't-done', title: '已验收工作', owner: 'ai', state: 'done', flag: 'done', flagText: '已完成', events: [] },
-    { id: 't-run', title: '正在跑工作', owner: 'ai', state: 'doing', flag: 'run', flagText: '运行中', events: [] },
-  ]
-  const stateFile = setupState(dir, tasks)
-  const fake = fakeCtx(); apply(fake.ctx, { stateFile })
-  await new Promise(resolve => setTimeout(resolve, 20))
-  const before = JSON.parse(readFileSync(stateFile, 'utf8'))
-  for (const id of ['h-closed', 'h-open', 't-done', 't-run', 'missing']) {
-    const r = await fake.request({ action: 'taskFeedback', id, text: '测试一下' })
-    assert.equal(r.ok, false, id + ' must be rejected')
-    assert.equal(typeof r.error, 'string', id + ' explains why')
-  }
-  assert.equal(fake.prompts.length, 0)
-  const disk = JSON.parse(readFileSync(stateFile, 'utf8'))
-  assert.deepEqual(disk.tasks, before.tasks, 'rejected feedback leaves every task record untouched')
-  assert.equal(disk.tasks.length, tasks.length, 'no task was added')
-}))
-
-test('taskFeedback rejects blank text and still forwards feedback for a task awaiting acceptance', tmp(async (dir) => {
-  const tasks = [
-    { id: 't-verify', title: '待验收工作', owner: 'ai', state: 'doing', flag: 'done', flagText: '待验收', detail: '完成', events: [], sessionId: 'worker-1' },
-  ]
-  const stateFile = setupState(dir, tasks)
-  const fake = fakeCtx(); apply(fake.ctx, { stateFile })
-  await new Promise(resolve => setTimeout(resolve, 20))
-  const agent = { session: { id: 'worker-1' }, ctx: { tools: scopeRegistry() } }
-  fake.ctx.get = ((orig) => (name) => name === 'agents' ? { get: (sid) => sid === 'worker-1' ? agent : undefined, list: () => [] } : orig(name))(fake.ctx.get)
-  const blank = await fake.request({ action: 'taskFeedback', id: 't-verify', text: '   ' })
-  assert.equal(blank.ok, false)
-  assert.equal(fake.prompts.length, 0)
-  const good = await fake.request({ action: 'taskFeedback', id: 't-verify', text: '改一下标题' })
-  assert.equal(good.ok, true)
-  assert.equal(fake.prompts.length, 1)
-  assert.match(fake.prompts[0].content[0].text, /改一下标题/)
-  assert.equal(fake.prompts[0].sessionId, 'worker-1')
-  assert.equal(good.state.tasks.find(t => t.id === 't-verify').flag, 'run')
+  assert.equal(registry.tools.size, 14)
 }))
 
 test('attach intersects the secretary allow list with inherited tools actually offered by this profile', tmp(async (dir) => {
@@ -176,6 +134,6 @@ test('attach intersects the secretary allow list with inherited tools actually o
   }
   const tools = { ctx: { tools: scoped }, restrict() { throw new Error('global restrict used') } }
   await created(fake, 'sec-1', tools)
-  assert.equal(calls.filter(c => typeof c === 'string' && c.startsWith('register:')).length, 16)
+  assert.equal(calls.filter(c => typeof c === 'string' && c.startsWith('register:')).length, 14)
   assert.deepEqual(calls.at(-1), { allow: ['bash', 'read'] })
 }))

@@ -1,7 +1,7 @@
 /** Pure helpers for the secretary's single-turn internal reminder. */
 import { randomUUID } from 'node:crypto'
 
-export const REMINDER_MINUTES_DEFAULT = 1
+export const REMINDER_MINUTES_DEFAULT = 3
 export const REMINDER_COOLDOWN_MINUTES_DEFAULT = 3
 
 export function positiveMinutes(value, fallback) {

@@ -170,10 +170,6 @@ window.__ModuleLoader__.load({
       '.dspa-ask-more summary{cursor:pointer;min-height:26px;display:flex;align-items:center;font-size:12px}',
       '.dspa-ask-more-body{padding:6px 0 0;border-top:1px dashed var(--p-line);margin-top:4px;font-size:12px;line-height:1.7}',
       '.dspa-ask-more-body p{margin:0 0 4px;font-size:12px}',
-      '.dspa-handled-fold{background:var(--p-surface2);border:1px dashed var(--p-line2);border-radius:14px;padding:10px 14px}',
-      '.dspa-handled-fold summary{cursor:pointer;font-size:13px;color:var(--p-ink2);min-height:26px;display:flex;align-items:center;font-weight:600}',
-      '.dspa-handled-row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:6px 0;border-bottom:1px solid var(--p-line);font-size:14px;color:var(--p-ink2);line-height:1.6}',
-      '.dspa-handled-row:last-child{border-bottom:none}',
       '.dspa-today-running{background:var(--p-surface);border:1px solid var(--p-line);border-radius:14px;padding:12px 16px}',
       '.dspa-today-running .dspa-eyebrow{color:var(--p-muted);margin-bottom:4px}',
       '.dspa-running-line{display:flex;align-items:center;gap:8px;font-size:13px;padding:5px 0;color:var(--p-ink2)}',
@@ -375,7 +371,7 @@ window.__ModuleLoader__.load({
       '.dspa-ov-stat{background:var(--p-surface2);border:1px solid var(--p-line);border-radius:999px;padding:2px 8px}',
       '.dspa-ov-abs{font-size:13px;color:var(--p-muted);line-height:1.65;white-space:pre-wrap;margin:0 0 8px}',
       '.dspa-ov-full{white-space:pre-wrap;word-break:break-word;font:13px/1.7 var(--p-sans);background:var(--p-surface2);border:1px solid var(--p-line);border-radius:10px;padding:10px 12px;margin:8px 0 0;max-height:320px;overflow:auto}',
-      '.dspa-feedback{display:flex;gap:8px;margin-top:12px}', '.dspa-feedback input{flex:1;min-width:0;border:1px solid var(--p-line2);border-radius:9px;padding:6px 9px;font:13px var(--p-sans);min-height:34px;background:#fff}', '@media (max-width:640px){.dspa-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+     '@media (max-width:640px){.dspa-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}',
 '.dspa-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 22px 6px;flex-wrap:wrap}',
 '.dspa-tabs{display:flex;flex-wrap:wrap;gap:2px;padding:0 22px;border-bottom:1px solid var(--p-line);align-items:center}',
 '.dspa-stage{flex:1;padding:14px 22px 20px;min-height:0}',
@@ -422,8 +418,6 @@ window.__ModuleLoader__.load({
 '.dspa-gate-defaults .dspa-dd-trigger{min-width:110px}',
 '.dspa-stream-row .dspa-dd{flex:none}',
 '@keyframes dspa-blink{0%,80%,100%{opacity:.25}40%{opacity:1}}',
-'.dspa-focus-form input{flex:1;min-width:0;border:1px solid var(--p-line2);background:#fff;border-radius:9px;padding:8px 10px;font:13px var(--p-sans);color:var(--p-ink);min-height:34px;outline:none}',
-      '.dspa-focus-form input:focus{border-color:var(--p-accent);box-shadow:0 0 0 3px var(--p-accent-soft)}',
       '@media (max-width:640px){.dspa-composer-dock{gap:6px;flex-wrap:wrap}.dspa-dock-stats{gap:8px}.dspa-context-track{width:52px}.dspa-empty-chat h2{font-size:22px}.dspa-composer-bar{flex-wrap:wrap;row-gap:4px}.dspa-composer-bar .left{flex:1 1 100%;min-height:0}.dspa-composer-bar .left:empty{display:none}.dspa-composer-bar .right{margin-left:auto}.dspa-voice-status{white-space:normal;font-size:11px;line-height:1.4}.dspa-model-menu{min-width:min(240px,calc(100vw - 24px))}}',
       '@media (max-width:640px){.dspa-ov-profile,.dspa-ov-tiles{grid-template-columns:1fr}}',
 '@media (max-width:980px){.dspa-split{flex-direction:column;height:auto;min-height:0}.dspa-main-col{overflow:visible}.dspa-rail-wrap{width:100%!important;height:auto!important;flex:none!important}.dspa-resizer{display:none}}',
@@ -822,6 +816,23 @@ window.__ModuleLoader__.load({
       '.dspa-run-step.is-doing .dspa-run-step-state{color:var(--p-accent)}',
       '.dspa-run-steps-empty,.dspa-run-steps-more{margin:6px 0 0;font-size:11.5px;line-height:1.6;color:var(--p-t3)}',
       '.dspa-run-steps-head+.dspa-run-steps-empty{margin-top:0}',
+      '.dspa-timeline{margin:10px 0 12px;padding:10px 12px;border:1px solid var(--p-line);border-radius:10px;background:var(--p-surface2)}',
+      '.dspa-timeline-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:11.5px;color:var(--p-t3);line-height:1.6}',
+      '.dspa-timeline-head strong{font-size:12px;font-weight:600;color:var(--p-ink2)}',
+      '.dspa-timeline-list{list-style:none;margin:0;padding:0}',
+      '.dspa-timeline-item{position:relative;display:flex;align-items:flex-start;gap:8px;padding:0 0 10px 0;min-width:0}',
+      '.dspa-timeline-item:last-child{padding-bottom:0}',
+      '.dspa-timeline-item:not(:last-child):before{content:"";position:absolute;left:5px;top:14px;bottom:0;width:1px;background:var(--p-line)}',
+      '.dspa-timeline-actor{flex:none;width:11px;height:11px;margin-top:5px;border-radius:50%;border:2px solid var(--p-green);background:var(--p-surface);font-size:0;overflow:hidden}',
+      '.dspa-timeline-item.is-you .dspa-timeline-actor{border-color:var(--p-accent)}',
+      '.dspa-timeline-item.is-worker .dspa-timeline-actor{border-color:var(--p-blue)}',
+      '.dspa-timeline-main{flex:1;min-width:0}',
+      '.dspa-timeline-action{font-size:12px;font-weight:600;line-height:1.6;color:var(--p-ink);overflow-wrap:anywhere}',
+      '.dspa-timeline-item.is-you .dspa-timeline-action{color:var(--p-accent)}',
+      '.dspa-timeline-item.is-secretary .dspa-timeline-action{color:var(--p-green)}',
+      '.dspa-timeline-item.is-worker .dspa-timeline-action{color:var(--p-blue)}',
+      '.dspa-timeline-note{margin:1px 0 0;font-size:11.5px;line-height:1.6;color:var(--p-t3);overflow-wrap:anywhere}',
+      '.dspa-timeline-time{flex:none;margin-top:2px;font-family:var(--p-mono);font-size:10.5px;color:var(--p-t3);font-variant-numeric:tabular-nums}',
       '@keyframes dspa-run-spin{to{transform:rotate(360deg)}}',
       '@media (prefers-reduced-motion:reduce){.dspa-run-step.is-loading .dspa-run-step-mark{animation:none}}',
       '.dspa-elapsed{flex:none;font-family:var(--p-mono);font-size:11px;color:var(--p-t3);line-height:1.9;letter-spacing:.2px;font-variant-numeric:tabular-nums}',
@@ -1053,7 +1064,6 @@ window.__ModuleLoader__.load({
       const ts = Date.parse(a.expiresAt)
       return Number.isFinite(ts) && Date.now() >= ts
     }
-    function pendingApprovalsOf(s) { return s.approvals.filter(a => a.state === 'pending' && !isExpiredOf(s, a)) }
     function humanOpenOf(s) { return s.tasks.filter(t => t.owner === 'human' && t.status === 'open') }
     const humanAnswerEventOf = (t) => (Array.isArray(t?.events) ? t.events : []).filter(e => e && e.type === 'answered').slice(-1)[0] || null
     const humanAnswerLabelOf = (t) => {
@@ -1374,6 +1384,80 @@ window.__ModuleLoader__.load({
       return entry ? entry.base : taskStartAt(t)
     }
     function taskRunProgressOf(t) { return taskActionLine(t) || t.sub || (t.detail || '').split('。')[0] || '' }
+    function taskTimelineClockOf(at) {
+      const d = new Date(Number(at) || 0)
+      return pad2(d.getHours()) + ':' + pad2(d.getMinutes())
+    }
+    function taskTimelineNoteOf(text) {
+      return String(text || '').replace(/\s+/g, ' ').split('；')[0].slice(0, 80)
+    }
+    function taskTimelineOf(task, allTasks) {
+      const empty = { rounds: 0, adjustments: 0, decisions: 0, done: false, nodes: [], summary: '' }
+      if (!task || task.owner === 'human') return empty
+      const events = (Array.isArray(task.events) ? task.events : []).filter(e => e && Number(e.at) > 0).slice().sort((a, b) => a.at - b.at)
+      const nodes = []
+      const push = (at, actor, action, note) => { if (Number(at) > 0) nodes.push({ at: Number(at), actor, action, note: taskTimelineNoteOf(note) }) }
+      if (Number(task.createdAt) > 0) push(task.createdAt, 'you', '确认了任务卡', '交给秘书去办')
+      const dispatched = events.find(e => e.type === 'dispatched')
+      if (dispatched) push(dispatched.at, 'secretary', '建卡派给 Worker', '开始第 1 轮')
+      const judged = events.filter(e => e.type === 'review-judged')
+      const cards = (Array.isArray(allTasks) ? allTasks : []).filter(x => x && x.owner === 'human' && x.parentTaskId === task.id)
+      const answeredIds = new Set()
+      judged.forEach((e, i) => {
+        const round = i + 1
+        push(e.at - 1, 'worker', '交回第 ' + round + ' 轮', '')
+        if (e.decision === 'reject') push(e.at, 'secretary', '复核没通过，让 Worker 再改一轮', e.reason || '还差一处没做到')
+        else if (e.decision === 'decision') push(e.at, 'secretary', '需要你定，给你一张决策卡', e.reason || '这件事要你拍板')
+        else if (!Number(task.acceptedAt)) push(e.at, 'secretary', '验收通过', Number(task.effectiveAt) > 0 ? '核对生效后完成' : '等核对生效')
+        for (const card of cards) {
+          if (answeredIds.has(card.id)) continue
+          const answered = (Array.isArray(card.events) ? card.events : []).find(x => x && x.type === 'answered')
+          if (!answered || Number(answered.at) < e.at - 1) continue
+          answeredIds.add(card.id)
+          const chosen = (Array.isArray(card.options) ? card.options : []).find(o => o.value === card.answerValue)
+          push(answered.at, 'you', '选了「' + String((chosen && chosen.label) || card.answerValue || '按建议办') + '」', '继续往下办')
+        }
+      })
+      for (const e of events.filter(x => x.type === 'conversation-decision' && String(x.source || '') === '决策卡答复')) {
+        const cardId = String(e.key || '').split('decision-card:')[1] || ''
+        if (!cardId || answeredIds.has(cardId)) continue
+        answeredIds.add(cardId)
+        const label = String(e.text || '').split('：').pop()
+        push(e.at, 'you', '选了「' + label.slice(0, 24) + '」', '继续往下办')
+      }
+      if (Number(task.effectiveAt) > 0) push(task.effectiveAt, 'secretary', '核对生效', '完成')
+      else if (Number(task.acceptedAt) > 0) push(task.acceptedAt, 'secretary', '验收通过', '等核对生效')
+      nodes.sort((a, b) => a.at - b.at)
+      const done = Number(task.effectiveAt) > 0 || Number(task.acceptedAt) > 0 || judged.some(e => e.decision === 'accept')
+      const info = {
+        rounds: judged.length,
+        adjustments: judged.filter(e => e.decision === 'reject').length,
+        decisions: nodes.filter(n => n.actor === 'you' && n.action.indexOf('选了') === 0).length,
+        done, nodes
+      }
+      info.summary = taskTimelineSummaryOf(info)
+      return info
+    }
+    function taskTimelineSummaryOf(info) {
+      if (!info || !info.nodes.length) return ''
+      const bits = [info.rounds ? '这件事经过 ' + info.rounds + ' 轮' : '这件事按首轮交付']
+      if (info.adjustments) bits.push('秘书让 Worker 调整 ' + info.adjustments + ' 次')
+      if (info.decisions) bits.push('你拍板 ' + info.decisions + ' 次')
+      bits.push(info.done ? '已完成' : '还在进行')
+      return bits.join('，')
+    }
+    function taskTimelinePanel(info) {
+      if (!info || !info.nodes.length) return null
+      const actorOf = { you: '你', secretary: '秘书', worker: 'Worker' }
+      return h('div', { className: 'dspa-timeline', 'data-timeline': '1' },
+        h('div', { className: 'dspa-timeline-head' }, h('strong', null, '这件事怎么完成的'), h('span', null, info.summary)),
+        h('ol', { className: 'dspa-timeline-list', 'aria-label': '这张卡的互动轮次' }, info.nodes.map((n, i) => h('li', { key: i, className: 'dspa-timeline-item is-' + n.actor, 'data-timeline-actor': n.actor },
+          h('span', { className: 'dspa-timeline-actor', 'aria-hidden': 'true' }, actorOf[n.actor] || ''),
+          h('div', { className: 'dspa-timeline-main' },
+            h('div', { className: 'dspa-timeline-action' }, actorOf[n.actor] + ' · ' + n.action),
+            n.note ? h('p', { className: 'dspa-timeline-note' }, n.note) : null),
+          h('span', { className: 'dspa-timeline-time' }, taskTimelineClockOf(n.at))))))
+    }
     function taskDotClass(t) { if (!t) return 'dspa-dot'; return t.state === 'doing' && t.flag === 'run' ? 'dspa-dot' : t.flag === 'wait' ? 'dspa-dot wait' : t.flag === 'done' ? 'dspa-dot done' : 'dspa-dot muted' }
 
     const PRESENTATION_TIER_LABEL = { silent: '静默', queryable: '可查', exception: '例外' }
@@ -1826,7 +1910,6 @@ window.__ModuleLoader__.load({
       if (!st) return h('div', { style: box, 'aria-label': '秘书任务状态' }, h('div', { style: { ...title, fontSize: '13px' } }, '任务状态'), err ? h('p', { style: { color: '#a83a21' } }, err) : h('p', { style: empty }, '正在读取…'))
       const tasks = st.tasks || []
       const humans = tasks.filter(t => t.owner === 'human' && t.status === 'open')
-      const approvals = (st.approvals || []).filter(a => a.state === 'pending')
       const aiRun = tasks.filter(t => t.owner !== 'human' && t.state === 'doing' && t.flag === 'run')
       const aiVer = tasks.filter(t => t.owner !== 'human' && t.state === 'doing' && t.flag === 'done')
       const optBtn = (t, o, rec) => h('button', { key: o.value, type: 'button', disabled: !!busy, style: o.value === (rec || t.recommend) ? btnP : btn, onClick: () => act('humanAnswer', { id: t.id, value: o.value }) }, o.label)
@@ -1876,7 +1959,7 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } }, h('strong', { style: { fontSize: '13px' } }, '任务状态'), h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } }, h('span', { 'data-status-updated': String(lastUpdatedAt), 'data-status-age': String(updatedAge), className: 'dspa-status-updated', style: { ...sub, fontSize: '11.5px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }, title: lastUpdatedAt ? '上次成功拉取于 ' + fmtClockTime(lastUpdatedAt) : '还没成功拉取过状态' }, updatedText), h('button', { type: 'button', style: { ...btn, marginRight: 0 }, onClick: () => void load(true) }, '刷新'))),
         err ? h('p', { style: { color: '#a83a21' } }, err) : null,
         verifyGroups.length ? h('section', { key: 'sec-verify', style: sec }, verifyGroups.map(verifyCard)) : null,
-        h('section', { style: sec }, h('h3', { style: title }, '等你处理（' + (humans.length + approvals.length) + '）'), (humans.length + approvals.length) === 0 ? h('p', { style: empty }, '现在没有要你决定的事。') : null, humans.map(humanCard), approvals.map(approvalCard)),
+        h('section', { style: sec }, h('h3', { style: title }, '等你处理（' + humans.length + '）'), humans.length === 0 ? h('p', { style: empty }, '现在没有要你决定的事。') : null, humans.map(humanCard)(approvalCard)),
         h('section', { style: sec }, h('h3', { style: title }, 'AI 正在做（' + aiRun.length + '）'), aiRun.length === 0 ? h('p', { style: empty }, '现在没有在跑的事。') : null, aiRun.map(runCard)),
         (() => { const map = new Map(); for (const t of awaitingEffect) { const k = deliveryKeyOf(t); if (!map.has(k)) map.set(k, []); map.get(k).push(t) } return Array.from(map.entries()).map(([k, items]) => h('section', { key: 'eff-' + k, style: sec }, h('h3', { style: title }, '已验收 · 待生效（' + items.length + '）'), h('p', { style: empty }, '这些任务已验收，等人生搭子核对生产 8080 是否加载新代码；确认后才会标已生效。'), items.map(effectCard))) })(),
         h(RecentDoneSection, { state: st, onOpen: (id) => { requestOpenTask(id); try { const layout = layoutRef.current; if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(WORKBENCH_ID) } catch (error) { /* layout optional */ } } }))
@@ -2045,7 +2128,6 @@ window.__ModuleLoader__.load({
         window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
       }
       const humans = humanOpenOf(st)
-      const approvals = pendingApprovalsOf(st)
       const activeConsults = (st.consultations || []).filter(c => c.status === 'active' && c.sessionId)
       const endConsult = (c) => {
         if (typeof window !== 'undefined' && !window.confirm('确认结束「' + c.topic + '」这次' + consultLabelOf(c.specialty) + '吗？结束后回执会交给人生搭子。')) return
@@ -2102,6 +2184,7 @@ window.__ModuleLoader__.load({
         const stepsId = 'dspa-run-steps-' + String(t.id || '').replace(/[^a-zA-Z0-9_-]/g, '-')
         const toggle = () => setRailTaskOpen((prev) => ({ ...prev, [t.id]: !prev[t.id] }))
         const stepInfo = taskRailStepsOf(t)
+        const timeline = taskTimelineOf(t, st.tasks)
         const stepsPanel = open ? h('div', { className: 'dspa-run-steps', id: stepsId },
           h('div', { className: 'dspa-run-steps-head' },
             h('strong', null, stepInfo.kind === 'progress' ? '最近进度' : '要做的步骤'),
@@ -2112,16 +2195,18 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dspa-run-step-state' }, s.label))))
             : h('p', { className: 'dspa-run-steps-empty' }, stepInfo.done ? '没有留下的步骤记录。' : 'Worker 还没上报阶段进度' + (t.sub ? '：' + t.sub : '')),
           stepInfo.kind === 'progress' ? h('p', { className: 'dspa-run-steps-more' }, '这次没有分阶段记录，先按最近动作展示。') : null,
-          stepInfo.kind === 'steps' && t.stepNote ? h('p', { className: 'dspa-run-steps-more' }, '当前：' + t.stepNote) : null) : null
+          stepInfo.kind === 'steps' && t.stepNote ? h('p', { className: 'dspa-run-steps-more' }, '当前：' + t.stepNote) : null,
+          open ? taskTimelinePanel(timeline) : null) : null
         return h('div', { key: t.id, className: 'dspa-run-item' + (open ? ' is-open' : '') },
           h('div', { className: 'dspa-wb-card dspa-run-row', role: 'button', tabIndex: 0, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': stepsId, 'aria-label': 'AI 正在做：' + t.title, onClick: toggle, onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); toggle() } } },
             h('span', { className: 'dspa-pulse' + (t.flagText === '等外部' || t.flagText === '到点复查' ? ' is-idle' : ''), 'aria-hidden': 'true' }),
             h('div', { className: 'dspa-run-main' }, h('h4', null, t.title), taskRunProgressOf(t) ? h('p', { className: 'dspa-card-desc' }, taskRunProgressOf(t)) : null,
-              (pointer || ageText || longRun || taskHandoffNoteOf(t, clockNow)) ? h('div', { className: 'dspa-run-meta-line' },
+              (pointer || ageText || longRun || taskHandoffNoteOf(t, clockNow) || timeline.summary) ? h('div', { className: 'dspa-run-meta-line' },
                 pointer ? h('span', { 'data-step-pointer': '1' }, pointer) : null,
                 ageText ? h('span', { className: 'dspa-progress-age' + (longRun ? ' is-long' : ''), 'data-progress-age': '1', title: '最近一次进度更新的时间' }, ageText) : null,
                 longRun ? h('span', { className: 'dspa-long-tag', 'data-long-run': '1', title: '已运行超过 30 分钟，仍在进行中' }, '已较久') : null,
-                taskHandoffNoteOf(t, clockNow) ? h('span', { className: 'dspa-verify-wait' + (taskWaitLongOf(t, clockNow) ? ' is-long' : ''), 'data-handoff-wait': '1' }, taskHandoffNoteOf(t, clockNow)) : null) : null),
+                taskHandoffNoteOf(t, clockNow) ? h('span', { className: 'dspa-verify-wait' + (taskWaitLongOf(t, clockNow) ? ' is-long' : ''), 'data-handoff-wait': '1' }, taskHandoffNoteOf(t, clockNow)) : null,
+                timeline.summary ? h('span', { className: 'dspa-timeline-summary', 'data-timeline-summary': '1' }, timeline.summary) : null) : null),
             h('span', { className: 'dspa-elapsed' + (longRun ? ' is-long' : ''), 'aria-label': '已持续 ' + fmtElapsed(elapsed), 'title': longRun ? '任务总持续时长（已超过 30 分钟）' : '任务总持续时长（从创建至今）', 'data-created-at': String(taskStartAt(t)), 'data-elapsed-ms': String(elapsed) }, fmtElapsed(elapsed))),
           stepsPanel)
       }
@@ -2138,10 +2223,6 @@ window.__ModuleLoader__.load({
         return out
       })()
       const runningItems = runGroups
-      const approvalItems = approvals.map((a) => h('div', { key: a.id, className: 'dspa-rail-card ask compact dspa-wb-card' },
-        h('div', { className: 'dspa-card-head' }, h('h3', { className: 'dspa-card-title' }, a.title)),
-        h('p', { className: 'dspa-card-desc' }, '会改变外部或他人可见状态，需要你点头 · ' + (a.expires || '') + '前有效'),
-        h('div', { className: 'dspa-actions' }, h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn primary small', onClick: () => goWorkbench('approvals') }, '看内容并批准'), h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn small', onClick: () => act('reject', { id: a.id }) }, '驳回'))))
       const stalledItems = stalledNow.map((t) => h('div', { key: t.id, className: 'dspa-rail-card compact stalled dspa-wb-card' },
         h('div', { className: 'dspa-card-head' },
           h('h3', { className: 'dspa-card-title' }, t.title),
@@ -2165,7 +2246,7 @@ window.__ModuleLoader__.load({
             taskHandoffNoteOf(g.lead, clockNow) ? h('p', { className: 'dspa-verify-wait' + (taskWaitLongOf(g.lead, clockNow) ? ' is-long' : ''), 'data-verify-wait': '1', title: 'Worker 交回后到现在等的时间' }, taskHandoffNoteOf(g.lead, clockNow)) : null),
           h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn primary small', onClick: () => accept(g.lead) }, g.items.length > 1 ? '一次验收通过 ' + g.items.length + ' 项' : '验收通过'))
       })
-      const noteOpen = (st.notes || []).filter(n => n && n.status !== 'done' && n.status !== 'tasked' && n.status !== 'delegated')
+      const noteOpen = (st.notes || []).filter(n => n && n.status !== 'done' && n.status !== 'delegated')
       const sec = (key, title, countText, children, tone, dotClass) => h('section', { key, className: 'dspa-rsec' + (tone ? ' tone-' + tone : '') },
         h('div', { className: 'dspa-rsec-head' },
           dotClass ? h('span', { className: 'dspa-eb-dot ' + dotClass, 'aria-hidden': 'true' }) : null,
@@ -2245,8 +2326,6 @@ window.__ModuleLoader__.load({
       const modelOptsLoadingRef = useRef(false)
       const [wmForm, setWmForm] = useState({ provider: '', model: '', reasoningEffort: '', preset: '' })
       const [wmConfigured, setWmConfigured] = useState(false)
-      const [insight, setInsight] = useState(null)
-      const [insightErr, setInsightErr] = useState(null)
       const [streamEdit, setStreamEdit] = useState(null) // { id, title }
       const [taskFilter, setTaskFilter] = useState('all')
       const [taskQuery, setTaskQuery] = useState('')
@@ -2299,8 +2378,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('dspa-open-task', onOpen)
         return () => window.removeEventListener('dspa-open-task', onOpen)
       }, [])
-      useEffect(() => { if (state && !insight && !insightErr) loadInsight() }, [state !== null])
-      useEffect(() => { if (tab === 'settings' && state && !modelCatalog && !modelCatalogErr) void loadModelOpts() }, [tab, state !== null, modelCatalog, modelCatalogErr])
+          useEffect(() => { if (tab === 'settings' && state && !modelCatalog && !modelCatalogErr) void loadModelOpts() }, [tab, state !== null, modelCatalog, modelCatalogErr])
       useEffect(() => { if (tab === 'tasks' && state) void loadDoneTasks() }, [tab, state]) // refresh completed table
       useEffect(() => {
         if (!taskModal && !dispatchOpen) return
@@ -2333,9 +2411,6 @@ window.__ModuleLoader__.load({
       const nowD = new Date()
       const nowLabel = '今天 ' + pad2(nowD.getHours()) + ':' + pad2(nowD.getMinutes())
 
-      const loadInsight = async () => {
-        try { const r = await api('insight', {}); setInsight(r.insight); setInsightErr(r.error || null) } catch (error) { setInsightErr(error.message || String(error)) }
-      }
       const loadSchedules = async () => {
         setSchedules((s) => ({ ...s, loading: true, error: null }))
         try { const r = await api('scheduleList'); setSchedules({ loading: false, items: r.ok ? r.items : [], error: r.ok ? null : (r.error || '读不到 DSH 日程') }) } catch (error) { setSchedules({ loading: false, items: [], error: error.message || String(error) }) }
@@ -2401,7 +2476,7 @@ window.__ModuleLoader__.load({
         const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setDrag(false); try { localStorage.setItem('dspa-rail-w', String(Math.round(railWRef.current))) } catch (error) { /* storage optional */ } }
         window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
       }
-      const switchTab = (next) => { setTab(next); api('tab', { tab: next }).catch(() => {}); if (next === 'activity') loadInsight(); if (next === 'routines') loadSchedules(); if (next === 'qa') api('qaReport').then((r0) => setQa(r0)).catch(() => {}) }
+      const switchTab = (next) => { setTab(next); api('tab', { tab: next }).catch(() => {}); if (next === 'routines') loadSchedules(); if (next === 'qa') api('qaReport').then((r0) => setQa(r0)).catch(() => {}) }
 
       const accept = async (t) => { const res = await run('acceptTask', { id: t.id }, '已验收：' + t.title + '（待核对生产生效）'); return res }
       const acceptBtnText = (t) => { const n = (t && t.owner !== 'human' && t.state === 'doing' && t.flag === 'done') ? (state.tasks || []).filter(x => x && x.owner !== 'human' && x.state === 'doing' && x.flag === 'done' && deliveryKeyOf(x) === deliveryKeyOf(t)).length : 1; return n > 1 ? '验收通过全部 ' + n + ' 项' : '验收通过' }
@@ -2486,14 +2561,12 @@ window.__ModuleLoader__.load({
                 const actionLine = taskActionLine(t)
                 const review = t.review || {}
                 const openStatusRail = () => { try { const right = ctxRef.current && typeof ctxRef.current.get === 'function' ? ctxRef.current.get('sidebarRight') : null; if (right && typeof right.openTab === 'function') right.openTab(STATUS_KIND) } catch (error) { /* optional */ } }
-                const pendingApprovalsOfTask = (state.approvals || []).filter(a => a && a.state === 'pending' && !isExpiredOf(state, a) && (a.taskId === t.id || a.execTaskId === t.id || (a.boundTitle && (a.boundTitle === t.title || t.title.includes(a.boundTitle) || a.boundTitle.includes(t.title)))))
                 const openHumanKids = (state.tasks || []).filter(x => x && x.owner === 'human' && x.status === 'open' && x.parentTaskId === t.id)
                 const linkedDecisions = (state.decisions || []).filter(d => d && d.taskId === t.id && (d.status === 'open' || d.status === 'parked') && !openHumanKids.some(k => k.decisionId === d.id))
                 const needs = []
                 if (t.owner === 'human') { if (t.status === 'open') needs.push({ kind: 'human', task: t }) }
                 else {
                   if (t.state === 'doing' && t.flag === 'done') needs.push({ kind: 'verify', task: t })
-                  for (const a of pendingApprovalsOfTask) needs.push({ kind: 'approval', approval: a })
                   for (const ht of openHumanKids) needs.push({ kind: 'human', task: ht })
                   for (const d of linkedDecisions) needs.push({ kind: 'decision', decision: d })
                   if (!needs.length && t.flagText === '等你' && t.waiting && t.waiting.on === 'human') needs.push({ kind: 'waiting', task: t })
@@ -2520,18 +2593,12 @@ window.__ModuleLoader__.load({
                     const a = n.approval
                     return h('div', { key: 'need-a' + i, className: 'dspa-need-item' },
                       h('p', null, '待审批：' + (a.title || '这个动作')),
-                      a.reason ? h('p', { className: 'dspa-need-sub' }, a.reason) : null,
-                      h('div', { className: 'dspa-actions' },
-                        h('button', { type: 'button', className: 'dspa-btn primary small', onClick: () => switchTab('approvals') }, '查看并批准'),
-                        h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn small', onClick: () => run('reject', { id: a.id }, '已驳回') }, '驳回')))
+                      a.reason ? h('p', { className: 'dspa-need-sub' }, a.reason) : null)
                   }
                   if (n.kind === 'verify') {
                     return h('div', { key: 'need-v' + i, className: 'dspa-need-item' },
                       h('p', null, '做完了，等你验收。'),
-                      h('div', { className: 'dspa-actions' }, h('button', { type: 'button', className: 'dspa-btn primary small', onClick: () => accept(t) }, acceptBtnText(t))),
-                      h('form', { className: 'dspa-feedback', onSubmit: async (e) => { e.preventDefault(); const el = e.currentTarget.querySelector('input'); const v = (el.value || '').trim(); if (!v) return; const r = await run('taskFeedback', { id: t.id, text: v }, '已把反馈发给 Worker，它会继续改'); if (r) el.value = '' } },
-                        h('input', { type: 'text', placeholder: '不满意？写一句反馈让 Worker 继续改…', 'aria-label': '给 Worker 的反馈' }),
-                        h('button', { type: 'submit', className: 'dspa-btn small' }, '让 Worker 改')))
+                      h('div', { className: 'dspa-actions' }, h('button', { type: 'button', className: 'dspa-btn primary small', onClick: () => accept(t) }, acceptBtnText(t))))
                   }
                   return h('div', { key: 'need-w' + i, className: 'dspa-need-item' },
                     h('p', null, '这件事在等你处理。'),
@@ -2565,7 +2632,6 @@ window.__ModuleLoader__.load({
                   t.autoAnswers && t.autoAnswers.length ? h('div', { style: { marginTop: '8px' } }, h('span', { className: 'dspa-eyebrow' }, '秘书代你回答过的问题'), t.autoAnswers.map((a, i) => h('p', { key: i, style: { fontSize: '12px', lineHeight: 1.7, margin: '4px 0 0' } }, '问：' + a.question.replace(/\n/g, ' ') + ' → 答：' + (a.answers || []).map(x => (x.selected || []).join('、') || x.custom || '').join('；') + (a.why ? '（' + a.why + '）' : '')))) : null,
                   t.retries ? h('p', { className: 'dspa-hint', style: { margin: '6px 0 0' } }, '这个任务 Worker 自动重试过 ' + t.retries + ' 次（第一次报错会先自己再试一次）。') : null,
                   t.retro ? h('div', { style: { marginTop: '8px' } }, h('span', { className: 'dspa-eyebrow' }, '复盘'), t.retro.error ? h('p', { className: 'dspa-hint' }, '复盘没跑成：' + t.retro.error + '（可点下面再跑一次）') : null, (!t.retro.findings || !t.retro.findings.length) ? h('p', { style: { fontSize: '13px', margin: '4px 0 0' } }, '这次没有发现值得改的点。') : t.retro.findings.map((f, i) => h('div', { key: i, style: { marginTop: '6px', fontSize: '13px', lineHeight: 1.7 } }, h('strong', null, f.dimension + ' · ' + f.type + '：'), f.suggestion, f.evidence ? h('div', { className: 'dspa-hint', style: { fontSize: '12px' } }, '依据：' + f.evidence) : null))) : null,
-                  (t.learning && t.learning.length) ? h('div', { style: { marginTop: '8px' } }, h('span', { className: 'dspa-eyebrow' }, '学到的'), t.learning.map((l, i) => h('p', { key: i, style: { fontSize: '12px', margin: '4px 0 0' } }, (l.applied ? '已自动应用' : '已派任务等你确认') + '：' + l.target + (l.ref ? ' · ' + l.ref : ''), (l.applied && l.name) ? h('button', { type: 'button', className: 'dspa-btn small', style: { marginLeft: '6px' }, onClick: () => run('revertLearning', { name: l.name }, '已回退') }, '回退') : null))) : null,
                   t.approvalId ? h('p', { className: 'dspa-hint', style: { margin: '6px 0 0' } }, '这个任务在执行你批准的审批，结果会回写到审批页。') : null)
                 const projectCard = (() => {
                   const pst = t.streamId ? streams.find(x => x.id === t.streamId) : null
@@ -2639,6 +2705,7 @@ window.__ModuleLoader__.load({
                     secondaryActs,
                     t.sessionId ? h('p', { className: 'dspa-hint', style: { margin: '0 0 8px' } }, '打开会话能看到 Worker 的全部过程与工具调用。') : null,
                     projectCard,
+                    taskTimelinePanel(taskTimelineOf(t, Array.isArray(state.tasks) ? state.tasks : [])),
                     rawDetails,
                     h('div', { className: 'dspa-need' },
                       h('div', { className: 'dspa-need-title' }, '需要你做的'),
@@ -2738,7 +2805,6 @@ window.__ModuleLoader__.load({
             else acts.push(h('button', { key: 'rerun', type: 'button', className: 'dspa-btn primary small', onClick: () => run('rerunTask', { id: t.id }, '已重新执行') }, '重新执行'))
           }
           if (humanCardStateOf(t) === 'done' && t.owner !== 'human') acts.push(h('button', { key: 'reopen', type: 'button', className: 'dspa-btn small', onClick: () => run('reopenTask', { id: t.id }, '已重新打开') }, '重新打开'))
-          if (t.review?.state === 'accepted' && t.acceptedBy === 'secretary') acts.push(h('button', { key: 'review-reject', type: 'button', className: 'dspa-btn small', onClick: () => { if (typeof window !== 'undefined' && !window.confirm('驳回这次收尾，并要求同标题任务以后先问你？')) return; run('reviewReject', { id: t.id, reason: '你要求这类任务以后先问你' }, '已驳回收尾，同类任务以后会先问你') } }, '以后这类先问我'))
         }
         const todayCount = doneRows.filter(({ row }) => { const d = new Date(Number(row.doneAt) || 0); const n = new Date(); return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate() }).length
         const totalToday = (doneData ? doneData.today.length : todayCount)
@@ -2775,15 +2841,11 @@ window.__ModuleLoader__.load({
               x.kind === 'suggestion' ? h('button', { key: 'dismiss', type: 'button', disabled: !!busy, className: 'dspa-btn small dspa-suggest-dismiss', title: '收起这张卡，不发消息，也不记为拒绝', onClick: () => run('humanTaskDismiss', { id: x.id }, '已收起') }, '收起') : null))
         }
         const humanWaitNodes = statusGroups.wait.filter(task => task.owner === 'human').map((task) => ({ key: task.id, node: renderSuggestionCard(task, { variant: 'workbench', disabled: !!busy, onPick: (o) => run('humanAnswer', { id: task.id, value: o.value }, '已回复：' + o.label), onDismiss: (x) => run('humanTaskDismiss', { id: x.id }, '已收起'), legacy: legacySuggestion }) }))
-        const approvalNodes = (state.approvals || []).filter(a => a && a.state === 'pending' && !isExpiredOf(state, a)).map((a) => ({ key: a.id, node: h('div', { key: a.id, className: 'dspa-wb-card dspa-card' },
-          h('div', { className: 'dspa-card-head' }, h('h4', { className: 'dspa-card-title' }, a.title)),
-          h('p', { className: 'dspa-card-desc is-clamp' }, '会改变外部或他人可见状态，需要你点头' + (a.expires ? ' · ' + a.expires + ' 前有效' : '')),
-          h('div', { className: 'dspa-actions' }, h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn primary small', onClick: () => switchTab('approvals') }, '看内容并批准'), h('button', { type: 'button', disabled: !!busy, className: 'dspa-btn small', onClick: () => run('reject', { id: a.id }, '已驳回') }, '驳回'))) }))
         const plainWaitNodes = statusGroups.wait.filter(task => task.owner !== 'human').map((task) => ({ key: task.id, node: h('div', { key: task.id, className: 'dspa-wb-card dspa-card' },
           h('div', { className: 'dspa-card-head' }, h('h4', { className: 'dspa-card-title' }, task.title)),
           task.detail ? h('p', { className: 'dspa-card-desc is-clamp' }, task.detail) : null,
           h('div', { className: 'dspa-actions' }, h('button', { type: 'button', className: 'dspa-btn small', onClick: () => openTaskModal(task.id) }, '看详情'))) }))
-        const suggestList = [ ...humanWaitNodes, ...approvalNodes, ...plainWaitNodes ]
+        const suggestList = [ ...humanWaitNodes, ...plainWaitNodes ]
         const verifyCards = verifyGroupsOf(statusGroups.verify).map((g) => h('div', { key: g.key, className: 'dspa-wb-verify' },
           h('div', { className: 'dspa-wb-verify-main' }, h('h4', null, g.lead.title), g.items.length > 1 ? h('p', { className: 'dspa-verify-note' }, '共 ' + g.items.length + ' 项，同一次验收') : null,
             taskHandoffNoteOf(g.lead, Date.now()) ? h('p', { className: 'dspa-verify-wait' + (taskWaitLongOf(g.lead, Date.now()) ? ' is-long' : ''), 'data-verify-wait': '1', title: 'Worker 交回后到现在等的时间' }, taskHandoffNoteOf(g.lead, Date.now())) : null),
@@ -2901,35 +2963,6 @@ window.__ModuleLoader__.load({
                 h('i', { 'aria-hidden': 'true' })) : null))))
       }
 
-      const approvalsView = () => h('div', null,
-        h('div', { className: 'dspa-page-head' }, h('h2', null, '审批'), h('p', null, '只有需要你点头的事；批准前不会执行')),
-        state.approvals.length === 0 ? emptyState('没有等你批准的事', '需要你点头的动作（推送、发布、删除等）才会出现在这里；批准前不会执行。') : null,
-        state.approvals.map((a) => {
-          const expired = isExpiredOf(state, a)
-          const statusText = a.state === 'pending' ? (expired ? '已过期作废' : (a.execTaskId ? '执行中' : '待你批准')) : a.state
-          return h('div', { key: a.id, className: 'dspa-approval' + (expired ? ' expired' : '') },
-            h('div', { className: 'dspa-approval-head' },
-              h('h3', null, a.title),
-              h('span', { className: 'dspa-badge ' + ((a.state === 'pending' && !a.execTaskId && !expired) || a.state === '执行中' ? 'run' : a.state === '执行失败' ? 'wait' : (a.state === 'pending' || a.state === '已驳回') ? 'done' : 'done') }, statusText)),
-            a.boundTitle ? h('p', { className: 'dspa-approval-bound' }, '属于任务：' + a.boundTitle + ' · 做这件事的人不能替你改内容') : null,
-            h('p', null, a.reason + (a.expires ? ' ' + a.expires + ' 前有效，过了作废，要办会重新问你。' : '')),
-            a.state === 'pending' && expired ? h('p', { className: 'dspa-gate-note' }, '现在已经过了有效期，这条申请作废，不会执行；需要办的话我会重新问你。') : null,
-            a.payload && a.payload.length ? h('details', null,
-              h('summary', null, '将要做的那件事：' + a.title + '（点开看全文）'),
-              h('dl', { className: 'dspa-payload' }, a.payload.flatMap((pair, i) => [h('dt', { key: 't' + i }, pair[0]), h('dd', { key: 'd' + i }, pair[1])]))) : null,
-            a.lockNote ? h('p', { className: 'dspa-lock-note' }, a.lockNote) : null,
-            a.execReport ? h('div', { className: 'dspa-card compact', style: { margin: '8px 0', background: 'var(--p-surface2)' } },
-              h('span', { className: 'dspa-eyebrow' }, '执行汇报'),
-              h('p', { style: { fontSize: '13px', lineHeight: 1.7, margin: '4px 0 0', whiteSpace: 'pre-wrap' } }, a.execReport),
-              a.execTaskId ? h('button', { type: 'button', className: 'dspa-btn small', style: { marginTop: '8px' }, onClick: () => { setSelectedTask(a.execTaskId); switchTab('tasks') } }, '看执行这个动作的任务') : null) : null,
-            a.state === 'pending' && a.execTaskId ? h('p', { className: 'dspa-gate-note' }, '已批准，Worker 正在执行；结果会显示在这里和任务页。') : null,
-            h('div', { className: 'dspa-actions' },
-              a.state === 'pending' && !a.execTaskId && !expired ? [
-                h('button', { key: 'ok', type: 'button', className: 'dspa-btn primary small', onClick: () => run('approve', { id: a.id }, '已批准，已交给 Worker 执行') }, '批准并原样执行'),
-                h('button', { key: 'no', type: 'button', className: 'dspa-btn small', onClick: () => run('reject', { id: a.id }, '已驳回') }, '驳回')] : null,
-              a.state === 'pending' && expired ? h('button', { key: 'again', type: 'button', className: 'dspa-btn small', onClick: () => run('reapply', { id: a.id }, '已重新申请，等你批准') }, '让助理重新申请') : null))
-        }))
-
       const gateView = () => {
         const list = state.gate.filter(x => (gateFilter === 'all' || x.status === gateFilter) && (gateTier === 'all' || presentationTierOf(x) === gateTier))
         const field = (key, label, min, max) => h('div', { key, className: 'dspa-gate-field' }, label,
@@ -2978,39 +3011,9 @@ window.__ModuleLoader__.load({
       }
 
       const activityView = () => {
-        const ins = insight
-        const bar = (value, max) => h('div', { style: { height: '6px', borderRadius: '3px', background: 'var(--p-surface2)', overflow: 'hidden', marginTop: '6px' } },
-          h('div', { style: { width: Math.max(2, Math.round(value / Math.max(1, max) * 100)) + '%', height: '100%', background: 'var(--p-accent)', borderRadius: '3px' } }))
-        if (!ins) return h('div', null,
-          h('div', { className: 'dspa-page-head' }, h('h2', null, '近况'), h('p', null, '来自本实例自己的会话与用量数据，只读')),
-          h('div', { className: 'dspa-card compact' }, insightErr ? h('p', null, '读不到数据：' + insightErr) : h('p', null, '正在读…')))
-        const maxCost = Math.max(1, ...(ins.cost.recent || []).map(d => d.costCny))
-        const openSessionOf = (x) => openSession(x.id)
-        return h('div', null,
-          h('div', { className: 'dspa-page-head' }, h('h2', null, '近况'), h('p', null, '来自本实例自己的会话与用量，只读，不会改任何东西')),
-          h('div', { className: 'dspa-stack' },
-            h('div', { className: 'dspa-stats' },
-              h('div', { className: 'dspa-stat' }, h('span', { className: 'dspa-stat-num' }, ins.active.length), h('span', { className: 'dspa-stat-label' }, '最近 24 小时活跃会话')),
-              h('div', { className: 'dspa-stat' }, h('span', { className: 'dspa-stat-num' }, '¥' + (Math.round(ins.cost.todayCny * 100) / 100)), h('span', { className: 'dspa-stat-label' }, '今天花费 · ' + ins.cost.todayCalls + ' 次调用')),
-              h('div', { className: 'dspa-stat' }, h('span', { className: 'dspa-stat-num' }, '¥' + (Math.round(ins.cost.yesterdayCny * 100) / 100)), h('span', { className: 'dspa-stat-label' }, '昨天花费')),
-              h('div', { className: 'dspa-stat' }, h('span', { className: 'dspa-stat-num' }, ins.counts.sessions), h('span', { className: 'dspa-stat-label' }, '本实例会话总数'))),
-            h('div', { className: 'dspa-card compact' },
-              h('h3', null, '最近 24 小时你在跑的会话（' + ins.active.length + '）· 点一行打开'),
-              ins.active.length === 0 ? h('p', null, '24 小时内没有活跃会话。') : ins.active.map((x) => h('button', { key: x.id, type: 'button', className: 'dspa-active-row', onClick: () => openSessionOf(x) },
-                h('span', { className: 'dspa-active-main' }, h('strong', null, x.title), h('small', null, x.cwd.replace('/data/ida/', '') + ' · ' + x.turns + ' 轮')),
-                h('span', { className: 'dspa-active-ago' }, x.ago)))),
-            ins.earlier.length ? h('details', { className: 'dspa-card compact' },
-              h('summary', { style: { cursor: 'pointer', fontWeight: 600, fontSize: '14px' } }, '再往前 7 天内还活跃过（' + ins.earlier.length + '）'),
-              ins.earlier.map((x) => h('button', { key: x.id, type: 'button', className: 'dspa-active-row', onClick: () => openSessionOf(x) },
-                h('span', { className: 'dspa-active-main' }, h('strong', null, x.title), h('small', null, x.cwd.replace('/data/ida/', '') + ' · ' + x.turns + ' 轮')),
-                h('span', { className: 'dspa-active-ago' }, x.ago)))) : null,
-            h('div', { className: 'dspa-card compact' },
-              h('h3', null, '近 7 天每天花了多少（台账值）'),
-              (ins.cost.recent || []).length === 0 ? h('p', null, '还没有用量记录。') : ins.cost.recent.slice().reverse().map((d) => h('div', { key: d.date, className: 'dspa-cost-row' },
-                h('span', { className: 'dspa-cost-day' }, d.date.slice(5)),
-                h('span', { className: 'dspa-cost-bar' }, bar(d.costCny, maxCost)),
-                h('span', { className: 'dspa-cost-num' }, '¥' + d.costCny + ' · ' + d.calls + ' 次 · ' + d.sessions + ' 个会话'))))))
+        return h('div', null, h('div', { className: 'dspa-page-head' }, h('h2', null, '近况'), h('p', null, '近况数据已由宿主会话提供')))
       }
+
 
       const reloadQa = async () => { try { const r0 = await api('qaReport'); setQa(r0) } catch (error) { setQa({ ok: false, error: error.message || String(error), reports: [] }) } }
       const runQaNow = async (payload, okText) => {
@@ -3047,7 +3050,7 @@ window.__ModuleLoader__.load({
         } catch (error) { showToast('没保存成功：' + (error.message || String(error))) } finally { setNoteBusy('') }
       }
       const notesView = () => {
-        const notes = (state.notes || []).filter(n => n && n.status !== 'done' && n.status !== 'tasked' && n.status !== 'delegated')
+        const notes = (state.notes || []).filter(n => n && n.status !== 'done' && n.status !== 'delegated')
         const shown = notes.slice().sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
         const add = async () => {
           const text = noteDraft.trim()
@@ -3142,27 +3145,6 @@ window.__ModuleLoader__.load({
             h('div', { className: 'dspa-section-head' }, h('h3', null, '复盘过的窗口', h('span', { className: 'dspa-section-count' }, windows.length)), h('span', { className: 'dspa-section-sub' }, '按时间倒序 · 只看有对话的窗口')),
             windows.length === 0 ? h('p', { className: 'dspa-muted' }, '暂无') : h('div', { className: 'dspa-qa-rows' }, rows)))
       }
-      const authorizationsView = () => {
-        const items = (state.reviewRejections || []).slice().reverse()
-        const reviewed = (state.tasks || []).filter(t => t.review && (t.review.state === 'accepted' || t.review.state === 'advise' || t.review.state === 'rework' || t.review.state === 'skipped')).slice(-12).reverse()
-        return h('div', null,
-          h('div', { className: 'dspa-page-head' }, h('h2', null, '授权回顾'), h('p', null, '秘书自己收尾了什么、依据是什么，以及你要求同类先问你的范围')),
-          h('div', { className: 'dspa-card compact', style: { marginBottom: '14px' } },
-            h('h3', null, '以后这类先问我'),
-            items.length === 0 ? h('p', { className: 'dspa-hint' }, '还没有设置；在秘书自行收尾的任务上点「以后这类先问我」即可生效。') : h('div', { className: 'dspa-stack' }, items.map(x => h('div', { key: x.id, className: 'dspa-gate-card' },
-              h('div', { className: 'dspa-gate-top' }, h('span', { className: 'dspa-badge wait' }, '先问我'), h('span', { className: 'dspa-gate-time' }, new Date(x.at).toLocaleString('zh-CN'))),
-              h('h3', null, x.category),
-              x.reason ? h('p', { className: 'dspa-hint' }, x.reason) : null,
-              h('div', { className: 'dspa-actions' }, h('button', { type: 'button', className: 'dspa-btn small', onClick: () => run('reviewRejectUndo', { id: x.id }, '已恢复由秘书自行判断') }, '恢复自动判断')))))),
-          h('div', { className: 'dspa-card compact' },
-            h('h3', null, '最近的复核与收尾'),
-            reviewed.length === 0 ? h('p', { className: 'dspa-hint' }, '还没有复核记录。') : h('div', { className: 'dspa-stack' }, reviewed.map(t => h('div', { key: t.id, className: 'dspa-gate-card' },
-              h('div', { className: 'dspa-gate-top' }, h('span', { className: 'dspa-badge ' + (t.review.state === 'accepted' ? 'run' : 'done') }, t.review.state === 'accepted' ? '秘书已验收' : t.review.state === 'advise' ? '等你定' : t.review.state === 'rework' ? '已返工' : '复核跳过')),
-              h('h3', null, t.title),
-              h('p', { className: 'dspa-hint' }, [t.review.summary, t.review.why, t.review.reason].filter(Boolean).join('；') || '没有额外判定依据'),
-              t.review.confidence ? h('p', { className: 'dspa-hint' }, '置信度：' + t.review.confidence + '；风险：' + (t.review.risk || '未记录')) : null)))))
-      }
-
       const settingsView = () => {
         const presets = (modelCatalog && modelCatalog.presets) || []
         const presetOptions = presets.map(p => ({ value: p.id, label: p.name || p.id, disabled: !!p.broken }))
@@ -3179,8 +3161,8 @@ window.__ModuleLoader__.load({
           workerCard)
       }
 
-      const tabs = [['activity', '近况'], ['tasks', '任务'], ['notes', '速记'], ['consultations', '咨询'], ['routines', '例程'], ['approvals', '审批'], ['gate', '通知记录'], ['qa', '复盘'], ['authorizations', '授权回顾'], ['settings', '设置']]
-      const body = tab === 'activity' ? activityView() : tab === 'tasks' ? tasksView() : tab === 'notes' ? notesView() : tab === 'consultations' ? consultationsView() : tab === 'routines' ? routinesView() : tab === 'approvals' ? approvalsView() : tab === 'qa' ? qaView() : tab === 'authorizations' ? authorizationsView() : tab === 'settings' ? settingsView() : gateView()
+      const tabs = [['activity', '近况'], ['tasks', '任务'], ['notes', '速记'], ['consultations', '咨询'], ['routines', '例程'], ['gate', '通知记录'], ['qa', '复盘'], ['settings', '设置']]
+      const body = tab === 'activity' ? activityView() : tab === 'tasks' ? tasksView() : tab === 'notes' ? notesView() : tab === 'consultations' ? consultationsView() : tab === 'routines' ? routinesView() : tab === 'gate' ? gateView() : tab === 'qa' ? qaView() : tab === 'settings' ? settingsView() : null
 
       return h('div', { className: 'dspa-root' },
         h('style', null, CSS),

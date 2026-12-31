@@ -8,7 +8,7 @@ export const RESENDING_SUB = '重启后自动补发续跑中…'
 /** How long after boot the secretary waits for restart-button's recovery report before treating tasks as interrupted. */
 export const RECOVERY_WAIT_MS = 120_000
 /** Keep watching for a late report a little longer so an interrupted task can still be revived. */
-export const RECOVERY_LATE_WATCH_MS = 600_000
+export const RECOVERY_LATE_WATCH_MS = 180_000
 /** Fill-in prompt sent when restart-button did not revive a worker and the secretary resends the continuation itself. */
 export const AUTO_CONTINUE_TEXT = '服务重启过，上一轮被中断了。请先核对工作区和任务进度，从断点继续把这件事做完；已经完成的部分不要重做，已经验收的部分只汇报结果。完成后按固定四行简短汇报。'
 

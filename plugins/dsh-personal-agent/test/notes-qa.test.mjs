@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSeed, ensureState } from '../lib/core.mjs'
-import { ensureNotes, addNote, updateNote, completeNote, restoreNote, removeNote, noteStats, promoteNoteToFocus, linkNoteToTask, markNoteDelegated, findNote } from '../lib/notes.mjs'
+import { ensureNotes, addNote, updateNote, completeNote, restoreNote, removeNote, noteStats, markNoteDelegated, findNote } from '../lib/notes.mjs'
 import { qaBucketKey, qaBucketRange, qaBucketLabel, collectTurns, sliceBucket, detectSignals, effectsDigest, buildQaReviewInput, parseQaVerdict, pruneQa, appendHandbookCandidate, handbookCandidateKey, QA_BUCKET_MS, QA_KINDS, QA_REVIEW_SYSTEM } from '../lib/qa.mjs'
 
 test('ensureState backfills notes and qa containers without touching existing state', () => {
-  const s = ensureState({ version: 2, tasks: [], decisions: [], approvals: [], gate: [], chat: [], handled: [], streams: [], focus: { date: '', items: [] } })
+  const s = ensureState({ version: 2, tasks: [], decisions: [], approvals: [], gate: [], chat: [], handled: [], streams: [] })
   assert.deepEqual(s.notes, [])
   assert.deepEqual(s.qa.reports, [])
   assert.deepEqual(s.qa.signals, [])
@@ -65,18 +65,6 @@ test('notes: timeout-safe long text is clipped and stored as-is otherwise', () =
   assert.equal(r.note.text.length, 280)
 })
 
-test('note -> today focus keeps the original wording and refuses when focus is full', () => {
-  const s = createSeed()
-  const n = addNote(s, { text: '把桌面收拾一下' }, 1000).note
-  const a = promoteNoteToFocus(s, n.id, 1100)
-  assert.equal(a.ok, true)
-  assert.equal(findNote(s, n.id).status, 'focused')
-  assert.equal(s.focus.items.length, 1)
-  assert.equal(s.focus.items[0].text, '把桌面收拾一下')
-  completeNote(s, n.id, 1200)
-  assert.equal(promoteNoteToFocus(s, n.id, 1300).ok, false, 'done notes cannot be promoted')
-})
-
 test('note -> delegate marks the note delegated, survives done/restore and counts in stats', () => {
   const s = createSeed()
   const n = addNote(s, { text: '帮我看看附近哪里适合周末走走' }, 1000).note
@@ -88,14 +76,6 @@ test('note -> delegate marks the note delegated, survives done/restore and count
   assert.equal(findNote(s, n.id).status, 'delegated', 'restoring a done delegated note keeps it delegated')
   completeNote(s, n.id, 1400)
   assert.equal(markNoteDelegated(s, n.id, 1500), null, 'done notes cannot be delegated')
-})
-
-test('note -> task creates a real todo task once and marks the note tasked', () => {
-  const s = createSeed()
-  const n = addNote(s, { text: '研究一下旅行路线' }, 1000).note
-  linkNoteToTask(s, n.id, 't-1', 1100)
-  assert.equal(findNote(s, n.id).status, 'tasked')
-  assert.equal(findNote(s, n.id).taskId, 't-1')
 })
 
 function sampleEvents() {
@@ -173,7 +153,7 @@ test('qa: six kinds, semantic-first prompt and objective ledger facts', () => {
       { id: 't2', title: '改事实输入', createdAt: start + 110, deliveryId: 'd1', parentTaskId: 't1' },
       { id: 'h1', title: '采纳：重复卡先查账本', kind: 'suggestion', status: 'done', answerValue: 'accept', options: [{ label: '采纳', value: 'accept' }], events: [{ type: 'answered', at: start + 300, value: 'accept', key: 'answered' }], createdAt: start + 100 },
     ],
-    notes: [], focus: { date: '', items: [{ text: '核对生效证据', createdAt: start + 220 }] },
+    notes: [],
     streams: [{ title: 'life-partner', brief: { version: 3, goal: '安静推进', decisions: [{ text: '验收必须核对生效', at: start + 250, source: '任务验收', kind: 'accept' }], openQuestions: [{ text: '重复卡口径' }], next: [{ text: '补生效证据' }] } }],
     qa: { handbook: [{ section: '习惯', text: '验收后核对生产实例', state: 'pending', createdAt: start + 260 }] },
     suggestionFeedback: [{ at: start + 310, taskId: 'h1', feedback: 'accept' }],
@@ -181,7 +161,7 @@ test('qa: six kinds, semantic-first prompt and objective ledger facts', () => {
   }
   const fx = effectsDigest(state, start, end)
   const joined = fx.lines.join('\n')
-  for (const phrase of ['新建任务清单', 'deliveryId=d1', 'relatedTaskId=t2', 'plan=', '生效核对=未记录', 'effectiveEvidence=空', '项目底稿决策变化', '关注项变化', '建议卡处理结果', '手册候选状态', '通知记录', '近期已处理建议卡标题']) assert.ok(joined.includes(phrase), phrase)
+  for (const phrase of ['新建任务清单', 'deliveryId=d1', 'relatedTaskId=t2', 'plan=', '生效核对=未记录', 'effectiveEvidence=空', '项目底稿决策变化', '建议卡处理结果', '手册候选状态', '通知记录', '近期已处理建议卡标题']) assert.ok(joined.includes(phrase), phrase)
   assert.deepEqual(fx.recentSuggestionTitles, ['采纳：重复卡先查账本'])
   const turns = collectTurns(sampleEvents())
   const input = buildQaReviewInput({ key: '2026-12-25 19:30' }, turns, detectSignals(turns, {}), fx)

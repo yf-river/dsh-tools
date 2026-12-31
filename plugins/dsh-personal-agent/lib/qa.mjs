@@ -108,8 +108,8 @@ export function sliceBucket(events, start, end) {
   return { turns: inside.filter(t => t.done), pending }
 }
 
-const MUTATION_TOOLS = new Set(['task_create', 'task_accept', 'task_effective', 'task_answer', 'task_feedback', 'task_step', 'focus_add', 'brief_save', 'consult_start', 'consult_end', 'note_add', 'note_done'])
-const IGNORED_REPEAT_TOOLS = new Set(['task_step', 'note_list', 'focus_add'])
+const MUTATION_TOOLS = new Set(['task_create', 'task_accept', 'task_effective', 'task_answer', 'task_step', 'brief_save', 'consult_start', 'consult_end', 'note_add', 'note_done'])
+const IGNORED_REPEAT_TOOLS = new Set(['task_step', 'note_list'])
 
 /** 只保留客观可数的机器事实；「是否违规、是否绕路」一律交给评审模型基于窗口事实做语义判断。 */
 export function detectSignals(turns, context = {}) {
@@ -144,9 +144,6 @@ export function effectsDigest(state, start, end) {
   const streams = Array.isArray(state.streams) ? state.streams : []
   const briefChanges = streams.flatMap(st => (st.brief && Array.isArray(st.brief.decisions) ? st.brief.decisions : []).filter(d => inRange(d.at)).map(d => ({ stream: st.title, ...d })))
   if (briefChanges.length) lines.push('项目底稿决策变化：' + briefChanges.slice(0, 8).map(d => clip(d.stream, 16) + '：' + clip(d.text, 90) + (d.source ? '（来源：' + clip(d.source, 30) + '）' : '') + (d.kind ? '［' + clip(d.kind, 16) + '］' : '')).join('；'))
-  const focusItems = (state.focus && Array.isArray(state.focus.items)) ? state.focus.items : []
-  const focusChanged = focusItems.filter(x => inRange(x.createdAt))
-  if (focusChanged.length) lines.push('关注项变化：' + focusChanged.map(x => clip(x.text, 50) + (x.taskId ? '（任务：' + clip(x.taskId, 20) + '）' : '')).join('；'))
   const briefSnapshot = streams.slice(0, 2).map(st => ({ title: st.title, brief: st.brief })).filter(x => x.brief)
   if (briefSnapshot.length) lines.push('项目底稿当前结论：' + briefSnapshot.map(x => clip(x.title, 16) + '：' + clip((Array.isArray(x.brief.decisions) ? x.brief.decisions : []).slice(-4).map(d => String((d && d.text) || '')).join('；'), 160)).join('；'))
   const suggestionCards = tasks.filter(t => t && (t.kind === 'suggestion' || t.suggestion))
@@ -476,8 +473,6 @@ export function appendHandbookCandidate(content, section, text) {
   const after = content.slice(end).replace(/^\s*\n/, '\n')
   return before + (end < content.length ? '\n' + after.replace(/^\n/, '') : '\n')
 }
-
-export function qaWindowState(report, bucketKey) { return report && report.key === bucketKey ? report : null }
 
 export function pruneQa(state, now = Date.now()) {
   if (!state || typeof state !== 'object') return

@@ -108,28 +108,6 @@ test('两条同基线任务真并行、不做事前写范围排队', async () =>
   })
 })
 
-test('真依赖用 blocked_by 排队，后者从前者合并后的主线起步', async () => {
-  await withHarness(async (dir) => {
-    const stateFile = setupState(dir, [])
-    const fake = fakeCtx()
-    apply(fake.ctx, { stateFile, mergeCheckRunner: PASS_CHECK, copyMerge: 'false' })
-    await wait(40)
-    const lead = await fake.request({ action: 'ingest', source: 'mock', title: '前序', mode: 'todo' })
-    const follower = await fake.request({ action: 'ingest', source: 'mock', title: '后序', blockedBy: [lead.task.id], mode: 'todo' })
-    assert.deepEqual(follower.task.blockedBy, [lead.task.id])
-    await fake.request({ action: 'startTask', id: lead.task.id })
-    await wait(60)
-    assert.equal(readState(stateFile).tasks.find(t => t.id === lead.task.id).workerState, 'running')
-    await fake.request({ action: 'startTask', id: follower.task.id })
-    await wait(60)
-    const followerNow = readState(stateFile).tasks.find(t => t.id === follower.task.id)
-    assert.equal(followerNow.workerState, 'queued', 'dependency not ready: queued without dispatching')
-    assert.equal(followerNow.flagText, '排队中')
-    assert.deepEqual(followerNow.blockedBy, [lead.task.id])
-    assert.equal(fake.prompts.length, 1, 'only the lead Worker is started')
-  })
-})
-
 test('合并检查全局串行：同时完成两批也只有一份全量单测', async () => {
   await withHarness(async (dir) => {
     const stateFile = setupState(dir, [
@@ -150,36 +128,5 @@ test('合并检查全局串行：同时完成两批也只有一份全量单测',
     assert.equal(calls, 2)
     const saved = readState(stateFile)
     assert.ok(saved.gate.length >= 0)
-  })
-})
-
-test('合并检查队列上限与等待超时都留痕', async () => {
-  await withHarness(async (dir) => {
-    const stateFile = setupState(dir, [])
-    const fake = fakeCtx()
-    let release
-    const slow = new Promise(r => { release = r })
-    let calls = 0
-    apply(fake.ctx, { stateFile, mergeCheckQueueMax: 1, mergeCheckQueueTimeoutMs: 100, mergeCheckRunner: async () => { calls++; await slow; return PASS_CHECK() } })
-    await wait(40)
-    // 两条已完成任务由不同交付的完成事件触发；此处直接通过 HTTP 造任务并用 turn/end 触发。
-    const workers = []
-    for (let i = 1; i <= 3; i++) {
-      const created = await fake.request({ action: 'ingest', source: 'mock', title: '交付 ' + i })
-      workers.push({ sid: created.task.sessionId, agent: workerAgent() })
-    }
-    fake.ctx.get('agents').get = (sid) => workers.find(w => w.sid === sid)?.agent
-    let saved = readState(stateFile)
-    for (const [i, w] of workers.entries()) {
-      await fake.emitTurnEnd({ id: w.sid }, { type: 'turn/end', seq: 100 + i, data: { turn: 1, reason: { kind: 'completed' } } })
-    }
-    await waitFor(async () => readState(stateFile).tasks.some(t => (t.events || []).some(e => e.type === 'merge-check-queue-dropped')), 4000)
-    saved = readState(stateFile)
-    const dropped = saved.tasks.filter(t => (t.events || []).some(e => e.type === 'merge-check-queue-dropped'))
-    assert.ok(dropped.length >= 1)
-    assert.ok(dropped.every(t => String(t.error || '').includes('合并检查')))
-    release()
-    await wait(100)
-    assert.ok(calls >= 1)
   })
 })

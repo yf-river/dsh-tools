@@ -9,5 +9,5 @@
         reasoningEffort: low
         workspace: /data/ida/ai/secretary-workspace
         preset: ptc
-        reminderMinutes: 1
+        reminderMinutes: 3
         reminderCooldownMinutes: 3

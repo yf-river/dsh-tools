@@ -35,3 +35,11 @@ test('detail-modal: close X, mask click and Escape close paths stay intact', () 
   assert.match(src, /const closeTaskModal = \(\) => setTaskModal\(''\)/)
   assert.match(src, /if \(e\.key === 'Escape'\) \{ if \(dispatchOpen && !dispatchBusy\) setDispatchOpen\(false\); else if \(taskModal\) setTaskModal\(''\) \}/)
 })
+
+test('detail-modal: interaction timeline sits before the raw log', () => {
+  const body = detailPaneBody()
+  const at = body.indexOf('taskTimelinePanel(taskTimelineOf(t,')
+  const raw = body.indexOf('rawDetails,')
+  assert.ok(at >= 0, 'timeline should render in detail pane')
+  assert.ok(raw > at, 'timeline should come before raw details')
+})

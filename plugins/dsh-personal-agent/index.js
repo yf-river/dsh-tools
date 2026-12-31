@@ -14,12 +14,12 @@ import { randomUUID, createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
-import { createSeed, ensureState, snapshot, resolveDecision, parkDecision, acceptTask, rerunTask, approveApproval, rejectApproval, processDeferredGate, processReminders, addLedger, addLedgerIfAbsent, addActionLedger, pendingDecisions, memoryAsks, pendingApprovals, expiredApprovals, verifyingTasks, runningTasks, recOption, gateState, isExpired, nowMinutes, minutesSinceLastNow, ensureStream, streamOf, focusItems, addFocusItem, removeFocusItem, completeFocusItem, processWaits, doneTasksByDay, doneTaskRow, doneTaskAdmissible, donePlainConclusion, doneArtifactsOf, doneArtifactPath, reviewCategoryOf, isReviewRejected, recordReviewRejection, undoReviewRejection } from './lib/core.mjs'
+import { createSeed, ensureState, snapshot, resolveDecision, parkDecision, acceptTask, rerunTask, processDeferredGate, processReminders, addLedger, addLedgerIfAbsent, addActionLedger, pendingDecisions, memoryAsks, verifyingTasks, runningTasks, recOption, gateState, isExpired, nowMinutes, minutesSinceLastNow, ensureStream, streamOf, processWaits, doneTasksByDay, doneTaskRow, doneTaskAdmissible, donePlainConclusion, doneArtifactsOf, doneArtifactPath, reviewCategoryOf } from './lib/core.mjs'
 import { ensureTaskShape, addTaskEvent, addConversationDecision, latestConversationDecision, createHumanTask, answerHumanTask, deferHumanTask, restoreHumanTask, acceptTaskGroup, reconcileBatchedFollowers, deliveryKeyOf, deliveryTasksOf, awaitingAcceptance, acceptReady, pendingSecretaryReview, isTaskAccepted, isTaskEffective, taskLifecycle, effectHintOf, effectMethodFromReport, doneTaskNoChangeNeeded, buildAcceptanceNotice, buildReviewNotice, buildSuggestionAcceptedNotice, markTaskEffective, markDeliveryEffective, resetAcceptance, normalizeTaskCard, renderTaskCard, ensureBrief, applyBriefPatch, renderBrief, renderBriefDiff, briefActivityOf, briefLinksOf, renderProjectCatalog, parseReportLines, factDecisions, keepReportTail } from './lib/core.mjs'
 import { normalizeSteps, resetStepProgress, finishStepProgress, applyStepUpdate, actionLineOf } from './lib/steps.mjs'
 import { CONSULT_SPECIALTIES, consultSpecialty, activeConsultations, findConsultationBySession, createConsultationRecord, reopenConsultationRecord, endConsultationRecord } from './lib/core.mjs'
 import { findOpenHumanTaskForText, writeLocalSkill, readLocalSkill, deleteLocalSkill, listLocalSkills, attachRetro } from './lib/integration.mjs'
-import { createDefaultRegistry, pickSkillsFor, isCopyOnlyClientChange, COPY_ONLY_UI_NOTE, decideSink, makeTaskFromSource } from './lib/adapters.mjs'
+import { createDefaultRegistry, pickSkillsFor, isCopyOnlyClientChange, COPY_ONLY_UI_NOTE, decideSink } from './lib/adapters.mjs'
 import { applyRetroFindings, recordSuggestionFeedback, shouldSkipSuggestion, repairSuggestionRejectRecords } from './lib/learning.mjs'
 import { buildRetroPrompt, parseRetro } from './lib/retro.mjs'
 import { selectRetroBackfill, withRetroRetryReminder } from './lib/retro-backfill.mjs'
@@ -27,7 +27,7 @@ import { buildRetroWindowContext, RETRO_SPEED_FACTS } from './lib/retro-window.m
 import { REVIEW_JUDGE_SYSTEM, buildReviewJudgeInput, parseReviewVerdict, reviewEvidenceSupported, judgeDigestOf } from './lib/review-judge.mjs'
 import { DEFAULT_MAX_AUTO_RESUMES, RECOVERY_WAIT_MS, RECOVERY_LATE_WATCH_MS, RECOVERING_SUB, RESENDING_SUB, reconcileAfterRestart, resumeCountOf, restartResumeLabel, recoveryEntryFor, isResumedEntry, isFreshRecoveryReport, inRecoveryWindow, withResumeGuard, isInfrastructureTurnEnd } from './lib/restart-recovery.mjs'
 import { createSecretaryReminderTracker, REMINDER_MINUTES_DEFAULT, REMINDER_COOLDOWN_MINUTES_DEFAULT } from './lib/reminder.mjs'
-import { ensureNotes, addNote, updateNote, findNote, completeNote, restoreNote, removeNote, noteStats, promoteNoteToFocus, linkNoteToTask, markNoteDelegated, cleanNoteText, NOTE_TEXT_MAX } from './lib/notes.mjs'
+import { ensureNotes, addNote, updateNote, findNote, completeNote, restoreNote, removeNote, noteStats, markNoteDelegated, cleanNoteText, NOTE_TEXT_MAX } from './lib/notes.mjs'
 import { QA_BUCKET_MS, QA_DISCLAIMER, qaBucketKey, qaBucketRange, qaBucketLabel, collectTurns, sliceBucket, detectSignals, effectsDigest, buildQaReviewInput, QA_REVIEW_SYSTEM, parseQaVerdictDetailed, pruneQa, appendHandbookCandidate, handbookCandidateKey, syncHandbookCards, handbookCandidateIdOf, HANDBOOK_CARD_SOURCE, HANDBOOK_CARD_ID_PREFIX, qaIdleSignalLines, qaIdleFindings } from './lib/qa.mjs'
 import { judgeSummaries } from './lib/review-judge.mjs'
 import { DECISION_CARD_POLISH_SYSTEM, buildDecisionCardPolishInput, parseDecisionCardPolish, fallbackDecisionCardPolish } from './lib/decision-card-polish.mjs'
@@ -121,14 +121,11 @@ export function stateDigest(state) {
   if (recentReports.length) lines.push('Worker 最近汇报：' + recentReports.map(t => '「' + t.title + '」' + String(t.report).slice(0, 220).replace(/\n+/g, ' ')).join(' || '))
   lines.push('派给你的任务：' + (state.tasks.filter(t => t.owner === 'human' && t.status === 'open').map(t => t.title + '（' + (t.kind || 'decision') + '）').join('；') || '无'))
   lines.push('待你决定：' + (pendingDecisions(state).concat(memoryAsks(state)).map(d => d.title + '[' + d.status + ']').join('；') || '无'))
-  lines.push('待你审批：' + (pendingApprovals(state).map(a => a.title + '，' + a.expires + '前有效').join('；') || '无'))
   lines.push('待你验收：' + (verifyingTasks(state).map(t => t.title).join('；') || '无'))
   const awaitingEffect = state.tasks.filter(t => isTaskAccepted(t) && !isTaskEffective(t))
   if (awaitingEffect.length) lines.push('已验收待生效（等核对生产 8080 是否加载新代码）：' + awaitingEffect.map(t => t.id + '「' + t.title + '」' + (t.effectiveMethod ? '（' + t.effectiveMethod + '）' : '')).join('；'))
   const streamName = (id) => { const st = streamOf(state, id); return st ? st.title : '' }
   lines.push('待办：' + (state.tasks.filter(t => t.state === 'todo').map(t => t.title + (t.streamId && streamName(t.streamId) ? '（' + streamName(t.streamId) + '）' : '')).join('；') || '无'))
-  const focusNow = focusItems(state)
-  lines.push('今日聚焦：' + (focusNow.map(x => (x.done ? '✓' : '○') + x.text).join('；') || '无'))
   const activeStreams = (state.streams || []).filter(st => state.tasks.some(t => t.streamId === st.id))
   lines.push('项目：' + (activeStreams.slice(0, 6).map(st => { const ts = state.tasks.filter(t => t.streamId === st.id); const run = ts.filter(t => t.state === 'doing' && t.flag === 'run').length; const ver = ts.filter(t => t.state === 'doing' && t.flag === 'done').length; const act = briefActivityOf(state, st); return st.title + (act.active ? '' : '（休眠）') + '（在跑 ' + run + ' 待验收 ' + ver + '）' }).join('；') || '无'))
   const dueW = state.tasks.filter(t => t.state === 'doing' && t.flagText === '到点复查')
@@ -203,19 +200,6 @@ export function localSecretaryReply(state, message) {
         return { reply: '收到，' + d.title.replace(/[？?]$/, '') + ' 按建议「' + ro.label + '」办，这件事继续往下走。' }
     }
   }
-  if (/驳回|不同意|别发|不行/.test(text)) {
-    const target = pickApprovalByText(state, text)
-    if (target) { rejectApproval(state, target); return { reply: '收到，' + target.title + ' 不办了。' } }
-    return { reply: '我这边有条待批的事，但没听出你指的是哪一条；说清是哪件事我再办，不会自作主张。' }
-  }
-  if (/批准|同意|批了|可以发|发吧|提交吧/.test(text)) {
-    const target = pickApprovalByText(state, text)
-    if (target) {
-      if (!approveApproval(state, target)) return { reply: target.title + ' 已经过期作废了，要办的话得重新申请。' }
-      return { reply: '收到，' + target.title + ' 批准了，按存好的那一份原样执行，不会发第二次。' }
-    }
-    return { reply: '我这边有待批的事，但没听出你指的是哪一条；说清是哪件事我再办。' }
-  }
   if (/验收|通过|没问题|可以了/.test(text) && verifyingTasks(state).length) {
     const list = verifyingTasks(state)
     const target = list.find(t => text.includes(t.title.slice(0, 4)) || text.includes(t.title)) || (list.length === 1 ? list[0] : null)
@@ -226,18 +210,16 @@ export function localSecretaryReply(state, message) {
     const extra = accepted.accepted.length > 1 ? '（同一交付关联的 ' + accepted.accepted.length + ' 个任务一并验收）' : ''
     return { reply: '收到，' + target.title + ' 验收通过了' + extra + '，已进入待生效阶段，我会核对它是否真的加载生效。', acceptedIds: accepted.accepted.map(t => t.id) }
   }
-  if (/^(今天|今日)?(先|要|该)?(做|干|忙|聚焦)(什么|啥|哪几件|哪些事)?[？?]?$/.test(text) || /^(今天|今日)(的)?(聚焦|重点|计划|安排)[？?]?$/.test(text) || /^(有哪些|有什么)主线[？?]?$/.test(text)) {
-    const items = focusItems(state)
+  if (/^(今天|今日)?(先|要|该)?(做|干|忙)(什么|啥|哪几件|哪些事)?[？?]?$/.test(text) || /^(今天|今日)(的)?(重点|计划|安排)[？?]?$/.test(text) || /^(有哪些|有什么)主线[？?]?$/.test(text)) {
     const parts = []
     if (/主线/.test(text)) {
       const list = (state.streams || []).filter(st => state.tasks.some(t => t.streamId === st.id))
       if (list.length) parts.push('项目 ' + list.length + ' 个：' + list.map(st => st.title).join('；'))
     } else {
-      if (items.length) parts.push('今日聚焦：' + items.map(x => (x.done ? '✓' : '○') + x.text).join('；'))
       const todo = state.tasks.filter(t => t.state === 'todo')
       if (todo.length) parts.push('待办：' + todo.slice(0, 5).map(t => t.title).join('；'))
     }
-    return { reply: parts.length ? parts.join('；') + '。' : '今天还没定聚焦，也没有待办；可以在「今天」页加几条。' }
+    return { reply: parts.length ? parts.join('；') + '。' : '今天还没有待办；想做什么直接告诉我就行。' }
   }
   if (/那件事|这件事|刚才|那件|啥结果|什么结果|结论/.test(text)) {
     const rows = doneTasksByDay(state).today.concat(doneTasksByDay(state).earlier)
@@ -836,6 +818,9 @@ export function apply(ctx, rawConfig) {
     processWaits(state)
     if (!consultNoticeFlushing && state.consultations?.some(c => c.status === 'ended' && c.notifiedAt == null)) {
       void flushConsultationNotices().catch(error => logger?.warn?.('consult notice flush failed: ' + (error?.message || error)))
+    }
+    if (!suggestionNoticeFlushing && state.tasks?.some(t => t && t.kind === 'suggestion' && t.status === 'done' && t.suggestionNoticePending === true && !t.suggestionNoticeKey)) {
+      void flushSuggestionNotices().catch(error => logger?.warn?.('suggestion notice flush failed: ' + (error?.message || error)))
     }
     const result = await fn(state)
     // 每次状态写入后都释放失去复核 lead 的 batched follower，避免只靠启动时一次 reconcile 而永久卡在「随交付复核中」。
@@ -1515,22 +1500,6 @@ export function apply(ctx, rawConfig) {
     } finally { reviewNotifying.delete(key) }
   }
   /** 按卡二收口已验收/生效证据齐的存量任务；先清复核留痕使其符合验收守卫，再标记生效。 */
-  async function closeReviewedTask(taskId, options = {}) {
-    return mutate(s => {
-      const t = s.tasks.find(x => x && x.id === taskId)
-      if (!t || t.owner === 'human' || !String(options.evidence || '').trim()) return { ok: false, reason: 'not-found' }
-      if (isTaskEffective(t)) return { ok: true, reason: 'already-effective' }
-      if (!isTaskAccepted(t)) {
-        t.review = { ...(t.review || {}), state: 'pending', judgePending: false, judging: false }
-        acceptTaskGroup(s, t, { by: 'secretary', why: '按用户确认的卡二：代码落地、证据齐、合并检查全过，直接验收不返工' })
-      }
-      if (!isTaskAccepted(t)) return { ok: false, reason: 'not-accepted' }
-      t.review = { ...(t.review || {}), state: 'accepted', judgePending: false, judging: false, judgedAt: t.review?.judgedAt || Date.now(), judgeSource: t.review?.judgeSource || 'event-driven' }
-      const res = markDeliveryEffective(s, t, { evidence: String(options.evidence).slice(0, 400), method: 'verified', by: 'secretary' })
-      return { ok: !!res.updated.length, reason: res.reason || '' }
-    })
-  }
-
   /** 幂等地把验收通过通知发给秘书常驻会话；内部 notice 不当普通用户消息显示。失败只记日志，不影响验收。 */
   async function notifySecretaryOfAcceptance(groupOrIds) {
     const tasks = (Array.isArray(groupOrIds) ? groupOrIds : [groupOrIds]).map(x => typeof x === 'string' ? state.tasks.find(t => t.id === x) : x).filter(t => t && isTaskAccepted(t))
@@ -1555,6 +1524,7 @@ export function apply(ctx, rawConfig) {
 
   // ── 用户采纳建议卡后的内部通知：让秘书先核对是否已落实，再决定派 Worker 或问用户 ──
   const suggestionNotifying = new Set()
+  let suggestionNoticeFlushing = null
   async function notifySecretaryOfSuggestionAccepted(taskId) {
     await load()
     const t = state.tasks.find(x => x.id === taskId)
@@ -1601,12 +1571,17 @@ export function apply(ctx, rawConfig) {
   }
   async function flushSuggestionNotices() {
     if (!loaded) return []
-    const pending = (state.tasks || []).filter(t => t && t.kind === 'suggestion' && t.suggestionNoticePending === true && !t.suggestionNoticeKey)
-    const delivered = []
-    for (const t of pending) {
-      try { const r = await notifySecretaryOfSuggestionAccepted(t.id); if (r.notified) delivered.push(t.id) } catch (error) { logger?.warn?.('suggestion notice retry failed: ' + (error?.message || error)) }
-    }
-    return delivered
+    if (suggestionNoticeFlushing) return suggestionNoticeFlushing
+    const run = (async () => {
+      const pending = (state.tasks || []).filter(t => t && t.kind === 'suggestion' && t.suggestionNoticePending === true && !t.suggestionNoticeKey)
+      const delivered = []
+      for (const t of pending) {
+        try { const r = await notifySecretaryOfSuggestionAccepted(t.id); if (r.notified) delivered.push(t.id) } catch (error) { logger?.warn?.('suggestion notice retry failed: ' + (error?.message || error)) }
+      }
+      return delivered
+    })().finally(() => { suggestionNoticeFlushing = null })
+    suggestionNoticeFlushing = run
+    return run
   }
 
   const consultNotifying = new Set()
@@ -2494,14 +2469,6 @@ export function apply(ctx, rawConfig) {
             addTaskEvent(s, t.id, 'failed', { at: Date.now(), kind, why: why.slice(0, 160) })
             t.error = failed + (report ? '；最后输出：' + report.slice(0, 200) : '')
           }
-          if (t.approvalId) {
-            const a = s.approvals.find(x => x.id === t.approvalId)
-            if (a) {
-              a.state = kind === 'completed' ? '已执行' : '执行失败'
-              a.execReport = (report || (kind === 'completed' ? '已执行。' : 'Worker 异常结束：' + kind)).slice(0, 500)
-              a.executedAt = Date.now()
-            }
-          }
           try {
             if (kind === 'completed') addActionLedger(s, { key: 'done:' + t.id + ':' + t.finishedAt, title: '做完了：' + t.title, source: 'Worker 汇报', tier: 'inapp', reason: '任务完成，先由秘书复核；拿不准或复核失败再放进「待你验收」。' })
             else addActionLedger(s, { key: 'stuck:' + t.id + ':' + t.finishedAt, title: '卡住了：' + t.title, source: 'Worker 汇报', tier: 'inapp', reason: 'Worker 没能正常做完（' + t.flagText + '：' + why + '）；已放进状态屏「卡住了」，等你决定要不要重新执行。' })
@@ -2546,37 +2513,6 @@ export function apply(ctx, rawConfig) {
     }
   } catch (error) { logger?.warn?.('worker event hook failed: ' + (error?.message || error)) }
 
-  function approvalBrief(a) {
-    const lines = ['用户已经明确批准了下面这个动作，请原样执行：不要改动内容、不要扩大范围、不要重复执行。如果核查发现已经执行过，直接说明并停止，不要再来一遍。', '', '动作：' + a.title, a.reason ? '理由：' + a.reason : '']
-    for (const pair of (a.payload || [])) lines.push(pair[0] + '：' + pair[1])
-    lines.push('', '执行完成后汇报：做了什么、结果在哪、是否成功。')
-    return lines.filter(Boolean).join('\n')
-  }
-
-  /** Execute every approval the user has approved but not yet started. Idempotent: an approval gets one execution task. */
-  async function executeApprovedApprovals() {
-    const list = []
-    await mutate(s => { for (const a of s.approvals) if (a.state === '已批准' && !a.execTaskId) list.push({ id: a.id, title: a.title, reason: a.reason, payload: a.payload }) })
-    for (const a of list) {
-      let task = null
-      await mutate(s => {
-        const ap = s.approvals.find(x => x.id === a.id)
-        if (!ap || ap.execTaskId || ap.state !== '已批准') return
-        const id = 't' + Date.now() + Math.floor(Math.random() * 1000)
-        task = { id, title: ('执行：' + ap.title).slice(0, 80), state: 'doing', flag: 'run', flagText: '运行中', sub: '已批准，正在执行', detail: '正在执行你批准的动作：' + ap.title, evidence: '来源：你批准的审批 ' + ap.id, createdAt: Date.now(), workerState: 'running', approvalId: ap.id, goal: String(ap.title).slice(0, 200), steps: ['按你批准的内容原样执行', '核对结果', '汇报做了什么、是否成功'] }
-        s.tasks.push(task)
-        ap.execTaskId = id
-        ap.state = '执行中'
-      })
-      if (!task) continue
-      try { await dispatchTask(task, approvalBrief(a)) } catch (error) {
-        const msg = 'Worker 启动失败：' + (error?.message || String(error)).slice(0, 160)
-        await mutate(s => { const ap = s.approvals.find(x => x.id === a.id); if (ap) { ap.state = '执行失败'; ap.execReport = msg } ; const t = s.tasks.find(x => x.id === task.id); if (t) { t.flag = 'wait'; t.flagText = '未启动'; t.sub = '派活失败'; t.detail = msg; t.error = msg } })
-      }
-    }
-  }
-
-  /** Make resolved decisions real: carry each one out in a Worker (create a task, or continue the linked task). Idempotent per decision. */
   async function enforceDecisions() {
     const work = []
     await mutate(s => {
@@ -2623,45 +2559,10 @@ export function apply(ctx, rawConfig) {
     if (!res.ok || body.status === 'error') throw new Error((body.error && body.error.message) || ('OpenViking HTTP ' + res.status))
     return body
   }
-  async function ovMemories(query) {
-    const cat = String(query.category || '').replace(/^\/+/, '')
-    const uri = cat ? OV_USER + '/' + cat : OV_USER
-    const limit = Math.min(200, Math.max(1, Number(query.limit) || 60))
-    const offset = Math.max(0, Number(query.offset) || 0)
-    const ls = await ovGet('/api/v1/fs/ls?uri=' + encodeURIComponent(uri) + '&limit=' + limit + '&offset=' + offset + '&include_abstract=true&node_limit=' + limit + (cat ? '&recursive=true' : ''))
-    const rows = (ls.result || []).filter(x => !cat || !x.isDir)
-    return { items: rows.map(x => ({ uri: x.uri, name: String(x.uri || '').split('/').pop(), dir: !!x.isDir, abstract: String(x.abstract || '').slice(0, 400), modTime: x.modTime, size: x.size })), hasMore: !!ls.has_more }
-  }
-  async function ovSearch(query) {
-    const q = String(query.query || '').trim()
-    if (!q) return { items: [] }
-    const res = await fetch(OV_BASE + '/api/v1/search/find', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: q, context_type: ['memory'], limit: Math.min(30, Math.max(1, Number(query.limit) || 15)) }), signal: AbortSignal.timeout(15000) })
-    const body = await res.json().catch(() => null)
-    if (!res.ok || !body || body.status === 'error') throw new Error((body && body.error && body.error.message) || ('OpenViking HTTP ' + res.status))
-    const list = (body.result && body.result.memories) || []
-    return { items: list.map(x => ({ uri: x.uri, name: String(x.uri || '').split('/').pop(), dir: false, abstract: String(x.abstract || '').slice(0, 500), score: x.score })) }
-  }
   async function ovRead(uri, max = 6000) {
     if (!String(uri || '').startsWith(OV_USER + '/')) throw Object.assign(new Error('只能读用户记忆目录'), { status: 400 })
     const body = await ovGet('/api/v1/content/read?uri=' + encodeURIComponent(uri) + '&raw=true')
     return String(typeof body.result === 'string' ? body.result : (body.result && (body.result.content || body.result.text)) || '').slice(0, max)
-  }
-  async function ovProfile() {
-    try { return await ovRead(OV_USER + '/profile.md') } catch { return '' }
-  }
-  async function ovSummary() {
-    const cats = ['preferences', 'entities', 'events', 'experiences', 'cases', 'trajectories']
-    const countOf = async (uri) => { try { const st = await ovGet('/api/v1/fs/stat?uri=' + encodeURIComponent(uri)); return Number(st.result && st.result.count) || 0 } catch { return 0 } }
-    const [counts, profile, soul, identity, profileStat] = await Promise.all([
-      Promise.all(cats.map(c => countOf(OV_USER + '/' + c))),
-      ovRead(OV_USER + '/profile.md').catch(() => ''),
-      ovRead(OV_USER + '/soul.md').catch(() => ''),
-      ovRead(OV_USER + '/identity.md').catch(() => ''),
-      ovGet('/api/v1/fs/stat?uri=' + encodeURIComponent(OV_USER + '/profile.md')).then(st => st.result || null).catch(() => null),
-    ])
-    const byCategory = {}; cats.forEach((c, i) => { byCategory[c] = counts[i] })
-    const total = counts.reduce((a, b) => a + b, 0) + [profile, soul, identity].filter(Boolean).length
-    return { total, byCategory, profile, soul, identity, profileModTime: profileStat && profileStat.modTime || '' }
   }
   async function ovRecall(query) {
     const q = String(query.query || '').trim()
@@ -2796,30 +2697,6 @@ export function apply(ctx, rawConfig) {
   }
   // ── 语音输入：复用 DSH 宿主已注册的语音识别服务；没配识别提供方就明确说不可用 ──
   const speechService = () => { try { return ctx.get('speechToText') || null } catch { return null } }
-  async function speechStatus() {
-    const svc = speechService()
-    if (!svc || typeof svc.snapshot !== 'function') return { ok: false, available: false, error: '本实例未启用语音识别', providers: [] }
-    try {
-      const snap = svc.snapshot()
-      const providers = (snap.providers || []).map(p => ({ id: p.id, name: p.name || p.id, location: p.location, languages: p.languages || [], preparation: p.preparation && p.preparation.phase || 'ready' }))
-      const usable = providers.filter(p => p.preparation === 'ready' || p.preparation === 'standby' || p.preparation === 'waking')
-      return { ok: true, available: usable.length > 0, providers, selection: snap.selection || null, error: usable.length ? '' : '本实例没有可用的语音识别提供方' }
-    } catch (error) { return { ok: false, available: false, error: error?.message || String(error), providers: [] } }
-  }
-  async function speechTranscribe(body) {
-    const svc = speechService()
-    if (!svc || typeof svc.resolve !== 'function' || typeof svc.transcribe !== 'function') throw new Error('本实例未启用语音识别')
-    const encoded = String(body.audioBase64 || '')
-    if (!encoded) throw new Error('没有收到录音')
-    const audio = Buffer.from(encoded, 'base64')
-    const spec = svc.resolve({ audio, ...(body.providerId ? { providerId: String(body.providerId) } : {}), ...(body.language ? { language: String(body.language) } : {}) })
-    const out = await svc.transcribe(spec, AbortSignal.timeout(60000))
-    return { text: String(out && out.text || '').trim(), audioSeconds: out && out.audioSeconds || 0, inferenceSeconds: out && out.inferenceSeconds || 0 }
-  }
-
-  // ── 给模型的任务工具：直接改同一本任务账（不入库任何 UI 状态） ──
-  // 人生搭子人设：只在秘书会话的系统提示词里追加一段，其他会话不受影响。
-
   function consultationPrompt(rec) {
     const sp = consultSpecialty(rec.specialty)
     const skill = sp ? sp.skill : ''
@@ -2829,7 +2706,7 @@ export function apply(ctx, rawConfig) {
       '工作方式：',
       '1. 先倾听、复述和澄清，再给意见；可以长篇，可以连续追问，不要用 1-3 句的简短汇报口吻。',
       skill ? '2. 开始前先调用 skill 工具加载 ' + skill + '，严格按它的方法、角色和边界进行；如果加载不到该 skill，就如实告诉用户专业能力暂时没加载上，不要假装已经按它进行。' : '2. 本方向目前没有配套的专业 skill，按你的专业训练给出审慎意见；涉及必须由持证人士确认的事项，要说明边界。',
-      '3. 不要调用 task_create、task_accept、task_answer、focus_add，不产生任务、决策、审批，也不做代码修改。',
+      '3. 不要调用 task_create、task_accept、task_answer，不产生任务、决策、审批，也不做代码修改。',
       '4. 只有用户明确说结束，或你询问“要结束这次咨询吗”并得到用户确认后，才调用 consult_end 结束；不要自行判断结束。',
       '5. consult_end 之后，用 2-4 句话留下回执：这次聊到的核心、一个可执行的约定或下一步，方便以后回看。'
     ].join('\n')
@@ -2913,7 +2790,6 @@ export function apply(ctx, rawConfig) {
     toolDefs.push({ output: toolOut, name: "task_decision", description: "把会话里改变任务口径的决定按任务挂进事实账本：最终有效口径、用户原话、时间、来源；同一次决定只记一次。只在秘书会话可用。", parameters: { type: "object", properties: { id: { type: "string", description: "任务 id" }, text: { type: "string", description: "最终有效口径（这次决定后该按什么标准做和判）" }, quote: { type: "string", description: "用户原话" }, source: { type: "string", description: "可选：任务卡确认 / 决策卡答复 / 用户明确口径" }, key: { type: "string", description: "可选：同一次决定的去重键；不传按来源、原话和口径自动生成" } }, required: ["id", "text"] }, async execute(args) { try { await load(); const d = String(args && args.text || '').trim().slice(0, 1600); if (!d) return textOut('最终有效口径不能为空'); let out = null; await mutate(s => { out = addConversationDecision(s, String((args && args.id) || ''), { text: d, quote: String((args && args.quote) || ''), source: String((args && args.source) || '用户明确口径'), key: String((args && args.key) || ''), by: 'user' }) }); return textOut(out ? '已按任务记下会话决定：' + out.text.slice(0, 120) : '没记下：任务不存在或同一决定已记过') } catch (error) { return textOut('会话决定落账失败：' + (error && error.message ? error.message : String(error))) } } })
     toolDefs.push({ output: toolOut, name: "task_effective", description: "秘书核对生产 8080 已加载新代码后，把已验收任务标记为已生效；必须带核对依据（evidence）。未验收的任务不能标。", parameters: { type: "object", properties: { id: { type: "string", description: "任务 id" }, evidence: { type: "string", description: "核对依据：看到了什么证明生产已加载新代码（热加载日志、启用状态、重启记录等）" }, method: { type: "string", description: "生效方式：hot-reload / restart / plugin-enabled / no-change" } }, required: ["id", "evidence"] }, async execute(args) { let updated = null; let reason = ''; await mutate(s => { const t = s.tasks.find(x => x.id === args.id); if (!t) { reason = 'not-found'; return } if (!isTaskAccepted(t)) { reason = 'not-accepted'; return } const res = markDeliveryEffective(s, t, { evidence: args.evidence, method: args.method || 'verified', by: 'secretary' }); if (!res.updated.length) { reason = res.reason || 'not-confirmed'; return } updated = res.updated[0] }); if (updated) return textOut("已标记已生效：" + updated.title + (updated.effectiveEvidence ? "（依据：" + updated.effectiveEvidence + "）" : "")); if (reason === 'not-accepted') return textOut("这个任务还没验收，不能标记已生效：" + args.id); if (reason === 'not-found') return textOut("没找到任务：" + args.id); return textOut("没标记已生效：需要先核对生产已加载新代码并附上依据。") } })
     toolDefs.push({ output: toolOut, name: "task_answer", description: "回答一张派给你的任务（选项值或自由文本）。", parameters: { type: "object", properties: { id: { type: "string" }, value: { type: "string" } }, required: ["id", "value"] }, async execute(args) { let r = null; let deferred = false; let suggestionId = ''; await mutate(s => { const h = s.tasks.find(x => x.id === args.id && x.owner === "human" && x.status === "open"); if (!h) return; if (h.kind === "suggestion" && String(args.value) === "later") { const d = deferHumanTask(s, h.id, Date.now()); deferred = !!d; return } r = answerHumanTask(s, args.id, args.value, Date.now()); recordConversationDecisionFromAnswer(s, r); if (h.kind === "suggestion" && h.source?.adapter !== HANDBOOK_CARD_SOURCE) { const av = r.answer && r.answer.value; const fb = av === "never" ? "never" : av === "reject" ? "reject" : av === "accept" ? "accept" : "other"; try { recordSuggestionFeedback(s, h, fb, Date.now(), { userExplicitNever: args.userExplicitNever === true }) } catch (error) {} if (av !== "reject" && av !== "never") suggestionId = h.id } if (h.source?.ref) { const d = s.decisions.find(x => x.id === h.source.ref); if (d && !d.memAnswered) { const chosen = (d.options || []).find(o => o.value === (r.answer || {}).value) || null; resolveDecision(s, d.id, chosen ? chosen.value : args.value); if (chosen) d.answers = [chosen.label] } } }); if (deferred) return textOut("这张建议卡已收起（先放着），需要时可以恢复。"); if (!r) return textOut("这张任务已经处理过或不存在：" + args.id); await resolvePendingAsks(); if (suggestionId) { try { await notifySecretaryOfSuggestionAccepted(suggestionId) } catch (error) { logger?.warn?.("suggestion notice failed: " + (error?.message || error)) } return textOut("已回复：" + r.answer.label + "，已通知人生搭子核对这条建议是否已落实") } if (r.parent && r.answer.value !== "later") { try { await followupWorker(r.parent, "用户回答了你的问题「" + r.task.title + "」：" + r.answer.label + "。请按这个回答继续把任务做完。", { skipEvent: true }) } catch (error) { await mutate(s => { const pt = s.tasks.find(x => x.id === r.parent.id); if (pt) { pt.flag = "wait"; pt.flagText = "未启动"; pt.error = "继续执行失败：" + String(error?.message || error).slice(0, 160) } }) } } return textOut("已回复：" + r.answer.label + "，原任务" + (r.parent ? "继续执行" : "已恢复")) } })
-    toolDefs.push({ output: toolOut, name: "task_feedback", description: "把执行偏差（Worker 理解对了但没做好、漏了要求）带着具体缺口回原 Worker 修，不找用户；理解偏差（任务卡本身就写偏了）不要用这个工具，回到用户这里确认。只对已交回待复核或待验收的任务有效。", parameters: { type: "object", properties: { id: { type: "string", description: "任务 id" }, feedback: { type: "string", description: "具体缺口：对照任务卡哪条没满足、看到的证据、期望改成什么样" } }, required: ["id", "feedback"] }, async execute(args) { try { const id = String(args && args.id || ""); const text = String(args && args.feedback || "").trim().slice(0, 2000); if (!text) return textOut("反馈内容不能为空"); await load(); const target = (state.tasks || []).find(x => x.id === id); if (!target || target.owner === "human") return textOut("没找到这个任务，不能反馈：" + id); if (!(awaitingAcceptance(target) || pendingSecretaryReview(target))) return textOut("这个任务现在不在待复核或待验收，不能发回 Worker：请先核对它的状态。"); await followupWorker(target, "这一轮没有通过验收或发现缺口，反馈如下：" + text + "。请对照任务卡和用户确认的标准修改，完成后重新按固定四行汇报。"); return textOut("已把缺口发回原 Worker 继续修改：" + target.title) } catch (error) { return textOut("反馈发送失败：" + (error && error.message ? error.message : String(error))) } } })
     toolDefs.push({ output: toolOut, name: "consult_list", description: "列出专业咨询记录：进行中与已结束的咨询（id、专业方向、主题、状态、时间、最近回执、关联会话 sessionId）。只读。", parameters: { type: "object", properties: { status: { type: "string", description: "可选：active|ended|all（默认 all）" } } }, async execute(args) {
       const rows = await listConsultations()
       const want = String(args && args.status || "all")
@@ -2947,9 +2823,8 @@ export function apply(ctx, rawConfig) {
     toolDefs.push({ output: toolOut, name: "task_set_project", description: "改一个任务的项目归属：把任务挂到某已有项目，或 projectId 传空表示不挂（一次性任务）。用户说改归属、或你发现挂错了时用；会记录变更事件。只在秘书会话可用。", parameters: { type: "object", properties: { id: { type: "string", description: "任务 id" }, projectId: { type: "string", description: "目标项目 id 或项目名；传空字符串表示不挂项目" }, note: { type: "string", description: "可选：为什么改归属/用户原话" } }, required: ["id"] }, async execute(args) { try { await load(); let out = ''; await mutate(s => { const t = s.tasks.find(x => x.id === String(args.id || '')); if (!t) { out = '没找到任务：' + (args.id || ''); return } const key = String(args.projectId === undefined || args.projectId === null ? '' : args.projectId).trim(); let st = null; if (key) { st = streamOf(s, key) || (s.streams || []).find(x => x.title === key) || null; if (!st) { out = '没找到项目：' + key + '（可先用 brief_get 看项目目录，或 brief_save newProject 新建）'; return } } const before = t.streamId || ''; const next = st ? st.id : ''; if (next) t.streamId = next; else delete t.streamId; if (before !== next) { t.streamAssignedBy = 'secretary'; t.streamAssignedAt = Date.now(); addTaskEvent(s, t.id, 'stream-changed', { at: Date.now(), from: before || null, to: next || null, by: 'secretary', note: String(args.note || '').slice(0, 120) }); if (st) { try { const b = ensureBrief(st); const auto = briefLinksOf(s, st); b.links.sessions = Array.from(new Set([...(b.links.sessions || []), ...auto.sessions])).slice(-20); b.links.files = Array.from(new Set([...(b.links.files || []), ...auto.files])).slice(0, 20); b.links.tasks = auto.tasks } catch {} } } out = next ? '已把任务「' + t.title + '」归到项目「' + st.title + '」' : '已把任务「' + t.title + '」设为不挂项目（一次性任务）' }); return textOut(out) } catch (error) { return textOut('改归属失败：' + (error?.message || String(error))) } } })
     toolDefs.push({ output: toolOut, name: "brief_get", description: "读一个项目的项目卡（纯事实快照）：最近已定结论、相关链接与活跃/休眠。不传 stream 时列出全部项目（含活跃/休眠与任务数）；传项目名、项目 id 或任务 id 读指定项目。只在秘书会话可用。", parameters: { type: "object", properties: { stream: { type: "string", description: "可选：项目名、项目 id 或任务 id；不传则列出项目目录" }, tasks: { type: "boolean", description: "可选：为 true 时附带各项目最近任务 id 与标题，便于改归属" } } }, async execute(args) { await load(); const key = String((args && (args.stream || args.projectId || args.project)) || '').trim(); if (!key) { const list = (state.streams || []).map(st => ({ st, b: ensureBrief(st), act: briefActivityOf(state, st) })); if (!list.length) return textOut('还没有项目。'); const lines = ['项目目录（共 ' + list.length + ' 个；活跃 ' + list.filter(x => x.act.active).length + ' 个）：']; for (const { st, b, act } of list.sort((a, c) => Number(c.act.active) - Number(a.act.active) || c.act.lastActiveAt - a.act.lastActiveAt)) { const ts = (state.tasks || []).filter(t => t && t.streamId === st.id && t.owner !== 'human').slice().sort((a, c) => Number(c.updatedAt || c.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)); lines.push('- ' + st.title + '（' + st.id + '，' + (act.active ? '活跃' : '休眠') + '，任务 ' + act.tasks + '，更新 ' + new Date(Number(b.updatedAt) || 0).toLocaleDateString('zh-CN') + '）：最近已定结论 ' + (factDecisions(b).map(x => x.text).join('；') || '无') + (args && args.tasks ? '；最近任务：' + ts.slice(0, 3).map(t => t.id + ' ' + t.title).join(' / ') : '')) } return textOut(lines.join('\n').slice(0, 1800)) } const st = findBriefStream(key); if (!st) return textOut('没找到这个项目：' + key); const b = ensureBrief(st); const act = briefActivityOf(state, st); const links = briefLinksOf(state, st); const lines = ['项目：' + st.title + '（' + st.id + '，版本 ' + b.version + '，' + (act.active ? '活跃' : '休眠') + '；在跑/待验收任务 ' + act.doing + ' 个）', '最近已定结论：' + (factDecisions(b).map(x => (x.key ? '[' + x.key + '] ' : '') + x.text + (x.source ? '（' + x.source + '）' : '')).join('；') || '无')]; if (links.files.length) lines.push('相关文件：' + links.files.slice(0, 8).join('、')); if (links.tasks.length) lines.push('最近任务：' + links.tasks.slice(0, 6).map(t => t.id + ' ' + t.title + (t.accepted ? '（已验收）' : '')).join('；')); return textOut(lines.join('\n').slice(0, 1800)) } })
     toolDefs.push({ output: toolOut, name: "brief_save", description: "更新项目卡：只写当前有效事实与相关链接；同一件事的新结论替换旧结论。Worker 新问题走任务记录与回收段由秘书决策。只在秘书会话可用。", parameters: { type: "object", properties: { stream: { type: "string", description: "项目名、项目 id 或任务 id；不传用当前活跃项目" }, newProject: { type: "string", description: "可选：要新建的项目名；没有合适项目时才新建，不要为琐碎小事建项目" }, decisions: { type: "array", items: { type: "object", additionalProperties: true }, description: "已定结论：{ id?, key?, text, source?, active? } 或纯文本。同 id/key/文字即替换旧结论；active:false 表示删去" }, links: { type: "object", additionalProperties: true, description: "可选：相关链接 { files?, sessions? }，各最多 20 条" }, replace: { type: "boolean", description: "可选：true 时先用传入的 decisions 整表替换（整理压缩时可一次给全量）" }, source: { type: "string", description: "可选：来源说明（如用户确认、某任务）" } } }, async execute(args) { try { await load(); let st = findBriefStream(args && (args.stream || args.projectId || args.project)); if (!st && args && args.newProject) { await mutate(s => { st = ensureStream(s, String(args.newProject)) }) } if (!st) return textOut('没找到项目，底稿没有更新。'); const patch = { ...(args || {}) }; delete patch.stream; delete patch.projectId; delete patch.project; delete patch.newProject; delete patch.goal; await mutate(s => { const target = streamOf(s, st.id); applyBriefPatch(s, target, patch, { updatedBy: 'secretary', source: String((args && args.source) || 'secretary') }) }); return textOut('底稿已更新：' + st.title) } catch (error) { return textOut('底稿更新失败：' + (error && error.message ? error.message : String(error))) } } })
-    toolDefs.push({ output: toolOut, name: "focus_add", description: "给用户加一条「留意」事项。", parameters: { type: "object", properties: { text: { type: "string" }, stream: { type: "string" } }, required: ["text"] }, async execute(args) { let item = null; await mutate(s => { const st = args.stream ? ensureStream(s, String(args.stream)) : null; item = addFocusItem(s, String(args.text || ""), { streamId: st ? st.id : "" }) }); return textOut(item ? "已记住要求留意：" + item.text : "没记下（可能已经存在）") } })
     toolDefs.push({ output: toolOut, name: "note_add", description: "把用户随手冒出的想法、改天再做的个人待办记进速记本（不派活、不建任务）。只存原话。", parameters: { type: "object", properties: { text: { type: "string", description: "速记原话，尽量保留用户说法" } }, required: ["text"] }, async execute(args) { let out = null; await mutate(s => { out = addNote(s, { text: args.text, source: 'secretary' }, Date.now()) }); if (!out) return textOut('速记内容为空，没有记下'); return textOut(out.duplicate ? '这条速记本里已经有了：' + out.note.text : '已记进速记本：' + out.note.text) } })
-    toolDefs.push({ output: toolOut, name: "note_list", description: "列出速记本里还暂存着的原话；可按关键词筛。只读。", parameters: { type: "object", properties: { query: { type: "string", description: "可选关键词" } } }, async execute(args) { await load(); ensureNotes(state); const q = String(args.query || '').trim().toLowerCase(); const list = state.notes.filter(n => n.status !== 'delegated' && n.status !== 'tasked' && n.status !== 'done' && (!q || n.text.toLowerCase().includes(q))).slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 30); return textOut(list.length ? list.map(n => n.id + ' ' + n.text).join('；') : (q ? '速记本里没有和「' + q + '」相关的记录。' : '速记本现在是空的。')) } })
+    toolDefs.push({ output: toolOut, name: "note_list", description: "列出速记本里还暂存着的原话；可按关键词筛。只读。", parameters: { type: "object", properties: { query: { type: "string", description: "可选关键词" } } }, async execute(args) { await load(); ensureNotes(state); const q = String(args.query || '').trim().toLowerCase(); const list = state.notes.filter(n => n.status !== 'delegated' && n.status !== 'done' && (!q || n.text.toLowerCase().includes(q))).slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 30); return textOut(list.length ? list.map(n => n.id + ' ' + n.text).join('；') : (q ? '速记本里没有和「' + q + '」相关的记录。' : '速记本现在是空的。')) } })
     toolDefs.push({ output: toolOut, name: "note_done", description: "把速记本里已经做完或不再需要的一条划掉。", parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }, async execute(args) { let found = null; let justDone = false; await mutate(s => { const n = findNote(s, args.id); if (n && n.status !== 'done') { completeNote(s, n.id, Date.now()); justDone = true } found = n || null }); if (!found) return textOut('没找到这条速记'); return textOut((justDone ? '已划掉：' : '这条早已划掉：') + found.text) } })
   const reviewIdOf = (t) => String(t.id) + ':' + String(t.finishedAt || '')
   /** 重启后由秘书接着判定：待判或已判中断的复核不回落用户，秘书复核调用幂等（同一轮完成只判一次）。 */
@@ -3076,10 +2951,8 @@ export function apply(ctx, rawConfig) {
   const briefMessage = (text, form = 'brief') => ({ id: 'personal-agent-brief-' + randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'personal-agent', form } })
   function secretaryStatusSnapshot() {
     const lines = ['【现在的状态（系统自动附上，供你了解实情；不要向用户念标题或内部字段）】']
-    const openNotes = ensureNotes(state).filter(n => n.status !== 'done' && n.status !== 'tasked' && n.status !== 'delegated')
+    const openNotes = ensureNotes(state).filter(n => n.status !== 'done' && n.status !== 'delegated')
     lines.push('速记本（' + openNotes.length + ' 条）：' + (openNotes.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 12).map(n => '「' + n.text + '」').join('；') || '空'))
-    const focusNow = focusItems(state)
-    lines.push('今日聚焦：' + (focusNow.map(x => (x.done ? '✓' : '○') + x.text).join('；') || '还没有'))
     const active = state.tasks.filter(t => t.owner !== 'human' && t.state === 'doing' && t.flag === 'run')
     lines.push('正在执行：' + (active.map(t => t.title + '（' + (t.stepNote || t.currentActivity || t.sub || '刚开始') + '）').join('；') || '无'))
     const verify = verifyingTasks(state)
@@ -3252,10 +3125,10 @@ export function apply(ctx, rawConfig) {
     try { await attachAgent(payload?.agent) } catch (error) { logger?.warn?.('agent tools attach failed: ' + (error?.message || error)) }
     return next()
   }, { global: true, prepend: true })
-  // ── 速记本与质检：独立于任务账；速记只有用户手动转聚焦/转任务才进入执行链路。
+  // ── 速记本与质检：独立于任务账；速记交给秘书后才进入执行链路。
   function notesPublic(s) {
     const stats = noteStats(s)
-    const list = (s.notes || []).slice().sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)).map(n => ({ ...n, taskTitle: n.taskId ? String((s.tasks || []).find(t => t.id === n.taskId)?.title || '') : '' }))
+    const list = (s.notes || []).slice().sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0)).map(n => ({ ...n }))
     return { notes: list, stats }
   }
   function qaPublic(s) {
@@ -3398,12 +3271,30 @@ export function apply(ctx, rawConfig) {
     }
     return done
   }
-  // 每 2 分钟看一次：上一个半小时窗口到点后尽快评审；每次进程启动补一次最近遗漏的非空窗口。
-  let qaBootCatchup = false
-  let qaAutoRunning = false
-  const qaTimerHandle = setInterval(() => { if (!loaded || qaAutoRunning) return; const now = Date.now(); const prevKey = qaBucketKey(now - QA_BUCKET_MS); const qa = state.qa || {}; const reports = qa.reports || []; const boot = !qaBootCatchup; qaBootCatchup = true; const due = boot || (now % QA_BUCKET_MS <= 4 * 60000 && !reports.some(r => r.key === prevKey)); if (!due) return; qaAutoRunning = true; void runQaRecent({}).catch(error => logger?.warn?.('qa background failed: ' + String(error?.message || error))).finally(() => { qaAutoRunning = false }) }, 60000)
-  qaTimerHandle.unref?.()
-  try { ctx.effect(() => () => clearInterval(qaTimerHandle), 'dsh-personal-agent: QA half-hour review') } catch {}
+  // 对齐自然半点的 30 分钟时钟：每半点触发一次，失败短退避重试；启动补跑只做一次。
+  const QA_CLOCK_RETRY_MS = 60000
+  let qaClockTimer = null
+  let qaClockDisposed = false
+  const runQaClock = async () => {
+    if (qaClockDisposed || !loaded) return true
+    try { await runQaRecent({}) ; return true } catch (error) { logger?.warn?.('qa clock failed: ' + String(error?.message || error)); return false }
+  }
+  const scheduleQaClock = (delayMs) => {
+    if (qaClockDisposed) return
+    if (qaClockTimer) clearTimeout(qaClockTimer)
+    qaClockTimer = setTimeout(() => {
+      qaClockTimer = null
+      void runQaClock().then(ok => { if (!qaClockDisposed) scheduleQaClock(ok ? QA_BUCKET_MS - (Date.now() % QA_BUCKET_MS) : QA_CLOCK_RETRY_MS) })
+    }, delayMs)
+    qaClockTimer.unref?.()
+  }
+  try {
+    void load().then(async () => {
+      const ok = await runQaRecent({}).then(() => true).catch(error => { logger?.warn?.('qa boot catchup failed: ' + String(error?.message || error)); return false })
+      scheduleQaClock(ok ? QA_BUCKET_MS - (Date.now() % QA_BUCKET_MS) : QA_CLOCK_RETRY_MS)
+    }).catch(error => logger?.warn?.('qa boot catchup failed: ' + String(error?.message || error)))
+    ctx.effect(() => () => { qaClockDisposed = true; if (qaClockTimer) clearTimeout(qaClockTimer) }, 'dsh-personal-agent: QA half-hour clock')
+  } catch {}
   async function ovWriteHandbook(content) {
     const res = await fetch(OV_BASE + '/api/v1/content/write', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ uri: HANDBOOK_URI, content, mode: 'replace', wait: true }), signal: AbortSignal.timeout(15000) })
     const body = await res.json().catch(() => null)
@@ -3459,29 +3350,15 @@ export function apply(ctx, rawConfig) {
           switch (body.action) {
             case 'state': { await mutate(s => { syncHandbookCards(s) }); await ensureSecretarySession(); send(response, 200, { ok: true, state: stripState(state), secretarySessionId: state.secretarySessionId || '', pipeline: pipelineSnapshot() }); return }
             case 'pipeline': { await load(); send(response, 200, { ok: true, pipeline: pipelineSnapshot() }); return }
-            case 'recheck': { await load(); await enqueueMergeCheck(String(body.id || '')); send(response, 200, { ok: true, pipeline: pipelineSnapshot() }); return }
-            case 'ovMemories': { try { const r = await ovMemories(body); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), items: [] }); } return }
-            case 'ovSearch': { try { const r = await ovSearch(body); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), items: [] }); } return }
-            case 'ovRead': { try { const text = await ovRead(body.uri); send(response, 200, { ok: true, text }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), text: '' }); } return }
-            case 'ovProfile': { try { const text = await ovProfile(); send(response, 200, { ok: true, text }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), text: '' }); } return }
-            case 'ovSummary': { try { const summary = await ovSummary(); send(response, 200, { ok: true, summary }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), summary: null }); } return }
-            case 'ovRecall': { try { const r = await ovRecall(body); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), entries: [] }); } return }
             case 'modelOptions': { await load(); try { send(response, 200, { ok: true, ...(await modelOptions(body)) }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), target: 'worker', current: resolveWorkerModelSettings(), workerCurrent: resolveWorkerModelSettings(), providers: [], models: [], efforts: [], presets: [] }); } return }
             case 'workspace': { await load(); send(response, 200, { ok: true, workspace: resolveWorkspace() }); return }
             case 'secretarySession': { await load(); const sid = await ensureSecretarySession(); send(response, 200, { ok: true, sessionId: sid }); return }
             case 'scheduleList': { try { const sv = ctx.get('schedule'); if (!sv) { send(response, 200, { ok: false, error: 'DSH 日程服务不可用', items: [] }); return } const r = await sv.list({ limit: 50 }); send(response, 200, { ok: true, items: (r.items || []).filter(e => !/superagent/i.test((e.title || '') + ' ' + (e.prompt || ''))).map(e => ({ id: e.id, title: e.title, prompt: e.prompt, kind: e.kind, status: e.status, nextAt: e.nextAt || e.nextRunAt || e.next || '', schedule: e.schedule || null, lastDelivery: e.lastDelivery || null })) }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), items: [] }); } return }
             case 'scheduleRun': { try { const sv = ctx.get('schedule'); if (!sv) { send(response, 200, { ok: false, error: 'DSH 日程服务不可用' }); return } const r = await sv.run({ id: body.id }); send(response, 200, { ok: true, result: r && r.code ? r : { id: r.id, status: r.status } }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
             case 'scheduleEdit': { try { const sv = ctx.get('schedule'); if (!sv) { send(response, 200, { ok: false, error: 'DSH 日程服务不可用' }); return } const action = body.op === 'toggle' ? 'update' : body.op; const req = action === 'delete' ? { id: body.id, action: 'delete' } : { id: body.id, action: 'update', patch: { active: !!body.active } }; const r = await sv.edit(req); send(response, 200, { ok: true, result: r && r.code ? r : { id: r.id, status: r.status } }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
-            case 'speechStatus': { try { send(response, 200, await speechStatus()); } catch (error) { send(response, 200, { ok: false, available: false, error: error?.message || String(error), providers: [] }); } return }
-            case 'speechTranscribe': { try { const r = await speechTranscribe(body); send(response, 200, { ok: true, ...r }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error), text: '' }); } return }
             case 'chatSend': { await load(); try { const r = await chatSend(body.message); send(response, 200, { ok: true, ...r, state: stripState(state) }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
             case 'workerModelSave': { try { const r = await saveWorkerModel(body); send(response, 200, { ok: true, ...r, state: stripState(state) }); } catch (error) { send(response, error?.status === 400 ? 200 : (error?.status || 500), { ok: false, error: error?.message || String(error), state: stripState(state) }); } return }
             case 'decide': { await mutate(s => { const d = s.decisions.find(x => x.id === body.id); const before = d && d.status; resolveDecision(s, body.id, body.value); if (d) { const chosen = (d.options || []).find(o => o.value === body.value); d.answers = chosen ? [chosen.label] : []; if (before !== 'resolved') { const pst = (d.streamId && streamOf(s, d.streamId)) || activeBriefStream(); if (pst) { try { applyBriefPatch(s, pst, { decisions: [{ key: 'decision:' + d.id, text: ('用户决定：' + String(d.title || '').replace(/[？?]$/, '') + ' → ' + String(chosen ? chosen.label : body.value)).slice(0, 120), source: '用户决定:' + d.id, by: 'user' }] }, { updatedBy: 'user', source: '用户决定:' + d.id, autoCompact: true }) } catch {} } } } }); await resolvePendingAsks(); await enforceDecisions(); send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'park': { await mutate(s => parkDecision(s, body.id)); send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'copyStart': { const t = state.tasks.find(x => x.id === body.id); if (!t) { send(response, 200, { ok: false, error: '没找到任务' }); return } try { const record = await startCopyMergeWork(t); send(response, 200, { ok: !!record, copyMerge: record || null }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
-            case 'copyObserve': { await load(); const t = state.tasks.find(x => x.id === body.id); if (!t) { send(response, 200, { ok: false, error: '没找到任务' }); return } try { const observation = await observeCopyMergeDelivery(t); send(response, 200, { ok: !!observation, observation }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
-            case 'copyMerge': { await load(); const t = state.tasks.find(x => x.id === body.id); if (!t) { send(response, 200, { ok: false, error: '没找到任务' }); return } try { const answer = (state.tasks || []).find(x => x.owner === 'human' && x.kind === 'decision' && x.status === 'done' && x.answerValue && x.parentTaskId === t.id && String(x.source?.ref || '').startsWith('copy-merge:')); const choice = body.conflictChoice || answer?.answerValue || config.copyMergeConflictChoice; const result = await deliverCopyMergeWork(t, typeof choice === 'function' ? undefined : choice); send(response, 200, { ok: !!result?.ok, result }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
-            case 'ingest': { let created = null; await mutate(s => { const t = makeTaskFromSource(String(body.source || 'mock'), { title: body.title, detail: body.detail, ref: body.ref, goal: body.goal, steps: body.steps }); if (Array.isArray(body.blockedBy)) t.blockedBy = body.blockedBy.map(String).filter(Boolean); t.id = 't' + Date.now() + Math.floor(Math.random() * 1000); const key = String(body.projectId || body.streamId || body.stream || '').trim(); if (key) { const st = streamOf(s, key) || (s.streams || []).find(x => x.title === key); if (st) t.streamId = st.id } ensureTaskShape(t); s.tasks.push(t); created = t }); if (created && body.mode !== 'todo') { created.state = 'doing'; created.flag = 'run'; created.flagText = '运行中'; created.sub = String(body.sub || '刚接入，开始执行'); try { await dispatchTask(created, '') } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === created.id); if (t) { t.flag = 'wait'; t.flagText = '未启动'; t.error = String(error?.message || error).slice(0, 200) } }) } } send(response, 200, { ok: true, task: created, state: stripState(state) }); return }
 
             case 'humanAnswer': {
               const at = Date.now()
@@ -3543,9 +3420,6 @@ export function apply(ctx, rawConfig) {
               send(response, 200, { ok: true, state: stripState(state), answered: !!result, notified: !!(result && result.notice && result.notice.notified), noticeReason: result && result.notice ? result.notice.reason || '' : '' }); return
             }
             case 'retroRun': { await load(); const outcome = await runRetrospective(body.id, !!body.force); send(response, 200, { ok: true, outcome, state: stripState(state) }); return }
-            case 'retroBackfill': { const out = await runRetroBackfill({ ids: body.ids, limit: body.limit, intervalMs: body.intervalMs }); send(response, 200, { ...out, state: stripState(state) }); return }
-            case 'suggestionFeedback': { await mutate(s => { const t = s.tasks.find(x => x.id === body.id && x.kind === 'suggestion'); if (t) recordSuggestionFeedback(s, t, body.feedback || 'other', Date.now(), { userExplicitNever: body.userExplicitNever === true }) }); send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'suggestionFeedbackFix': { let fixed = null; await mutate(s => { fixed = repairSuggestionRejectRecords(s, Date.now(), { taskIds: Array.isArray(body.taskIds) ? body.taskIds : [] }) }); send(response, 200, { ok: true, ...fixed, state: stripState(state) }); return }
             case 'humanTaskDismiss': { let dismissed = false; await mutate(s => { const t = s.tasks.find(x => x.id === body.id && x.owner === 'human' && x.status === 'open'); if (!t) return; const value = String((Array.isArray(t.options) ? t.options : []).find(o => o.value === 'dismiss')?.value || 'dismiss'); const at = Date.now(); t.status = 'done'; t.answerValue = value; addTaskEvent(s, t.id, 'answered', { at, value, key: 'answered' }); dismissed = true }); send(response, 200, { ok: true, dismissed, state: stripState(state) }); return }
             case 'humanTaskDefer': { let deferred = null; await mutate(s => { deferred = deferHumanTask(s, body.id, Date.now()) }); send(response, 200, { ok: true, deferred: !!deferred, state: stripState(state) }); return }
             case 'humanTaskRestore': { let restored = null; await mutate(s => { restored = restoreHumanTask(s, body.id, Date.now()) }); send(response, 200, { ok: true, restored: !!restored, state: stripState(state) }); return }
@@ -3557,51 +3431,14 @@ export function apply(ctx, rawConfig) {
             case 'taskSetStream': { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { const before = t.streamId || ''; let nextId = ''; if (body.streamId || body.projectId) { const st = streamOf(s, String(body.streamId || body.projectId)); if (st) nextId = st.id } if (nextId) t.streamId = nextId; else delete t.streamId; if (before !== nextId) { t.streamAssignedBy = body.by || 'user'; t.streamAssignedAt = Date.now(); addTaskEvent(s, t.id, 'stream-changed', { at: Date.now(), from: before || null, to: nextId || null, by: body.by || 'user', note: String(body.note || '').slice(0, 120) }); const st = nextId ? streamOf(s, nextId) : null; if (st) { try { const b = ensureBrief(st); const auto = briefLinksOf(s, st); b.links.sessions = Array.from(new Set([...(b.links.sessions || []), ...auto.sessions])).slice(-20); b.links.files = Array.from(new Set([...(b.links.files || []), ...auto.files])).slice(0, 20); b.links.tasks = auto.tasks } catch {} } } } }); send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'setWait': { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { const at = Number(body.waitAt || 0); if (at && at > Date.now()) { t.waitFor = String(body.waitFor || '外部条件').slice(0, 80); t.waitAt = at; t.flag = 'wait'; t.flagText = '等外部'; t.sub = '在等：' + t.waitFor + '，到点再提醒我看要不要继续'; t.error = ''; t.currentActivity = '' } else { delete t.waitAt; delete t.waitFor; if (t.flagText === '等外部') { t.flag = 'run'; t.flagText = '运行中'; t.sub = '在跑' } } } }); send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'waitContinue': { let target = null; await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { delete t.waitAt; delete t.waitFor; t.flag = 'run'; t.flagText = '运行中'; t.sub = '按你的意思继续执行'; target = t } }); if (target) { try { await followupWorker(target, '等待的外部条件应该已经满足，请继续把这件事做完并汇报。') } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { t.flag = 'wait'; t.flagText = '未启动'; t.sub = '继续失败'; t.error = '继续执行失败：' + (error?.message || String(error)).slice(0, 160) } }) } } send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'focusAdd': { let item = null; await mutate(s => { item = addFocusItem(s, body.text, { streamId: body.streamId || '' }) }); send(response, 200, { ok: true, added: !!item, state: stripState(state) }); return }
-            case 'focusRemove': { await mutate(s => { removeFocusItem(s, body.text) }); send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'focusDone': { await mutate(s => { completeFocusItem(s, body.text) }); send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'openDecision': { await mutate(s => { const d = s.decisions.find(x => x.id === body.id); if (d && d.status !== 'gate') d.status = 'open' }); send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'closeReviewedTask': { const out = await closeReviewedTask(String(body.id || ''), { evidence: String(body.evidence || '') }); send(response, 200, { ok: true, ...out, state: stripState(state) }); return }
-            case 'settleStaleJudgePending': { const out = await settleStaleJudgePending({ limit: Number(body.limit) || 5 }); send(response, 200, { ok: true, ...out, state: stripState(state) }); return }
             case 'acceptTask': { let acceptedIds = []; let okTask = null; await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t && (t.state === 'doing' || t.state === 'done')) { const res = acceptTaskGroup(s, t); okTask = t; acceptedIds = res.accepted.map(x => x.id) } }); let notice = null; if (okTask) { for (const id of acceptedIds) scheduleRetrospective(id); try { notice = await notifySecretaryOfAcceptance(acceptedIds) } catch (error) { logger?.warn?.('acceptance notice failed: ' + (error?.message || error)); notice = { notified: false } } } send(response, 200, { ok: true, acceptedIds, notified: !!(notice && notice.notified), noticeReason: notice && notice.reason || '', state: stripState(state) }); return }
-            case 'taskEffective': { let updated = null; let reason = ''; await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (!t) { reason = 'not-found'; return } if (!isTaskAccepted(t)) { reason = 'not-accepted'; return } const res = markDeliveryEffective(s, t, { evidence: body.evidence, method: body.method || 'verified', by: 'secretary' }); if (!res.updated.length) { reason = res.reason || 'not-confirmed'; return } updated = res.updated[0] }); send(response, updated ? 200 : 400, updated ? { ok: true, acceptedIds: updated ? deliveryTasksOf(state, updated).filter(isTaskEffective).map(t => t.id) : [], state: stripState(state) } : { ok: false, error: reason === 'not-accepted' ? '任务还没验收，不能标记已生效' : reason === 'not-found' ? '没找到任务' : '需要先核对生产已加载新代码并附上依据', state: stripState(state) }); return }
             case 'rerunTask': { let target = null; await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { rerunTask(t); resetStepProgress(t); resetDeliveryState(t); target = t } }); if (target) { try { await dispatchTask(target, '上一次的结果用户没有通过验收，请根据下面的反馈重做并说明改了什么。') } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { t.flag = 'wait'; t.flagText = '未启动'; t.sub = '派活失败'; t.detail = 'Worker 启动失败：' + (error?.message || String(error)).slice(0, 200); t.error = t.detail } }) } } send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'startTask': { let started = null; await mutate(async s => { const t = s.tasks.find(x => x.id === body.id); if (t) { t.state = 'doing'; t.flag = 'run'; t.flagText = '运行中'; t.sub = '刚开始执行'; t.error = ''; t.currentActivity = ''; t.progress = []; t.retries = 0; resetStepProgress(t); resetAcceptance(t); resetDeliveryState(t); if (!t.detail) t.detail = '已开始执行。'; started = t } }); if (started) { try { await dispatchTask(started, '') } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { t.flag = 'wait'; t.flagText = '未启动'; t.sub = '派活失败'; t.detail = 'Worker 启动失败：' + (error?.message || String(error)).slice(0, 200); t.error = t.detail } }) } } send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'reopenTask': { let target = null; await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { t.state = 'doing'; t.flag = 'run'; t.flagText = '运行中'; t.sub = '重新打开中'; t.error = ''; t.currentActivity = ''; t.progress = []; t.retries = 0; resetStepProgress(t); resetAcceptance(t); resetDeliveryState(t); t.detail = t.detail || '已重新打开，继续执行。'; target = t } }); if (target) { try { await dispatchTask(target, '用户重新打开了这个任务，请继续完成。') } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { t.flag = 'wait'; t.flagText = '未启动'; t.sub = '派活失败'; t.detail = 'Worker 启动失败：' + (error?.message || String(error)).slice(0, 200); t.error = t.detail } }) } } send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'approve': { await mutate(s => { const a = s.approvals.find(x => x.id === body.id); if (a) approveApproval(s, a) }); await executeApprovedApprovals(); send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'reject': { await mutate(s => { const a = s.approvals.find(x => x.id === body.id); if (a) rejectApproval(s, a) }); send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'reapply': { await mutate(s => { const a = s.approvals.find(x => x.id === body.id); if (a) { const exp = new Date(Date.now() + 24 * 3600 * 1000); exp.setHours(18, 0, 0, 0); a.expiresAt = exp.toISOString(); a.expires = '明天 18:00' } }); send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'undoHandled': { await mutate(s => { s.handled = s.handled.filter(h => h.id !== body.id) }); send(response, 200, { ok: true, state: stripState(state) }); return }
-            case 'saveMemory': { send(response, 410, { ok: false, error: '记忆已统一交给 OpenViking，本插件不再写本地记忆' }); return }
-            case 'addMemory': { send(response, 410, { ok: false, error: '记忆已统一交给 OpenViking，本插件不再写本地记忆' }); return }
-            case 'deleteMemory': { send(response, 410, { ok: false, error: '记忆已统一交给 OpenViking，本插件不再写本地记忆；如需删除请到 OpenViking 里删' }); return }
-            case 'memoryConfirm': { send(response, 410, { ok: false, error: '记忆已统一交给 OpenViking，本插件不再写本地记忆' }); return }
-            case 'taskDecision': { let decision = null; await mutate(s => { decision = addConversationDecision(s, String(body.id || ''), { text: String(body.text || '').trim().slice(0, 1600), quote: String(body.quote || '').trim().slice(0, 1600), source: String(body.source || '用户明确口径'), key: String(body.key || ''), at: Number(body.at) || Date.now(), by: 'user' }) }); send(response, 200, { ok: !!decision, decision, state: stripState(state) }); return }
-            case 'taskFeedback': {
-              const text = String(body.text || '').trim()
-              await load()
-              const target = (state.tasks || []).find(x => x.id === body.id)
-              if (!text) { send(response, 200, { ok: false, error: '反馈内容不能为空', state: stripState(state) }); return }
-              if (!target || target.owner === 'human' || !(awaitingAcceptance(target) || pendingSecretaryReview(target))) { send(response, 200, { ok: false, error: '只有等你验收或等秘书复核的任务才能反馈给 Worker', state: stripState(state) }); return }
-              try { await followupWorker(target, '这一轮没有通过验收或发现缺口，反馈如下：' + text + '。请按反馈修改，完成后重新按固定四行汇报。') } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === body.id); if (t) { t.flag = 'wait'; t.flagText = '未启动'; t.sub = '反馈发送失败'; t.detail = '反馈没能送达 Worker：' + (error?.message || String(error)).slice(0, 160); t.error = t.detail } }) }
-              send(response, 200, { ok: true, state: stripState(state) }); return
-            }
             case 'settings': { await mutate(async s => { const g = s.gateSettings; const gateBounds = { quietStart: [0, 23, '安静时段开始必须是 0–23 的整数'], quietEnd: [0, 23, '安静时段结束必须是 0–23 的整数'], cooldownMin: [0, 1440, '两次提醒至少间隔必须是 0–1440 的整数'], dailyLimit: [0, 100, '一天最多主动弹必须是 0–100 的整数'] }; for (const k of Object.keys(gateBounds)) { if (body[k] === undefined) continue; const n = Number(body[k]); const [min, max, message] = gateBounds[k]; if (!Number.isInteger(n) || n < min || n > max) throw Object.assign(new Error(message), { status: 400 }); g[k] = n } processReminders(s); if (body.workspace !== undefined) { const w = String(body.workspace || '').trim(); if (w.startsWith('/')) { try { await fs.mkdir(w, { recursive: true }); s.workspace = w } catch (error) { throw Object.assign(new Error('工作区目录无法创建：' + (error?.message || error)), { status: 400 }) } } else throw Object.assign(new Error('工作区必须是绝对路径'), { status: 400 }) } }); send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'consultEnd': { try { const r = await finishConsultation(String(body.id || ''), { byUser: true }); send(response, 200, { ok: true, ...r, state: stripState(state) }); } catch (error) { send(response, error?.status || 500, { ok: false, error: error?.message || String(error), state: stripState(state) }); } return }
             case 'consultNoticeRetry': { const delivered = await flushConsultationNotices({ reason: 'manual-retry' }); send(response, 200, { ok: true, delivered, state: stripState(state) }); return }
             case 'suggestionNoticeRetry': { const delivered = await flushSuggestionNotices(); send(response, 200, { ok: true, delivered, state: stripState(state) }); return }
-            case 'reviewReject': { let rejected = null; await mutate(s => {
-              const t = s.tasks.find(x => x.id === body.id)
-              if (!t || t.acceptedBy !== 'secretary') return
-              rejected = recordReviewRejection(s, t, body.reason || '你要求这类任务以后先问你')
-              t.state = 'doing'; t.flag = 'done'; t.flagText = '待验收'; t.sub = '你驳回了秘书的收尾，等你验收'
-              delete t.acceptedAt; delete t.acceptedBy; delete t.doneAt; delete t.effectiveAt; delete t.effectiveMethod; delete t.effectiveEvidence; delete t.effectiveNote; delete t.effectiveBy; delete t.acceptNotifiedAt; delete t.acceptNoticeKey; delete t.acceptNote
-              t.review = { ...(t.review || {}), state: 'advise', rejectedBy: 'user', reason: String(body.reason || '你要求这类任务以后先问你').slice(0, 300) }
-              addTaskEvent(s, t.id, 'review-rejected', { at: Date.now(), key: 'review-rejected:' + String(t.review?.id || t.id) })
-              addActionLedger(s, { key: 'review-reject:' + t.id, title: '你驳回了秘书的收尾：' + t.title, source: '你的验收', tier: 'inapp', reason: '你要求同类任务以后先问你，这次回到待验收。', evidence: '依据：复核 ' + String(t.review?.id || t.id) })
-            }); send(response, 200, { ok: true, rejected, state: stripState(state) }); return }
-            case 'reviewRejectUndo': { let undone = false; await mutate(s => { undone = undoReviewRejection(s, String(body.id || '')) }); send(response, 200, { ok: true, undone, state: stripState(state) }); return }
-            case 'consultStart': { try { const r = await startConsultation({ specialty: body.specialty, topic: body.topic, resumeId: body.resumeId }); send(response, 200, { ok: true, ...r, state: stripState(state) }); } catch (error) { send(response, error?.status || 500, { ok: false, error: error?.message || String(error), state: stripState(state) }); } return }
             case 'consultList': { send(response, 200, { ok: true, items: await listConsultations(), state: stripState(state) }); return }
             case 'doneTasks': { await load(); const groups = doneTasksByDay(state); const rowOf = (x) => doneTaskRow(x.task, x.doneAt, state); send(response, 200, { ok: true, today: groups.today.map(rowOf), earlier: groups.earlier.map(rowOf), days: groups.days.map(d => ({ date: d.date, label: d.label, weekday: d.weekday, count: d.count, rows: d.rows.map(rowOf) })) }); return }
             case 'doneArtifact': {
@@ -3622,30 +3459,12 @@ export function apply(ctx, rawConfig) {
               } catch (error) { send(response, 200, { ok: false, error: '这份产物暂时打不开' }) }
               return
             }
-            case 'notesList': { await load(); send(response, 200, { ok: true, ...notesPublic(state), state: stripState(state) }); return }
             case 'noteAdd': { const at = Date.now(); let r = null; try { await mutate(s => { r = addNote(s, { text: body.text, source: 'user' }, at) }); } catch (error) { send(response, error?.status || 400, { ok: false, error: error?.message || String(error) }); return } if (!r) { send(response, 200, { ok: false, error: '写点什么再记下', ...notesPublic(state), state: stripState(state) }); return } send(response, 200, { ok: true, duplicate: !!r.duplicate, note: r.note, ...notesPublic(state), state: stripState(state) }); return }
-            case 'noteDone': { let r = null; await mutate(s => { r = completeNote(s, String(body.id || ''), Date.now()) }); if (!r) { send(response, 200, { ok: false, error: '没找到这条速记', ...notesPublic(state), state: stripState(state) }); return } send(response, 200, { ok: true, ...notesPublic(state), state: stripState(state) }); return }
-            case 'noteRestore': { let r = null; await mutate(s => { r = restoreNote(s, String(body.id || ''), Date.now()) }); if (!r) { send(response, 200, { ok: false, error: '没找到这条速记', ...notesPublic(state), state: stripState(state) }); return } send(response, 200, { ok: true, ...notesPublic(state), state: stripState(state) }); return }
             case 'noteRemove': { let removed = false; await mutate(s => { removed = removeNote(s, String(body.id || '')) }); if (!removed) { send(response, 200, { ok: false, error: '没找到这条速记', ...notesPublic(state), state: stripState(state) }); return } send(response, 200, { ok: true, ...notesPublic(state), state: stripState(state) }); return }
             case 'noteEdit': { const id0 = String(body.id || ''); const cleaned = cleanNoteText(body.text); if (!findNote(state, id0)) { await load(); if (!findNote(state, id0)) { send(response, 200, { ok: false, error: '没找到这条速记', ...notesPublic(state), state: stripState(state) }); return } } if (!cleaned) { send(response, 200, { ok: false, error: '写点什么再保存', ...notesPublic(state), state: stripState(state) }); return } let r = null; await mutate(s => { r = updateNote(s, id0, { text: body.text }, Date.now()) }); if (!r) { send(response, 200, { ok: false, error: '没找到这条速记', ...notesPublic(state), state: stripState(state) }); return } send(response, 200, { ok: true, note: r, ...notesPublic(state), state: stripState(state) }); return }
-            case 'noteToFocus': { let r = null; await mutate(s => { r = promoteNoteToFocus(s, String(body.id || ''), Date.now()) }); if (!r || !r.ok) { send(response, 200, { ok: false, error: (r && r.error) || '没找到这条速记', ...notesPublic(state), state: stripState(state) }); return } send(response, 200, { ok: true, note: findNote(state, String(body.id || '')), ...notesPublic(state), state: stripState(state) }); return }
-            case 'noteDelegate': { await load(); const id0 = String(body.id || ''); const n0 = findNote(state, id0); const fail = (error) => send(response, 200, { ok: false, error, ...notesPublic(state), state: stripState(state) }); if (!n0) { fail('没找到这条速记'); return } if (n0.status === 'done' || n0.status === 'tasked') { fail('这条已经划掉或转成任务了'); return } if (noteDelegating.has(id0) || noteSent.has(id0)) { fail('这条已经发给搭子了，等它回你'); return } noteDelegating.add(id0); try { await chatSend('【速记本 · 请你去办】' + n0.text + '\n（这条是我从速记本一键交给你的，请判断并推进；需要我拍板时再问我。）'); noteSent.add(id0); await mutate(s => { removeNote(s, id0) }); send(response, 200, { ok: true, removed: id0, ...notesPublic(state), state: stripState(state) }) } catch (error) { fail('没送到人生搭子：' + String(error?.message || error)) } finally { noteDelegating.delete(id0) } return }
-            case 'noteToTask': { let r = null; await mutate(s => {
-              const note = findNote(s, String(body.id || ''))
-              if (!note || note.status === 'done') return
-              if (note.taskId) return
-              const title = cleanNoteText(note.text).split('\n')[0].slice(0, 80) || '速记转来的任务'
-              const at = Date.now()
-              const t = makeTaskFromSource('note', { title, detail: note.text, ref: note.id, at })
-              ensureTaskShape(t)
-              s.tasks.push(t)
-              linkNoteToTask(s, note.id, t.id, at)
-              r = t
-            }); if (!r) { send(response, 200, { ok: false, error: '这条速记不存在、已划掉或已经转过任务了', ...notesPublic(state), state: stripState(state) }); return } send(response, 200, { ok: true, task: r, ...notesPublic(state), state: stripState(state) }); return }
+            case 'noteDelegate': { await load(); const id0 = String(body.id || ''); const n0 = findNote(state, id0); const fail = (error) => send(response, 200, { ok: false, error, ...notesPublic(state), state: stripState(state) }); if (!n0) { fail('没找到这条速记'); return } if (n0.status === 'done') { fail('这条已经划掉了'); return } if (noteDelegating.has(id0) || noteSent.has(id0)) { fail('这条已经发给搭子了，等它回你'); return } noteDelegating.add(id0); try { await chatSend('【速记本 · 请你去办】' + n0.text + '\n（这条是我从速记本一键交给你的，请判断并推进；需要我拍板时再问我。）'); noteSent.add(id0); await mutate(s => { removeNote(s, id0) }); send(response, 200, { ok: true, removed: id0, ...notesPublic(state), state: stripState(state) }) } catch (error) { fail('没送到人生搭子：' + String(error?.message || error)) } finally { noteDelegating.delete(id0) } return }
             case 'qaReport': { await mutate(s => { syncHandbookCards(s) }); const qa = qaPublic(state); const active = qa.reports.filter(r => r.state === 'done').slice().sort((a, b) => b.start - a.start); const weekly = active.slice(-14).flatMap(r => r.findings || []).map(f => ({ kind: f.kind, level: f.level, evidence: f.evidence, why: f.why, suggestion: f.suggestion, at: f.at, windowKey: f.windowKey })); send(response, 200, { ok: true, ...qa, windows: active, latest: active[0] || null, findings: weekly.slice(-12) }) ; return }
-            case 'qaSample': { const key = String(body.key || ''); const out = await runQaBucket(key, { force: !!body.force, forceJudge: !!body.force }); await mutate(s => { syncHandbookCards(s) }); send(response, 200, { ok: true, report: out, ...qaPublic(state), state: stripState(state) }); return }
             case 'qaRun': { const out = await runQaRecent({ all: !!body.all, force: !!body.force, forceJudge: !!body.force }); await mutate(s => { syncHandbookCards(s) }); send(response, 200, { ok: true, created: out.length, reports: out, ...qaPublic(state), state: stripState(state) }); return }
-            case 'qaReportAck': { await mutate(s => { const k = String(body.key || ''); for (const r of (s.qa.reports || [])) if (r.key === k) r.ackAt = Date.now(); const id = String(body.findingKey || ''); for (const r of (s.qa.reports || [])) for (const f of (r.findings || [])) if (id && (f.windowKey + '|' + f.kind + '|' + f.turn) === id) f.feedback = body.feedback === 'false_positive' ? 'false_positive' : 'useful' }) ; send(response, 200, { ok: true, ...qaPublic(state), state: stripState(state) }); return }
             case 'handbookDecide': { await load(); const out = await decideHandbookCandidate(String(body.id || ''), String(body.decision || '')); send(response, 200, { ok: true, ...qaPublic(state), ...out, state: stripState(state) }); return }
             case 'tab': { await mutate(s => { s.activeTab = String(body.tab || 'chat') }); send(response, 200, { ok: true, state: stripState(state) }); return }
             default: send(response, 400, { ok: false, error: 'unknown action: ' + String(body.action) }); return
@@ -3684,8 +3503,6 @@ export function apply(ctx, rawConfig) {
   try { ctx.effect(() => () => clearInterval(retroCatchupTimer), 'dsh-personal-agent: silent retro catchup') } catch {}
   const recoveryTimer = setInterval(() => {
     if (!loaded) { void load().catch(error => logger?.warn?.('load state failed: ' + (error?.message || error))); return }
-    if ((state.consultations || []).some(c => c.status === 'ended' && c.notifiedAt == null)) void flushConsultationNotices({ reason: 'restart-recovery' }).catch(error => logger?.warn?.('consult notice retry failed: ' + (error?.message || error)))
-    if ((state.tasks || []).some(t => t && t.kind === 'suggestion' && t.status === 'done' && t.suggestionNoticePending === true && !t.suggestionNoticeKey)) void flushSuggestionNotices().catch(error => logger?.warn?.('suggestion notice retry failed: ' + (error?.message || error)))
     const now = Date.now()
     const lateWatch = now - bootAt < RECOVERY_LATE_WATCH_MS
     void reconcileRunningTasks().catch(error => logger?.warn?.('restart reconcile failed: ' + (error?.message || error)))
