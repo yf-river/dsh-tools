@@ -177,12 +177,10 @@ test('前端与工具口径：client.js / brief_save / 秘书提示词不再声�
   assert.ok(!/下一步要做什么（写进项目底稿）/.test(client))
   assert.match(client, /最近已定结论/)
   const idx = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  assert.match(idx, /SECRETARY_ESCALATION_RULES/)
   assert.match(idx, /name: "brief_save", description: "更新项目卡：只写当前有效事实与相关链接/)
   assert.ok(!idx.includes('appendOpenQuestions(s, st'))
   assert.ok(!/name: "brief_get", description: "[^"]*待定问题/.test(idx))
-  const prompt5 = idx.split(String.fromCharCode(10)).find(l => l.includes("'5. 任务和状态用 task_list 查")) || ''
-  assert.ok(prompt5.includes('项目名取长期存在的系统 / 平台 / 能力域'))
+  assert.match(idx, /状态快照就是实情/)
 })
 
 test('brief_save 与 HTTP briefSave 只写事实；brief_get 只输出事实', async () => {

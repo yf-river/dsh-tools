@@ -250,7 +250,7 @@ test('legacy secretary-verified task without acceptNote falls back to review sum
 
 test('human answered tasks count as completed today too', () => {
   const s = createSeed()
-  s.tasks.push({ id: 'h1', title: '选了方案', owner: 'human', state: 'done', flag: 'done', status: 'done', answeredAt: new Date(2026, 11, 22, 9, 0).getTime() })
+  s.tasks.push({ id: 'h1', title: '选了方案', owner: 'human', status: 'done', answerValue: 'accept', events: [{ type: 'answered', at: new Date(2026, 11, 22, 9, 0).getTime(), value: 'accept' }] })
   const g = doneTasksByDay(s, new Date(2026, 11, 22, 12, 0))
   assert.equal(g.today.length, 1)
   assert.equal(g.today[0].doneAt, new Date(2026, 11, 22, 9, 0).getTime())
@@ -262,7 +262,7 @@ test('recent completed tasks: accepted-but-not-effective tasks stay out until ma
   const oldAccepted = { id: 'acc-old', title: '昨天验收待生效', state: 'done', flag: 'done', owner: 'ai', acceptedAt: new Date(2026, 11, 27, 12, 0).getTime(), acceptedBy: 'secretary', events: [{ type: 'verified', at: new Date(2026, 11, 27, 12, 0).getTime() }] }
   const legacyVerified = { id: 'legacy-verified', title: '旧流程仅 verified', state: 'done', flag: 'done', owner: 'ai', events: [{ type: 'verified', at: new Date(2026, 11, 28, 9, 0).getTime() }] }
   const plainDone = { id: 'plain-done', title: '未验收直接完成', state: 'done', flag: 'done', owner: 'ai', finishedAt: new Date(2026, 11, 28, 8, 0).getTime(), events: [] }
-  const humanTask = { id: 'human-done', title: '人选了方案', owner: 'human', state: 'done', flag: 'done', status: 'done', answeredAt: new Date(2026, 11, 28, 7, 0).getTime() }
+  const humanTask = { id: 'human-done', title: '人选了方案', owner: 'human', status: 'done', answerValue: 'accept', events: [{ type: 'answered', at: new Date(2026, 11, 28, 7, 0).getTime(), value: 'accept' }] }
   s.tasks.push(todayAccepted, oldAccepted, legacyVerified, plainDone, humanTask)
   acceptTask(s, todayAccepted, { by: 'secretary', why: '核对通过' })
   const now = new Date(2026, 11, 28, 16, 0, 0).getTime()

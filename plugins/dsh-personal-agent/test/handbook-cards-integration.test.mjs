@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
-import { HANDBOOK_CARD_SOURCE, handbookCandidateIdOf } from '../lib/qa.mjs'
+import { HANDBOOK_CARD_SOURCE, handbookCandidateIdOf, handbookCardOf } from '../lib/qa.mjs'
 
 const HANDBOOK_URI = 'viking://user/default/memories/preferences/default/人生搭子秘书工作手册.md'
 const DOC = ['# 手册', '', '## 一、队伍与分工', '- 秘书接话。', '', '## 二、轻地图', '- 找插件先看清单。', '', '## 三、工作习惯', '1. 先定位。', '', '## 四、高频剧本', '- 找插件：查清单。', ''].join('\n')
@@ -111,7 +111,8 @@ test('integration: eight real candidates refresh seven retrospective cards, drop
     assert.equal(dropped.decision, 'drop')
     for (const card of cards) {
       assert.equal(card.title, card.card.title)
-      assert.equal(card.card.action, '做法：' + (card.suggestion.how || ''))
+      const candidate = opened.state.qa.handbook.find(c => handbookCandidateIdOf(c.id) === card.id)
+      assert.equal(card.card.action, handbookCardOf(candidate).action)
       for (const label of ['依据', '差距', '好处', '风险']) assert.match(card.card.why, new RegExp(label + '：'))
       assert.deepEqual(card.options.map(o => [o.label, o.value]), [['采纳', 'accept'], ['不改', 'reject']])
     }

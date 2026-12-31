@@ -40,7 +40,7 @@ function harness(dir, streams = []) {
 test('task card carries project metadata and renders 所属项目', () => {
   const card = normalizeTaskCard({ what: '派一条 CWE 相关任务', project: 'CWE' })
   assert.equal(card.project, 'CWE')
-  assert.equal(Object.keys(card).length, 8)
+  assert.equal(Object.keys(card).length, 7)
   assert.match(renderTaskCard(card), /所属项目：CWE/)
   assert.equal(normalizeTaskCard({ project: 'x'.repeat(100) }).project, 'x'.repeat(80))
 })
@@ -71,7 +71,7 @@ test('task_create resolves the confirmed project from card.project or args.proje
 test('project candidates come from the catalog and confirmation is required before task_create', () => {
   assert.match(readFileSync(new URL('../lib/core.mjs', import.meta.url), 'utf8'), /【活跃项目小目录】/)
   assert.match(readFileSync(new URL('../lib/core.mjs', import.meta.url), 'utf8'), /出卡时给「所属项目」候选；候选都不是才在名字后标（新建）/)
-  assert.match(INDEX, /最终以用户卡上确认的「所属项目」为准/)
+  assert.match(INDEX, /按工作手册「二、出卡规范」出卡/)
   assert.match(INDEX, /用户确认前不调用 task_create、不派 Worker、不改代码/)
-  assert.match(INDEX, /元信息「所属项目：X」单独一行，首次出现的名字写「X（新建）」/)
+  assert.match(readFileSync('/data/ida/openviking/data/viking/default/user/default/memories/preferences/default/人生搭子秘书工作手册.md', 'utf8'), /2，所属项目：取长期存在的系统/)
 })

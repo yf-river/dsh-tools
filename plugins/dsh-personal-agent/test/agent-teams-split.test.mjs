@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 process.env.OPENVIKING_BASE = 'http://127.0.0.1:9'
-import { SECRETARY_DISPATCH_RULES } from '../index.js'
+import { SECRETARY_PROMPT } from '../index.js'
 
 const overlayDir = join(import.meta.dirname, '..', '..', 'dsh-prompt-overlay', 'prompts')
 const policy = readFileSync(join(overlayDir, 'team-policy-extra.md'), 'utf8')
@@ -22,7 +22,7 @@ test('8081 agent-team patch block keeps maxTasks and sets defaultEnabled', () =>
   assert.match(block[1], /defaultEnabled: true/)
 })
 
-test('dispatch rule 16 splits cards by deliverable and keeps existing rules', () => {
-  assert.match(SECRETARY_DISPATCH_RULES, /^16\. 派活减负/)
-  for (const k of ['按「可独立验收的交付物」拆卡', '一个任务只放一个可独立验收的交付物', '修 bug\+回填\+清理\+审计这类多目标拆成多张任务卡', '同一交付物内的多个事项留一张大卡，交给 Worker 内 Teams 并行', '能同时派的独立一批同时派，被别的决定卡住的才排后面', '确需同一次验收才共用 deliveryId', '无关任务不要用 relatedTaskId', '范围外只记不改、先给最小可交付', '先小样本 dry-run，再用一个脚本一次算清', '真有依赖用 blocked_by 标记']) assert.ok(SECRETARY_DISPATCH_RULES.includes(k), 'rule 16 missing: ' + k)
+test('secretary prompt keeps one-card default and Teams parallelism', () => {
+  assert.ok(SECRETARY_PROMPT.includes('默认一件要办的事一张卡，卡内事项交给 Worker 内 Teams 并行'))
+  assert.ok(SECRETARY_PROMPT.includes('只有几件事各自能独立验收、独立合并时才出多张卡'))
 })

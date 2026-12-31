@@ -79,7 +79,7 @@ async function withFlow(verdictText, fn) {
 const EXECUTIVE = [{ id: 'q1', question: '临时文件写哪里？', options: [{ label: '用 /tmp/a.txt' }, { label: '用 /tmp/b.txt' }] }]
 const DECISION = [{ id: 'q2', question: '验收口径要不要改成按证据齐不返工？', options: [{ label: '改口径' }, { label: '按原口径' }] }]
 const executiveVerdict = JSON.stringify({ answerable: true, kind: 'executive', answers: [{ id: 'q1', selected: ['用 /tmp/a.txt'] }], why: '任务说明里指定了路径' })
-const decisionVerdict = JSON.stringify({ answerable: false, kind: 'user-decision', checked: '任务卡、项目口径与用户记忆', reason: '这会改验收口径，秘书不能替你定', recommend: '改口径', deadline: '今天 18:00 前', why: '需要用户拍板' })
+const decisionVerdict = JSON.stringify({ answerable: false, kind: 'user-decision', checked: '任务卡、项目口径与用户记忆', reason: '这会改验收口径，秘书不能替你定', recommend: '改口径', why: '需要用户拍板' })
 
 test('executive question: secretary answers the Worker directly, no card, no decisions, no front-chat wake-up', async () => {
   await withFlow(executiveVerdict, async ({ fake, saved }) => {
@@ -99,7 +99,7 @@ test('executive question: secretary answers the Worker directly, no card, no dec
   })
 })
 
-test('user-decision question: exactly one 等你处理 card with secretary advice, reason and deadline', async () => {
+test('user-decision question: exactly one 等你处理 card with secretary advice and reason', async () => {
   await withFlow(decisionVerdict, async ({ fake, saved }) => {
     const pending = fake.emitQuestion(DECISION)
     let s = null
@@ -109,13 +109,13 @@ test('user-decision question: exactly one 等你处理 card with secretary advic
     assert.equal(cards.length, 1)
     const card = cards[0]
     assert.equal(card.kind, 'decision')
-    assert.equal(card.sub, '等你处理')
     assert.equal(card.recommend, 'opt0')
-    assert.equal(card.deadline, '今天 18:00 前')
-    assert.match(card.detail, /秘书建议：改口径（默认选项）；截止时间：今天 18:00 前/)
+    assert.ok(!('deadline' in card) && !('decisionPolish' in card))
+    assert.match(card.detail, /秘书建议：改口径（默认选项）/)
+    assert.doesNotMatch(card.detail, /截止时间|最晚|什么时候要定/)
     assert.match(card.reason, /秘书已查：任务卡、项目口径与用户记忆/)
     assert.match(card.reason, /为什么答不了：.*验收口径/)
-    assert.equal(card.decisionId, s.decisions[0].id)
+    assert.equal(card.source.ref, s.decisions[0].id)
     assert.equal(s.decisions[0].recommend, 'opt0')
     assert.equal(s.tasks.find(t => t.id === 't1').flagText, '等你')
     assert.equal(fake.prompts.length, 0, 'no popup and no front-chat prompt')
@@ -139,6 +139,7 @@ test('humanAnswer writes the answer back to the parent task and lets the Worker 
     const done = s.tasks.find(t => t.id === card.id)
     assert.equal(done.status, 'done')
     assert.equal(done.answerValue, 'opt0')
+    assert.equal(done.events.filter(e => e.type === 'answered').length, 1)
     assert.equal(s.decisions[0].status, 'resolved')
     const parent = s.tasks.find(t => t.id === 't1')
     assert.equal(parent.flag, 'run')

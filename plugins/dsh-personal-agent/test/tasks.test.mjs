@@ -29,12 +29,14 @@ test('creating a human task for a parent pauses the parent on human; answering r
   const parent = makeTaskFromSource('dsh-session', { title: '发布核对', state: 'doing', flag: 'run', flagText: '运行中' })
   s.tasks.push(parent)
   const child = createHumanTask(s, { title: '灰度口径按哪种核对？', parentTaskId: parent.id, reason: '你更清楚发布单', options: [{ label: '按建议办', value: 'accept' }, { label: '先放着', value: 'later' }], at: 1000 })
-  assert.equal(child.owner, 'human'); assert.equal(child.kind, 'decision'); assert.equal(child.flagText, '等你')
+  assert.equal(child.owner, 'human'); assert.equal(child.kind, 'decision'); assert.equal(child.status, 'open')
   assert.equal(parent.waiting.on, 'human')
   assert.ok(parent.childIds.includes(child.id))
   assert.ok(parent.events.some(e => e.type === 'question'))
   const first = answerHumanTask(s, child.id, 'accept', 2000)
   assert.ok(first); assert.equal(first.answer.label, '按建议办')
+  assert.equal(child.status, 'done'); assert.equal(child.answerValue, 'accept')
+  assert.equal(child.events.filter(e => e.type === 'answered').length, 1)
   assert.equal(parent.waiting.on, 'worker'); assert.equal(parent.state, 'doing'); assert.equal(parent.flag, 'run')
   assert.ok(parent.events.some(e => e.type === 'resumed'))
   // 同一个决定点再回一遍：不再处理、不重复记
@@ -48,7 +50,8 @@ test('answering "later" records the choice but does not auto-resume the parent',
   const parent = makeTaskFromSource('dsh-session', { title: 'P', state: 'doing', flag: 'run', flagText: '运行中' }); s.tasks.push(parent)
   const child = createHumanTask(s, { title: 'Q', parentTaskId: parent.id, options: ['accept', 'later', 'reject'], at: 1000 })
   const out = answerHumanTask(s, child.id, 'later', 2000)
-  assert.ok(out); assert.equal(out.task.status, 'done'); assert.equal(out.task.answer, '先放着')
+  assert.ok(out); assert.equal(out.task.status, 'done'); assert.equal(out.task.answerValue, 'later')
+  assert.equal(out.task.events.filter(e => e.type === 'answered').length, 1)
   assert.notEqual(parent.flag, 'run')
 })
 
@@ -139,7 +142,8 @@ test('applyRetroFindings: private skill applied automatically; others become hum
   assert.equal(child.options.length, 2)
   assert.deepEqual(child.options.map(o => o.value), ['accept', 'reject'])
   assert.equal(child.options[1].label, '不改')
-  assert.equal(child.suggestion.basis, '行业常规做法是先看一屏汇总'); assert.equal(child.suggestion.risk, '只读，无风险')
+  assert.equal(child.suggestion.why, '行业常规做法是先看一屏汇总')
+  assert.equal(child.suggestion.evidence, '手工翻页')
   assert.equal(parent.waiting.on, 'human')
   assert.ok(s.learningLog.some(e => e.applied === true))
   assert.ok(parent.learning.some(l => l.applied === true))
@@ -150,12 +154,14 @@ test('shared skill edit requires confirmation instead of auto-applying', () => {
   const parent = makeTaskFromSource('dsh-session', { title: 'P', state: 'doing', flag: 'run', flagText: '运行中' }); s.tasks.push(parent)
   let called = 0
   const out = applyRetroFindings(s, parent, [{ dimension: '沉淀', type: '方案可以更优', suggestion: '改共享 SOP', target: 'skill', shared: true }], { applyAuto: () => { called++; return { ok: true } } })
-  assert.equal(called, 0); assert.equal(out.created.length, 1); assert.equal(out.created[0].suggestion.shared, true)
+  assert.equal(called, 0); assert.equal(out.created.length, 1)
+  assert.ok(s.learningLog.some(x => x.dimension === '沉淀' && x.scope === 'shared'))
 })
 
 test('suggestion feedback: ordinary reject does not block the dimension; explicit never does', () => {
   const s = createSeed()
-  const child = createHumanTask(s, { title: '建议：做工具', kind: 'suggestion', suggestion: { dimension: '工具', target: 'tool-proposal' }, options: ['accept', 'reject', 'never'] })
+  s.suggestions = [{ childId: 'suggest-tool', dimension: '工具', target: 'tool-proposal' }]
+  const child = createHumanTask(s, { id: 'suggest-tool', title: '建议：做工具', kind: 'suggestion', suggestion: { why: '省时间', evidence: '重复整理' }, options: ['accept', 'reject', 'never'] })
   assert.equal(shouldSkipSuggestion(s, '工具'), false)
   recordSuggestionFeedback(s, child, 'reject', 1000)
   assert.equal(shouldSkipSuggestion(s, '工具'), false)
@@ -178,9 +184,9 @@ test('S8 retro findings apply recorded: private skill auto-applied, shared skill
   assert.equal(res.applied.length, 1)
   assert.equal(res.applied[0].target, 'dsh-skill')
   assert.equal(res.created.length, 2)
-  assert.equal(res.created[0].suggestion.shared, true)
-  assert.equal(res.created[1].suggestion.how, '写脚本')
-  assert.ok(res.created[1].suggestion.gap && res.created[1].suggestion.benefit && res.created[1].suggestion.risk)
+  assert.deepEqual(Object.keys(res.created[0].suggestion).sort(), ['evidence', 'why'])
+  assert.ok(res.created[1].suggestion.why && res.created[1].suggestion.evidence)
+  assert.ok(state.learningLog.some(x => x.dimension === '工具' && x.target === 'tool-proposal'))
   assert.ok(task.learning.some(l => l.applied === true))
   assert.ok(state.learningLog.length >= 3)
 });
@@ -208,7 +214,7 @@ test('S1-S6 ledger invariants: answered only once, later keeps parent, shared wr
   assert.equal(parent.state, 'doing')
   const second = answerHumanTask(state, child.id, 'b', 11)
   assert.equal(second, null)
-  assert.equal(child.answer, 'A')
+  assert.equal(child.answerValue, 'a'); assert.equal(child.events.filter(e => e.type === 'answered').length, 1)
   const parent2 = { id: 'tp2', title: '父2', state: 'doing', flag: 'wait', owner: 'ai' }
   state.tasks.push(parent2)
   const child2 = createHumanTask(state, { title: '问2', kind: 'decision', parentTaskId: 'tp2', options: [{ label: 'A', value: 'a' }, { label: '以后', value: 'later' }] })
@@ -283,15 +289,14 @@ test('applyRetroFindings builds structured suggestion cards and keeps legacy sug
   assert.equal(tool.options[0].label, '采纳')
   assert.equal(tool.options[1].label, '不改')
   assert.deepEqual(tool.options.map(o => o.value), ['accept', 'reject'])
-  assert.equal(tool.suggestion.how, '聚合三个接口')
-  assert.equal(tool.suggestion.gap, '现在要翻三个页面')
-  assert.equal(tool.suggestion.risk, '只读，无风险')
+  assert.deepEqual(Object.keys(tool.suggestion).sort(), ['evidence', 'why'])
+  assert.match(tool.suggestion.evidence, /手工翻页/)
   // 旧式调用/旧数据：没有结构化字段时也能兜底出动作标题和语义化选项
   const legacy = createHumanTask(s, { title: '采纳这一条改进', kind: 'suggestion', parentTaskId: '', options: ['accept', 'later', 'reject'] })
-  assert.equal(legacy.card, null)
+  assert.equal(legacy.card, undefined)
   const kept = createHumanTask(s, { title: '保留结构化字段', kind: 'suggestion', card: { title: ' 先改   这里 ', action: '改这里', why: '因为省事', evidence: '证据' }, options: ['accept', 'later', 'reject'] })
   assert.deepEqual(kept.card, { title: '先改 这里', action: '改这里', why: '因为省事', evidence: '证据' })
-  assert.deepEqual(createHumanTask(s, { title: '空卡片', kind: 'suggestion' }).card, null)
+  assert.equal(createHumanTask(s, { title: '空卡片', kind: 'suggestion' }).card, undefined)
   const fallback = buildSuggestionCard({ suggestion: '采纳这一条改进：先读文档再动手', evidence: 'e' }, { isTool: false })
   assert.equal(fallback.card.title, '先读文档再动手')
   assert.equal(fallback.options[0].label, '采纳')
@@ -308,11 +313,12 @@ test('applyRetroFindings builds structured suggestion cards and keeps legacy sug
 
 test('suggestion reject always reads 不改 for old cards and does not notify or ban', () => {
   const s = createSeed()
-  const legacy = createHumanTask(s, { title: '旧卡', kind: 'suggestion', suggestion: { dimension: '工具', target: 'tool' }, options: ['accept', 'reject', 'never'] })
+  s.suggestions = [{ childId: 'legacy-tool', dimension: '工具', target: 'dsh-skill' }]
+  const legacy = createHumanTask(s, { id: 'legacy-tool', title: '旧卡', kind: 'suggestion', suggestion: { why: '省时间', evidence: '重复整理' }, options: ['accept', 'reject', 'never'] })
   const out = answerHumanTask(s, legacy.id, 'reject', 10)
   assert.equal(out.answer.label, '不改')
-  assert.equal(out.task.answer, '不改')
   assert.equal(out.task.answerValue, 'reject')
+  assert.equal(out.task.events.filter(e => e.type === 'answered').length, 1)
   assert.equal(s.rejectedSuggestionTypes, undefined)
   // 后端历史兼容：显式 never（旧数据/API）仍然封禁维度
   recordSuggestionFeedback(s, legacy, 'never', 11)
@@ -351,15 +357,16 @@ test('optional retro suggestion does not hide a finished task awaiting acceptanc
 
 test('recordSuggestionFeedback: ordinary reject does not ban dimension; userExplicitNever does; repair migrates old rejects', () => {
   const s = createSeed()
-  const child = createHumanTask(s, { title: '建议', kind: 'suggestion', suggestion: { dimension: '工具', target: 'tool-proposal' }, options: ['accept', 'reject', 'never'] })
+  s.suggestions = [{ childId: 'suggest-a', dimension: '工具', target: 'tool-proposal' }, { childId: 'suggest-b', dimension: '路径', target: 'dsh-skill' }]
+  const child = createHumanTask(s, { id: 'suggest-a', title: '建议', kind: 'suggestion', suggestion: { why: '省时间', evidence: '重复整理' }, options: ['accept', 'reject', 'never'] })
   recordSuggestionFeedback(s, child, 'reject', 1000)
   assert.equal(shouldSkipSuggestion(s, '工具'), false)
   assert.equal(s.suggestionFeedback[0].feedback, 'reject')
-  const other = createHumanTask(s, { title: '建议2', kind: 'suggestion', suggestion: { dimension: '路径', target: 'skill' }, options: ['accept', 'reject', 'never'] })
+  const other = createHumanTask(s, { id: 'suggest-b', title: '建议2', kind: 'suggestion', suggestion: { why: '少翻页', evidence: '三页资料' }, options: ['accept', 'reject', 'never'] })
   recordSuggestionFeedback(s, other, 'accept', 1001, { userExplicitNever: true })
   assert.equal(shouldSkipSuggestion(s, '路径'), true)
   const s2 = createSeed()
-  const c2 = createHumanTask(s2, { title: '旧', kind: 'suggestion', suggestion: { dimension: '上下文', target: 'skill' }, options: ['accept', 'reject'] })
+  const c2 = createHumanTask(s2, { title: '旧', kind: 'suggestion', suggestion: { why: '少翻页', evidence: '三页资料' }, options: ['accept', 'reject'] })
   s2.suggestionFeedback = [{ at: 1, taskId: c2.id, feedback: 'reject', dimension: '上下文', target: 'skill' }]
   s2.rejectedSuggestionTypes = ['上下文']
   const fixed = repairSuggestionRejectRecords(s2, 2, { taskIds: [c2.id] })

@@ -1054,7 +1054,14 @@ window.__ModuleLoader__.load({
       return Number.isFinite(ts) && Date.now() >= ts
     }
     function pendingApprovalsOf(s) { return s.approvals.filter(a => a.state === 'pending' && !isExpiredOf(s, a)) }
-    function humanOpenOf(s) { return s.tasks.filter(t => t.owner === 'human' && (t.status === 'open' || t.status === undefined) && t.state !== 'done') }
+    function humanOpenOf(s) { return s.tasks.filter(t => t.owner === 'human' && t.status === 'open') }
+    const humanAnswerEventOf = (t) => (Array.isArray(t?.events) ? t.events : []).filter(e => e && e.type === 'answered').slice(-1)[0] || null
+    const humanAnswerLabelOf = (t) => {
+      const value = String(t?.answerValue || '')
+      const picked = (Array.isArray(t?.options) ? t.options : []).find(o => o && String(o.value || '') === value)
+      return String((picked && picked.label) || humanAnswerEventOf(t)?.label || (humanAnswerEventOf(t)?.value === value ? value : ''))
+    }
+    const humanCardStateOf = (t) => t?.owner === 'human' ? (t.status === 'done' ? 'done' : t.status === 'deferred' ? 'shelved' : 'doing') : (t?.state || '')
     function suggestionBadgeLabel(t) { return t.kind === 'suggestion' ? '建议' : t.kind === 'decision' ? '要你决定' : '派给你的' }
     function newSuggestionCardOf(t) {
       const raw = t && t.card && typeof t.card === 'object' ? t.card : null
@@ -1170,7 +1177,7 @@ window.__ModuleLoader__.load({
     }
     function badgeClass(flag) { return flag === 'wait' ? 'wait' : flag === 'done' ? 'done' : 'run' }
     function taskAcceptedOf(t) {
-      if (!t || t.owner === 'human' || t.state !== 'done') return false
+      if (!t || t.owner === 'human' || humanCardStateOf(t) !== 'done') return false
       if (Number(t.acceptedAt) > 0) return true
       return Array.isArray(t.events) && t.events.some(e => e && e.type === 'verified')
     }
@@ -1180,7 +1187,7 @@ window.__ModuleLoader__.load({
       return !(Number(t.acceptedAt) > 0)
     }
     function taskLifecycleOf(t) {
-      if (!t || t.owner === 'human') return { stage: '', label: t && t.flagText || '', note: '' }
+      if (!t || t.owner === 'human') return { stage: '', label: t && t.owner === 'human' ? (t.status === 'done' ? '你已处理' : t.status === 'deferred' ? '先放着' : '等你处理') : '', note: '' }
       if (taskAcceptedOf(t)) {
         if (taskEffectiveOf(t)) return { stage: 'effective', label: '已生效', note: '已生效：生产已加载新代码。' }
         const method = t.effectiveMethod || ''
@@ -1496,10 +1503,11 @@ window.__ModuleLoader__.load({
       try { window.dispatchEvent(new CustomEvent('dspa-open-task', { detail: { id: String(taskId) } })) } catch (error) { /* event optional */ }
     }
     function doneTimeOf(task) {
-      if (!task || task.state !== 'done') return 0
+      if (!task || humanCardStateOf(task) !== 'done') return 0
       const events = Array.isArray(task.events) ? task.events : []
       const maxAt = (type) => events.filter(e => e && e.type === type && Number(e.at)).map(e => Number(e.at)).sort((a, b) => b - a)[0] || 0
-      return Number(task.acceptedAt) || maxAt('verified') || Number(task.answeredAt) || maxAt('answered') || Number(task.doneAt) || Number(task.finishedAt) || Number(task.updatedAt) || Number(task.createdAt) || 0
+      if (task.owner === 'human') return maxAt('answered') || Number(task.updatedAt) || Number(task.createdAt) || 0
+      return Number(task.acceptedAt) || maxAt('verified') || Number(task.doneAt) || Number(task.finishedAt) || Number(task.updatedAt) || Number(task.createdAt) || 0
     }
     const donePlainText = (value) => String(value ?? '').replace(/\[([^\]]+)\]\(<[^>]+>\)/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()
     const doneSentences = (text) => String(text).split(/(?<=[。！？])/).map(x => x.trim()).filter(Boolean)
@@ -1512,9 +1520,7 @@ window.__ModuleLoader__.load({
       return line ? doneCleanSentence((line.slice(label.length).replace(/^[:：]\s*/, '').split(/(?<=[。！？])/)[0] || '')).slice(0, 120) : ''
     }
     const doneDecisionLabelOf = (task) => {
-      const answer = donePlainText(task.answer || task.decision || task.answerValue || task.sub || '').replace(/^(?:你回了|已选|答复)[:：]?\s*/, '')
-      const picked = (Array.isArray(task.options) ? task.options : []).find(x => x && String(x.value || '') === String(task.answerValue || ''))
-      const value = doneCleanSentence(donePlainText(picked?.label || answer).split(/(?<=[。！？])/)[0] || '')
+      const value = doneCleanSentence(donePlainText(humanAnswerLabelOf(task)).split(/(?<=[。！？])/)[0] || '')
       return value.replace(/[。；;，,、\s]+$/, '').slice(0, 40)
     }
     const doneInferredConclusionOf = (task, state) => {
@@ -1578,7 +1584,7 @@ window.__ModuleLoader__.load({
     }
     const doneNoChangeOf = (task) => String(task.effectiveMethod || task.review?.effectiveMethod || task.review?.verdict?.effectiveMethod || '').trim() === 'no-change' || /(?:只读查因|只读调研|实验类|文档类|纯只读|无(?:插件)?(?:运行期)?代码改动|无需(?:加载新代码|重启|重载))/.test([task.effectiveEvidence, task.effectiveNote, task.review?.conclusion].filter(Boolean).join(' '))
     const doneTaskAdmissibleOf = (state, task) => {
-      if (!task || task.state !== 'done') return false
+      if (!task || humanCardStateOf(task) !== 'done') return false
       if (task.owner === 'human') return task.status === 'done'
       if (!(Number(task.acceptedAt) > 0)) return false
       const tasks = state && Array.isArray(state.tasks) ? state.tasks : []
@@ -1596,7 +1602,7 @@ window.__ModuleLoader__.load({
       const comment = String(rawComment).replace(/\s+/g, ' ').trim().slice(0, 300)
       const conclusion = donePlainConclusionOf(task, state)
       const artifacts = doneArtifactsOf(task)
-      const row = { id: task.id, title: doneDisplayTitleOf(task), doneAt: doneAt || doneTimeOf(task), owner: task.owner || 'ai', flagText: task.flagText || '', accepted: task.owner === 'human' ? task.status === 'done' : verified, effective, acceptedBy, comment, conclusion, artifacts }
+      const row = { id: task.id, title: doneDisplayTitleOf(task), doneAt: doneAt || doneTimeOf(task), owner: task.owner || 'ai', flagText: task.owner === 'human' ? '' : (task.flagText || ''), accepted: task.owner === 'human' ? task.status === 'done' : verified, effective, acceptedBy, comment, conclusion, artifacts }
       row.sourceMark = task.owner === 'human' ? '你已处理' : (acceptedBy === 'secretary' ? '秘书验收通过' : acceptedBy === 'user' ? '你验收通过' : '已验收')
       row.markTone = task.owner === 'human' ? 'is-human' : (acceptedBy === 'secretary' ? 'is-secretary' : 'is-you')
       row.report = doneReportOf(task, state, row)
@@ -1604,7 +1610,7 @@ window.__ModuleLoader__.load({
     }
     function doneStatusOf(row) {
       if (!row) return ''
-      if (row.owner === 'human') return row.sourceMark || row.flagText || '你已处理'
+      if (row.owner === 'human') return '你已处理'
       if (!row.accepted) return row.flagText || '已完成'
       if (row.acceptedBy === 'secretary') return row.effective ? '秘书验收通过 · 已生效' : '秘书验收通过 · 待生效'
       if (row.acceptedBy === 'user') return row.effective ? '你验收通过 · 已生效' : '你验收通过 · 待生效'
@@ -2484,7 +2490,7 @@ window.__ModuleLoader__.load({
                 const openHumanKids = (state.tasks || []).filter(x => x && x.owner === 'human' && x.status === 'open' && x.parentTaskId === t.id)
                 const linkedDecisions = (state.decisions || []).filter(d => d && d.taskId === t.id && (d.status === 'open' || d.status === 'parked') && !openHumanKids.some(k => k.decisionId === d.id))
                 const needs = []
-                if (t.owner === 'human') { if ((t.status === 'open' || t.status === undefined) && t.state !== 'done') needs.push({ kind: 'human', task: t }) }
+                if (t.owner === 'human') { if (t.status === 'open') needs.push({ kind: 'human', task: t }) }
                 else {
                   if (t.state === 'doing' && t.flag === 'done') needs.push({ kind: 'verify', task: t })
                   for (const a of pendingApprovalsOfTask) needs.push({ kind: 'approval', approval: a })
@@ -2551,7 +2557,7 @@ window.__ModuleLoader__.load({
                   t.goal ? h('p', { style: { fontSize: '13px', lineHeight: 1.7, margin: '4px 0 8px' } }, h('strong', null, '目标：'), t.goal) : null,
                   t.plan ? h('div', { style: { margin: '4px 0 8px' } }, h('span', { className: 'dspa-eyebrow' }, '讨论定下的方案'), h('p', { style: { fontSize: '13px', lineHeight: 1.8, margin: '4px 0 0', whiteSpace: 'pre-wrap' } }, t.plan)) : null,
                   (t.writeScopeWaitFor || t.queueBlockedBy) ? h('p', { style: { fontSize: '13px', lineHeight: 1.75, margin: '4px 0 8px', overflowWrap: 'anywhere' } }, h('strong', null, '排队等待：'), '等任务 ' + String(t.writeScopeWaitFor || t.queueBlockedBy) + (t.sub ? '（' + t.sub + '）' : '')) : null,
-                  (t.card && typeof t.card === 'object') ? h('div', { style: { margin: '4px 0 8px' } }, h('span', { className: 'dspa-eyebrow' }, '任务卡（用户确认过）'), [['what', '要做什么'], ['problem', '要解决什么'], ['definitionOfDone', '怎么算做完'], ['boundary', '不做什么 / 边界'], ['verification', '怎么验证'], ['decisions', '需要你定的'], ['assumptions', '默认假设']].filter(([k]) => String(t.card[k] || '').trim()).map(([k, label]) => h('p', { key: k, style: { fontSize: '13px', lineHeight: 1.75, margin: '4px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, h('strong', null, label + '：'), String(t.card[k])))) : null,
+                  (t.card && typeof t.card === 'object') ? h('div', { style: { margin: '4px 0 8px' } }, h('span', { className: 'dspa-eyebrow' }, '任务卡（用户确认过）'), [['what', '要做什么'], ['problem', '要解决什么'], ['definitionOfDone', '怎么算做完'], ['boundary', '不做什么 / 边界'], ['decisions', '需要你定的'], ['assumptions', '默认假设']].filter(([k]) => String(t.card[k] || '').trim()).map(([k, label]) => h('p', { key: k, style: { fontSize: '13px', lineHeight: 1.75, margin: '4px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, h('strong', null, label + '：'), String(t.card[k])))) : null,
                   t.detail ? h('p', { className: 'detail-desc', style: { fontSize: '13px', lineHeight: 1.75 } }, t.detail) : null,
                   t.source && t.source.ref ? h('p', { className: 'dspa-hint', style: { margin: '0 0 6px' } }, '来自讨论会话：' + t.source.ref) : null,
                   t.evidence && t.evidence !== '证据：无' ? h('p', { className: 'dspa-hint', style: { margin: '0 0 6px' } }, '依据：' + t.evidence.replace(/^证据：/, '')) : null,
@@ -2645,7 +2651,7 @@ window.__ModuleLoader__.load({
       const taskWhenOf = (t) => Number(t && (t.updatedAt || t.createdAt)) || 0
       const taskWaitingKindOf = (t) => {
         if (!t) return ''
-        if (t.owner === 'human') { if ((t.status === 'open' || t.status === undefined) && t.state !== 'done') return 'wait'; return '' }
+        if (t.owner === 'human') { if (t.status === 'open') return 'wait'; if (t.status === 'deferred') return 'shelved'; if (t.status === 'done') return 'done'; return '' }
         if (t.state === 'doing' && t.flag === 'done') return 'verify'
         if (stalledOf({ tasks: [t] }).length) return 'stuck'
         if (t.state === 'doing' && t.flag === 'run') return 'doing'
@@ -2710,28 +2716,28 @@ window.__ModuleLoader__.load({
           effect: all.filter(t => taskAcceptedOf(t) && !taskEffectiveOf(t) && matchStream(t) && matchQuery(t)),
         }
         // wait: apply both stream and query uniformly
-        statusGroups.wait = all.filter(t => ((t.owner === 'human' && (t.status === 'open' || t.status === undefined) && t.state !== 'done') || (t.state === 'doing' && t.flag === 'wait' && (t.owner === 'human' || t.flagText === '等你'))) && matchStream(t) && matchQuery(t))
-        const todo = all.filter(t => t.state === 'todo' && matchStream(t) && matchQuery(t))
+        statusGroups.wait = all.filter(t => ((t.owner === 'human' && t.status === 'open') || (t.owner !== 'human' && t.state === 'doing' && t.flag === 'wait' && t.flagText === '等你')) && matchStream(t) && matchQuery(t))
+        const todo = all.filter(t => humanCardStateOf(t) === 'todo' && matchStream(t) && matchQuery(t))
         const queued = all.filter(t => t && t.owner !== 'human' && t.state === 'doing' && t.flag === 'wait' && t.workerState === 'queued' && matchStream(t) && matchQuery(t))
-        const shelved = all.filter(t => t.state === 'shelved' && matchStream(t) && matchQuery(t))
-        const rawDone = all.filter(t => doneTaskAdmissibleOf(state, t) && matchStream(t) && matchQuery(t)).sort((a, b) => (Number(b.effectiveAt) || Number(b.acceptedAt) || Number(b.updatedAt) || Number(b.createdAt) || 0) - (Number(a.effectiveAt) || Number(a.acceptedAt) || Number(a.updatedAt) || Number(a.createdAt) || 0))
+        const shelved = all.filter(t => humanCardStateOf(t) === 'shelved' && matchStream(t) && matchQuery(t))
+        const rawDone = all.filter(t => doneTaskAdmissibleOf(state, t) && matchStream(t) && matchQuery(t)).sort((a, b) => doneTimeOf(b) - doneTimeOf(a))
         const doneFromServer = doneData ? [...normalizeDoneGroups(doneData).today, ...doneData.earlier].map((row) => ({ row, t: all.find(x => x.id === row.id) || { id: row.id, title: row.title, streamTitle: '' } })) : null
         const doneRows = doneFromServer || rawDone.map(t => ({ t, row: doneRowOf(t, doneTimeOf(t), state) }))
         const t = all.find(x => x.id === (taskModal || selectedTask)) || (taskModal ? all.find(x => x.id === taskModal) : null) || statusGroups.verify[0] || statusGroups.stuck[0] || todo[0] || statusGroups.doing[0] || all[0]
-        const stateLabel = !t ? '' : t.state === 'done' ? '已完成' : t.state === 'todo' ? '待办' : t.state === 'shelved' ? '已搁置' : '进行中'
+        const stateLabel = !t ? '' : humanCardStateOf(t) === 'done' ? '已完成' : humanCardStateOf(t) === 'todo' ? '待办' : humanCardStateOf(t) === 'shelved' ? '已搁置' : '进行中'
         const acts = []
         if (t) {
-          if (t.state === 'todo') acts.push(h('button', { key: 'start', type: 'button', className: 'dspa-btn primary small', onClick: () => run('startTask', { id: t.id }, '已开始') }, '开始'))
-          if (t.state === 'doing') {
+          if (humanCardStateOf(t) === 'todo') acts.push(h('button', { key: 'start', type: 'button', className: 'dspa-btn primary small', onClick: () => run('startTask', { id: t.id }, '已开始') }, '开始'))
+          if (humanCardStateOf(t) === 'doing') {
             if (t.flag === 'done') acts.push(h('button', { key: 'accept', type: 'button', className: 'dspa-btn primary small', onClick: () => accept(t) }, acceptBtnText(t)))
             acts.push(h('button', { key: 'rerun', type: 'button', className: 'dspa-btn small', onClick: () => run('rerunTask', { id: t.id }, '已重新执行') }, '重新执行'))
             if (t.flag === 'wait' && t.flagText !== '等你') acts.push(h('button', { key: 'shelve', type: 'button', className: 'dspa-btn small', onClick: () => run('shelveTask', { id: t.id }, '已搁置，先放一放') }, '先搁置'))
           }
-          if (t.state === 'shelved') {
+          if (humanCardStateOf(t) === 'shelved') {
             if (t.owner === 'human') acts.push(h('button', { key: 'restore', type: 'button', className: 'dspa-btn primary small', onClick: () => run('humanTaskRestore', { id: t.id }, '已恢复，回到等你处理') }, '恢复待处理'))
             else acts.push(h('button', { key: 'rerun', type: 'button', className: 'dspa-btn primary small', onClick: () => run('rerunTask', { id: t.id }, '已重新执行') }, '重新执行'))
           }
-          if (t.state === 'done') acts.push(h('button', { key: 'reopen', type: 'button', className: 'dspa-btn small', onClick: () => run('reopenTask', { id: t.id }, '已重新打开') }, '重新打开'))
+          if (humanCardStateOf(t) === 'done' && t.owner !== 'human') acts.push(h('button', { key: 'reopen', type: 'button', className: 'dspa-btn small', onClick: () => run('reopenTask', { id: t.id }, '已重新打开') }, '重新打开'))
           if (t.review?.state === 'accepted' && t.acceptedBy === 'secretary') acts.push(h('button', { key: 'review-reject', type: 'button', className: 'dspa-btn small', onClick: () => { if (typeof window !== 'undefined' && !window.confirm('驳回这次收尾，并要求同标题任务以后先问你？')) return; run('reviewReject', { id: t.id, reason: '你要求这类任务以后先问你' }, '已驳回收尾，同类任务以后会先问你') } }, '以后这类先问我'))
         }
         const todayCount = doneRows.filter(({ row }) => { const d = new Date(Number(row.doneAt) || 0); const n = new Date(); return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate() }).length

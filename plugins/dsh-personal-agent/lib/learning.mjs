@@ -34,17 +34,12 @@ export function applyRetroFindings(state, task, findings = [], input = {}) {
     const child = createHumanTask(state, {
       title: card.title,
       kind: 'suggestion', parentTaskId: (task.state === 'doing' ? task.id : ''), at: now,
-      sub: isTool ? '我主动提的建议，等你点头' : '复盘发现的改进，等你确认',
       detail: card.action,
       reason: card.why,
       options,
       recommend: 'accept',
       card,
-      suggestion: {
-        dimension: f.dimension, type: f.type, basis: f.basis, gap: f.gap, benefit: f.benefit, how: f.how, risk: f.risk, target: sink.sink, shared: sink.scope === 'shared',
-        evidence: String(f.evidence || '').slice(0, 400), cardTitle: card.title, cardAction: card.action, cardWhy: card.why,
-        ...(Array.isArray(f.cardOptions) && f.cardOptions.length ? { cardOptions: options } : {})
-      }
+      suggestion: { why: card.why, evidence: String(f.evidence || '').slice(0, 400) }
     })
     state.suggestions = Array.isArray(state.suggestions) ? state.suggestions : (state.suggestions = [])
     state.suggestions.push({ at: now, taskId: task.id, childId: child.id, dimension: f.dimension, type: f.type, target: sink.sink })
@@ -63,9 +58,10 @@ function longLogPush(log, entry) { log.push(entry); if (log.length > 500) log.sp
 export function recordSuggestionFeedback(state, task, feedback, at = Date.now(), meta = {}) {
   if (!task || task.kind !== 'suggestion') return
   state.suggestionFeedback = Array.isArray(state.suggestionFeedback) ? state.suggestionFeedback : (state.suggestionFeedback = [])
-  const sig = (task.suggestion && task.suggestion.dimension) || '其他'
+  const context = (Array.isArray(state.suggestions) ? state.suggestions : []).find(s => s && s.childId === task.id) || {}
+  const sig = String(context.dimension || '')
   const explicitNever = feedback === 'never' || meta.userExplicitNever === true
-  const entry = { at, taskId: task.id, feedback: explicitNever ? 'never' : feedback, dimension: sig, target: (task.suggestion && task.suggestion.target) || '' }
+  const entry = { at, taskId: task.id, feedback: explicitNever ? 'never' : feedback, dimension: sig, target: String(context.target || '') }
   if (explicitNever) entry.explicitNever = true
   state.suggestionFeedback.push(entry)
   if (explicitNever) {

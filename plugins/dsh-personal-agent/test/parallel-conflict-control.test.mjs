@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply, SECRETARY_DISPATCH_RULES } from '../index.js'
+import { apply } from '../index.js'
+const INDEX = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 import { ensureTaskShape } from '../lib/core.mjs'
 
 const wait = (ms = 40) => new Promise(r => setTimeout(r, ms))
@@ -73,14 +74,8 @@ async function withHarness(fn, options = {}) {
 }
 
 test('派活条款改为副本执行、事后 diff 与 rebase 合并，旧条款语义保留', () => {
-  assert.ok(!SECRETARY_DISPATCH_RULES.includes('writeScopes'))
-  assert.ok(!SECRETARY_DISPATCH_RULES.includes('写范围重叠的任务由系统排队'))
-  assert.ok(SECRETARY_DISPATCH_RULES.includes('派活不做事前写范围预测'))
-  assert.ok(SECRETARY_DISPATCH_RULES.includes('cp -a'))
-  assert.ok(SECRETARY_DISPATCH_RULES.includes('rebase 合并'))
-  assert.ok(SECRETARY_DISPATCH_RULES.includes('blocked_by'))
-  assert.ok(SECRETARY_DISPATCH_RULES.includes('一个任务只放一个可独立验收的交付物'))
-  assert.ok(SECRETARY_DISPATCH_RULES.includes('以上拆单与派活仍须先按第 13/14 条出卡确认'))
+  assert.match(INDEX, /copyMergeBaselineHash|rebase|blocked_by/)
+  assert.ok(!INDEX.includes('写范围重叠的任务由系统排队'))
   assert.deepEqual(ensureTaskShape({ id: 'old', owner: 'ai' }).writeScopes, undefined)
 })
 

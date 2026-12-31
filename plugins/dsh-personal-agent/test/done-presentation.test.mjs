@@ -10,7 +10,7 @@ const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 const reportLib = readFileSync(new URL('../lib/done-report.mjs', import.meta.url), 'utf8')
 
 const ai = (extra = {}) => ({ id: 'ai-1', title: '最近完成呈现改造', owner: 'ai', state: 'done', acceptedAt: 100, effectiveAt: 200, acceptedBy: 'secretary', events: [], ...extra })
-const human = (extra = {}) => ({ id: 'h-1', title: '副本合并撞同一段，等你定：三层概念统一', owner: 'human', state: 'done', status: 'done', flagText: '已处理', answer: '合并两边', answerValue: 'merge-both', options: [{ label: '合并两边', value: 'merge-both' }], parentTaskId: 'ai-parent', events: [], ...extra })
+const human = (extra = {}) => ({ id: 'h-1', title: '副本合并撞同一段，等你定：三层概念统一', owner: 'human', status: 'done', answerValue: 'merge-both', options: [{ label: '合并两边', value: 'merge-both' }], parentTaskId: 'ai-parent', events: [{ type: 'answered', at: 200, value: 'merge-both' }], ...extra })
 const parent = { id: 'ai-parent', title: '三层概念统一与决策卡可读', review: { conclusion: '三层概念统一、例外卡给人看、秘书可直接决定重载已完整交付并验收。' }, report: '任务已完成并验收：三条都已落地。\n\n验证方式：8081 真实闭环与 8080 重启后能力核对全部通过。\n生效方式：需要启用插件或重启生产，交回秘书安排重载。' }
 const state = { tasks: [parent] }
 

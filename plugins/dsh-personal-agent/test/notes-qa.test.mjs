@@ -171,7 +171,7 @@ test('qa: six kinds, semantic-first prompt and objective ledger facts', () => {
     tasks: [
       { id: 't1', title: '改质检提示词', createdAt: start + 100, deliveryId: 'd1', relatedTaskId: 't2', plan: '先改提示词再验证', card: { goal: '评审语义化' }, queuedAt: start + 120, queueBlockedBy: ['t2'], acceptedAt: start + 200, effectiveAt: 0, effectiveEvidence: '' },
       { id: 't2', title: '改事实输入', createdAt: start + 110, deliveryId: 'd1', parentTaskId: 't1' },
-      { id: 'h1', title: '采纳：重复卡先查账本', kind: 'suggestion', status: 'done', answer: 'accept', answeredAt: start + 300, state: 'done', createdAt: start + 100 },
+      { id: 'h1', title: '采纳：重复卡先查账本', kind: 'suggestion', status: 'done', answerValue: 'accept', options: [{ label: '采纳', value: 'accept' }], events: [{ type: 'answered', at: start + 300, value: 'accept', key: 'answered' }], createdAt: start + 100 },
     ],
     notes: [], focus: { date: '', items: [{ text: '核对生效证据', createdAt: start + 220 }] },
     streams: [{ title: 'life-partner', brief: { version: 3, goal: '安静推进', decisions: [{ text: '验收必须核对生效', at: start + 250, source: '任务验收', kind: 'accept' }], openQuestions: [{ text: '重复卡口径' }], next: [{ text: '补生效证据' }] } }],

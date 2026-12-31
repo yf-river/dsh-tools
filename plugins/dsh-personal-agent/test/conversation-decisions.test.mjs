@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createSeed, ensureTaskShape, addConversationDecision, conversationDecisionsOf, latestConversationDecision, conversationDecisionNoticeLines, buildReviewNotice, normalizeConversationDecision } from '../lib/core.mjs'
-import { stateDigest, SECRETARY_DECISION_RULES } from '../index.js'
+import { stateDigest } from '../index.js'
+import { readFileSync } from 'node:fs'
+const INDEX = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 
 const card = { what: '补事实账本', problem: '判官拿作废口径审', definitionOfDone: '复核材料含最终口径', boundary: '不改判官提示词', verification: '单测与 8081 核对', decisions: '没有', assumptions: '事实账本仍是插件 state' }
 
@@ -54,6 +56,5 @@ test('state digest reads the same task decision fact and the secretary prompt na
   addConversationDecision(s, 't1', { at: 3000, source: '用户明确口径', text: '按证据齐不返工', quote: '按证据齐不返工，保留 4000', by: 'user' })
   const digest = stateDigest(s)
   assert.match(digest, /会话决定（按任务，最近一条）：「补事实账本」按证据齐不返工，保留 4000/)
-  assert.match(SECRETARY_DECISION_RULES, /task_decision/)
-  assert.match(SECRETARY_DECISION_RULES, /用户回决策卡或明确改口径/)
+  assert.match(INDEX, /name: "task_decision", description: "把会话里改变任务口径的决定按任务挂进事实账本/)
 })

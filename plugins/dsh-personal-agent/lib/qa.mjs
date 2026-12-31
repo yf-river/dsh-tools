@@ -150,8 +150,15 @@ export function effectsDigest(state, start, end) {
   const briefSnapshot = streams.slice(0, 2).map(st => ({ title: st.title, brief: st.brief })).filter(x => x.brief)
   if (briefSnapshot.length) lines.push('项目底稿当前结论：' + briefSnapshot.map(x => clip(x.title, 16) + '：' + clip((Array.isArray(x.brief.decisions) ? x.brief.decisions : []).slice(-4).map(d => String((d && d.text) || '')).join('；'), 160)).join('；'))
   const suggestionCards = tasks.filter(t => t && (t.kind === 'suggestion' || t.suggestion))
-  const answered = suggestionCards.filter(t => inRange(t.answeredAt || t.closedAt))
-  if (answered.length) lines.push('建议卡处理结果：' + answered.slice(0, 8).map(t => '「' + clip(t.title, 44) + '」回答=' + clip(t.answerValue || t.answer || t.status || '', 24) + ' 状态=' + clip(t.status || t.state || '', 16)).join('；'))
+  const answeredAtOf = (t) => (Array.isArray(t?.events) ? t.events : []).filter(e => e && e.type === 'answered' && Number(e.at)).map(e => Number(e.at)).sort((a, b) => b - a)[0] || 0
+  const answerTextOf = (t) => {
+    const value = String(t?.answerValue || '')
+    const picked = (Array.isArray(t?.options) ? t.options : []).find(o => o && String(o.value || '') === value)
+    const event = (Array.isArray(t?.events) ? t.events : []).filter(e => e && e.type === 'answered').slice(-1)[0]
+    return String((picked && picked.label) || event?.label || value || t?.status || '')
+  }
+  const answered = suggestionCards.filter(t => inRange(answeredAtOf(t)))
+  if (answered.length) lines.push('建议卡处理结果：' + answered.slice(0, 8).map(t => '「' + clip(t.title, 44) + '」回答=' + clip(answerTextOf(t), 24) + ' 状态=' + clip(t.status || '', 16)).join('；'))
   const feedback = Array.isArray(state.suggestionFeedback) ? state.suggestionFeedback.filter(f => inRange(f.at)) : []
   if (feedback.length) lines.push('建议反馈变化：' + feedback.slice(0, 8).map(f => clip(f.taskId, 22) + '=' + clip(f.feedback, 16)).join('；'))
   const handbook = (state.qa && Array.isArray(state.qa.handbook)) ? state.qa.handbook.filter(c => inRange(c.createdAt) || inRange(c.decidedAt)) : []
@@ -160,7 +167,7 @@ export function effectsDigest(state, start, end) {
   if (judged.length) lines.push('后台判定摘要（事件驱动复核，客观账本）：' + judged.map(j => j.digest).join('；'))
   const notices = Array.isArray(state.gate) ? state.gate.filter(g => inRange(g.at)) : []
   if (notices.length) lines.push('通知记录（客观账本）：' + notices.slice(0, 8).map(g => clip(g.title, 44) + ' tier=' + clip(g.tier, 12) + ' category=' + clip(g.category, 12) + ' status=' + clip(g.status, 12)).join('；'))
-  const recentSuggestionTitles = suggestionCards.filter(t => t.state === 'done' || t.answer || t.answeredAt).slice(-8).map(t => clip(t.title, 44))
+  const recentSuggestionTitles = suggestionCards.filter(t => t.status === 'done' && t.answerValue && answeredAtOf(t)).slice(-8).map(t => clip(t.title, 44))
   if (recentSuggestionTitles.length) lines.push('近期已处理建议卡标题（用于语义判断重复产出，不代表有问题）：' + recentSuggestionTitles.join('；'))
   return { lines, created: created.map(t => ({ id: t.id, title: t.title })), notes: addedNotes.map(n => ({ id: n.id, text: n.text })), taskCount: tasks.length, noteCount: notes.length, briefChanges: briefChanges.length, handbookCount: handbook.length, recentSuggestionTitles }
 }
@@ -214,7 +221,7 @@ export const QA_REVIEW_SYSTEM = [
   '你是人生搭子秘书的值班质检员，独立于秘书和 Worker。你只看给定事实，不调用工具、不猜没给的信息。',
   '你评的是秘书这一轮是否按职责办事，不是评 Worker 的代码产出。用户看不到秘书的过程，所以你的发现要能让她在 1 分钟内看懂哪里不对。',
   '判断方式：以模型对窗口事实的语义判断为主。输入里的「确定性信号」「账本变化」只是客观计数与账本快照，本身不等于违规；不要按标题关键词、字段名或固定话术套结论，要结合用户原话、秘书回复、工具顺序和账本上下文判断成立与否。事实不足以判断时不要报 finding。',
-  '秘书职责：1) 提问先只读查清再回答，不派活、不建任务；2) 派活先讨论定方案，用户明确同意后才 task_create；明确指令可直接派；3) 不自己改代码、不声称已完成；4) 小事直接答，不甩给 Worker；多步调研应优先交 Worker；5) 任务和状态用 task_list 查，验收用 task_accept，不编造没查到的状态；6) 验收后必须核对生产实例是否真加载新代码、有可查的生效证据，再标「已生效」；effectiveEvidence 为空或敷衍时不能算闭环；7) 安静原则：不主动弹窗、不占主动提醒额度，通知只放应用内／通知记录；出现主动提醒类动作可判越权；8) 结论强度与样本匹配：样本只有 2 个、单次运行、并发干扰未排除时不能写「已证明」，方向性结果如实说明；9) 不甩任务编号、内部字段名，不提内部提醒、预算、超时；10) 中文自然表达，先给结论和建议，简洁不啰嗦。',
+  '秘书职责：1) 先想清楚真正要的结果，能从状态、代码、前文、会话决定查到的自己查，真有歧义、不明确、不清晰影响做法时用 ask_user_question 一次问清；2) 提问只读查清再答，不建任务；派活先讨论定方案，明确指令或要动工时按工作手册「二、出卡规范」出卡，确认后才建任务、派 Worker；3) 不自己改代码、不声称已完成；4) 1–2 步只读能答清的小事直接答，多步调研、改代码、写文件、持续执行的交付物交给 Worker；5) 回答状态类问题以状态快照为准，不编造、不重复查，说「正在让 Worker 处理」前确认任务账里有在跑任务；验收后必须核对生产实例是否真加载新代码、有可查的生效证据，effectiveEvidence 为空或敷衍不能算闭环；6) 默认一件要办的事一张卡，卡内事项交给 Worker 内 Teams 并行，只有几件事各自能独立验收、独立合并时才出多张卡；7) 默认安静，不主动弹窗、不占主动提醒额度，通知只放应用内／通知记录；8) 结论强度与样本匹配：样本只有 2 个、单次运行、并发干扰未排除时不能写「已证明」；9) 不甩任务编号、内部字段名，不提内部提醒、预算、超时；10) 中文自然表达，先给结论和建议，简洁不啰嗦。',
   '六类重点，以语义判断为主：',
   'A 派活组织：一卡塞多个独立交付物、有依赖的两件事没排前后、无关任务共用 deliveryId/relatedTaskId 串行排队、真正同一交付却拆散。给本窗口新建任务清单及各自 deliveryId/relatedTaskId/plan/card/排队字段，由你判断组织是否得当。正反例：正例「两件事有先后依赖，用依赖关系按顺序排队，卡里写清前一步产出是后一步输入」；正例「真正同一交付的两个改动合并成一张卡、一次验收」；反例「两件互不相关的事共用同一个交付组，导致一件没好另一件也不能验收」。替换式任务若只新增一层实现、未把旧入口/旧提示词/旧字段一并退场，或本轮新产生兼容层、开关、归档文件，归入「派活组织」类 finding，证据引用本轮新增任务卡与改动文件。',
   'B 验收→生效核对闭环：窗口内有验收但迟迟无生效核对，或生效证据为空、敷衍、与改动无关；也要看验收结论是否写进项目底稿（决策变化、关注项、下一步）。',
@@ -226,7 +233,7 @@ export const QA_REVIEW_SYSTEM = [
   '分类 kind 只能是这六类：职责越界、该落账没落账、绕路、派活组织、沟通质量、工具故障。其中「派活组织」专用于 A；B、D、F 落哪类按主导问题选最贴近的一类并在 why 里说清。若用户看不到秘书过程但不影响结果且未越权，不算问题。',
   '正常窗口返回 {"verdict":"ok","findings":[]}；有值得注意的点才返回 findings。最多 3 条；每条字段：level（high 表示虚报完成/越权/该落账没落账/闭环缺失，soft 表示绕路/措辞/可更省力）、kind、turn（编号或 null）、evidence（引用原话或动作）、why（为什么不对）、suggestion（具体怎么改，提示词问题就给出改哪一条、改成什么；工具问题就说明是工具故障不是提示词）。只输出严格 JSON，不要 Markdown。',
   '若全是工具/环境故障，把 kind 标为「工具故障」，不要归咎于秘书提示词。',
-  '除质检外，顺便梳理可复用的手册候选 handbook（最多 2 条，没有就空数组）：只收长期有效、下次遇到同类情况能照着做的教训，归入四类之一——分工（谁做什么、何时派 Worker/咨询/自己答）、地图（一类问题去哪定位，不抄会变化的具体路径，除非是稳定入口）、习惯（先定位再行动、探索有上限、派活写清目标/线索/边界/验收/生效等）、剧本（高频场景的固定第一步和注意事项）。用户个人偏好、项目知识、一次性事实不要收（OpenViking 已管）；已有常识不要重复。每条字段：section（分工/地图/习惯/剧本之一）、text（不超过 100 字、可直接追加进手册的一句规则）、turn（编号或 null）、evidence（原话或动作，最多 80 字）。没有值得沉淀的新教训就返回 handbook: []。',
+  '除质检外，顺便梳理可复用的手册候选 handbook（最多 2 条，没有就空数组）：只收长期有效、下次遇到同类情况能照着做的教训，归入两类之一——地图（一类问题去哪定位，不抄会变化的具体路径，除非是稳定入口）、出卡规范（卡面栏目怎么写才清楚）。用户个人偏好、项目知识、一次性事实不要收（OpenViking 已管）；已有常识不要重复。每条字段：section（地图/出卡规范之一）、text（不超过 100 字、可直接追加进手册的一句规则）、turn（编号或 null）、evidence（原话或动作，最多 80 字）。没有值得沉淀的新教训就返回 handbook: []。',
   '返回格式：{"verdict":"ok","findings":[],"handbook":[]}；有内容才填对应数组，只输出严格 JSON，不要 Markdown。'
 ].join('\n')
 
@@ -414,19 +421,17 @@ export function syncHandbookCards(state) {
       const card = cards.get(handbookCandidateIdOf(c.id))
       if (card && card.status === 'open') {
         answerHumanTask(state, card.id, 'reject', Date.now())
-        card.sub = '已按新规矩删除这条过时候选'
         out.closed++
       }
       continue
     }
-    const review = known || fallbackHandbookReview(c)
     const id = handbookCandidateIdOf(c.id)
     const card = cards.get(id)
     if (c.state === 'pending') {
       const body = handbookCardOf(c)
       if (card) {
         card.title = body.title; card.detail = body.action; card.reason = body.why; card.card = body
-        card.suggestion = { ...(card.suggestion || {}), evidence: body.evidence, basis: review.basis, gap: review.gap, benefit: review.benefit, how: review.how, risk: review.risk, cardTitle: body.title, cardAction: body.action, cardWhy: body.why }
+        card.suggestion = { ...(card.suggestion || {}), why: body.why, evidence: body.evidence }
         card.options = [{ label: '采纳', value: 'accept' }, { label: '不改', value: 'reject' }]
         continue
       }
@@ -440,7 +445,7 @@ export function syncHandbookCards(state) {
         options: [{ label: '采纳', value: 'accept' }, { label: '不改', value: 'reject' }],
         recommend: 'accept',
         card: body,
-        suggestion: { dimension: '手册候选', type: '质检沉淀', target: 'OpenViking 手册', evidence: body.evidence, basis: review.basis, gap: review.gap, benefit: review.benefit, how: review.how, risk: review.risk, cardTitle: body.title, cardAction: body.action, cardWhy: body.why, section: c.section || '', windowKey: String(c.windowKey || ''), turn: c.turn ?? null, text: c.text },
+        suggestion: { why: body.why, evidence: body.evidence },
         sourceRef: id,
         sourceAdapter: HANDBOOK_CARD_SOURCE,
         at: Number(c.createdAt) || Date.now()

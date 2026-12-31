@@ -168,7 +168,7 @@ test('event-driven judge decision: only one 等你处理 card, no popup and no c
   const { fake, saved, t } = await runJudgeFlow('decision')
   assert.equal(fake.followups.length, 0); assert.equal(fake.prompts.length, 0)
   assert.equal(t.review.state, 'advise'); assert.equal(t.flagText, '等你处理')
-  const cards = saved.tasks.filter(x => x.owner === 'human' && x.status === 'open' && x.flagText === '等你')
+  const cards = saved.tasks.filter(x => x.owner === 'human' && x.status === 'open')
   assert.equal(cards.length, 1); assert.equal(cards[0].id, t.review.decisionCardId)
 })
 

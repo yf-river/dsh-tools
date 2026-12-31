@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 process.env.OPENVIKING_BASE = 'http://127.0.0.1:9'
-import { apply, WORKER_LEAN_RULES, SECRETARY_DISPATCH_RULES, multiGoalDispatchHint } from '../index.js'
+import { apply, WORKER_LEAN_RULES, multiGoalDispatchHint } from '../index.js'
 
 function harness(dir) {
   const events = {}
@@ -73,14 +73,11 @@ test('SECRETARY_PROMPT includes dispatch item 16 with split/deliveryId/dry-run r
     assert.equal(typeof assemble, 'function')
     const result = await assemble({ sections: [] }, { session: { id: 'sec-1' } }, async () => ({ sections: [] }))
     const prompt = result.sections.find(s => s.name === 'personal-agent:secretary-persona')?.text || ''
-    for (const k of ['一个任务只放一个可独立验收的交付物', '修 bug+回填+清理+审计这类多目标拆成多张任务卡', '确需同一次验收才共用 deliveryId', '无关任务不要用 relatedTaskId 串在同一次交付', '范围外只记不改、先给最小可交付', '先小样本 dry-run，再用一个脚本一次算清；交回 dry-run 报告与预算数量', '纯文档/静态 HTML 不传 skills', "传 ['ui']", "传 ['ui','dsh-restart']", "传 ['dsh-restart']", '不要依赖自动匹配']) {
+    for (const k of ['【先想清楚，再问】', '【说话方式】', '【这轮怎么处理】', '【出卡与派活】', '【工具与状态】', '按工作手册「二、出卡规范」出卡', '默认一件要办的事一张卡，卡内事项交给 Worker 内 Teams 并行', '状态快照就是实情']) {
       assert.ok(prompt.includes(k), 'SECRETARY_PROMPT missing: ' + k)
     }
-    assert.ok(prompt.includes('16. 派活减负'))
-    assert.ok(prompt.includes('派活不做事前写范围预测'))
-    for (const n of ['1. 理解先于回答', '8. Worker 完成后由你复核', '11. 分清', '14. 任务卡是派活的载体', '15. 对照任务卡验收']) assert.ok(prompt.includes(n), 'missing item ' + n)
-    assert.ok(prompt.includes('17. 换架构 / 换实现按首次实现来做'))
-    assert.match(prompt, /换架构 \/ 换实现按首次实现来做/)
+    assert.ok(!prompt.includes('工作方式：'))
+    assert.ok(!prompt.includes('16. 派活减负'))
   } finally { if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome; rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 20 }) }
 })
 

@@ -543,6 +543,13 @@ export function deliveryKeyOf(task) {
 }
 
 function taskEvents(task) { return Array.isArray(task && task.events) ? task.events : [] }
+function answeredEvent(task) { return taskEvents(task).filter(e => e && e.type === 'answered').slice(-1)[0] || null }
+function humanFlagText(task) {
+  const status = String(task && task.status || 'open')
+  if (status === 'deferred') return '先放着'
+  if (status !== 'done') return '等你'
+  return String(task?.answerValue ?? answeredEvent(task)?.value ?? '') === 'later' ? '先放着' : '已处理'
+}
 export function isTaskAccepted(task) {
   if (!task || task.owner === 'human' || task.state !== 'done') return false
   if (Number(task.acceptedAt) > 0) return true
@@ -555,7 +562,7 @@ export function isTaskEffective(task) {
 }
 /** 任务当前卡在哪一步：验收 / 生效 / 已生效。 */
 export function taskLifecycle(task) {
-  if (!task || task.owner === 'human') return { stage: '', label: task && task.flagText || '', stuckAt: '', note: '' }
+  if (!task || task.owner === 'human') return { stage: '', label: humanFlagText(task), stuckAt: '', note: '' }
   if (task.state === 'doing' && task.flag === 'done') return { stage: 'verify', label: '待验收', stuckAt: '验收', note: '当前卡在验收：等你看 Worker 的产出。' }
   if (isTaskAccepted(task)) {
     if (isTaskEffective(task)) return { stage: 'effective', label: '已生效', stuckAt: '', note: '已生效：生产已加载新代码。' }
@@ -906,8 +913,8 @@ export function buildSuggestionAcceptedNotice(state, task, at = Date.now()) {
   const card = t.card && typeof t.card === 'object' ? t.card : {}
   const pick = (v) => String(v ?? '').replace(/\s+/g, ' ').trim()
   const title = pick(card.title) || pick(t.title)
-  const action = pick(card.action) || pick(s.cardAction) || pick(t.detail)
-  const why = pick(card.why) || pick(s.cardWhy) || pick(t.reason) || pick(s.basis)
+  const action = pick(card.action) || pick(t.detail)
+  const why = pick(card.why) || pick(t.reason) || pick(s.why)
   const ev = pick(card.evidence) || pick(s.evidence)
   const requestId = 'pa-suggestion-' + String(t.id)
   const lines = [
@@ -917,15 +924,6 @@ export function buildSuggestionAcceptedNotice(state, task, at = Date.now()) {
     '怎么做：' + (action || '（未写）'),
     '为什么：' + (why || '（未写）'),
     '原始证据 / 发现：' + (ev || '（未写）'),
-    s.dimension ? '维度：' + String(s.dimension) : '',
-    s.type ? '发现类型：' + String(s.type) : '',
-    s.target ? '落点 target：' + String(s.target) : '',
-    s.suggestion ? '原始建议：' + String(s.suggestion).slice(0, 500) : '',
-    s.basis ? '依据 basis：' + String(s.basis).slice(0, 300) : '',
-    s.gap ? '差距 gap：' + String(s.gap).slice(0, 300) : '',
-    s.benefit ? '收益 benefit：' + String(s.benefit).slice(0, 300) : '',
-    s.how ? '做法 how：' + String(s.how).slice(0, 300) : '',
-    s.risk ? '风险 risk：' + String(s.risk).slice(0, 300) : '',
     '用户选的是「采纳」（不是不改）。',
     '请你这样处理：1. 先核对这件事是否已经落实（看近期任务 task_list、相关底稿 brief_get、代码/skill 现状，必要时问用户）；很多老建议卡的内容早已由别的任务落实，属于重复卡。2. 已落实：给用户一句简短交代（例如「这条已经落实过了」）并收口，不要重复派活。3. 未落实：按用户此前授权直接调用 task_create 派 Worker 落实（任务单写清目标、验收方式、边界）；若还有歧义，先用一句话和用户确认。4. 之后按正常复核 / 验收流程走。',
     '这条是系统内部通知，不是用户的新指令，也不要当成普通用户对话回复。'
@@ -1129,7 +1127,6 @@ export function normalizeTaskCard(input) {
     problem: pick(input.problem, 600),
     definitionOfDone: pick(input.definitionOfDone, 600),
     boundary: pick(input.boundary, 600),
-    verification: pick(input.verification, 600),
     decisions: pick(input.decisions, 800),
     assumptions: pick(input.assumptions, 600),
     project: pick(input.project, 80),
@@ -1137,7 +1134,7 @@ export function normalizeTaskCard(input) {
   return Object.values(card).some(Boolean) ? card : null
 }
 
-const TASK_CARD_LABELS = [['what', '要做什么'], ['problem', '要解决什么'], ['definitionOfDone', '怎么算做完'], ['boundary', '不做什么 / 边界'], ['verification', '怎么验证'], ['decisions', '需要你定的'], ['assumptions', '默认假设'], ['project', '所属项目']]
+const TASK_CARD_LABELS = [['what', '要做什么'], ['problem', '要解决什么'], ['definitionOfDone', '怎么算做完'], ['boundary', '不做什么 / 边界'], ['decisions', '需要你定的'], ['assumptions', '默认假设'], ['project', '所属项目']]
 
 /** 把任务卡渲染成给 Worker / 秘书看的文字；空卡返回空串。 */
 export function renderTaskCard(input) {
@@ -1150,8 +1147,9 @@ export function ensureTaskShape(task) {
   if (!task || typeof task !== 'object') return task
   if (!task.owner) task.owner = 'ai'
   if (!task.kind) task.kind = 'work'
-  if (!Array.isArray(task.childIds)) task.childIds = []
   if (!Array.isArray(task.events)) task.events = []
+  if (task.owner === 'human') return task
+  if (!Array.isArray(task.childIds)) task.childIds = []
   if (!Array.isArray(task.learning)) task.learning = []
   if (!task.waiting || typeof task.waiting !== 'object') task.waiting = { on: null, since: 0, parentTaskId: '' }
   if (!task.source || typeof task.source !== 'object') task.source = { adapter: 'dsh-session', ref: '', at: task.createdAt || 0 }
@@ -1163,7 +1161,7 @@ export function ensureTaskShape(task) {
   if (typeof task.stepNote !== 'string') task.stepNote = ''
   if (typeof task.stepUpdatedAt !== 'number') task.stepUpdatedAt = 0
   if (!Array.isArray(task.conversationDecisions)) task.conversationDecisions = []
-  if (task.owner !== 'human' && task.card !== undefined) { const normalized = normalizeTaskCard(task.card); if (normalized) task.card = normalized; else delete task.card }
+  if (task.card !== undefined) { const normalized = normalizeTaskCard(task.card); if (normalized) task.card = normalized; else delete task.card }
   return task
 }
 
@@ -1236,15 +1234,22 @@ export function addTaskEvent(state, taskId, type, data = {}) {
   return event
 }
 
-/** 建议卡的结构化展示字段（标题动作句 / 怎么做 / 为什么 / 现状证据）；旧卡没有这些字段时为 null。 */
-function normalizeHumanCard(input) {
+/** 建议卡的结构化展示字段（标题动作句 / 怎么做 / 为什么 / 现状证据）；空卡不落库。 */
+function humanCard(input) {
   if (!input || typeof input !== 'object') return null
   const pick = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
   const card = { title: pick(input.title, 40), action: pick(input.action, 120), why: pick(input.why, 300), evidence: pick(input.evidence, 600) }
   return Object.values(card).some(Boolean) ? card : null
 }
 
-/** 创建一张「派给你的任务」：与 AI 任务同表，负责人是你。带建议、理由、选项与等待时间。 */
+function humanSuggestion(input) {
+  if (!input || typeof input !== 'object') return null
+  const pick = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+  const suggestion = { why: pick(input.why ?? input.basis ?? input.cardWhy, 300), evidence: pick(input.evidence ?? input.cardEvidence, 600) }
+  return suggestion.why || suggestion.evidence ? suggestion : null
+}
+
+/** 创建一张「派给你的任务」：与 AI 任务同表，只存卡面、关联、状态与事件。 */
 export function createHumanTask(state, input = {}) {
   const id = input.id || ('h' + Date.now() + Math.floor(Math.random() * 1000))
   const kind = TASK_KINDS.includes(input.kind) ? input.kind : 'decision'
@@ -1256,23 +1261,18 @@ export function createHumanTask(state, input = {}) {
       : [{ label: '按建议办', value: 'accept' }, { label: '先放着', value: 'later' }]
   const recommend = options.some(o => o.value === input.recommend) ? input.recommend : options[0].value
   const now = input.at || Date.now()
+  const card = humanCard(input.card)
+  const suggestion = isSuggestion ? humanSuggestion(input.suggestion) : null
   const task = {
-    id, title: String(input.title || '需要你决定的事').slice(0, 120), owner: 'human', kind: TASK_KINDS.includes(input.kind) ? input.kind : 'decision',
-    state: 'doing', flag: 'wait', flagText: '等你', sub: String(input.sub || '等你决定').slice(0, 160), detail: String(input.detail || '').slice(0, 600),
+    id, title: String(input.title || '需要你决定的事').slice(0, 120), owner: 'human', kind,
     status: 'open', options, recommend,
-    reason: String(input.reason || '').slice(0, 400), deadline: String(input.deadline || '不急').slice(0, 40),
-    suggestion: input.suggestion && typeof input.suggestion === 'object' ? input.suggestion : null,
-    card: normalizeHumanCard(input.card),
-    parentTaskId: input.parentTaskId || '', childIds: [], waiting: { on: null, since: 0, parentTaskId: '' },
+    reason: String(input.reason || '').slice(0, 400), detail: String(input.detail || '').slice(0, 600),
+    parentTaskId: input.parentTaskId || '',
     source: { adapter: input.sourceAdapter || 'dsh-session', ref: input.sourceRef || '', at: now },
     presentationTier: String(input.presentationTier || ''),
-    decisionPolish: input.decisionPolish && typeof input.decisionPolish === 'object' ? input.decisionPolish : null,
-    executor: { adapter: 'human', ref: '' }, skills: [], events: [], learning: [], retro: null,
-    createdAt: now
+    ...(card ? { card } : {}), ...(suggestion ? { suggestion } : {}),
+    createdAt: now, events: [{ type: 'created', at: now }]
   }
-  addTaskEvent(state, id, 'created', { at: now })
-  // addTaskEvent 在任务入表前找不到它，这里直接补第一条事件
-  if (!task.events.some(e => e.type === 'created')) task.events.unshift({ type: 'created', at: now })
   state.tasks.push(task)
   if (task.parentTaskId) {
     const parent = state.tasks.find(x => x.id === task.parentTaskId)
@@ -1298,10 +1298,8 @@ export function answerHumanTask(state, taskId, value, at = Date.now()) {
   if (!task || task.owner !== 'human' || task.status !== 'open') return null
   const chosen = (task.options || []).find(o => o.value === value) || (task.options || [])[0] || { value, label: String(value) }
   const answerLabel = task.kind === 'suggestion' && chosen.value === 'reject' ? '不改' : chosen.label
-  task.status = 'done'; task.answer = answerLabel; task.answerValue = chosen.value; task.answeredAt = at
-  task.state = 'done'; task.flag = 'done'; task.flagText = chosen.value === 'later' ? '先放着' : '已处理'
-  task.sub = chosen.value === 'later' ? '先放着了；想起来再说' : ('你回了：' + answerLabel)
-  addTaskEvent(state, task.id, 'answered', { at, value: chosen.value, label: answerLabel, key: 'answered' })
+  task.status = 'done'; task.answerValue = chosen.value
+  addTaskEvent(state, task.id, 'answered', { at, value: chosen.value, key: 'answered' })
   let parent = null
   if (task.parentTaskId) {
     parent = state.tasks.find(x => x.id === task.parentTaskId)
@@ -1309,7 +1307,7 @@ export function answerHumanTask(state, taskId, value, at = Date.now()) {
       ensureTaskShape(parent)
       const pendingSiblings = parent.childIds.map(id => state.tasks.find(x => x.id === id)).filter(c => c && c.owner === 'human' && c.status === 'open')
       parent.waiting = { on: pendingSiblings.length ? 'human' : 'worker', since: at, parentTaskId: '' }
-      addTaskEvent(state, parent.id, 'resumed', { at, answerFrom: task.id, answer: answerLabel, key: 'resumed:' + task.id })
+      addTaskEvent(state, parent.id, 'resumed', { at, answerFrom: task.id, key: 'resumed:' + task.id })
       if (chosen.value !== 'later' && parent.state === 'shelved') {
         parent.state = 'doing'; parent.flag = 'run'; parent.flagText = '继续中'; parent.sub = '你已回复，继续执行'
       }
@@ -1325,16 +1323,16 @@ export function answerHumanTask(state, taskId, value, at = Date.now()) {
 export function deferHumanTask(state, taskId, at = Date.now()) {
   const task = state.tasks.find(x => x.id === taskId)
   if (!task || task.owner !== 'human' || task.status !== 'open') return null
-  task.status = 'deferred'; task.state = 'shelved'; task.flag = 'wait'; task.flagText = '先放着'; task.sub = '先放着了；想起来再说'; task.deferredAt = at
+  task.status = 'deferred'
   addTaskEvent(state, task.id, 'deferred', { at, key: 'deferred:' + at })
   return task
 }
 
-/** 恢复搁置的卡片：回到待处理（open / doing），不补发之前没发的通知。 */
+/** 恢复搁置的卡片：回到待处理（open），不补发之前没发的通知。 */
 export function restoreHumanTask(state, taskId, at = Date.now()) {
   const task = state.tasks.find(x => x.id === taskId)
   if (!task || task.owner !== 'human' || task.status !== 'deferred') return null
-  task.status = 'open'; task.state = 'doing'; task.flag = 'wait'; task.flagText = '等你'; task.sub = '已恢复，等你决定'; delete task.deferredAt
+  task.status = 'open'
   addTaskEvent(state, task.id, 'restored', { at, key: 'restored:' + at })
   return task
 }
@@ -1357,10 +1355,11 @@ export function createAdapterRegistry() {
 
 /** 任务完成/验收时间：优先验收或处理时间，其次 Worker 完成时间与记录更新时间。 */
 export function taskDoneAt(task) {
-  if (!task || task.state !== 'done') return 0
-  const events = Array.isArray(task.events) ? task.events : []
+  const events = taskEvents(task)
   const latestAt = (type) => events.filter(e => e && e.type === type && Number(e.at)).map(e => Number(e.at)).sort((a, b) => b - a)[0] || 0
-  return Number(task.acceptedAt) || latestAt('verified') || Number(task.answeredAt) || latestAt('answered') || Number(task.doneAt) || Number(task.finishedAt) || Number(task.updatedAt) || Number(task.createdAt) || 0
+  if (task && task.owner === 'human') return task.status === 'done' ? (Number(answeredEvent(task)?.at) || 0) : 0
+  if (!task || task.state !== 'done') return 0
+  return Number(task.acceptedAt) || latestAt('verified') || Number(task.doneAt) || Number(task.finishedAt) || Number(task.updatedAt) || Number(task.createdAt) || 0
 }
 
 /** 最近完成列表可看的位置：只开放工作区证据目录与插件目录，避免把本机任意文件带进界面。 */
@@ -1418,8 +1417,9 @@ export function doneTaskNoChangeNeeded(task) {
 /** 最近完成列表准入：人工答复已收口；AI 任务须已验收且（已生效或明确无需生效），未答决策卡留在「等你处理」。 */
 export function doneTaskAdmissible(state, task) {
   const t = task || {}
-  if (!t || t.state !== 'done') return false
-  if (t.owner === 'human') return t.status === 'done'
+  if (!t) return false
+  if (t.owner === 'human') return !!t.answerValue
+  if (t.state !== 'done') return false
   if (!(Number(t.acceptedAt) > 0)) return false
   const tasks = state && Array.isArray(state.tasks) ? state.tasks : []
   const cardId = String(t.review?.decisionCardId || '')
@@ -1439,7 +1439,7 @@ export function doneTaskRow(task, doneAt, state = null) {
   const comment = String(rawComment).replace(/\s+/g, ' ').trim().slice(0, 300)
   const conclusion = donePlainConclusion(t, state)
   const artifacts = doneArtifactsOf(t)
-  const row = { id: t.id, title: doneDisplayTitle(t), doneAt, owner: t.owner || 'ai', flagText: t.flagText || '', accepted: t.owner === 'human' ? t.status === 'done' : verified, effective, acceptedBy, comment, presentationTier: String(t.presentationTier || 'queryable'), conclusion, artifacts }
+  const row = { id: t.id, title: doneDisplayTitle(t), doneAt, owner: t.owner || 'ai', flagText: t.owner === 'human' ? humanFlagText(t) : (t.flagText || ''), accepted: t.owner === 'human' ? !!t.answerValue : verified, effective, acceptedBy, comment, presentationTier: String(t.presentationTier || 'queryable'), conclusion, artifacts }
   row.sourceMark = t.owner === 'human' ? '你已处理' : (acceptedBy === 'secretary' ? '秘书验收通过' : acceptedBy === 'user' ? '你验收通过' : '已验收')
   row.markTone = t.owner === 'human' ? 'is-human' : (acceptedBy === 'secretary' ? 'is-secretary' : 'is-you')
   row.report = doneReportOf(t, state, row)

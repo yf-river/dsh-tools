@@ -83,7 +83,7 @@ test('连续退回超过 2 次：强制出决策卡，不再 followupWorker', as
   assert.equal(t.review.state, 'advise'); assert.equal(t.flagText, '等你处理')
   assert.equal(t.review.forcedDecisionReason, '同任务连续退回超过 2 次，转人工')
   assert.ok(!fake.prompts.some(p => p.sessionId === 'worker-1'), '不再退回原 Worker' )
-  assert.equal(saved.tasks.filter(x => x.owner === 'human' && x.status === 'open' && x.flagText === '等你').length, 1)
+  assert.equal(saved.tasks.filter(x => x.owner === 'human' && x.status === 'open').length, 1)
   assert.match(saved.tasks.find(x => x.owner === 'human').title, /连续退回/)
   assert.equal(fake.followups.length, 0)
 })

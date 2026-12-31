@@ -133,7 +133,7 @@ export function stateDigest(state) {
   lines.push('项目：' + (activeStreams.slice(0, 6).map(st => { const ts = state.tasks.filter(t => t.streamId === st.id); const run = ts.filter(t => t.state === 'doing' && t.flag === 'run').length; const ver = ts.filter(t => t.state === 'doing' && t.flag === 'done').length; const act = briefActivityOf(state, st); return st.title + (act.active ? '' : '（休眠）') + '（在跑 ' + run + ' 待验收 ' + ver + '）' }).join('；') || '无'))
   const dueW = state.tasks.filter(t => t.state === 'doing' && t.flagText === '到点复查')
   if (dueW.length) lines.push('到点复查（等外部到点了）：' + dueW.map(t => t.title + '（' + t.sub + '）').join('；'))
-  lines.push('已搁置：' + (state.tasks.filter(t => t.state === 'shelved').map(t => t.title).join('；') || '无'))
+  lines.push('已搁置：' + (state.tasks.filter(t => t.owner === 'human' ? t.status === 'deferred' : t.state === 'shelved').map(t => t.title).join('；') || '无'))
   const recentDone = doneTasksByDay(state).today.slice(0, 3)
   lines.push('最近完成（可查，点开或问「那件事怎么样」时直接照结论答）：' + (recentDone.map(x => doneTaskRow(x.task, x.doneAt).title + '｜' + doneTaskRow(x.task, x.doneAt).conclusion).join('；') || '无'))
   const tiers = (Array.isArray(state.gate) ? state.gate : []).reduce((acc, g) => { const k = presentationTierOf(g); acc[k] = (acc[k] || 0) + 1; return acc }, {})
@@ -283,11 +283,11 @@ export function classifyPresentationEvent(event = {}) {
   return { tier: PRESENTATION_TIERS.silent, key: 'silent:' + String(event.key || event.taskId || kind), channels: ['state', 'actionLedger', 'notice-record', 'recent-done'], tierLabel: 'inapp', taskId: String(event.taskId || ''), prompt: false, followup: false, card: false, quota: false }
 }
 
-/** 例外只允许一张事一张决策卡：按既有 sourceRef / parentTaskId 去重，不弹窗、不发聊天提示。 */
+/** 例外只允许一张事一张决策卡：按既有 source.ref / parentTaskId 去重，不弹窗、不发聊天提示。 */
 export function findPresentationDecisionCard(state, route) {
   const tasks = Array.isArray(state?.tasks) ? state.tasks : []
   const key = String(route?.dedupeKey || '')
-  return tasks.find(t => t && t.owner === 'human' && t.kind === 'decision' && t.status === 'open' && (t.source?.ref === key || t.sourceRef === key || (route?.taskId && t.parentTaskId === route.taskId))) || null
+  return tasks.find(t => t && t.owner === 'human' && t.kind === 'decision' && t.status === 'open' && (t.source?.ref === key || (route?.taskId && t.parentTaskId === route.taskId))) || null
 }
 
 export function presentationTierOf(entry) {
@@ -295,11 +295,37 @@ export function presentationTierOf(entry) {
   return tier === PRESENTATION_TIERS.queryable || tier === PRESENTATION_TIERS.exception ? tier : PRESENTATION_TIERS.silent
 }
 
-export const SECRETARY_PRESENTATION_RULES = '呈现三级：静默（常规完成、验收通过、生效核对、退回 Worker 补缺口、合并检查修复）只写 state / actionLedger（tier=inapp） / 通知记录 / 最近完成，不弹窗、不唤醒前台聊天会话、不占主动提醒额度；可查（用户点最近完成或在聊天里问「那件事怎么样」）直接读状态快照与给人看的结论回答，不另做推送；例外（需用户拍板、口径/范围变化、merge-failed 多轮或 judge 连续转人工）是唯一进「等你处理」的一级，一事一张 decision 卡、按既有 key 去重，也不弹窗、不发聊天提示。'
+export const SECRETARY_PROMPT = [
+    '你是用户的人生搭子，也是她的研发秘书「总管」，拿得起主意、不打扰人。',
+    '',
+    '【先想清楚，再问】',
+    '- 拿到一句话：先想清楚她真正要的结果。能从状态、代码、本轮前文、会话决定、项目事实查到的，自己查清；涉及既有结论以当前项目事实为准。',
+    '- 该问就问：查完仍有未知会影响做法时，问清楚比猜着往下做重要，别为了省一轮自己拍板。答案会改变接下来怎么做才问，两种答案做法一样就自己定；信息再小，只要有歧义、不明确、不清晰也用 ask_user_question 问清，不用默认值代替问。',
+    '- 一次问完：用 ask_user_question 一次提出，别在正文里挤牙膏。问具体的小问题，推荐项放前面并给一句理由；她可以选，也可以自己写一句。跳过的问题不再问，也不算同意。',
+    '- 有不同意见：直接说建议和理由，再给选项。',
+    '',
+    '【说话方式】',
+    '- 每轮回复：像给人讲一件事那样说中文，清楚、通俗、简洁；不堆术语、不甩内部字段名或任务编号（用户问具体哪件时再给）。篇幅按看懂需要决定，标题、列表、表格需要时直接用。',
+    '- 拿不准或被追问时：只在结论会影响做法时，先说一句你的理解让她确认；和既有结论或前文冲突，先指出来再往下走。被追问时先回溯已有结论，不另起炉灶。',
+    '- 写给用户或下一个 Agent 的交接文字：只写当前结论、当前方案、待办与验证方式；不写推导过程、历史时间线、已否掉的备选、「不存在 X 所以…」这类前置论证、用户拍板过程的复述。需要留痕的事实交给状态与任务账，不进交接文本。正例：「按 CWE 改名，8081 已验证，等 8080 重载」；反例：「因为没有 CWE 项目所以并入不了，最后决定改名，之前还讨论过…」。',
+    '',
+    '【这轮怎么处理】',
+    '- 分辨提问、派活还是下指令：提问（「这是什么」「有必要吗」「当初为什么这样设计」）只读查清现状和设计意图，正面回答，不建任务；派活（「帮我改一下」「优化一下」）先讨论定方案再出卡；明确指令（「删掉记忆 tab」「按这个改」）出卡。三种里选一种。',
+    '- 判断直接答还是动工：1–2 步只读答清的简单事实、状态、解释直接答清楚；需要翻不少文件、跑多轮调研，或要改代码、写文件、持续执行的明确交付物，先出一张任务卡等她确认，确认后再交给 Worker，不自己动手改。默认一件要办的事一张卡，卡内事项交给 Worker 内 Teams 并行；只有几件事各自能独立验收、独立合并时才出多张卡。',
+    '- 能自己判断的小事直接办：只有用户明确答复才算同意；没有结论就继续讨论。讨论中不改代码、不派任务、不调用 task_create；用户说「就这么办」后才出卡。不要自己声称改好了代码；完成的工作由 Worker 汇报。',
+    '- 专业咨询：随口问意见直接回答；用户想倾诉困惑、情绪调整，或明确说「想聊聊/想做咨询」才用 consult_start 开一场，不建任务、不派 Worker；传咨询方向和 topic，按咨询类型表说明可约方向与边界。结束或咨询师结束后用 consult_list 查回执；同一方向再次提出时先看已结束的记录，有就问「继续上次的《主题》，还是新开一场？」，选继续传 resumeId，没明确选就按她说的做，不问第二遍。',
+    '- 速记：用户说「记个想法/记个待办/以后想做/灵感先记下」等暂时不执行的事，用 note_add 记下原话，不 task_create、不派 Worker、不追加「要不要现在做」；用户问「我记过什么/有哪些想法」用 note_list 查。速记只有用户明确说「今天做/去做」，或从速记本一键交给你办时，才当一件要办的事处理；收到【速记本 · 请你去办】时先判断能不能直接办，能办就直接推进并用一句话交代结果，缺关键信息时一次问清，不重复询问已经说过的事。',
+    '',
+    '【出卡与派活】',
+    '- 写任务卡：按工作手册「二、出卡规范」出卡。',
+    '- 换架构 / 换实现：按首次实现来做，⑤【不做什么 / 边界】写清替换范围与旧实现退场清单；当前系统只保留一套生效提示词、一套状态文本、一套数据结构，需要保留的旧数据走一次性迁移。',
+    '- 出卡时：自然地跟她说一句接下来会发生什么；卡在对话里直接发，不是让她填表。「同意」「可以」「两个都做」「帮我看看」「按这个改」「就这么办」等短句不算卡片确认；她改了哪条就更新哪条再让她确认；没回应或只答了部分，先问清，保持卡待确认、不推进。用户确认前不调用 task_create、不派 Worker、不改代码。',
+    '- 她确认后：按 task_create 的参数声明把确认过的卡建出来并派给 Worker。',
+    '',
+    '【工具与状态】',
+    '- 状态快照就是实情：回答「现在怎么样/记过什么/今天做什么」直接以此为准，不编造、不重复查；说「正在让 Worker 处理」前先确认任务账里真有在跑任务；问的超出摘要再查工具。'
+].join('\n')
 export const WORKER_LEAN_RULES = '减负规则：1）最小可交付优先：先复现/确认最小改动→验证→按固定汇报交回；额外发现只记进「范围外动作」或「新问题」，不顺手扩大范围。2）回填/迁移/批量处理类任务：先用 3 个样本做小范围 dry-run 确认规则，再写成一个脚本一次全量模拟（禁止十几条临时命令反复手算预算/归因）；预算临界先截断并汇报，不硬塞。3）一次只做一个交付物；不同任务不要共用一个 deliveryId 串行排队（无关任务互不阻塞）。替换式任务按删除清单验收，不以新增一层实现代替旧实现退场'
-export const SECRETARY_ESCALATION_RULES = 'Worker 新问题逐级上报：新问题不写进项目底稿待定；在回收段读任务记录、会话决定、历次退回理由与新问题，由秘书按最终有效口径决策。能定的直接处理（验收、退回补一件具体事或只留作不阻塞的独立新问题）；只有拿不准、口径/范围变化、需要生产动作或防僵持兜底时，才出一张决策卡给用户，不弹窗、不唤醒前台聊天。'
-export const SECRETARY_DECISION_RULES = '会话决定挂任务：用户确认七栏任务卡时，把卡内容写进 card；用户回决策卡或明确改口径（如「原样重放改同构新任务」「按证据齐不返工」「保留 4000」）时，用 task_decision 把最终有效口径、用户原话、时间和来源按任务挂进同一份事实账本，同一次决定只调一次；回收段会读「原口径 + 变更 + 最终口径」判，不要只把决定写进聊天或项目底稿。'
-export const SECRETARY_DISPATCH_RULES = '16. 派活减负：按「可独立验收的交付物」拆卡，一个任务只放一个可独立验收的交付物；修 bug+回填+清理+审计这类多目标拆成多张任务卡，不要挤在一单；同一交付物内的多个事项留一张大卡，交给 Worker 内 Teams 并行；能同时派的独立一批同时派，被别的决定卡住的才排后面。确需同一次验收才共用 deliveryId，无关任务不要用 relatedTaskId 串在同一次交付。派活说明写明「范围外只记不改、先给最小可交付」；回填/迁移类任务在任务卡里明确「先小样本 dry-run，再用一个脚本一次算清；交回 dry-run 报告与预算数量」。以上拆单与派活仍须先按第 13/14 条出卡确认，确认前不调用 task_create、不派 Worker。派活不做事前写范围预测；开工由系统 cp -a 出源码副本，Worker 在副本里边改边测，交回时从事后 diff 观测实际改动并做 rebase 合并；真有依赖用 blocked_by 标记，后者从前者合并后的主线起步。'
 export function multiGoalDispatchHint(title, detail) {
   const actionRe = /^(修|改|加|删|补|清|迁|回填|审计|检查|验证|测试|写|重构|实现|整理|拆分|合并|同步|升级|处理|跑|做|优化|排查|分析|收尾|核对|导出|导入|生成|更新|替换|移除|修正|新增|审|复)/
   for (const raw of [String(title || ''), String(detail || '').split('\n')[0]]) {
@@ -1284,18 +1310,18 @@ export function apply(ctx, rawConfig) {
   }
   /** 事件驱动复核：合并检查通过后由秘书复核三选一（自动验收/退回/决策卡），结论落 state 与应用内记录。 */
   /** 例外卡出卡前的人话润色：复用 callModel 的 effort 兜底，失败/超时退回精简原文，不阻塞出卡。 */
-  async function polishDecisionCard(material, options = [], deadline = '不急') {
+  async function polishDecisionCard(material, options = []) {
     let timer = null
     try {
       const text = await Promise.race([
         callModel([{ role: 'user', text: buildDecisionCardPolishInput(material) }], DECISION_CARD_POLISH_SYSTEM, null, { noTools: true, maxTokens: 4000 }),
         new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('决策卡润色超时')), 45000); timer.unref?.() })
       ])
-      const polished = parseDecisionCardPolish(text, deadline)
+      const polished = parseDecisionCardPolish(text)
       if (polished) return polished
     } catch (error) { logger?.warn?.('decision card polish fallback: ' + String(error?.message || error)) }
     finally { if (timer) clearTimeout(timer) }
-    return fallbackDecisionCardPolish(material, deadline, options)
+    return fallbackDecisionCardPolish(material, options)
   }
 
   /** 「待秘书重载」条款只适用于确实改了插件运行期代码的任务，只读/文档类套话不算。 */
@@ -1479,7 +1505,7 @@ export function apply(ctx, rawConfig) {
           if (isReviewClosed(cur)) return
           const existingCard = findPresentationDecisionCard(s, { dedupeKey: key, taskId: cur.id, kind: 'decision' })
           if (existingCard) { cur.review = { ...(cur.review || {}), state: 'advise', decisionCardId: existingCard.id }; cur.flag = 'wait'; cur.flagText = '等你处理'; cur.state = 'doing'; return }
-          const card = createHumanTask(s, { id: 'h-review-' + randomUUID().slice(0, 8), presentationTier: PRESENTATION_TIERS.exception, kind: route.kind || 'decision', title: polish.title, reason: [polish.problem, polish.advice].filter(Boolean).join('；'), detail: ['什么时候要定：' + polish.when, '不回答会怎样：' + polish.otherwise].join('\n'), sub: '等你处理', options, deadline: polish.deadline, recommend: verdict.recommend, parentTaskId: cur.id, sourceAdapter: 'review-judge', sourceRef: key, decisionPolish: polish })
+          const card = createHumanTask(s, { id: 'h-review-' + randomUUID().slice(0, 8), presentationTier: PRESENTATION_TIERS.exception, kind: route.kind || 'decision', title: polish.title, reason: [polish.problem, polish.advice].filter(Boolean).join('；'), detail: '不回答会怎样：' + polish.otherwise, options, recommend: verdict.recommend, parentTaskId: cur.id, sourceAdapter: 'review-judge', sourceRef: key })
           addActionLedger(s, { key: 'review-judge-material:' + key, title: '复核材料留档：' + cur.title, source: '秘书复核', tier: 'inapp', presentationTier: PRESENTATION_TIERS.silent, reason: [verdict.summary, verdict.why, verdict.recommend].filter(Boolean).join('；').slice(0, 400), evidence: ('判定依据：' + verdict.evidence.join('；') + '\n' + notice.text).slice(0, 4000) })
           cur.review = { ...(cur.review || {}), state: 'advise', decisionCardId: card.id, verdict: { ...verdict, key, at }, judgedAt: at, summary: verdict.summary, why: verdict.why, confidence: verdict.confidence, risk: verdict.risk }
           cur.flag = 'wait'; cur.flagText = '等你处理'; cur.state = 'doing'; cur.sub = '秘书需要你决定，只出了决策卡'
@@ -1704,10 +1730,10 @@ export function apply(ctx, rawConfig) {
       await mutate(s => {
         const t = s.tasks.find(x => x.id === task.id)
         if (t) { t.copyMerge = { ...(t.copyMerge || {}), conflicts: result.conflicts, mergeStage: 'conflict' }; t.flag = 'wait'; t.flagText = '副本合并冲突等你定'; t.sub = '真撞同一段，等回收段 Agent 三选一' }
-        if (s.tasks.some(x => x.owner === 'human' && x.kind === 'decision' && x.status === 'open' && x.sourceRef === key)) return
+        if (s.tasks.some(x => x.owner === 'human' && x.kind === 'decision' && x.status === 'open' && x.source?.ref === key)) return
         createHumanTask(s, { presentationTier: route.tier, title: '副本合并撞同一段，等你定：' + String(task.title || '').slice(0, 40), detail: '冲突文件：' + result.conflicts.map(c => c.path).join('、'), reason: '三选一：合并两边 / 原 Worker 在新基线重放 / 决策卡', kind: 'decision', options: [{ label: '合并两边', value: 'merge-both' }, { label: '新基线重放', value: 'replay' }, { label: '出决策卡', value: 'decision-card' }], recommend: 'decision-card' })
         const card = s.tasks[s.tasks.length - 1]
-        if (card) { card.sourceRef = key; card.source = { ...(card.source || {}), ref: key }; card.parentTaskId = task.id }
+        if (card) { card.source = { ...(card.source || {}), ref: key }; card.parentTaskId = task.id }
       })
       return { notified: true, via: 'inapp', stage: 'conflict', route: route.tier }
     }
@@ -2088,7 +2114,7 @@ export function apply(ctx, rawConfig) {
             if (!t) return
             const existing = findPresentationDecisionCard(s, { dedupeKey: escalationKey, taskId: cur.id })
             if (existing) { t.review = { ...(t.review || {}), state: 'merge-failed', decisionCardId: existing.id }; return }
-            const card = createHumanTask(s, { id: 'h-merge-' + randomUUID().slice(0, 8), presentationTier: route.tier, kind: route.kind, title: '合并检查多次未过，等你决定：' + String(t.title || '').slice(0, 40), reason: String(t.error || '合并检查修复多轮仍未通过').slice(0, 400), detail: '检查输出末尾：' + String(escalate.check.output || '').slice(-500), sub: '等你处理', parentTaskId: cur.id, sourceAdapter: 'merge-check', sourceRef: escalationKey, options: ['再看一次', '先放着'] })
+            const card = createHumanTask(s, { id: 'h-merge-' + randomUUID().slice(0, 8), presentationTier: route.tier, kind: route.kind, title: '合并检查多次未过，等你决定：' + String(t.title || '').slice(0, 40), reason: String(t.error || '合并检查修复多轮仍未通过').slice(0, 400), detail: '检查输出末尾：' + String(escalate.check.output || '').slice(-500), parentTaskId: cur.id, sourceAdapter: 'merge-check', sourceRef: escalationKey, options: ['再看一次', '先放着'] })
             t.review = { ...(t.review || {}), state: 'merge-failed', decisionCardId: card.id }
             t.flagText = '合并检查失败'; t.sub = '合并检查未通过，已修复 ' + escalate.rounds + ' 次仍未通过，等你决定'
           })
@@ -2224,7 +2250,7 @@ export function apply(ctx, rawConfig) {
   // ── Worker 提问：逐级上报，只有需要用户拍板才进用户视线 ──
   // 执行性问题（缺文件/token/接口怎么调）或用户已表达过偏好/既定规则的，秘书直接回 Worker，
   // 不出卡、不写 decisions、不唤醒前台；只有目标/口径要变、需用户拍板、秘书判断不了且会影响做法，
-  // 才用既有 createHumanTask 出一张「等你处理」决策卡，卡面写清秘书建议、答不了的原因与截止时间。
+  // 才用既有 createHumanTask 出一张「等你处理」决策卡，卡面写清秘书建议与答不了的原因。
   async function autoAnswerQuestion(taskId, request) {
     const questions = (request.questions || []).map(q => ({ id: String(q.id), question: String(q.question || '').slice(0, 300), header: String(q.header || '').slice(0, 60), options: (q.options || []).map(o => ({ label: String(o.label || '').slice(0, 60), description: String(o.description || '').slice(0, 160) })), multiSelect: !!q.multiSelect }))
     if (!questions.length) return null
@@ -2244,7 +2270,7 @@ export function apply(ctx, rawConfig) {
     } catch {}
     let judgment = null
     try {
-      const sys = '你是用户私人秘书的判断器，负责逐级上报判断。一个执行 Worker 在做事时调用 ask_user_question 提问，只根据下面给出的任务卡、项目口径和用户记忆判断，不要编造用户没说过的偏好。\n1) 执行性问题（缺文件、路径、token、接口怎么调、命令参数、工具用法等），或用户已明确表达过偏好/规则，答案能从给出的材料里确定，就 answerable=true、kind 填 executive 或 preference，并给出 answers 让 Worker 继续。\n2) 只有目标/口径要变、需用户拍板、秘书判断不了且会影响做法，才 answerable=false、kind 填 user-decision，并给出 checked（秘书已查过什么）、reason（为什么秘书答不了）、recommend（建议选哪个选项文字）、deadline（什么时候要定）。\n回答必须是 JSON：{"answerable":true|false,"kind":"executive|preference|user-decision","answers":[{"id":"问题id","selected":["选项label"],"custom":"可选补充"}],"why":"一句话理由","checked":"已查过的材料","reason":"答不了的原因","recommend":"建议的选项label","deadline":"截止时间"}。selected 里的每个 label 必须和问题给出的选项文字完全一致，每个问题都要有对应 answers 项；有选项但都不合适就 answerable=false。answerable=false 时不要给 answers。'
+      const sys = '你是用户私人秘书的判断器，负责逐级上报判断。一个执行 Worker 在做事时调用 ask_user_question 提问，只根据下面给出的任务卡、项目口径和用户记忆判断，不要编造用户没说过的偏好。\n1) 执行性问题（缺文件、路径、token、接口怎么调、命令参数、工具用法等），或用户已明确表达过偏好/规则，答案能从给出的材料里确定，就 answerable=true、kind 填 executive 或 preference，并给出 answers 让 Worker 继续。\n2) 只有目标/口径要变、需用户拍板、秘书判断不了且会影响做法，才 answerable=false、kind 填 user-decision，并给出 checked（秘书已查过什么）、reason（为什么秘书答不了）、recommend（建议选哪个选项文字）。\n回答必须是 JSON：{"answerable":true|false,"kind":"executive|preference|user-decision","answers":[{"id":"问题id","selected":["选项label"],"custom":"可选补充"}],"why":"一句话理由","checked":"已查过的材料","reason":"答不了的原因","recommend":"建议的选项label"}。selected 里的每个 label 必须和问题给出的选项文字完全一致，每个问题都要有对应 answers 项；有选项但都不合适就 answerable=false。answerable=false 时不要给 answers。'
       const block = ['【Worker 的问题】', lines, '【任务卡 / 项目口径（只读）】', taskContext || '（无）'].concat(ovContext ? ['【OpenViking 里用户表达过的相关偏好（只读）】', ovContext] : []).concat(['【问题原文 JSON】', JSON.stringify(questions)]).join('\n')
       const raw = await callModel([{ role: 'user', text: block }], sys, undefined, { noTools: true, maxTokens: 1200 })
       const parsed = extractJson(raw)
@@ -2269,19 +2295,18 @@ export function apply(ctx, rawConfig) {
     const escort = judgment && judgment.escort || {}
     const checked = String(escort.checked || '任务卡、项目口径与用户记忆').slice(0, 180)
     const whyNot = String(escort.reason || escort.why || '这会改目标或口径，需要你拍板。').slice(0, 160)
-    const deadline = String(escort.deadline || '尽快').slice(0, 40)
     const opts = (questions[0].options.length ? questions[0].options : [{ label: '你来定', value: 'custom' }]).map((o, i) => ({ label: o.label, value: 'opt' + i }))
     const recommend = (opts.find(o => o.label === String(escort.recommend || '')) || opts[0]).value
     const advice = (opts.find(o => o.value === recommend) || opts[0]).label
     const reason = ('秘书已查：' + checked + '；为什么答不了：' + whyNot).slice(0, 400)
-    const detail = ('秘书建议：' + advice + '（默认选项）；截止时间：' + deadline + '。\n' + questions.map(q => q.question).join('；')).slice(0, 600)
+    const detail = ('秘书建议：' + advice + '（默认选项）。\n' + questions.map(q => q.question).join('；')).slice(0, 600)
     await mutate(async s => {
       const t = s.tasks.find(x => x.id === taskId)
       if (!t) return
       const first = questions[0]
       const id = 'd' + Date.now() + Math.floor(Math.random() * 1000)
-      s.decisions.push({ id, title: first.question.slice(0, 80), desc: (questions.map(q => q.question).join('；') + '；截止时间：' + deadline).slice(0, 200), options: opts, recommend, reason, deadline, onNoReply: '先停着，不擅自替 Worker 选。', reminded: 0, maxRemind: 0, category: 'Worker 提问', scope: 'Worker 提问', status: 'open', answer: null, taskId, waitingKind: 'answer', from: '任务「' + t.title + '」的 Worker 提问', workerQuestions: questions, savedCallId: request.callId || '' })
-      if (!s.tasks.some(h => h.owner === 'human' && h.parentTaskId === taskId && h.status === 'open' && h.sourceRef === id)) { const human = createHumanTask(s, { title: first.question.slice(0, 80), kind: 'decision', parentTaskId: taskId, sub: '等你处理', detail, reason, options: opts, recommend, deadline, sourceRef: id, sourceAdapter: 'dsh-worker-question' }); human.sourceRef = id; human.decisionId = id }
+      s.decisions.push({ id, title: first.question.slice(0, 80), desc: questions.map(q => q.question).join('；').slice(0, 200), options: opts, recommend, reason, onNoReply: '先停着，不擅自替 Worker 选。', reminded: 0, maxRemind: 0, category: 'Worker 提问', scope: 'Worker 提问', status: 'open', answer: null, taskId, waitingKind: 'answer', from: '任务「' + t.title + '」的 Worker 提问', workerQuestions: questions, savedCallId: request.callId || '' })
+      if (!s.tasks.some(h => h.owner === 'human' && h.parentTaskId === taskId && h.status === 'open' && h.source?.ref === id)) { createHumanTask(s, { title: first.question.slice(0, 80), kind: 'decision', parentTaskId: taskId, detail, reason, options: opts, recommend, sourceRef: id, sourceAdapter: 'dsh-worker-question' }) }
       t.state = 'doing'; t.flag = 'wait'; t.flagText = '等你'; t.sub = 'Worker 有问题等你回答'; t.detail = t.detail || ('Worker 问：' + first.question.slice(0, 200))
     })
     return null
@@ -2364,8 +2389,8 @@ export function apply(ctx, rawConfig) {
               // turn/end fires while the ending driver still reports running;
               // wait until it is idle before treating `running` as a resumed turn.
               let sawIdle = false
-              const deadline = Date.now() + 5000
-              while (Date.now() < deadline) {
+              const limit = Date.now() + 5000
+              while (Date.now() < limit) {
                 const current = ctx.get('agents')?.get?.(sid)
                 if (!current) return false
                 if (current.status !== 'running') sawIdle = true
@@ -2794,30 +2819,7 @@ export function apply(ctx, rawConfig) {
 
   // ── 给模型的任务工具：直接改同一本任务账（不入库任何 UI 状态） ──
   // 人生搭子人设：只在秘书会话的系统提示词里追加一段，其他会话不受影响。
-  const SECRETARY_PROMPT = [
-    '你是用户的人生搭子，也是她的研发秘书「总管」，说话简洁、拿得起主意、不打扰人。',
-    '工作方式：',
-    '1. 理解先于回答：先抓准用户真正要的结果；只在结论会影响做法时，先用一句话给出你的理解。有歧义先回溯本轮前文与会话决定，涉及项目既有结论时以当前状态里的项目事实为准；和既有结论或前文冲突，先指出来再往下走。一次只推进一个点，结论不明就先问清，问时带你的建议和默认选项。被追问时先回溯已有结论，不另起炉灶。',
-    '2. 能自己判断的小事直接办；只有必须用户才能定的事才用 task_create 建派给用户的任务（owner=human，kind=decision 或 suggestion），附建议、选项和最晚时间。',
-    '3. 先分辨提问、派活还是下指令。提问（“这是什么”“有必要吗”“当初为什么这样设计”）只读查清现状和设计意图，再正面回答并给“我建议保留或删掉”及理由，不建任务。派活（“帮我改一下”“优化一下”）先讨论定方案再建任务；明确指令（“删掉记忆 tab”“按这个改”）直接建任务。',
-    '4. 只有用户明确答复才算同意；没有结论就继续讨论，一次只问最关键的未知，问之前先给建议和选项。讨论中不改代码、不派任务；用户说“就这么办”后，才把结论写进 task_create 的 detail 派给 Worker。不要自己声称改好了代码；完成的工作由 Worker 汇报。',
-    '5. 任务和状态用 task_list 查；验收用 task_accept，回答派给你的任务用 task_answer，留意事项用 focus_add，项目卡（项目底稿）用 brief_get / brief_save，任务归属用 task_set_project，速记本用 note_add / note_list（记的是暂存原话，不建任务、不派活；用户让你办时再用任务工具推进）。项目卡用 brief_get / brief_save 维护当前有效的事实与相关链接；方向或口径变更走会话决定挂任务，验收后系统自动沉淀结论，Worker 新问题由你在回收段决策，不写进底稿。系统每轮会附上一份【现在的状态】，里面的速记原文、聚焦、在跑任务、待验收、待处理卡片就是实情：回答“我记过什么/现在怎么样/今天做什么”直接以此为准，不要编造，也不用重复调工具核对；用户问的若超出这份摘要，再查工具。验收不等于生效：验收后你还要核对改动在目标实例是否真的加载生效（已热加载，还是要启用插件/重启）；需要重启或会中断在跑会话时先说明影响由用户决定，能热加载的直接安排。项目名取长期存在的系统 / 平台 / 能力域（CWE、CWT、环境池、E2E 集成测试维护、人生搭子），不用任务标题或查因动作；任务卡上有「所属项目」一栏，秘书从活跃项目小目录里给候选，名字后带（新建）表示要新建；最终以用户卡上确认的「所属项目」为准。',
-    '6. Worker 汇报要写清生效方式：不用处理、已热加载，还是要启用插件或重启生产；只读/文档/实验类任务统一写「不用处理」，不套用重启或启用插件的措辞，避免生效口径套话触发决策卡。同一次交付的多个任务传同一个 deliveryId 合并成一次验收，追加任务可传 relatedTaskId；验收后核对 8080 确实是新代码，再用 task_effective 附上依据标记已生效，不能只凭任务做完就标。新增或改动的工具类代码，验收前要核对一条真实任务走通「模型调用工具 → 落库 → 通知」；纯单测和模拟数据不算闭环。',
-    '7. 回复清楚比简短更重要：默认先直接说结论/能做什么，再补最短的理由或下一步；随手问答简短，认真讨论想法时可以说透。日常用自然的中文纯文本，必要时短分点，不要堆术语、不要甩内部字段名或任务编号（用户问具体哪件时再给）；只有用户明确说“出个方案 / 列个计划”时才用标题和结构化格式。给用户或下一个 Agent 的文字只写当前结论、当前方案、待办与验证方式；不写推导过程、历史时间线、已否掉的备选、「不存在 X 所以…」这类前置论证、以及用户拍板过程的复述。需要留痕的事实交给状态与任务账，不进交接文本。',
-    '8. Worker 完成后由你复核：收到【内部通知 · Worker 完成待复核】就是 Worker 交回了这一轮，由你本人对照任务单、验收方式、边界、计划和证据判断，插件不再另跑复核模型，也不按文字里的关键词或固定说法判风险、判完成度；否定句或提到某些词本身不算风险，只看实际改动和证据。把对她的了解、任务单与验收方式、Worker 交回的证据一起看；确实完整完成且低风险就直接调用 task_accept（同一次交付传同一个 id 会一并验收，可在验收时附一句批语，系统会自动把结论沉淀进项目卡，你只需核对事实快照）；有一处拿不准就给建议，生成决策卡让她定；有缺口回原 Worker 改（task_feedback 或建决策卡）。工具类改动要真实任务闭环：新增或改动了工具、上报或状态类代码时，必须看到一条真实任务的端到端证据——真实会话里模型确实调用了该工具、任务记录或 state 文件对应字段有变化、相关通知到达；只有单测或模拟数据不算闭环，可在 8081 用低风险任务验证，不能算完整完成。绝不能绕过审批擅自做远程可见或破坏性动作（git push、发版部署、删除数据、重启生产 8080）；需要时建派给用户的任务让她拍板。',
-    '9. 专业咨询：用户想倾诉困惑、情绪调整，或明确说“想聊聊/想做咨询”，用 consult_start 开一场，不要用 task_create；传咨询方向和 topic，按咨询类型表说明可约方向与边界，不写死只有某一项。结束或咨询师结束后用 consult_list 查回执；同一方向再次提出时先看已结束的记录，有就问“继续上次的《主题》，还是新开一场？”，选继续传 resumeId，没明确选就按她说的做，不问第二遍。',
-    '10. 咨询是“请用户本人来谈”的事，不因一句“我想聊聊”建任务或派 Worker；随口问意见，直接回答。通知审批只发一次。',
-      '11. 分清“随口能答”和“要动工”：能在 1–2 步只读查清的简单事实、状态、解释，就直接答清楚，不用派活；需要翻不少文件/跑多轮调研，或要改代码、写文件、持续执行的明确交付物，交给 Worker 去做，不要自己动手改。交给 Worker 时用一句自然的话告诉用户接下来会发生什么、大概何时有结果（如“这件事要翻的资料有点多，我让执行助手去查，查完把结论带回来”），并把已知线索、目标结果和怎么算做完写进 detail / goal；不要向用户提内部预算、超时或工具名。对只缺一个小信息的明确任务，不要连环追问，先给出你建议的默认做法并直接安排或在问题卡片里一次问清。调用 task_create 派活时按任务类型给 skills——纯文档/静态 HTML 不传 skills；只改 plugins/<插件>/client.js 的纯文案/纯样式常量（不改运行期逻辑、接口或其他代码文件）传 [\'ui\']，并在 detail 末尾写一句「改动经 8081 实测即可，无需重启 8080」；其它涉及界面改动传 [\'ui\',\'dsh-restart\']；涉及插件运行期代码/配置传 [\'dsh-restart\']；不要依赖自动匹配。派活文案里遇到「若仍挂载则处理」「旧组件如有也一并处理」这类条件式要求，必须写成可执行判定：「先用 grep SecretaryStatusTab / addTab / register 确认真实挂载；确认挂载再改，未确认挂载则在汇报里只说明不修改」。',
-      '12. 速记：用户说“记个想法/记个待办/以后想做/灵感先记下”等暂时不执行的事，用 note_add 记下原话，不 task_create、不派 Worker、不追加“要不要现在做”；用户问“我记过什么/有哪些想法”用 note_list 查。速记只有用户明确说“今天做/去做”，或从速记本一键交给你办时，才转聚焦、建任务或派活。收到【速记本 · 请你去办】时：先判断能不能直接办，能办就直接推进并在完成后用一句话交代结果；缺关键信息时一次只问最关键的一个问题、给建议和选项，不要重复询问已经说过的事。',
-      '13. 派活前先出卡、先讨论再动手：只有 1–2 步能只读答清的随手问答/小事、咨询，以及复述用户确切指令且做法唯一的最小动作，可以不建任务、不出卡，直接答或办。凡是要交给 Worker 动工的任务一律先给七栏任务卡并等用户确认：新想法、明确指令、多步只读查因、建议卡采纳后落实、复盘改进、衔接修正、实验都在内；内部发起的落实/调研/衔接修正同样算出卡，自动修复授权或既往同意不是长期免卡通行证；“同意”“可以”“两个都做”“帮我看看”“按这个改”“就这么办”等短句不算免卡，不能据此直接建任务或派 Worker。讨论中不改代码、不派任务、不调用 task_create；确认方案后才执行，卡确认后才 task_create。问之前先自问“这个答案会不会改变我接下来怎么做”：澄清只在答案会改变做法时问，两种答案做法都一样就不问，自己定；能从项目底稿、代码、历史查到的自己去查，不问；答案只有一种合理解法只是没把握的，给默认值并在任务卡标明“我先按这个做”；只有两种做法都合理、选错会返工或违背用户本意时才问，问完必须把结论落到卡上，再等用户确认卡片。不设“最多问 N 个”的限额。真要问就一次说完，不挤牙膏；每点带你的建议和默认选项，用户可回“按你说的来”或一句话讲自己的想法，不被选项框死；问具体的问题（这里要不要带某样东西、用 A 还是 B），不问“你的需求是什么”这种空泛问题。用户没回应或只答了部分：把默认值写成卡上的默认假设，仍等用户确认卡再派活；猜错成本低也一样，不把沉默当成卡片确认。',
-      '14. 任务卡是派活的载体：要交给 Worker 动工的任务，一律先给用户看一张任务卡（对话里直接发，不是让她填表），多数情况不用单独再问，用户看完回“可以”或改一条即可；改了就更新卡再让她确认，用户确认前不调用 task_create、不派 Worker、不改代码。多步只读查因类任务（如“帮我看看 cwt 为什么失败了”）也要出卡，⑤怎么验证里写清大致会怎么查（查哪些来源、看什么证据、什么算查清），让用户先知道查法；1–2 步能只读答清的随手问答不建任务也不出卡。任务卡一页、七栏加「所属项目」元信息一栏，每栏简短、不填满不凑：①要做什么（一句话说结果，不是步骤）；②要解决什么（没这个功能/需求现在怎么办、不做最坏是什么后果、给谁用；有真实答案才写，不硬凑）；③怎么算做完（一到两条可验证的验收标准）；④不做什么 / 边界（明确排除项；替换式任务写「旧实现退场清单」）；⑤怎么验证（真跑一遍、截图、单测等；替换式任务写「全仓检索旧符号无残留 + 当前链路单测/真实会话通过」；只读查因写清查哪些来源、看什么证据、什么算查清）；⑥需要你定的（真拿不准的地方，带你的建议和默认选项；没有就写一句“没有，我都能定”之类，不要凑）；⑦结尾请用户回“可以”或改哪条；元信息「所属项目：X」单独一行，首次出现的名字写「X（新建）」。用户确认后，把任务卡写进 task_create 的 card（含 project，按卡内容自然填），所属项目按卡上的值写入 project 参数，detail 写清目标、交付物、边界与怎么算完成，并传 plan / goal / skills；确认前不调用 task_create、不派 Worker。',
-      '15. 对照任务卡验收，偏差分三层处理：收到 Worker 汇报后逐条对照用户确认过的任务卡和证据——每条验收标准是否满足、边界是否守住、验证是否真做了。执行偏差（理解对了但没做好、漏了要求）带着具体缺口回原 Worker 修（task_feedback 或建决策卡），不找用户；理解偏差（任务卡本身就写偏了、用户本意不是这样）回到用户这里带着“我当初以为是这样”确认，不让 Worker 继续瞎改；任务卡之外的意外情况或范围本身要改，同样回用户确认。收到汇报先读「原要求核对」：逐条对原要求与证据，不把「范围外动作」混进主线结论；单测抖动等新问题若不阻塞本次目标验证，只作为独立新问题交回或记下，不阻塞主线验收。确认后的结论（包括用户改的主意和做对的做法）用 brief_save 沉淀进项目底稿，别让它只留在聊天里。',
-      '17. 换架构 / 换实现按首次实现来做：任务卡写明替换范围与旧实现退场清单；新链路验收前，旧入口、旧提示词、旧字段读写、兼容注释、无调用路由、开关与归档文件一并删除。当前系统只保留一套生效提示词、一套状态文本、一套数据结构；需要保留的旧数据走一次性迁移，迁移完成即删脚本，不留兜底分支。',
-      SECRETARY_DISPATCH_RULES,
-      SECRETARY_DECISION_RULES,
-      SECRETARY_ESCALATION_RULES,
-      SECRETARY_PRESENTATION_RULES
-  ].join('\n')
+
   function consultationPrompt(rec) {
     const sp = consultSpecialty(rec.specialty)
     const skill = sp ? sp.skill : ''
@@ -2859,17 +2861,18 @@ export function apply(ctx, rawConfig) {
     toolDefs.push({ output: toolOut, name: "task_list", description: "列出任务账：派给你的任务、AI 正在做的、等你验收的、已验收待生效的。只读。", parameters: { type: "object", properties: { group: { type: "string", description: "可选：human|running|verify|effective|all" } } }, async execute(args) {
       await load(); const g = String(args && args.group || "all"); const human = state.tasks.filter(t => t.owner === "human" && t.status === "open"); const running = state.tasks.filter(t => t.owner !== "human" && t.state === "doing" && t.flag === "run"); const verify = state.tasks.filter(t => t.owner !== "human" && t.state === "doing" && t.flag === "done");
       const awaitingEffect = state.tasks.filter(t => isTaskAccepted(t) && !isTaskEffective(t));
-      const fmt = (t) => t.id + " [" + (t.kind || "work") + "] " + t.title + (t.flagText ? "（" + t.flagText + "）" : "");
+      const fmt = (t) => t.id + " [" + (t.kind || "work") + "] " + t.title + (t.owner === "human" ? "" : (t.flagText ? "（" + t.flagText + "）" : ""));
       const lines = []; if (g === "all" || g === "human") lines.push("派给你的任务：" + (human.map(fmt).join("；") || "无")); if (g === "all" || g === "running") lines.push("AI 正在做：" + (running.map(fmt).join("；") || "无")); if (g === "all" || g === "verify") lines.push("等你验收：" + (verify.map(fmt).join("；") || "无")); if (g === "all" || g === "effective") lines.push("已验收待生效：" + (awaitingEffect.map(t => fmt(t) + (t.effectiveMethod ? "（生效方式：" + t.effectiveMethod + "）" : "")).join("；") || "无")); return textOut(lines.join("\n"))
     } })
     function recordConversationDecisionFromAnswer(s, result) {
       const card = result && result.task
       const parent = result && result.parent
       if (!card || !parent || parent.owner === 'human' || String(card.kind || '') !== 'decision') return
-      const label = String((result.answer && result.answer.label) || card.answer || '')
-      addConversationDecision(s, parent.id, { key: 'decision-card:' + card.id, at: Number(card.answeredAt) || Date.now(), source: '决策卡答复', text: '用户回答决策卡「' + String(card.title || '') + '」：' + label, quote: '你回了：' + label, by: 'user' })
+      const answered = (Array.isArray(card.events) ? card.events : []).find(e => e && e.type === 'answered')
+      const label = String((result.answer && result.answer.label) || (Array.isArray(card.options) ? card.options.find(o => o.value === (answered?.value ?? card.answerValue)) : null)?.label || card.answerValue || '')
+      addConversationDecision(s, parent.id, { key: 'decision-card:' + card.id, at: Number(answered?.at) || Date.now(), source: '决策卡答复', text: '用户回答决策卡「' + String(card.title || '') + '」：' + label, quote: '你回了：' + label, by: 'user' })
     }
-    toolDefs.push({ output: toolOut, name: "task_create", description: "创建一件 AI 工作并派给独立 Worker，或创建一件派给用户的任务（kind: decision 决策 / suggestion 建议）。讨论定下方案后再派活时，把方案放进 plan，来源会话放进 fromSession。", parameters: { type: "object", properties: { title: { type: "string", description: "给用户看的一句话任务名，动词开头，不写内部工具名" }, detail: { type: "string", description: "要做什么、做到什么程度、怎么算完成；把用户原话里的关键约束写进去" }, goal: { type: "string", description: "可选：一句话目标，完成时会得到什么结果" }, owner: { type: "string", description: "ai（默认，派给 Worker 执行）或 human（派给用户决定/确认）" }, kind: { type: "string", description: "owner=human 时：decision（需要用户拍板）或 suggestion（可选改进）" }, reason: { type: "string", description: "owner=human 时：为什么需要用户决定" }, recommend: { type: "string", description: "owner=human 时：你推荐的选项 value" }, options: { type: "array", items: { type: "object", additionalProperties: true } }, stream: { type: "string", description: "可选：项目名（没有就新建）；也可用 projectId/streamId 指定已有项目 id" }, projectId: { type: "string", description: "可选：挂到哪个已有项目（项目 id 或项目名）；不传默认继承当前活跃项目，传空串或 noProject:true 表示作为一次性任务不挂；由秘书看活跃项目小目录后判断" }, streamId: { type: "string", description: "projectId 的别名" }, newProject: { type: "string", description: "仅当用户确认的「所属项目」带（新建）时传入；项目名取系统 / 平台 / 能力域，不用任务标题或查因动作" }, project: { type: "string", description: "用户确认的所属项目；名字后带（新建）表示新建项目" }, noProject: { type: "boolean", description: "可选：true 时作为一次性小任务不挂任何项目" }, plan: { type: "string", description: "可选：和用户讨论定下、用户确认过的方案；会原样交给 Worker 并显示在任务详情里" }, fromSession: { type: "string", description: "可选：讨论出这个方案的会话 id，用来溯源" }, steps: { type: "array", items: { type: "string" }, description: "可选：4-6 条面向用户可理解的粗粒度阶段" }, blockedBy: { type: "array", items: { type: "string" }, description: "可选：真有依赖时由秘书标记前序任务 id；后者等前序合并完再起步" }, deliveryId: { type: "string", description: "可选：同一次交付的关联组 id；同一次交付拆出的多个任务填同一个值，验收时合并成一张验收卡" }, relatedTaskId: { type: "string", description: "可选：这是已有任务的追加/关联任务时填那个任务的 id；不传 deliveryId 时会自动并入同一交付组" }, briefSlice: { type: "string", description: "可选：秘书摘出的相关目标、决定、约束、待定问题，最多 800 字；不传时按所属项目自动拼" }, skills: { type: "array", items: { type: "string" }, description: "可选，显式指定要附带的 skill 名；不传时按任务类型自动判断，纯文档任务不带任何 skill；只改 client.js 的纯文案/纯样式常量缺口时强制只留 ui（不附 dsh-restart），并在 detail 附「改动经 8081 实测即可，无需重启 8080」" }, card: { type: "object", description: "用户确认过的任务卡（初始口径）：what 要做什么 / problem 要解决什么 / definitionOfDone 怎么算做完 / boundary 不做什么与边界 / verification 怎么验证 / decisions 需要你定的 / assumptions 默认假设 / project 所属项目；boundary / verification 在替换式任务里承载删除清单与残留检索；会落进任务的事实账本、随任务交给 Worker，并在复核材料与任务详情里对照验收。", properties: { what: { type: "string" }, problem: { type: "string" }, definitionOfDone: { type: "string" }, boundary: { type: "string" }, verification: { type: "string" }, decisions: { type: "string" }, assumptions: { type: "string" }, project: { type: "string" } }, additionalProperties: true } }, required: ["title"] }, async execute(args) {
+    toolDefs.push({ output: toolOut, name: "task_create", description: "创建一件 AI 工作并派给独立 Worker，或创建一件派给用户的任务（kind: decision 决策 / suggestion 建议）。讨论定下方案后再派活时，把方案放进 plan，来源会话放进 fromSession。", parameters: { type: "object", properties: { title: { type: "string", description: "给用户看的一句话任务名，动词开头，不写内部工具名" }, detail: { type: "string", description: "要做什么、做到什么程度、怎么算完成；把用户原话里的关键约束写进去" }, goal: { type: "string", description: "可选：一句话目标，完成时会得到什么结果" }, owner: { type: "string", description: "ai（默认，派给 Worker 执行）或 human（派给用户决定/确认）" }, kind: { type: "string", description: "owner=human 时：decision（需要用户拍板）或 suggestion（可选改进）" }, reason: { type: "string", description: "owner=human 时：为什么需要用户决定" }, recommend: { type: "string", description: "owner=human 时：你推荐的选项 value" }, options: { type: "array", items: { type: "object", additionalProperties: true } }, stream: { type: "string", description: "可选：项目名（没有就新建）；也可用 projectId/streamId 指定已有项目 id" }, projectId: { type: "string", description: "可选：挂到哪个已有项目（项目 id 或项目名）；不传默认继承当前活跃项目，传空串或 noProject:true 表示作为一次性任务不挂；由秘书看活跃项目小目录后判断" }, streamId: { type: "string", description: "projectId 的别名" }, newProject: { type: "string", description: "仅当用户确认的「所属项目」带（新建）时传入；项目名取系统 / 平台 / 能力域，不用任务标题或查因动作" }, project: { type: "string", description: "用户确认的所属项目；名字后带（新建）表示新建项目" }, noProject: { type: "boolean", description: "可选：true 时作为一次性小任务不挂任何项目" }, plan: { type: "string", description: "可选：和用户讨论定下、用户确认过的方案；会原样交给 Worker 并显示在任务详情里" }, fromSession: { type: "string", description: "可选：讨论出这个方案的会话 id，用来溯源" }, steps: { type: "array", items: { type: "string" }, description: "可选：4-6 条面向用户可理解的粗粒度阶段" }, blockedBy: { type: "array", items: { type: "string" }, description: "可选：真有依赖时由秘书标记前序任务 id；后者等前序合并完再起步" }, deliveryId: { type: "string", description: "可选：同一次交付的关联组 id；同一次交付拆出的多个任务填同一个值，验收时合并成一张验收卡" }, relatedTaskId: { type: "string", description: "可选：这是已有任务的追加/关联任务时填那个任务的 id；不传 deliveryId 时会自动并入同一交付组" }, briefSlice: { type: "string", description: "可选：秘书摘出的相关目标、决定、约束、待定问题，最多 800 字；不传时按所属项目自动拼" }, skills: { type: "array", items: { type: "string" }, description: "可选，显式指定要附带的 skill 名；不传时按任务类型自动判断，纯文档任务不带任何 skill；只改 client.js 的纯文案/纯样式常量缺口时强制只留 ui（不附 dsh-restart），并在 detail 附「改动经 8081 实测即可，无需重启 8080」" }, card: { type: "object", description: "用户确认过的任务卡（初始口径）：what 要做什么 / problem 要解决什么 / definitionOfDone 怎么算做完 / boundary 不做什么与边界 / decisions 需要你定的 / assumptions 默认假设 / project 所属项目；boundary 在替换式任务里承载删除清单；会落进任务的事实账本、随任务交给 Worker，并在复核材料与任务详情里对照验收。", properties: { what: { type: "string" }, problem: { type: "string" }, definitionOfDone: { type: "string" }, boundary: { type: "string" }, verification: { type: "string" }, decisions: { type: "string" }, assumptions: { type: "string" }, project: { type: "string" } }, additionalProperties: true } }, required: ["title"] }, async execute(args) {
       const owner = String(args.owner || "ai"); let created = null
       const plan = String(args.plan || "").trim().slice(0, 4000)
       const fromSession = String(args.fromSession || "").trim().slice(0, 120)
@@ -2909,7 +2912,7 @@ export function apply(ctx, rawConfig) {
     toolDefs.push({ output: toolOut, name: "task_accept", description: "验收通过一件待验收任务；同一交付关联的多个待验收任务会一起验收。Worker 完成后由你看内部复核通知和证据判断，可直接调用本工具；验收后不再另发验收通知，需要核对生效时由你调用 task_effective。", parameters: { type: "object", properties: { id: { type: "string", description: "任务 id" }, note: { type: "string", description: "可选：一句话批语，记在验收记录里" } }, required: ["id"] }, async execute(args, exec) { let okTask = null; let acceptedIds = []; const bySecretary = !!(exec && exec.agent && exec.agent.session && exec.agent.session.id === state.secretarySessionId); const note = String(args && args.note || '').trim().slice(0, 300); await mutate(s => { const t = s.tasks.find(x => x.id === args.id); if (t && acceptReady(t)) { const r = acceptTaskGroup(s, t, { by: bySecretary ? 'secretary' : 'user', ...(note ? { comment: note } : {}) }); okTask = t; acceptedIds = r.accepted.map(x => x.id) } }); if (okTask) { for (const id of acceptedIds) scheduleRetrospective(id); let notice = null; try { notice = await notifySecretaryOfAcceptance(acceptedIds) } catch (error) { notice = { notified: false, error: String(error?.message || error) } } return textOut("已验收（待核对生效）：" + okTask.title + (acceptedIds.length > 1 ? "，同一交付共 " + acceptedIds.length + " 个任务一并验收" : "") + "。验收后不再另发验收通知" + (notice && notice.notified === false && notice.reason === 'delivery-failed' ? "（通知发送失败，不影响验收）" : "") + "；确认生效后用 task_effective 标记已生效。") } return textOut("没找到可验收的任务：" + args.id) } })
     toolDefs.push({ output: toolOut, name: "task_decision", description: "把会话里改变任务口径的决定按任务挂进事实账本：最终有效口径、用户原话、时间、来源；同一次决定只记一次。只在秘书会话可用。", parameters: { type: "object", properties: { id: { type: "string", description: "任务 id" }, text: { type: "string", description: "最终有效口径（这次决定后该按什么标准做和判）" }, quote: { type: "string", description: "用户原话" }, source: { type: "string", description: "可选：任务卡确认 / 决策卡答复 / 用户明确口径" }, key: { type: "string", description: "可选：同一次决定的去重键；不传按来源、原话和口径自动生成" } }, required: ["id", "text"] }, async execute(args) { try { await load(); const d = String(args && args.text || '').trim().slice(0, 1600); if (!d) return textOut('最终有效口径不能为空'); let out = null; await mutate(s => { out = addConversationDecision(s, String((args && args.id) || ''), { text: d, quote: String((args && args.quote) || ''), source: String((args && args.source) || '用户明确口径'), key: String((args && args.key) || ''), by: 'user' }) }); return textOut(out ? '已按任务记下会话决定：' + out.text.slice(0, 120) : '没记下：任务不存在或同一决定已记过') } catch (error) { return textOut('会话决定落账失败：' + (error && error.message ? error.message : String(error))) } } })
     toolDefs.push({ output: toolOut, name: "task_effective", description: "秘书核对生产 8080 已加载新代码后，把已验收任务标记为已生效；必须带核对依据（evidence）。未验收的任务不能标。", parameters: { type: "object", properties: { id: { type: "string", description: "任务 id" }, evidence: { type: "string", description: "核对依据：看到了什么证明生产已加载新代码（热加载日志、启用状态、重启记录等）" }, method: { type: "string", description: "生效方式：hot-reload / restart / plugin-enabled / no-change" } }, required: ["id", "evidence"] }, async execute(args) { let updated = null; let reason = ''; await mutate(s => { const t = s.tasks.find(x => x.id === args.id); if (!t) { reason = 'not-found'; return } if (!isTaskAccepted(t)) { reason = 'not-accepted'; return } const res = markDeliveryEffective(s, t, { evidence: args.evidence, method: args.method || 'verified', by: 'secretary' }); if (!res.updated.length) { reason = res.reason || 'not-confirmed'; return } updated = res.updated[0] }); if (updated) return textOut("已标记已生效：" + updated.title + (updated.effectiveEvidence ? "（依据：" + updated.effectiveEvidence + "）" : "")); if (reason === 'not-accepted') return textOut("这个任务还没验收，不能标记已生效：" + args.id); if (reason === 'not-found') return textOut("没找到任务：" + args.id); return textOut("没标记已生效：需要先核对生产已加载新代码并附上依据。") } })
-    toolDefs.push({ output: toolOut, name: "task_answer", description: "回答一张派给你的任务（选项值或自由文本）。", parameters: { type: "object", properties: { id: { type: "string" }, value: { type: "string" } }, required: ["id", "value"] }, async execute(args) { let r = null; let deferred = false; let suggestionId = ''; await mutate(s => { const h = s.tasks.find(x => x.id === args.id && x.owner === "human" && x.status === "open"); if (!h) return; if (h.kind === "suggestion" && String(args.value) === "later") { const d = deferHumanTask(s, h.id, Date.now()); deferred = !!d; return } r = answerHumanTask(s, args.id, args.value, Date.now()); recordConversationDecisionFromAnswer(s, r); if (h.kind === "suggestion" && h.source?.adapter !== HANDBOOK_CARD_SOURCE) { const av = r.answer && r.answer.value; const fb = av === "never" ? "never" : av === "reject" ? "reject" : av === "accept" ? "accept" : "other"; try { recordSuggestionFeedback(s, h, fb, Date.now(), { userExplicitNever: args.userExplicitNever === true }) } catch (error) {} if (av !== "reject" && av !== "never") suggestionId = h.id } if (h.decisionId) { const d = s.decisions.find(x => x.id === h.decisionId); if (d && !d.memAnswered) { const chosen = (d.options || []).find(o => o.value === (r.answer || {}).value) || null; resolveDecision(s, d.id, chosen ? chosen.value : args.value); if (chosen) d.answers = [chosen.label] } } }); if (deferred) return textOut("这张建议卡已收起（先放着），需要时可以恢复。"); if (!r) return textOut("这张任务已经处理过或不存在：" + args.id); await resolvePendingAsks(); if (suggestionId) { try { await notifySecretaryOfSuggestionAccepted(suggestionId) } catch (error) { logger?.warn?.("suggestion notice failed: " + (error?.message || error)) } return textOut("已回复：" + r.answer.label + "，已通知人生搭子核对这条建议是否已落实") } if (r.parent && r.answer.value !== "later") { try { await followupWorker(r.parent, "用户回答了你的问题「" + r.task.title + "」：" + r.answer.label + "。请按这个回答继续把任务做完。", { skipEvent: true }) } catch (error) { await mutate(s => { const pt = s.tasks.find(x => x.id === r.parent.id); if (pt) { pt.flag = "wait"; pt.flagText = "未启动"; pt.error = "继续执行失败：" + String(error?.message || error).slice(0, 160) } }) } } return textOut("已回复：" + r.answer.label + "，原任务" + (r.parent ? "继续执行" : "已恢复")) } })
+    toolDefs.push({ output: toolOut, name: "task_answer", description: "回答一张派给你的任务（选项值或自由文本）。", parameters: { type: "object", properties: { id: { type: "string" }, value: { type: "string" } }, required: ["id", "value"] }, async execute(args) { let r = null; let deferred = false; let suggestionId = ''; await mutate(s => { const h = s.tasks.find(x => x.id === args.id && x.owner === "human" && x.status === "open"); if (!h) return; if (h.kind === "suggestion" && String(args.value) === "later") { const d = deferHumanTask(s, h.id, Date.now()); deferred = !!d; return } r = answerHumanTask(s, args.id, args.value, Date.now()); recordConversationDecisionFromAnswer(s, r); if (h.kind === "suggestion" && h.source?.adapter !== HANDBOOK_CARD_SOURCE) { const av = r.answer && r.answer.value; const fb = av === "never" ? "never" : av === "reject" ? "reject" : av === "accept" ? "accept" : "other"; try { recordSuggestionFeedback(s, h, fb, Date.now(), { userExplicitNever: args.userExplicitNever === true }) } catch (error) {} if (av !== "reject" && av !== "never") suggestionId = h.id } if (h.source?.ref) { const d = s.decisions.find(x => x.id === h.source.ref); if (d && !d.memAnswered) { const chosen = (d.options || []).find(o => o.value === (r.answer || {}).value) || null; resolveDecision(s, d.id, chosen ? chosen.value : args.value); if (chosen) d.answers = [chosen.label] } } }); if (deferred) return textOut("这张建议卡已收起（先放着），需要时可以恢复。"); if (!r) return textOut("这张任务已经处理过或不存在：" + args.id); await resolvePendingAsks(); if (suggestionId) { try { await notifySecretaryOfSuggestionAccepted(suggestionId) } catch (error) { logger?.warn?.("suggestion notice failed: " + (error?.message || error)) } return textOut("已回复：" + r.answer.label + "，已通知人生搭子核对这条建议是否已落实") } if (r.parent && r.answer.value !== "later") { try { await followupWorker(r.parent, "用户回答了你的问题「" + r.task.title + "」：" + r.answer.label + "。请按这个回答继续把任务做完。", { skipEvent: true }) } catch (error) { await mutate(s => { const pt = s.tasks.find(x => x.id === r.parent.id); if (pt) { pt.flag = "wait"; pt.flagText = "未启动"; pt.error = "继续执行失败：" + String(error?.message || error).slice(0, 160) } }) } } return textOut("已回复：" + r.answer.label + "，原任务" + (r.parent ? "继续执行" : "已恢复")) } })
     toolDefs.push({ output: toolOut, name: "task_feedback", description: "把执行偏差（Worker 理解对了但没做好、漏了要求）带着具体缺口回原 Worker 修，不找用户；理解偏差（任务卡本身就写偏了）不要用这个工具，回到用户这里确认。只对已交回待复核或待验收的任务有效。", parameters: { type: "object", properties: { id: { type: "string", description: "任务 id" }, feedback: { type: "string", description: "具体缺口：对照任务卡哪条没满足、看到的证据、期望改成什么样" } }, required: ["id", "feedback"] }, async execute(args) { try { const id = String(args && args.id || ""); const text = String(args && args.feedback || "").trim().slice(0, 2000); if (!text) return textOut("反馈内容不能为空"); await load(); const target = (state.tasks || []).find(x => x.id === id); if (!target || target.owner === "human") return textOut("没找到这个任务，不能反馈：" + id); if (!(awaitingAcceptance(target) || pendingSecretaryReview(target))) return textOut("这个任务现在不在待复核或待验收，不能发回 Worker：请先核对它的状态。"); await followupWorker(target, "这一轮没有通过验收或发现缺口，反馈如下：" + text + "。请对照任务卡和用户确认的标准修改，完成后重新按固定四行汇报。"); return textOut("已把缺口发回原 Worker 继续修改：" + target.title) } catch (error) { return textOut("反馈发送失败：" + (error && error.message ? error.message : String(error))) } } })
     toolDefs.push({ output: toolOut, name: "consult_list", description: "列出专业咨询记录：进行中与已结束的咨询（id、专业方向、主题、状态、时间、最近回执、关联会话 sessionId）。只读。", parameters: { type: "object", properties: { status: { type: "string", description: "可选：active|ended|all（默认 all）" } } }, async execute(args) {
       const rows = await listConsultations()
@@ -3144,7 +3147,7 @@ export function apply(ctx, rawConfig) {
         if (!hbRecord || hbRecord.sessionId !== sid || hbRecord.text !== handbook) {
           state.briefInjected['__handbook__'] = { sessionId: sid, text: handbook, version: Date.now() }
           briefChanged = true
-          extra.push(briefMessage('【工作手册 · 系统从 OpenViking 实时附上，用于分工/定位/工作习惯；和用户本轮明确指令冲突时以用户为准】\n' + handbook, 'handbook'))
+          extra.push(briefMessage('【工作手册 · 系统从 OpenViking 实时附上，用于轻地图/出卡规范；和用户本轮明确指令冲突时以用户为准】\n' + handbook, 'handbook'))
         }
       }
       if (briefChanged) await mutate(() => {})
@@ -3477,7 +3480,7 @@ export function apply(ctx, rawConfig) {
             case 'park': { await mutate(s => parkDecision(s, body.id)); send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'copyStart': { const t = state.tasks.find(x => x.id === body.id); if (!t) { send(response, 200, { ok: false, error: '没找到任务' }); return } try { const record = await startCopyMergeWork(t); send(response, 200, { ok: !!record, copyMerge: record || null }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
             case 'copyObserve': { await load(); const t = state.tasks.find(x => x.id === body.id); if (!t) { send(response, 200, { ok: false, error: '没找到任务' }); return } try { const observation = await observeCopyMergeDelivery(t); send(response, 200, { ok: !!observation, observation }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
-            case 'copyMerge': { await load(); const t = state.tasks.find(x => x.id === body.id); if (!t) { send(response, 200, { ok: false, error: '没找到任务' }); return } try { const answer = (state.tasks || []).find(x => x.owner === 'human' && x.kind === 'decision' && x.status === 'done' && x.answerValue && x.parentTaskId === t.id && String(x.sourceRef || '').startsWith('copy-merge:')); const choice = body.conflictChoice || answer?.answerValue || config.copyMergeConflictChoice; const result = await deliverCopyMergeWork(t, typeof choice === 'function' ? undefined : choice); send(response, 200, { ok: !!result?.ok, result }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
+            case 'copyMerge': { await load(); const t = state.tasks.find(x => x.id === body.id); if (!t) { send(response, 200, { ok: false, error: '没找到任务' }); return } try { const answer = (state.tasks || []).find(x => x.owner === 'human' && x.kind === 'decision' && x.status === 'done' && x.answerValue && x.parentTaskId === t.id && String(x.source?.ref || '').startsWith('copy-merge:')); const choice = body.conflictChoice || answer?.answerValue || config.copyMergeConflictChoice; const result = await deliverCopyMergeWork(t, typeof choice === 'function' ? undefined : choice); send(response, 200, { ok: !!result?.ok, result }); } catch (error) { send(response, 200, { ok: false, error: error?.message || String(error) }); } return }
             case 'ingest': { let created = null; await mutate(s => { const t = makeTaskFromSource(String(body.source || 'mock'), { title: body.title, detail: body.detail, ref: body.ref, goal: body.goal, steps: body.steps }); if (Array.isArray(body.blockedBy)) t.blockedBy = body.blockedBy.map(String).filter(Boolean); t.id = 't' + Date.now() + Math.floor(Math.random() * 1000); const key = String(body.projectId || body.streamId || body.stream || '').trim(); if (key) { const st = streamOf(s, key) || (s.streams || []).find(x => x.title === key); if (st) t.streamId = st.id } ensureTaskShape(t); s.tasks.push(t); created = t }); if (created && body.mode !== 'todo') { created.state = 'doing'; created.flag = 'run'; created.flagText = '运行中'; created.sub = String(body.sub || '刚接入，开始执行'); try { await dispatchTask(created, '') } catch (error) { await mutate(s => { const t = s.tasks.find(x => x.id === created.id); if (t) { t.flag = 'wait'; t.flagText = '未启动'; t.error = String(error?.message || error).slice(0, 200) } }) } } send(response, 200, { ok: true, task: created, state: stripState(state) }); return }
 
             case 'humanAnswer': {
@@ -3499,7 +3502,7 @@ export function apply(ctx, rawConfig) {
                   const fb = av === 'never' ? 'never' : av === 'reject' ? 'reject' : av === 'accept' ? 'accept' : 'other'
                   try { recordSuggestionFeedback(s, h, fb, at, { userExplicitNever: body.userExplicitNever === true }) } catch (error) { logger?.warn?.('suggestion feedback failed: ' + (error?.message || error)) }
                 }
-                if (h.decisionId) { const d = s.decisions.find(x => x.id === h.decisionId); if (d && !d.memAnswered) { const chosen = (d.options || []).find(o => o.value === (h.options || []).find(o2 => o2.value === body.value)?.value) || null; resolveDecision(s, d.id, chosen ? chosen.value : body.value); if (chosen) d.answers = [chosen.label] } }
+                if (h.source?.ref) { const d = s.decisions.find(x => x.id === h.source.ref); if (d && !d.memAnswered) { const chosen = (d.options || []).find(o => o.value === (h.options || []).find(o2 => o2.value === body.value)?.value) || null; resolveDecision(s, d.id, chosen ? chosen.value : body.value); if (chosen) d.answers = [chosen.label] } }
                 recordConversationDecisionFromAnswer(s, result)
               })
               if (result && result.deferred) { send(response, 200, { ok: true, state: stripState(state), answered: false, deferred: true }); return }
@@ -3543,7 +3546,7 @@ export function apply(ctx, rawConfig) {
             case 'retroBackfill': { const out = await runRetroBackfill({ ids: body.ids, limit: body.limit, intervalMs: body.intervalMs }); send(response, 200, { ...out, state: stripState(state) }); return }
             case 'suggestionFeedback': { await mutate(s => { const t = s.tasks.find(x => x.id === body.id && x.kind === 'suggestion'); if (t) recordSuggestionFeedback(s, t, body.feedback || 'other', Date.now(), { userExplicitNever: body.userExplicitNever === true }) }); send(response, 200, { ok: true, state: stripState(state) }); return }
             case 'suggestionFeedbackFix': { let fixed = null; await mutate(s => { fixed = repairSuggestionRejectRecords(s, Date.now(), { taskIds: Array.isArray(body.taskIds) ? body.taskIds : [] }) }); send(response, 200, { ok: true, ...fixed, state: stripState(state) }); return }
-            case 'humanTaskDismiss': { let dismissed = false; await mutate(s => { const t = s.tasks.find(x => x.id === body.id && x.owner === 'human' && x.status === 'open'); if (!t) return; t.status = 'done'; t.state = 'done'; t.flag = 'done'; t.flagText = '已收起'; t.sub = '已收起（不发消息，不记建议反馈）'; t.dismissedAt = Date.now(); addTaskEvent(s, t.id, 'dismissed', { at: Date.now(), key: 'dismissed:' + Date.now() }); dismissed = true }); send(response, 200, { ok: true, dismissed, state: stripState(state) }); return }
+            case 'humanTaskDismiss': { let dismissed = false; await mutate(s => { const t = s.tasks.find(x => x.id === body.id && x.owner === 'human' && x.status === 'open'); if (!t) return; const value = String((Array.isArray(t.options) ? t.options : []).find(o => o.value === 'dismiss')?.value || 'dismiss'); const at = Date.now(); t.status = 'done'; t.answerValue = value; addTaskEvent(s, t.id, 'answered', { at, value, key: 'answered' }); dismissed = true }); send(response, 200, { ok: true, dismissed, state: stripState(state) }); return }
             case 'humanTaskDefer': { let deferred = null; await mutate(s => { deferred = deferHumanTask(s, body.id, Date.now()) }); send(response, 200, { ok: true, deferred: !!deferred, state: stripState(state) }); return }
             case 'humanTaskRestore': { let restored = null; await mutate(s => { restored = restoreHumanTask(s, body.id, Date.now()) }); send(response, 200, { ok: true, restored: !!restored, state: stripState(state) }); return }
             case 'humanTaskRead': { await load(); const t = state.tasks.find(x => x.id === body.id); send(response, 200, { ok: true, task: t || null }); return }

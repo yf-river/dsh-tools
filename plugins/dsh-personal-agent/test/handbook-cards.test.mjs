@@ -42,8 +42,8 @@ test('qa: syncHandbookCards is idempotent, keeps original text/evidence/section 
     assert.match(card.card.evidence, new RegExp(c.evidence))
     assert.match(card.card.evidence, new RegExp('所属小节：' + c.section))
     for (const label of ['依据', '差距', '好处', '风险']) assert.match(card.card.why, new RegExp(label + '：'))
-    assert.equal(card.suggestion.section, c.section)
-    for (const field of ['basis', 'gap', 'benefit', 'how', 'risk']) assert.ok(card.suggestion[field], 'structured field ' + field)
+    assert.match(card.suggestion.why, /依据|差距|好处|风险/)
+    assert.match(card.suggestion.evidence, new RegExp(c.evidence))
     assert.deepEqual(card.options.map(o => [o.label, o.value]), [['采纳', 'accept'], ['不改', 'reject']])
   }
   assert.deepEqual(syncHandbookCards(s), { created: 0, closed: 0 }, 'repeat sync does not duplicate existing cards')

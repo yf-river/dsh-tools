@@ -10,7 +10,8 @@ const TOOLS = ['brief_get', 'brief_save', 'consult_end', 'consult_list', 'consul
 test('only the current prompt set remains', () => {
   for (const symbol of ['SYSTEM_PROMPT', 'OUTPUT_CONTRACT', 'handleChat', "case 'chat'"]) assert.ok(!INDEX.includes(symbol), 'legacy path remains: ' + symbol)
   assert.match(INDEX, /const SECRETARY_PROMPT = \[/)
-  assert.match(INDEX, /SECRETARY_DISPATCH_RULES/)
+  assert.match(INDEX, /export const SECRETARY_PROMPT = \[/)
+  for (const name of ['SECRETARY_DISPATCH_RULES', 'SECRETARY_DECISION_RULES', 'SECRETARY_ESCALATION_RULES', 'SECRETARY_PRESENTATION_RULES']) assert.ok(!INDEX.includes(name), 'legacy constant remains: ' + name)
   assert.match(INDEX, /WORKER_LEAN_RULES/)
   assert.match(INDEX, /DECISION_CARD_POLISH_SYSTEM/)
   assert.match(INDEX, /QA_REVIEW_SYSTEM/)

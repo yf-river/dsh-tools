@@ -19,32 +19,33 @@ test('面向用户/账本/日志/QA 的文案不再出现「后台判官」', ()
   assert.match(qaIdleSignalLines({ gate: [], tasks: [] }, 0, 100)[0], /秘书复核空转信号/)
 })
 
-test('润色提示词与解析：四段人话、截止时间、原始材料只作输入', () => {
-  assert.match(DECISION_CARD_POLISH_SYSTEM, /问题是什么、秘书建议怎么做及理由、什么时候要定、不回答会怎样/)
+test('润色提示词与解析：三段人话、不回答会怎样、原始材料只作输入', () => {
+  assert.match(DECISION_CARD_POLISH_SYSTEM, /问题是什么、秘书建议怎么做及理由、不回答会怎样/)
+  assert.doesNotMatch(DECISION_CARD_POLISH_SYSTEM, /什么时候要定|截止时间|最晚|deadline|"when"/)
   const material = { text: '判定依据：合并检查通过\n原要求核对 12\nWorker 汇报全文：改了 index.js' }
   const input = buildDecisionCardPolishInput(material)
   assert.match(input, /判定依据/); assert.match(input, /Worker 汇报全文/)
   assert.equal(decisionCardPolishJsonCandidates('说明```json' + JSON.stringify({ title: '先决定要不要上线' }) + '```').length, 1)
   assert.equal(parseDecisionCardPolish('不是 JSON'), null)
-  const polished = parseDecisionCardPolish(JSON.stringify({ title: '先决定要不要上线', problem: '新代码还没上生产', advice: '建议秘书直接安排重载，因为改动只差生效', when: '今天内', otherwise: '先放着，不回答就不继续' }), '今天 18:00')
+  const polished = parseDecisionCardPolish(JSON.stringify({ title: '先决定要不要上线', problem: '新代码还没上生产', advice: '建议秘书直接安排重载，因为改动只差生效', otherwise: '先放着，不回答就不继续' }))
   assert.equal(polished.source, 'model')
   assert.equal(polished.title, '先决定要不要上线')
-  assert.equal(polished.deadline, '今天 18:00')
+  assert.ok(!('deadline' in polished) && !('when' in polished))
   assert.equal(Object.values(polished).some(v => typeof v === 'string' && /判定依据|原要求核对|合并检查/.test(v)), false)
-  const fallback = fallbackDecisionCardPolish({ question: '要不要安排重载 8080', summary: '判定依据：合并检查通过' }, '不急', [{ label: '按建议办' }])
+  const fallback = fallbackDecisionCardPolish({ question: '要不要安排重载 8080', summary: '判定依据：合并检查通过' }, [{ label: '按建议办' }])
   assert.equal(fallback.source, 'fallback')
   assert.ok(fallback.title.length <= 30)
   assert.doesNotMatch(fallback.problem, /判定依据/)
-  assert.equal(fallback.deadline, '不急')
+  assert.ok(!('deadline' in fallback) && !('when' in fallback))
+  for (const text of [INDEX, CLIENT, QA]) assert.doesNotMatch(text, /deadline|decisionPolish/, 'deadline/decisionPolish must be gone from source')
 })
 
-test('润色字段落到任务结构：保留截止时间与一键处理选项', () => {
+test('润色字段直接落成卡面字段与一键处理选项', () => {
   const state = createSeed()
-  const card = createHumanTask(state, { presentationTier: 'exception', title: '先决定要不要上线', reason: '新代码还没上生产；建议秘书直接安排重载', detail: '什么时候要定：今天内\n不回答会怎样：先放着', deadline: '今天 18:00', options: ['按建议办', '先放着'], decisionPolish: { source: 'model' } })
-  assert.equal(card.deadline, '今天 18:00')
+  const card = createHumanTask(state, { presentationTier: 'exception', title: '先决定要不要上线', reason: '新代码还没上生产；建议秘书直接安排重载', detail: '不回答会怎样：先放着', options: ['按建议办', '先放着'] })
   assert.equal(card.options.length, 2)
-  assert.equal(card.decisionPolish.source, 'model')
-  assert.match(card.detail, /什么时候要定/)
+  assert.ok(!('deadline' in card) && !('decisionPolish' in card))
+  assert.doesNotMatch(card.detail, /什么时候要定|截止时间|最晚/)
   assert.match(card.detail, /不回答会怎样/)
 })
 
@@ -124,7 +125,7 @@ test('需重载生效属秘书可决定：不出决策卡，静默落应用内�
   }
 })
 
-test('例外决策卡走润色：短文本、截止时间、一键处理、原始材料只留账本', async () => {
+test('例外决策卡走润色：短文本、一键处理、原始材料只留账本', async () => {
   const { fake, saved, t } = await flow({ judgeText: verdictOf('decision'), polishText: POLISH, task: { report: REPORT.replace('交回秘书统一安排重载。', '代码与单测齐全。').replace('待秘书统一重载（需要启用插件或重启生产）', '不用处理') } })
   const polishCall = fake.calls.find(c => c.kind === 'polish')
   assert.ok(polishCall)
@@ -139,11 +140,9 @@ test('例外决策卡走润色：短文本、截止时间、一键处理、原�
   assert.ok(card.title.length <= 30)
   assert.match(card.reason, /新代码还没上生产/)
   assert.match(card.reason, /建议秘书直接安排重载/)
-  assert.match(card.detail, /什么时候要定：今天内/)
   assert.match(card.detail, /不回答会怎样：先放着/)
-  assert.equal(card.deadline, '不急')
   assert.equal(card.options.length, 2)
-  assert.equal(card.decisionPolish.source, 'model')
+  assert.ok(!('deadline' in card) && !('decisionPolish' in card))
   assert.doesNotMatch(card.title + card.reason + card.detail, /判定依据|原要求核对|合并检查|Worker 汇报|范围外动作/)
   const ledger = saved.gate.find(g => String(g.key).startsWith('review-judge-material:'))
   assert.ok(ledger)
@@ -158,9 +157,8 @@ test('润色失败或超时退回精简原文，不阻塞出卡', async () => {
   const card = saved.tasks.find(x => x.owner === 'human' && x.status === 'open')
   assert.equal(t.review.state, 'advise')
   assert.ok(card)
-  assert.equal(card.decisionPolish.source, 'fallback')
   assert.ok(card.title.length <= 30)
-  assert.match(card.detail, /什么时候要定/)
+  assert.ok(!('decisionPolish' in card) && !('deadline' in card))
   assert.match(card.detail, /不回答会怎样/)
   assert.doesNotMatch(card.title + card.reason + card.detail, /判定依据|原要求核对|合并检查/)
 })

@@ -35,12 +35,12 @@ export function doneFlowSentence(task, label, fallback = '') {
 
 export function doneDecisionOf(task) {
   const t = task || {}
-  const answer = donePlainText(t.answer || t.decision || t.answerValue || t.sub || '')
-  const picked = (Array.isArray(t.options) ? t.options : []).find(x => x && String(x.value || '') === String(t.answerValue || ''))
-  const optionLabel = donePlainText(picked?.label || '')
-  const fromSub = /^(?:你回了|已选|答复)[:：]?\s*/.exec(answer)
-  const value = doneCleanSentence((optionLabel || (fromSub ? answer.slice(fromSub[0].length) : answer)).split(/(?<=[。！？])/)[0] || '')
-  return value.replace(/[。；;，,、\s]+$/, '').slice(0, 80)
+  if (t.owner !== 'human' || t.status !== 'done') return ''
+  const value = String(t.answerValue || '')
+  const picked = (Array.isArray(t.options) ? t.options : []).find(x => x && String(x.value || '') === value)
+  const event = (Array.isArray(t.events) ? t.events : []).filter(e => e && e.type === 'answered').slice(-1)[0]
+  const answer = donePlainText((picked && picked.label) || event?.label || (event?.value === value ? value : ''))
+  return doneCleanSentence(answer.split(/(?<=[。！？])/)[0] || '').replace(/[。；;，,、\s]+$/, '').slice(0, 80)
 }
 
 export function doneInferredConclusion(task, state) {

@@ -7,7 +7,7 @@ import { parseReviewVerdict, reviewEvidenceSupported, REVIEW_JUDGE_SYSTEM, judge
 import { RETRO_DIMENSIONS, RETRO_TYPES, normalizeRetro, buildSuggestionCard, isCopyOnlyClientChange, COPY_ONLY_UI_NOTE } from '../lib/adapters.mjs'
 import { buildRetroPrompt, parseRetro, summarizeTrace } from '../lib/retro.mjs'
 import { applyRetroFindings, shouldSkipSuggestion } from '../lib/learning.mjs'
-import { SECRETARY_ESCALATION_RULES, SECRETARY_DISPATCH_RULES, SECRETARY_DECISION_RULES, WORKER_LEAN_RULES } from '../index.js'
+import { SECRETARY_PROMPT, WORKER_LEAN_RULES } from '../index.js'
 
 const CLIENT = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const INDEX = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
@@ -65,8 +65,8 @@ test('full-8081: 创建/排队/执行/交回/验收/生效/通知记录逐级可
   const s = ensureState(createSeed())
   const t = task('t-flow'); s.tasks.push(t)
   assert.equal(t.state, 'doing')
-  const card = normalizeTaskCard({ what: '做一件事', problem: '解决一件事', definitionOfDone: '证据齐', boundary: '不改生产', verification: '单测', decisions: '没有', assumptions: '先 8081' })
-  assert.equal(Object.keys(card).length, 8)
+  const card = normalizeTaskCard({ what: '做一件事', problem: '解决一件事', definitionOfDone: '证据齐', boundary: '不改生产', decisions: '没有', assumptions: '先 8081' })
+  assert.equal(Object.keys(card).length, 7)
   assert.match(renderTaskCard(card), /做一件事/)
   t.card = card; ensureTaskShape(t)
   const notice = buildReviewNotice(s, t)
@@ -97,11 +97,11 @@ test('full-8081: 判官三选一、effort=off(no_think) 与 maxTokens=8000 链�
 })
 
 test('full-8081: 决策卡、Worker 提问逐级上报与会话决定挂任务', () => {
-  assert.match(SECRETARY_ESCALATION_RULES, /逐级上报/)
-  assert.match(SECRETARY_ESCALATION_RULES, /出一张决策卡给用户/)
-  assert.match(SECRETARY_DECISION_RULES, /task_decision/)
+  assert.match(INDEX, /user-questions\/request/)
+  assert.match(INDEX, /autoAnswerQuestion/)
+  assert.match(INDEX, /name: "task_decision"/)
   assert.match(INDEX, /workerQuestions|dsh-worker-question|ask_user_question/)
-  assert.match(INDEX, /秘书建议：|截止时间：/)
+  assert.match(INDEX, /秘书建议：/)
   const s = ensureState(createSeed())
   const t = task('t-ask'); s.tasks.push(t)
   const d = addConversationDecision(s, 't-ask', { source: '决策卡答复', text: '最终按原样重放改同构新任务', quote: '原样重放改同构新任务', by: 'user' })
@@ -109,7 +109,8 @@ test('full-8081: 决策卡、Worker 提问逐级上报与会话决定挂任务',
   const human = createHumanTask(s, { title: '等你拍板', kind: 'decision', parentTaskId: 't-ask', options: [{ label: '合并', value: 'merge' }, { label: '重放', value: 'replay' }], recommend: 'merge' })
   assert.equal(human.owner, 'human')
   answerHumanTask(s, human.id, 'merge')
-  assert.ok(s.gate.some(g => g.tier === 'inapp') || human.status === 'done' || human.state === 'done')
+  assert.equal(human.status, 'done'); assert.equal(human.answerValue, 'merge')
+  assert.equal(human.events.filter(e => e.type === 'answered').length, 1)
 })
 
 test('full-8081: 依赖队列、同交付 FIFO 与副本合并舍弃写范围后行为', () => {
@@ -124,15 +125,14 @@ test('full-8081: 依赖队列、同交付 FIFO 与副本合并舍弃写范围后
   assert.equal(deliveryAllDelivered(s, lead), false)
   assert.ok(Array.isArray(pendingDeliveryQueues(s)))
   assert.equal(ensureTaskShape({ id: 'old', owner: 'ai' }).writeScopes, undefined)
-  assert.equal(SECRETARY_DISPATCH_RULES.includes('writeScopes'), false)
-  assert.ok(SECRETARY_DISPATCH_RULES.includes('rebase 合并'))
+  assert.match(INDEX, /copyMergeBaselineHash|rebase/)
+  assert.ok(!SECRETARY_PROMPT.includes('writeScopes'))
 })
 
 test('full-8081: 冲突三选一、只读核实卡 no-change 与减负规则口径', () => {
-  assert.match(SECRETARY_DECISION_RULES, /原样重放改同构新任务/)
-  assert.match(SECRETARY_ESCALATION_RULES, /验收、退回补一件具体事或只留作不阻塞的独立新问题/)
+  assert.match(REVIEW_JUDGE_SYSTEM, /决策卡条件/)
   assert.match(WORKER_LEAN_RULES, /最小可交付优先/)
-  assert.match(SECRETARY_DISPATCH_RULES, /cp -a/)
+  assert.match(INDEX, /cp -a/)
   assert.match(INDEX, /effectiveMethod === 'no-change'/)
   assert.match(INDEX, /卡二/)
   const s = ensureState(createSeed())
@@ -148,5 +148,5 @@ test('full-8081: 统一模型档声明与纯文案前端改动无需重启生产
   assert.equal(isCopyOnlyClientChange({ title: '只改 client.js 的复盘文案', detail: '把质检标签改成复盘' }), true)
   assert.match(COPY_ONLY_UI_NOTE, /无需重启 8080/)
   assert.match(INDEX, /workerModelSettings|modelSelection/)
-  assert.match(INDEX, /理解先于回答/)
+  assert.match(SECRETARY_PROMPT, /先想清楚她真正要的结果/)
 })

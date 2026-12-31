@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply, classifyPresentationEvent, findPresentationDecisionCard, PRESENTATION_TIERS, SECRETARY_PRESENTATION_RULES, isReviewClosed, localSecretaryReply, stateDigest } from '../index.js'
+import { apply, classifyPresentationEvent, findPresentationDecisionCard, PRESENTATION_TIERS, isReviewClosed, localSecretaryReply, stateDigest } from '../index.js'
+const INDEX = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 import { doneTaskAdmissible, doneTaskRow } from '../lib/core.mjs'
 
 const REPORT = ['结论：这一步安静做完了，代码与单测齐全。','新决定：无','新问题：无','改动文件：无','生效方式：不用处理','原要求核对：','- 固化分级 → 已完成（index.js）','范围外动作：无'].join('\n')
@@ -82,10 +83,10 @@ test('静默：五类常规事件都只写 inapp 账本 / 通知记录 / 最近�
     assert.deepEqual(r.channels, ['state', 'actionLedger', 'notice-record', 'recent-done'])
     assert.equal(r.tierLabel, 'inapp'); assert.equal(r.card, false); assert.equal(r.prompt, false); assert.equal(r.followup, false); assert.equal(r.quota, false)
   }
-  assert.match(SECRETARY_PRESENTATION_RULES, /静默.*不弹窗、不唤醒前台聊天会话、不占主动提醒额度/)
+  assert.match(INDEX, /PRESENTATION_TIERS|classifyPresentationEvent/)
   const src = readFileSync(fileURLToPath(new URL('../index.js', import.meta.url)), 'utf8')
   const block = src.slice(src.indexOf('const SECRETARY_PROMPT = ['), src.indexOf('].join', src.indexOf('const SECRETARY_PROMPT = [')))
-  assert.match(block, /SECRETARY_PRESENTATION_RULES/, '三级口径要进秘书提示词，而不只是常量')
+  assert.ok(!INDEX.includes('SECRETARY_PRESENTATION_RULES'), 'legacy presentation constant remains')
 })
 
 test('可查：点最近完成或在聊天里问那件事，直接读状态快照与通俗结论，不另做推送', () => {
@@ -160,7 +161,7 @@ test('真卡住的例外：merge-failed 多轮只出一张决策卡，且合并�
   assert.equal(t.review.state, 'merge-failed'); assert.equal(t.flagText, '合并检查失败')
   const cards = saved.tasks.filter(x => x.owner === 'human' && x.kind === 'decision' && x.status === 'open')
   assert.equal(cards.length, 1)
-  assert.equal(cards[0].source.ref, cards[0].sourceRef || cards[0].source.ref)
+  assert.ok(String(cards[0].source?.ref || '').startsWith('merge-failed:'))
   assert.ok(saved.gate.some(g => String(g.key).startsWith('merge-failed:') && g.tier === 'inapp'))
   assert.equal(fake.followups.length, 0); assert.ok(!fake.prompts.some(p => p.sessionId === 'sec-1'))
   assert.equal(saved.nowDelivered, 0)

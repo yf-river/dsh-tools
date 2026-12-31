@@ -134,7 +134,7 @@ test('no-change 短路幂等可重入：重复交回不重复落账、不重开�
 
 test('汇报文案与判官条款：只读类生效方式写不用处理，待秘书重载条款限定运行期代码改动', () => {
   assert.match(INDEX, /只读\/文档\/实验类任务的生效方式统一写「不用处理」/)
-  assert.match(INDEX, /只读\/文档\/实验类任务统一写「不用处理」/)
+  assert.match(INDEX, /只读\/文档\/实验类任务的生效方式统一写「不用处理」/)
   assert.match(REVIEW_JUDGE_SYSTEM, /仅在本次确有插件运行期代码改动/)
   assert.match(REVIEW_JUDGE_SYSTEM, /只读查因\/只读调研\/文档类\/实验类且生效方式写「不用处理」的按 no-change 处理/)
   assert.match(REVIEW_JUDGE_SYSTEM, /模板措辞不算需秘书动作/)

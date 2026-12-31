@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { apply, resolveConfig, SECRETARY_DISPATCH_RULES } from '../index.js'
+import { apply, resolveConfig } from '../index.js'
 import { COPY_MERGE_EXCLUDES, COPY_MERGE_CONFLICT_CHOICES, copyMergeBaselineHash, copyMergeBaselineMap, createWorkCopy, readWorkCopyBaseline, removeWorkCopy, observeCopyDiff, threeWayMergeText, mergeBothSides, chooseCopyConflict, copyMergeIncrementalCheck, rebaseCopyIntoMainline } from '../index.js'
 
 const INDEX = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
@@ -172,7 +172,7 @@ test('冲突决策卡与依赖队列：撞段出卡，前序合并后后序从�
     assert.equal(conflict.result.stage, 'conflict')
     const card = (await fake.request({ action: 'state' })).state.tasks.find(t => t.owner === 'human' && t.parentTaskId === follower.id)
     assert.ok(card)
-    assert.ok(String(card.sourceRef || '').startsWith('copy-merge:'))
+    assert.ok(String(card.source?.ref || '').startsWith('copy-merge:'))
     assert.equal(card.recommend, 'decision-card')
     assert.ok((card.options || []).some(o => o.value === 'replay'))
     fs.rmSync(sandbox.root, { recursive: true, force: true })
@@ -267,7 +267,6 @@ test('派活：两条同基线任务真并行、副本开工说明含基线哈�
     assert.ok(!briefs.includes('声明写范围'))
     assert.equal(saved.tasks[0].copyMerge.copyDir === saved.tasks[1].copyMerge.copyDir, false)
     assert.equal(resolveConfig().writeScopeWaitTimeoutMs, undefined)
-    assert.ok(SECRETARY_DISPATCH_RULES.includes('派活不做事前写范围预测'))
   } finally {
     if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome
     try { fs.rmSync(join(dir, 'workspace', 'work-copies'), { recursive: true, force: true }) } catch {}

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+const HANDBOOK = readFileSync('/data/ida/openviking/data/viking/default/user/default/memories/preferences/default/人生搭子秘书工作手册.md', 'utf8')
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 process.env.OPENVIKING_BASE = 'http://127.0.0.1:9'
@@ -36,10 +37,10 @@ function setupState(dir, state) {
 function tmp(fn) { return async () => { const dir = mkdtempSync(join(tmpdir(), 'pa-card-')); const prev = process.env.DSH_HOME; process.env.DSH_HOME = dir; try { await fn(dir) } finally { if (prev === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prev; rmSync(dir, { recursive: true, force: true, maxRetries: 50, retryDelay: 20 }) } } }
 
 test('task card normalize/render: seven fields, empty and legacy tasks stay compatible', () => {
-  const card = normalizeTaskCard({ what: '做 A', problem: '现在没 A', definitionOfDone: 'A 能用', boundary: '不动 B', verification: '跑单测', decisions: '无，我都能定', assumptions: '先按这个做' })
+  const card = normalizeTaskCard({ what: '做 A', problem: '现在没 A', definitionOfDone: 'A 能用', boundary: '不动 B', decisions: '无，我都能定', assumptions: '先按这个做' })
   assert.equal(card.what, '做 A'); assert.equal(card.definitionOfDone, 'A 能用'); assert.equal(card.boundary, '不动 B')
   const text = renderTaskCard(card)
-  for (const label of ['要做什么：做 A', '要解决什么：现在没 A', '怎么算做完：A 能用', '不做什么 / 边界：不动 B', '怎么验证：跑单测', '需要你定的：无，我都能定', '默认假设：先按这个做']) assert.ok(text.includes(label), 'missing ' + label)
+  for (const label of ['要做什么：做 A', '要解决什么：现在没 A', '怎么算做完：A 能用', '不做什么 / 边界：不动 B', '需要你定的：无，我都能定', '默认假设：先按这个做']) assert.ok(text.includes(label), 'missing ' + label)
   assert.equal(normalizeTaskCard({}), null)
   assert.equal(normalizeTaskCard(null), null)
   assert.equal(renderTaskCard(null), '')
@@ -64,16 +65,13 @@ test('secretary prompt keeps 1-15, adds clarification principle, task card field
   const stateFile = setupState(dir, {})
   const fake = fakeCtx(); apply(fake.ctx, { stateFile })
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  const start = src.indexOf('const SECRETARY_PROMPT = ['); const block = src.slice(start, src.indexOf('].join', start))
-  for (const n of ['1. 理解先于回答','2. 能自己判断的小事直接办','3. 先分辨提问','4. 只有用户明确答复','5. 任务和状态','6. Worker 汇报','7. 回复清楚','8. Worker 完成后由你复核','9. 专业咨询','10. 咨询是','11. 分清','12. 速记','13. 派活前先出卡','14. 任务卡是派活的载体','15. 对照任务卡验收', '17. 换架构 / 换实现按首次实现来做']) assert.ok(block.includes(n), 'missing item ' + n)
-  assert.ok(block.includes('这个答案会不会改变我接下来怎么做'))
-  assert.ok(block.includes('不设“最多问 N 个”的限额'))
+  const start = src.indexOf('export const SECRETARY_PROMPT = ['); const block = src.slice(start, src.indexOf('].join', start))
+  for (const n of ['【先想清楚，再问】','【说话方式】','【这轮怎么处理】','【出卡与派活】','【工具与状态】','按工作手册「二、出卡规范」出卡']) assert.ok(block.includes(n), 'missing section ' + n)
+  assert.ok(block.includes('答案会改变接下来怎么做才问'))
   assert.ok(block.includes('用户确认前不调用 task_create'))
-  for (const f of ['①要做什么','②要解决什么','③怎么算做完','④不做什么 / 边界','⑤怎么验证','⑥需要你定的','⑦结尾请用户回“可以”或改哪条']) assert.ok(block.includes(f), 'missing card field ' + f)
-  assert.ok(block.includes('card（含 project，按卡内容自然填）'))
-  assert.ok(block.includes('七栏加「所属项目」元信息一栏'))
-  assert.ok(block.includes('执行偏差') && block.includes('理解偏差') && block.includes('brief_save'))
-  assert.ok(block.includes('task_feedback'))
+  for (const f of ['①【元信息】','②【要做什么】','③【为什么做，要解决什么问题】','④【怎么算做完】','⑤【不做什么 / 边界】']) assert.ok(HANDBOOK.includes(f), 'missing card field ' + f)
+  assert.ok(block.includes('她确认后：按 task_create 的参数声明'))
+  assert.ok(block.includes('换架构 / 换实现：按首次实现来做'))
   assert.equal(src.includes('name: "task_feedback"'), true)
   assert.equal(src.includes('用户确认过的任务卡（请逐条对照完成）'), true)
 }))
@@ -137,7 +135,7 @@ test('task_create persists card and dispatch prompt carries the user-confirmed c
   assert.equal(t.card.what, '做 A'); assert.equal(t.card.definitionOfDone, 'A 能用'); assert.equal(t.card.boundary, '不动 B'); assert.equal(t.card.assumptions, '先按这个做')
   assert.equal(t.plan, '按方案 1')
   const prompt = workerPrompts.map(p => p.content.map(c => c.text || '').join('\n')).join('\n')
-  assert.ok(prompt.includes('用户确认过的任务卡') && prompt.includes('怎么算做完：A 能用') && prompt.includes('不做什么 / 边界：不动 B') && prompt.includes('怎么验证：跑单测'), 'dispatch prompt missing card fields')
+  assert.ok(prompt.includes('用户确认过的任务卡') && prompt.includes('怎么算做完：A 能用') && prompt.includes('不做什么 / 边界：不动 B'), 'dispatch prompt missing card fields')
   // old tasks without card still work: task_create with no card
   const out2 = await create.execute({ title: '做 C', detail: '只做 C' }, {})
   assert.match(out2.text, /已创建任务/)

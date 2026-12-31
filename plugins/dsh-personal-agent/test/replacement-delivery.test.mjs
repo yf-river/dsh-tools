@@ -9,10 +9,9 @@ const INDEX = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 const CORE = readFileSync(new URL('../lib/core.mjs', import.meta.url), 'utf8')
 
 test('replacement task cards carry an exit list and residual search in fields 4 and 5', () => {
-  assert.match(INDEX, /④不做什么 \/ 边界（明确排除项；替换式任务写「旧实现退场清单」）/)
-  assert.match(INDEX, /⑤怎么验证（真跑一遍、截图、单测等；替换式任务写「全仓检索旧符号无残留 \+ 当前链路单测\/真实会话通过」/)
-  assert.match(INDEX, /boundary \/ verification 在替换式任务里承载删除清单与残留检索/)
-  assert.match(INDEX, /17\. 换架构 \/ 换实现按首次实现来做/)
+  assert.match(INDEX, /⑤【不做什么 \/ 边界】写清替换范围与旧实现退场清单/)
+  assert.match(INDEX, /boundary 在替换式任务里承载删除清单/)
+  assert.match(INDEX, /换架构 \/ 换实现：按首次实现来做/)
   assert.match(INDEX, /替换式交付：任务涉及换架构 \/ 换实现时/)
   assert.match(INDEX, /已删除清单 \+ 全仓检索无残留 \+ 当前链路验证/)
 })
